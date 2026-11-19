@@ -303,3 +303,28 @@ test('a parsed note carries decoded text in its story, clause and person', () =>
   assert.equal(n.next, 'We owe a follow-up on the TT & TLS terms');
   assert.ok(!n.text.includes('&amp;'), 'the evidence panel reads .text and must be decoded too');
 });
+
+// A body date far ahead of the filing day is a typo. Left unguarded it sorts newest, supersedes every real note on
+// that contact, and the person's actual work vanishes from the list without an error anywhere.
+test('a body date more than a day past the filing day falls back to the filing day', () => {
+  const filed = '2026-11-18T17:46:00-06:00';
+  assert.equal(N.conversationDate('Nov 19, 2026: filed late the evening before', filed).on, '2026-11-19',
+    'one day ahead is the real case and must still win');
+  assert.equal(N.conversationDate('Nov 19, 2026: filed late the evening before', filed).src, 'body');
+  const typo = N.conversationDate('Dec 25, 2026: a mistyped month', filed);
+  assert.equal(typo.on, '2026-11-18');
+  assert.equal(typo.src, 'filed');
+  assert.equal(N.conversationDate('Nov 18, 2027: a mistyped year', filed).src, 'filed');
+  assert.equal(N.conversationDate('Nov 18, 2026: no filing time to compare against', null).on, '2026-11-18',
+    'with no Created_Time the body date is all there is');
+});
+
+test('a mistyped future date cannot supersede a contact’s real action item', () => {
+  const rows = [
+    note('r1', 'c1', 'Nov 18, 2026: Narrative. Next: We owe them the SOW', '2026-11-18T12:00:00-06:00'),
+    note('r2', 'c1', 'Dec 25, 2026: Narrative. Next: We owe them a call', '2026-11-18T12:00:00-06:00'),
+  ];
+  const ids = N.actionItems(rows, { today: TODAY }).map((i) => i.id).sort();
+  assert.deepEqual(ids, ['r1', 'r2'], 'both land on the same filed day, so neither supersedes the other');
+  assert.ok(N.actionItems(rows, { today: TODAY }).every((i) => i.age >= 0), 'no negative ages');
+});
