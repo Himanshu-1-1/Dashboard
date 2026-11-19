@@ -19,6 +19,13 @@
     chaseDays: 10,
     /* Older than this is listed and counted separately, never mixed into this week's work. */
     staleDays: 45,
+    /* A body date this far past the day the note was filed is a typo, not a date. One day, because the bot genuinely
+       files a note late in the evening about the next day: a real note filed Nov 18 at 17:46 CT describes Nov 19, and
+       rejecting that would throw away the thing the body date exists for. Anything further ahead -- a mistyped year or
+       month -- would otherwise sort newest and supersede every real note on that contact, silently removing their
+       actual work from the list. The bot validates this on its side too (its commit 95b96d9); this is the engine half,
+       because 444 notes predate that and a hand-written note never passes through it at all. */
+    maxAheadDays: 1,
     /* Our own people, for the one case where the bot files a note about a teammate. */
     team: ['Mack', 'Hemang', 'Shruti', 'Vansh', 'Himanshu', 'Harsh', 'Pulkit', 'Bilal', 'Sajeed'],
   };
@@ -66,7 +73,9 @@
         const iso = `${year}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         /* A parsed date only wins if it is a real calendar day: "Feb 31, 2026" is a typo, not a date. */
         const d = new Date(iso + 'T00:00:00Z');
-        if (!Number.isNaN(d.getTime()) && d.getUTCDate() === day && d.getUTCMonth() + 1 === mon) return { on: iso, src: 'body' };
+        const ahead = filed ? daysBetween(filed, iso) : 0;
+        const sane = ahead == null || ahead <= ((settings || DEFAULTS).maxAheadDays);
+        if (!Number.isNaN(d.getTime()) && d.getUTCDate() === day && d.getUTCMonth() + 1 === mon && sane) return { on: iso, src: 'body' };
       }
     }
     return { on: filed, src: filed ? 'filed' : null };
