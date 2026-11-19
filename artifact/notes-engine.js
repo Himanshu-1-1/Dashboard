@@ -75,6 +75,23 @@
   /* ---------- the Next: clause ---------- */
   /* The bot ends a note with "Next: ..." and writes it about the contact and for us ("We owe Greg a time and place").
      A note describing a screenshot that was not a conversation carries none, so its absence is normal, never an error. */
+  /* ---------- HTML entities ---------- */
+  /* Zoho returns note content with the entities still in it: "TT &amp; TLS Referral Partner Agreement", "IT &amp;
+     Consulting", "TLS&amp;TT Sales Engine chat" are what the COQL answer actually carries. The page renders every
+     string with textContent, deliberately, so an undecoded entity shows literally as "TT &amp; TLS" on the brief and
+     in the action items. Decoded here, in the one place both readers go through, rather than asking the bot to avoid
+     the character. One pass, so "&amp;lt;" decodes to "&lt;" and not to "<". */
+  const ENTS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c' };
+  const decodeEnts = (v) => str(v).replace(/&(#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,10});/g, (m, g) => {
+    if (g[0] === '#') {
+      const n = g[1] === 'x' || g[1] === 'X' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10);
+      if (!Number.isFinite(n) || n < 9 || n > 0x10ffff) return m;
+      try { return String.fromCodePoint(n); } catch (e) { return m; }
+    }
+    const k = Object.prototype.hasOwnProperty.call(ENTS, g.toLowerCase()) ? g.toLowerCase() : null;
+    return k ? ENTS[k] : m;
+  });
+
   const NEXT_RE = /(?:^|\n|\.\s+)Next:\s*([\s\S]+)$/;
   /* Separate from NEXT_RE on purpose: that one consumes the ". " before the clause, so using it to strip the clause
      off the narrative takes the sentence's full stop with it and the timeline entry ends mid-air. */
@@ -88,7 +105,24 @@
   /* Ours wherever the clause says we owe or need something, even when it opens with "Waiting on ...": the Cesar note
      reads "Waiting on Cesar to review the PDF ... We owe further case studies", and there is work for us in it. Only a
      clause that is purely about their move is theirs. "Waiting on us" is ours however it is phrased. */
-  const OURS_RE = /\b(we|our side|i)\s+(owe|need|must|should|have to|still|will|owe them)\b|\bwe\s+\w+\s+(to send|to reply|to confirm)\b|\bno reply (to|from us)\b|\bour move\b|\bwaiting on (us|our side|the team)\b/i;
+  const OURS_RE = /\b(we|our side|i)\s+(owe|need|must|should|have to|still|will|owe them)\b|\bwe\s+\w+\s+(to send|to reply|to confirm)\b|\bno reply (to|from us)\b|\bour move\b/i;
+  /* "Waiting on <a teammate>" is our move, not theirs. The bot wrote our own moves that way for weeks -- "Waiting on
+     Mack to reply to Cesar", "Chris is waiting on Mack to call him", "Waiting on our reply to Lori" -- and all three
+     read as Watching, so work we owed sat in the column for things we are waiting on. It writes "We owe ..." now
+     (its commit 4a4c63f), but the notes already in Zoho keep the old wording and one phrasing slip must not hide an
+     item again, so the engine recognizes the shape as well. `team` exists for exactly this and was dead config until
+     now. One regex, shared by directionOf and priorityOf: two copies of this test drifted apart once already. */
+  const esc = (w) => str(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const waitCache = new Map();
+  const waitRe = (s) => {
+    const key = (s.team || []).join('|');
+    if (!waitCache.has(key)) {
+      waitCache.set(key, new RegExp('\\bwaiting (?:on|for)\\s+(?:us|our|the team|ourselves'
+        + (key ? '|' + (s.team || []).map(esc).join('|') : '') + ')\\b', 'i'));
+    }
+    return waitCache.get(key);
+  };
+  const waitingOnUs = (next, settings) => waitRe(settings || DEFAULTS).test(squash(next));
   const THEIRS_RE = /^\s*(waiting|pending|they|he|she|it)\b|\bwaiting (on|for)\b/i;
   /* Some clauses say outright that we owe nothing ("Friday booking made by them, nothing owed"), and the first cut
      still read them as ours and then called one of them Urgent for naming a weekday -- a list that tells you to act on
@@ -96,10 +130,11 @@
      opposite statement and must not be caught: it means the ball is with us. */
   const NOTHING_BY_US = /\bnothing (?:is )?(?:owed|owing|outstanding|needed|required|to do|pending)\b|\bno (?:reply|action|response) (?:is )?(?:needed|required)\b|\bnothing on us\b/i;
   const NOTHING_BY_THEM = /\bnothing (?:is )?(?:owed|owing|outstanding|pending)\s+by\s+(?!us\b|our\b|the team\b)/i;
-  function directionOf(next) {
+  function directionOf(next, settings) {
     const t = squash(next);
     if (!t) return null;
     if (NOTHING_BY_US.test(t) && !NOTHING_BY_THEM.test(t)) return 'theirs';
+    if (waitingOnUs(t, settings)) return 'ours';
     if (OURS_RE.test(t)) return 'ours';
     if (THEIRS_RE.test(t)) return 'theirs';
     return 'ours';
@@ -141,7 +176,7 @@
       return { priority: 'watch', reasons, age, stale };
     }
     let urgent = false;
-    if (/\bwaiting on (us|our side|the team)\b|\bis waiting on us\b/i.test(item.next || '')) {
+    if (waitingOnUs(item.next || '', s)) {
       reasons.push('The note says they are waiting on us'); urgent = true;
     }
     /* A moment that passed yesterday is urgent; one that passed a month ago has decayed into a reconnect, and on the
@@ -167,9 +202,9 @@
   /* ---------- one note, parsed ---------- */
   function parseNote(r, settings) {
     const s = settings || DEFAULTS;
-    const text = str(r.Note_Content).trim();
+    const text = decodeEnts(str(r.Note_Content).trim());
     const d = conversationDate(text, r.Created_Time, s);
-    const title = squash(r.Note_Title);
+    const title = squash(decodeEnts(r.Note_Title));
     const next = nextClause(text);
     return {
       id: str(r.id) || null,
@@ -270,7 +305,7 @@
     };
   }
 
-  const api = { DEFAULTS, PRIORITY, ctDay, daysBetween, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

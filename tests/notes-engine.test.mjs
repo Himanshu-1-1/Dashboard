@@ -248,3 +248,58 @@ test('waiting on us does not decay, however old the note is', () => {
   assert.equal(N.priorityOf(mk('2026-11-19'), TODAY).priority, 'urgent');
   assert.equal(N.priorityOf(mk('2026-10-07'), TODAY).priority, 'urgent', '44 days unanswered is still unanswered');
 });
+
+// Added Nov 20, 2026 after the Chief of Staff build session flagged that it had been writing our own moves as
+// "Waiting on <teammate> ...". All three of its real phrasings read as Watching before this, so work we owed sat in
+// the column for things we are waiting on. The bot now writes "We owe ...", but the notes already in Zoho keep the
+// old wording, so the engine has to recognize the shape too.
+test('waiting on a teammate, or on our own reply, is our move and not theirs', () => {
+  assert.equal(N.directionOf('Waiting on Mack to reply to the partner'), 'ours');
+  assert.equal(N.directionOf('Testperson Beta is waiting on Shruti to call him'), 'ours');
+  assert.equal(N.directionOf('Waiting on our reply to the partner'), 'ours');
+  assert.equal(N.directionOf('Waiting on us to send the agreement'), 'ours');
+  assert.equal(N.directionOf('Waiting on the team to confirm the slot'), 'ours');
+  assert.equal(N.directionOf('Waiting on Testperson Gamma to review the agreement'), 'theirs',
+    'a partner named as the subject is still their move');
+});
+
+test('a teammate waiting shape is urgent, through the same test directionOf uses', () => {
+  // One regex, shared: the two copies of this test drifted apart once already.
+  assert.equal(N.waitingOnUs('Waiting on Mack to reply to the partner'), true);
+  assert.equal(N.waitingOnUs('Waiting on Testperson Gamma to reply'), false);
+  const mk = (next) => ({ on: '2026-11-19', next, direction: 'ours', timeBound: false });
+  assert.equal(N.priorityOf(mk('Waiting on Hemang to send the SOW'), TODAY).priority, 'urgent');
+  assert.equal(N.priorityOf(mk('Waiting on our answer on scope'), TODAY).priority, 'urgent');
+});
+
+test('a teammate name only counts straight after "waiting on", not anywhere in the clause', () => {
+  assert.equal(N.directionOf('Waiting on Testperson Gamma to send Mack the signed copy'), 'theirs');
+});
+
+test('the team list is configurable and an empty one falls back to us/our/the team', () => {
+  const s = Object.assign({}, N.DEFAULTS, { team: [] });
+  assert.equal(N.directionOf('Waiting on Mack to reply', s), 'theirs', 'no team configured, so no teammate to spot');
+  assert.equal(N.directionOf('Waiting on us to reply', s), 'ours');
+});
+
+// Zoho returns note content with its entities intact ("TT &amp; TLS Referral Partner Agreement"), and the page renders
+// every string with textContent, so an undecoded entity shows literally on screen.
+test('HTML entities in note content are decoded once, in one place', () => {
+  assert.equal(N.decodeEnts('TT &amp; TLS'), 'TT & TLS');
+  assert.equal(N.decodeEnts('&quot;scope&quot; and &#39;terms&#39;'), '"scope" and \'terms\'');
+  assert.equal(N.decodeEnts('&#x41;&#66;'), 'AB');
+  assert.equal(N.decodeEnts('&amp;lt; stays escaped'), '&lt; stays escaped', 'one pass, never two');
+  assert.equal(N.decodeEnts('5 &lt; 7 &amp;&amp; 8 &gt; 6'), '5 < 7 && 8 > 6');
+  assert.equal(N.decodeEnts('an &unknown; entity &amp a bare ampersand'), 'an &unknown; entity &amp a bare ampersand');
+  assert.equal(N.decodeEnts(null), '');
+});
+
+test('a parsed note carries decoded text in its story, clause and person', () => {
+  const n = N.parseNote(note('n1', 'c1',
+    'Nov 18, 2026: We sent the TT &amp; TLS agreement. Next: We owe a follow-up on the TT &amp; TLS terms',
+    '2026-11-18T12:00:00-06:00', 'Conversation note: Testperson Delta &amp; Co'));
+  assert.equal(n.person, 'Testperson Delta & Co');
+  assert.equal(n.story, 'Nov 18, 2026: We sent the TT & TLS agreement.');
+  assert.equal(n.next, 'We owe a follow-up on the TT & TLS terms');
+  assert.ok(!n.text.includes('&amp;'), 'the evidence panel reads .text and must be decoded too');
+});
