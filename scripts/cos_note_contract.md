@@ -344,6 +344,9 @@ place to fix it.
 
 ### P7 Old titles — nothing breaks, and the Person column barely changes
 
+**Approved Nov 20, 2026 (Hemang): go ahead.** The bot proposes the title-only Zoho updates through his approval queue;
+body and note id unchanged.
+
 A title-only update is safe. The dashboard reads the title for exactly two things: the `Conversation note:` prefix
 test, and a fallback display name. The Action items Person column is
 `(Zoho contact name) || (name from the note title) || 'Unknown contact'`, so for any note whose contact resolves — all
