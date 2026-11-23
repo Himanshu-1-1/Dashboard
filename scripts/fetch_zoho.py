@@ -11,6 +11,7 @@ Optional (defaults are Zoho's US data center, which crm.zoho.com uses):
 """
 
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -116,6 +117,16 @@ def request(url, *, data=None, headers=None, method="GET"):
                 time.sleep(2 ** attempt)
                 continue
             raise RuntimeError(f"Network error calling {url}: {err.reason}") from err
+        # A timeout while reading the response body is raised inside the `with`, as a bare
+        # TimeoutError, which is not a URLError -- so the clause above never saw it and one slow
+        # Zoho page discarded the whole build. That is what failed the 12:36 UTC run on Nov 23,
+        # 2026, paging the dataset after wi_icp_people. ConnectionError and HTTPException are the
+        # same class of mid-read failure and get the same backoff.
+        except (TimeoutError, ConnectionError, http.client.HTTPException) as err:
+            if attempt < RETRIES:
+                time.sleep(2 ** attempt)
+                continue
+            raise RuntimeError(f"{type(err).__name__} calling {url} after {RETRIES} attempts: {err}") from err
     raise RuntimeError(f"Gave up calling {url}")
 
 
