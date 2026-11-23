@@ -671,7 +671,7 @@
           : sum.watch ? `Nothing waiting on us. ${plural(sum.watch, 'conversation')} sitting with them.` : 'Nothing open from the notes.';
     const verdict = el('p', 'cc-cos-verdict' + (sum.urgent ? ' cc-cos-prio-bad' : ''), verdictText);
     const caveats = [
-      `Worked out from ${plural(sum.people, 'person')} the bot has written a note about, newest note per person; an older note's action is history and shows on the person's brief instead.`,
+      `Worked out from ${plural(sum.people, 'person', 'people')} the bot has written a note about, newest note per person; an older note's action is history and shows on the person's brief instead.`,
       `The priority is derived from what the note says and how old it is, because a Zoho note carries neither a priority nor a status. Hover a priority to see why it landed there. Urgent means the note says they are waiting on us or names a moment that has passed, never age on its own: ${plural(sum.backlog, 'item')} older than ${sum.urgentDays} days with nothing saying anyone is waiting sit under Backlog, because a red that never clears itself stops being read.`,
       tasksLoaded ? 'In Zoho says whether a Zoho Task covers the item. It never says done: the task query carries open tasks only, so a finished task is indistinguishable from one that never existed. That becomes a real done state once the bot writes the tasks.' : 'Zoho tasks didn\u2019t load, so no item can be matched to one.',
     ];
