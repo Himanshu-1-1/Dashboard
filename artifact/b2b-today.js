@@ -482,6 +482,13 @@
     { net: 'Mack', ds: 'mack_network', target: 7500 },
     { net: 'Shruti', ds: 'shruti_network', target: 1000 },
   ];
+  /* Both LinkedIn sources are hand-made exports, so any count built on one silently stops moving when nobody
+     downloads a new one. Module scope because two places need it: the two-way card's evidence flag and the
+     connection-target counts below. It used to be declared inside the two-way card alone, which is how the two ended
+     up disagreeing on screen — on Nov 23, 2026 the two-way card read "Mack's is 13 days old" (li_dm, as of Nov 10)
+     while the target block beside it stated "export of Oct 15" flatly, 39 days old with no flag at all. Same person,
+     same tab, 26 days apart, and nothing said which to trust. */
+  const LI_STALE_DAYS = 7;
 
   /* Monthly acquisition scorecard: new partner prospects added to Zoho (dataset b2b_added). */
   const ADD_TARGET = 50;
@@ -2415,10 +2422,15 @@
       big.append(el('b', null, intF(n)), el('span', null, 'of ' + intF(t.target)));
       const bar = el('div', 'cc-b2-scorebar');
       const fill = el('i'); fill.style.width = Math.min(100, (n / t.target) * 100) + '%'; bar.append(fill);
-      row.append(el('p', 'cc-b2-litglabel', t.net + '’s LinkedIn connections'), big, bar,
-        el('small', null, (met ? 'Target met. ' : intF(t.target - n) + ' to go. ')
-          + 'One row per connection in ' + t.net + '’s export' + (asOfEx ? ' of ' + dayF(asOfEx) : '')
-          + ', so it moves only when a new export is downloaded. The people are on Mack’s Network.'));
+      const age = asOfEx ? Math.round((dayMs(todayCT()) - dayMs(asOfEx)) / 864e5) : null;
+      const old = age != null && age > LI_STALE_DAYS;
+      const note = el('small', null, (met ? 'Target met. ' : intF(t.target - n) + ' to go. ')
+        + 'One row per connection in ' + t.net + '’s export' + (asOfEx ? ' of ' + dayF(asOfEx) : '')
+        + ', so it moves only when a new export is downloaded. The people are on Mack’s Network.');
+      row.append(el('p', 'cc-b2-litglabel', t.net + '’s LinkedIn connections'), big, bar, note);
+      /* A count this far behind must not read as current: it is the same hand-made-export problem the two-way card
+         flags, and a number stated with a bare date looks live. Amber, with the age in words beside it. */
+      if (old) row.append(el('p', 'cc-b2-litgstale', `${intF(age)} days old — anyone ${t.net} has connected with since ${dayF(asOfEx)} is not counted here. Download a fresh export.`));
       return row;
     }));
   };
@@ -2928,7 +2940,6 @@
        number silently stops moving when nobody downloads a new one — which is exactly how it read as a broken count for
        days. The card now says how old each export is and goes amber past LI_STALE_DAYS, so a frozen input announces
        itself instead of looking like a flat week. Meetings and email come from the hourly feed and need no such note. */
-    const LI_STALE_DAYS = 7;
     const newest = (vals) => vals.filter(Boolean).map((v) => ctDay(v)).filter(Boolean).sort().pop() || null;
     const liAsOf = newest([...liBy.values()].map((x) => x.as_of));
     const snAsOf = newest([...snBy.values()].map((d) => d.last));

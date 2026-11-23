@@ -828,3 +828,12 @@ tr.cc-days-row > td { padding: 0 12px 12px; background: color-mix(in oklab, var(
   color: var(--color-fg);
   white-space: nowrap;
 }
+
+/* A connection count older than LI_STALE_DAYS says so in words, in the same amber the other staleness flags use.
+   Tokens only: --color-warn and --color-fg-muted both exist in both :root blocks. */
+.cc-b2-litgstale {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--color-warn);
+}
