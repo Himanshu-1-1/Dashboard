@@ -41,6 +41,30 @@
   /* How many periods of history the trend shows. Twelve weeks is a quarter; six months is the campaign and the
      two before it. */
   const SPAN = { week: 12, month: 6 };
+  /* Shruti only (Hemang, Nov 30, 2026): the section replaces columns N, O and P of the 90-day daily tracking sheet,
+     which is her log. A note counts as hers when the contact's CRM Owner (Zoho Assigned) is Shruti. That is who
+     owns the relationship, not who typed the message, so a conversation Mack had with one of her contacts counts
+     here and one she had with an unassigned contact does not; the card says so. */
+  const OWNER = 'Shruti';
+  const isOwner = (n) => Boolean(n.z && n.z.assigned) && String(n.z.assigned).trim().split(/\s+/)[0].toLowerCase() === OWNER.toLowerCase();
+  /* The count is people spoken with, once per person per day (Hemang, Nov 30, 2026: "every person with a note that
+     day"). Two notes about one person on one day are one conversation for the tally, as they are in the sheet. */
+  const personKey = (n) => (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
+  const byDay = (rows) => {
+    const m = new Map();
+    rows.forEach((n) => {
+      if (!m.has(n.on)) m.set(n.on, new Map());
+      const d = m.get(n.on);
+      const k = personKey(n);
+      if (!d.has(k)) d.set(k, n);
+    });
+    return m;
+  };
+  const spokeIn = (days, from, to) => {
+    let c = 0;
+    days.forEach((people, d) => { if (d >= from && d <= to) c += people.size; });
+    return c;
+  };
   const EMAILISH = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   /* The bot's own notes carry a handful of email addresses and the odd phone number in their text: measured
      Nov 30, 2026, 10 of 359 titles and 6 bodies. The whole reason `contact_notes` is filtered to
@@ -114,7 +138,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { grain: 'day', anchor: lastDay(), owner: 'All', list: false };
+  const st = { grain: 'day', anchor: lastDay(), list: false };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -160,7 +184,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'Every conversation the Chief of Staff bot recorded in Zoho, on the day it happened, grouped by who owes the next move. Pick a day, week or month and step back through them.'));
+  head.append(title, el('p', 'cc-b2-insight', 'Shruti’s follow-up log, filled from the Chief of Staff bot’s conversation notes in Zoho instead of by hand: who her contacts spoke with each day, against the goal of ' + DAILY_TARGET + ' a weekday. Pick a day, week or month and step back through them.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -328,9 +352,10 @@
      Drawn as HTML boxes with percentage heights rather than SVG, the way the 90-day card is: responsive with no
      viewBox arithmetic, real selectable text, and every colour from the page's own tokens, so dark mode is the
      design system's chosen steps rather than an inversion. */
-  const weekdaysIn = (p) => {
+  const weekdaysIn = (p, until) => {
     let n = 0;
-    const stop = p.to > lastDay() ? lastDay() : p.to;
+    let stop = p.to > lastDay() ? lastDay() : p.to;
+    if (until && until < stop) stop = until;
     for (let d = p.from; d <= stop; d = addDays(d, 1)) if (dowMon(d) < 5) n += 1;
     return n;
   };
@@ -342,6 +367,7 @@
     const oldest = shift(grain, latest, -(SPAN[grain] - 1));
     return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
   };
+  /* `rows` here is the person-day map from byDay, not a list of notes. */
   const series = (rows, grain, selected, coveredTo, since) => {
     const anchor = windowEnd(grain, selected);
     const out = [];
@@ -352,13 +378,10 @@
       /* A period that ended before the bot wrote its first note is not a miss, it is before the record began, so
          it is not drawn: on Nov 30, 2026 the month view otherwise opened on June and July at zero. */
       if (since && p.to < since) continue;
-      const mine = rows.filter((n) => n.on >= p.from && n.on <= p.to);
       out.push({
         anchor: a, p,
         label: grain === 'week' ? shortDay(p.from) : myF.format(new Date(dayMs(p.from))).replace(/ \d{4}$/, ''),
-        total: mine.length,
-        ours: mine.filter((n) => n.side === 'ours').length,
-        theirs: mine.filter((n) => n.side !== 'ours').length,
+        total: spokeIn(rows, p.from, p.to),
         target: weekdaysIn(p) * DAILY_TARGET,
         /* Drawn as an outline, not a bar, when the period is not finished or the bot has not written it up yet.
            The second matters more: measured Nov 30, 2026, the newest note described Nov 23 while it was filed
@@ -379,13 +402,11 @@
     const cur = periodOf(st.grain, st.anchor).from;
 
     const head = el('div', 'cc-spk-charthead');
-    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'Conversations a week' : 'Conversations a month'));
+    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'People spoken with, a week' : 'People spoken with, a month'));
     const legend = el('p', 'cc-spk-legend');
-    [['ours', 'We owe the next move'], ['theirs', 'Waiting on them']].forEach(([k, label]) => {
-      const sp = el('span');
-      sp.append(el('i', 'cc-spk-key cc-spk-key-' + k), document.createTextNode(label));
-      legend.append(sp);
-    });
+    const sk = el('span');
+    sk.append(el('i', 'cc-spk-key cc-spk-key-ours'), document.createTextNode('Spoke with (each person once a day)'));
+    legend.append(sk);
     const tk = el('span');
     tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a weekday'));
     legend.append(tk);
@@ -408,17 +429,13 @@
          short integers and set in muted caption type so they recede until read. */
       b.append(el('span', 'cc-spk-colval', intF(d.total)));
       const bar = el('span', 'cc-spk-stack');
-      const seg = (k, v) => {
-        if (!v) return;
-        const sg = el('span', 'cc-spk-seg cc-spk-seg-' + k);
-        sg.style.setProperty('--h', (v / top * 100).toFixed(2) + '%');
+      if (d.total) {
+        const sg = el('span', 'cc-spk-seg cc-spk-seg-ours');
+        sg.style.setProperty('--h', (d.total / top * 100).toFixed(2) + '%');
         bar.append(sg);
-      };
-      seg('theirs', d.theirs);
-      seg('ours', d.ours);
+      }
       b.append(bar, el('span', 'cc-spk-collab', d.label));
-      b.title = d.total + (d.total === 1 ? ' conversation' : ' conversations') + ' — ' + d.ours + ' we owe, '
-        + d.theirs + ' waiting on them. Target ' + d.target
+      b.title = 'Spoke with ' + d.total + '. Target ' + d.target
         + (d.unrecorded ? '. The bot has not written up every conversation in this period yet.' : d.partial ? '. Still running.' : '');
       b.setAttribute('aria-label', d.label + ': ' + b.title);
       b.addEventListener('click', () => { st.anchor = d.anchor; render(); });
@@ -452,6 +469,74 @@
     return box;
   };
 
+
+  /* ---------- the daily log ---------- */
+  /* Columns N, O and P of the 90-day sheet, filled from the notes instead of by hand: the day, its goal, how many
+     people Shruti's contacts spoke with, and who. Weekdays always get a row, as they do in the sheet; a weekend day
+     gets one only when someone was spoken to, and carries no goal. A day after the bot's write-up reaches says so
+     instead of showing 0, and is left out of the totals and the percentage, so a write-up lag never reads as a day
+     with no work. */
+  const nameNode = (n) => {
+    if (typeof window.CC_BRIEF === 'function' && n.z) {
+      const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
+      b.title = 'Open ' + n.name + '’s brief';
+      return b;
+    }
+    return n.z ? zLink(n.name, 'Contacts', n.contactId) : el('span', null, n.name);
+  };
+  const dailyLog = (days, p, coveredTo) => {
+    const stop = p.to > lastDay() ? lastDay() : p.to;
+    const rowsOut = [];
+    let goal = 0; let done = 0;
+    for (let d = stop; d >= p.from; d = addDays(d, -1)) {
+      const weekday = dowMon(d) < 5;
+      const people = days.get(d);
+      const n = people ? people.size : 0;
+      if (!weekday && !n) continue;
+      const pending = coveredTo != null && d > coveredTo;
+      if (!pending) { if (weekday) goal += DAILY_TARGET; done += n; }
+      rowsOut.push({ d, weekday, n, pending, people: people ? [...people.values()] : [] });
+    }
+    const wrap = el('section', 'cc-spk-log');
+    const pct = goal ? Math.round((done / goal) * 1000) / 10 : null;
+    wrap.append(el('h3', 'cc-spk-gtitle', 'Day by day'));
+    const tw = el('div', 'cc-b2-wrap');
+    const t = el('table', 'cc-tbl cc-spk-logtbl');
+    t.setAttribute('data-nosort', '');
+    const th = el('thead');
+    const hr = el('tr');
+    ['Date', 'Goal', 'Spoke with', 'Who'].forEach((h, i) => hr.append(el('th', i === 1 || i === 2 ? 'cc-num' : null, h)));
+    /* The sheet's own summary row sits above its header; here it heads the body, so it reads first and still sorts
+       with nothing. */
+    const sum = el('tr', 'cc-spk-logsum');
+    sum.append(el('td', null, 'Total'), el('td', 'cc-num', intF(goal)), el('td', 'cc-num', intF(done)),
+      el('td', null, pct == null ? '' : pct + '% of the goal' + (rowsOut.some((r) => r.pending) ? ', days the bot has written up' : '')));
+    th.append(hr);
+    const tb = el('tbody');
+    tb.append(sum);
+    rowsOut.forEach((r) => {
+      const tr = el('tr', r.pending ? 'cc-spk-logpend' : null);
+      tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', r.weekday ? String(DAILY_TARGET) : '—'));
+      if (r.pending) {
+        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not written up yet'));
+      } else {
+        tr.append(el('td', 'cc-num', intF(r.n)));
+        const who = el('td', 'cc-spk-who');
+        if (!r.people.length) who.append(el('span', 'cc-empty', 'Nobody on record'));
+        r.people.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((n, i) => {
+          if (i) who.append(document.createTextNode(', '));
+          who.append(nameNode(n));
+        });
+        tr.append(who);
+      }
+      tb.append(tr);
+    });
+    t.append(th, tb);
+    tw.append(t);
+    wrap.append(tw);
+    return wrap;
+  };
+
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
@@ -469,49 +554,31 @@
     const p = periodOf(st.grain, st.anchor);
     const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to);
 
-    /* CRM Owner, the same choice the sections above offer, so each person can read their own work. */
-    const counts = new Map();
-    inPeriod.forEach((n) => counts.set(n.owner, (counts.get(n.owner) || 0) + 1));
-    const names = [...counts.keys()].sort((a, b) => (a === 'Not assigned') - (b === 'Not assigned') || counts.get(b) - counts.get(a) || a.localeCompare(b));
-    if (st.owner !== 'All' && !counts.has(st.owner)) st.owner = 'All';
     owners.replaceChildren();
-    if (inPeriod.length) {
-      const chips = el('div', 'cc-tools cc-b2-chips');
-      chips.setAttribute('role', 'group');
-      chips.setAttribute('aria-label', 'CRM Owner');
-      [['All', inPeriod.length], ...names.map((n) => [n, counts.get(n)])].forEach(([n, c]) => {
-        const b = btn('cc-chip', (n === 'All' ? 'Everyone' : n) + ' (' + intF(c) + ')', () => { if (st.owner !== n) { st.owner = n; render(); } });
-        b.setAttribute('aria-pressed', String(st.owner === n));
-        chips.append(b);
-      });
-      owners.append(el('span', 'cc-pm-ownlab', 'CRM Owner'), chips);
-    }
-
-    const rows = st.owner === 'All' ? inPeriod : inPeriod.filter((n) => n.owner === st.owner);
-    /* How far the bot has written up, across everyone: coverage is a property of the bot, not of an owner. */
+    /* Shruti's contacts only; the whole history is kept for the bot's coverage edge, which belongs to the bot. */
+    const mineAll = all.filter(isOwner);
+    const rows = inPeriod.filter(isOwner);
     const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
-    /* The trend needs every period, not just the one on screen: same owner choice, no period filter. */
-    const history = st.owner === 'All' ? all : all.filter((n) => n.owner === st.owner);
+    const days = byDay(mineAll);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
     const ours = rows.filter((n) => n.side === 'ours').sort(byDate);
     const theirs = rows.filter((n) => n.side === 'theirs').sort(byDate);
     const none = rows.filter((n) => n.side === 'none').sort(byDate);
-    const peopleN = new Set(rows.map((n) => n.contactId || n.name)).size;
     const urgent = rows.filter((n) => n.priority === 'urgent').length;
 
+    /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
+    const upto = coveredTo && coveredTo < p.to ? coveredTo : p.to;
+    const spoke = spokeIn(days, p.from, upto);
+    const goal = weekdaysIn(p, coveredTo || undefined) * DAILY_TARGET;
+    const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     stats.replaceChildren(
-      stat(rows.length, rows.length === 1 ? 'conversation' : 'conversations', 'Notes dated in this period'),
-      stat(peopleN, peopleN === 1 ? 'person' : 'people', 'Counted once each'),
+      stat(spoke, 'spoke with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
+      stat(goal, 'goal', goal ? DAILY_TARGET + ' a weekday' : 'No weekday in range'),
+      stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
       stat(ours.length, 'we owe a move', 'The clause says it is ours'),
       stat(urgent, 'urgent', 'They are waiting, or a date has passed'),
     );
-    if (st.grain !== 'day') {
-      /* Weekdays only: Mack sets no weekend target, so a weekend would drag the average down for nothing. */
-      let wd = 0;
-      for (let d = p.from; d <= p.to && d <= lastDay(); d = addDays(d, 1)) if (dowMon(d) < 5) wd += 1;
-      stats.append(stat(wd ? Math.round((rows.length / wd) * 10) / 10 : 0, 'a weekday, on average', intF(wd) + ' weekday' + (wd === 1 ? '' : 's') + ' so far'));
-    }
 
     const lists = [
       group('We owe the next move', 'The note’s Next: clause puts the move on us. Urgent means they are waiting or a moment named in the note has passed.', ours),
@@ -520,16 +587,18 @@
     if (none.length) lists.push(group('No next step recorded', 'The bot wrote the conversation down but named no next move, so nobody owns it yet.', none));
 
     if (st.grain === 'day') {
-      body.replaceChildren(...lists);
+      body.replaceChildren(...(pending
+        ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
+        : []), ...lists);
     } else {
       /* Week and Month open on the trend; the rows are one click away rather than gone. */
       const wrap = el('div', 'cc-spk-lists');
       wrap.hidden = !st.list;
       wrap.append(...lists);
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
-        + intF(rows.length) + (rows.length === 1 ? ' conversation' : ' conversations'), () => { st.list = !st.list; render(); });
+        + intF(rows.length) + (rows.length === 1 ? ' note' : ' notes') + ' in full', () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(history, coveredTo, since), toggle, wrap);
+      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
@@ -539,9 +608,10 @@
       'From the Chief of Staff bot’s conversation notes in Zoho, which arrive with the hourly build'
       + (newest ? '; the newest was filed ' + stampF(newest) : '') + '. '
       + 'Each note is dated by the day the conversation happened, read from the note itself, not by when the bot wrote it up. '
-      + 'Who owes the next move is read from the note’s Next: clause by the same code the Chief of Staff action items use, so the two can never disagree. '
+      + 'Counted: every person with a note that day, once, on contacts whose CRM Owner is ' + OWNER + ' — the owner of the relationship, not necessarily who sent the message. '
+      + 'Who owes the next move is read from the note’s Next: clause by the same code the Chief of Staff action items use. '
     ));
-    foot.append(el('span', 'cc-spk-warn', 'A conversation the bot did not write a note about does not appear here, so this is a record of what was recorded, not of everything that was said.'));
+    foot.append(el('span', 'cc-spk-warn', 'A note exists only when someone shares a screenshot of the conversation in the team’s Telegram groups, so an email, call or meeting nobody screenshotted is not counted here.'));
   };
 
   /* ---------- mount ---------- */

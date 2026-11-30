@@ -121,6 +121,13 @@
 
 .cc-spk-cover, .cc-spk-read { margin: 0; }
 .cc-spk-toggle { justify-self: start; }
+
+/* The daily log: the sheet's columns N, O and P. Names wrap as a sentence, the way the sheet's cell reads. */
+.cc-spk-log { display: grid; gap: var(--cds-gap-xs); }
+.cc-spk-logtbl td.cc-spk-who { line-height: 1.6; min-width: 28ch; }
+.cc-spk-logtbl td:first-child { white-space: nowrap; }
+.cc-spk-logsum td { font-weight: var(--cds-font-weight-medium); border-bottom-width: 2px; }
+.cc-spk-logpend td { color: var(--color-fg-muted); }
 .cc-spk-lists { display: grid; gap: var(--cds-gap-lg); }
 /* An author display rule beats the UA's [hidden] { display: none }, so the collapsed list needs saying twice. */
 .cc-spk-lists[hidden] { display: none; }
