@@ -342,13 +342,16 @@
     const oldest = shift(grain, latest, -(SPAN[grain] - 1));
     return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
   };
-  const series = (rows, grain, selected, coveredTo) => {
+  const series = (rows, grain, selected, coveredTo, since) => {
     const anchor = windowEnd(grain, selected);
     const out = [];
     for (let i = SPAN[grain] - 1; i >= 0; i -= 1) {
       const a = shift(grain, anchor, -i);
       const p = periodOf(grain, a);
       if (p.from > lastDay()) continue;
+      /* A period that ended before the bot wrote its first note is not a miss, it is before the record began, so
+         it is not drawn: on Nov 30, 2026 the month view otherwise opened on June and July at zero. */
+      if (since && p.to < since) continue;
       const mine = rows.filter((n) => n.on >= p.from && n.on <= p.to);
       out.push({
         anchor: a, p,
@@ -368,8 +371,8 @@
     return out;
   };
 
-  const drawChart = (rows, coveredTo) => {
-    const data = series(rows, st.grain, st.anchor, coveredTo);
+  const drawChart = (rows, coveredTo, since) => {
+    const data = series(rows, st.grain, st.anchor, coveredTo, since);
     const box = el('section', 'cc-spk-chart');
     const peak = Math.max(1, ...data.map((d) => Math.max(d.total, d.target)));
     const top = peak * 1.15;
@@ -394,7 +397,7 @@
     head.append(legend);
 
     const plot = el('div', 'cc-spk-plot');
-    plot.style.setProperty('--n', String(data.length));
+    plot.style.setProperty('--n', String(Math.max(data.length, 1)));
     data.forEach((d, i) => {
       const b = el('button', 'cc-spk-col');
       b.type = 'button';
@@ -487,6 +490,7 @@
     const rows = st.owner === 'All' ? inPeriod : inPeriod.filter((n) => n.owner === st.owner);
     /* How far the bot has written up, across everyone: coverage is a property of the bot, not of an owner. */
     const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
+    const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
     /* The trend needs every period, not just the one on screen: same owner choice, no period filter. */
     const history = st.owner === 'All' ? all : all.filter((n) => n.owner === st.owner);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
@@ -525,7 +529,7 @@
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' conversation' : ' conversations'), () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(history, coveredTo), toggle, wrap);
+      body.replaceChildren(drawChart(history, coveredTo, since), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
