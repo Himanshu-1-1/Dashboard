@@ -34,6 +34,13 @@
 
   const CT = 'America/Chicago';
   const GRAINS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
+  /* 10 a working day, straight off the TLS 90-day tracking sheet: its Goal column reads 10 on every dated row,
+     and its own header totals 190 against 19 working days. The sheet counts what Shruti typed by hand and this
+     counts what the bot recorded, so the line is a reference, not the same measure — the card says so. */
+  const DAILY_TARGET = 10;
+  /* How many periods of history the trend shows. Twelve weeks is a quarter; six months is the campaign and the
+     two before it. */
+  const SPAN = { week: 12, month: 6 };
   const EMAILISH = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   /* The bot's own notes carry a handful of email addresses and the odd phone number in their text: measured
      Nov 30, 2026, 10 of 359 titles and 6 bodies. The whole reason `contact_notes` is filtered to
@@ -67,6 +74,11 @@
   const monthStart = (s) => s.slice(0, 7) + '-01';
   const monthEnd = (s) => { const [y, m] = s.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
   const todayCT = () => dayFmt.format(new Date());
+  /* Today is never shown (Hemang, Nov 30, 2026). The bot writes a conversation up after the fact — measured that
+     day, the newest note described Nov 23 while notes were still being filed on Nov 28 — so today is always
+     incomplete and a zero on it would read as a quiet day rather than as a note not yet written. Everything
+     stops at yesterday. */
+  const lastDay = () => addDays(todayCT(), -1);
 
   const wdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const mdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -88,7 +100,6 @@
   const periodLabel = (grain, anchor) => {
     const today = todayCT();
     if (grain === 'day') {
-      if (anchor === today) return 'Today, ' + dayLabel(anchor);
       if (anchor === addDays(today, -1)) return 'Yesterday, ' + dayLabel(anchor);
       return dayLabel(anchor) + (anchor.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + anchor.slice(0, 4));
     }
@@ -103,7 +114,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { grain: 'day', anchor: addDays(todayCT(), -1), owner: 'All' };
+  const st = { grain: 'day', anchor: lastDay(), owner: 'All', list: false };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -194,17 +205,17 @@
       group.append(b);
     });
 
-    /* Forward stops at the period holding today: there is nothing recorded after it. */
+    /* Forward stops at the period holding yesterday, since today is never shown. */
     const next = shift(st.grain, st.anchor, 1);
     const fwd = btn('cc-spk-step', '', () => { st.anchor = next; render(); });
     fwd.append(el('span', 'cc-spk-arrow', '›'));
     fwd.title = 'Forward one ' + st.grain;
     fwd.setAttribute('aria-label', 'Forward one ' + st.grain);
-    fwd.disabled = periodOf(st.grain, next).from > today;
+    fwd.disabled = periodOf(st.grain, next).from > lastDay();
 
     const now = el('p', 'cc-spk-period', periodLabel(st.grain, st.anchor));
-    const home = st.grain === 'day' ? addDays(today, -1) : today;
-    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? 'Yesterday' : st.grain === 'week' ? 'This week' : 'This month', () => { st.anchor = home; render(); });
+    const home = lastDay();
+    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? 'Yesterday' : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; render(); });
     reset.disabled = periodOf(st.grain, st.anchor).from === periodOf(st.grain, home).from;
 
     bar.append(back, group, fwd, now, reset);
@@ -308,6 +319,113 @@
     return b;
   };
 
+
+  /* ---------- the trend ---------- */
+  /* Hemang, Nov 30, 2026: Week and Month open on the picture, not the table. The question those two answer is
+     "are we keeping up", which is a shape over time, and a 60-row table does not show a shape. Day keeps the
+     table, because a single day is a list of people, not a trend.
+
+     Drawn as HTML boxes with percentage heights rather than SVG, the way the 90-day card is: responsive with no
+     viewBox arithmetic, real selectable text, and every colour from the page's own tokens, so dark mode is the
+     design system's chosen steps rather than an inversion. */
+  const weekdaysIn = (p) => {
+    let n = 0;
+    const stop = p.to > lastDay() ? lastDay() : p.to;
+    for (let d = p.from; d <= stop; d = addDays(d, 1)) if (dowMon(d) < 5) n += 1;
+    return n;
+  };
+  /* The window ends at the most recent period, not at the selected one, so clicking a column selects it where it
+     stands instead of throwing it to the right edge and resliding everything under the cursor. Only a selection
+     older than the window can drag it, and then the selection becomes the leftmost column. */
+  const windowEnd = (grain, anchor) => {
+    const latest = lastDay();
+    const oldest = shift(grain, latest, -(SPAN[grain] - 1));
+    return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
+  };
+  const series = (rows, grain, selected) => {
+    const anchor = windowEnd(grain, selected);
+    const out = [];
+    for (let i = SPAN[grain] - 1; i >= 0; i -= 1) {
+      const a = shift(grain, anchor, -i);
+      const p = periodOf(grain, a);
+      if (p.from > lastDay()) continue;
+      const mine = rows.filter((n) => n.on >= p.from && n.on <= p.to);
+      out.push({
+        anchor: a, p,
+        label: grain === 'week' ? shortDay(p.from) : myF.format(new Date(dayMs(p.from))).replace(/ \d{4}$/, ''),
+        total: mine.length,
+        ours: mine.filter((n) => n.side === 'ours').length,
+        theirs: mine.filter((n) => n.side !== 'ours').length,
+        target: weekdaysIn(p) * DAILY_TARGET,
+        /* A period still running is drawn as an outline: a short bar on a part-finished week is not a miss. */
+        partial: p.to > lastDay(),
+      });
+    }
+    return out;
+  };
+
+  const drawChart = (rows) => {
+    const data = series(rows, st.grain, st.anchor);
+    const box = el('section', 'cc-spk-chart');
+    const peak = Math.max(1, ...data.map((d) => Math.max(d.total, d.target)));
+    const top = peak * 1.15;
+    const cur = periodOf(st.grain, st.anchor).from;
+
+    const head = el('div', 'cc-spk-charthead');
+    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'Conversations a week' : 'Conversations a month'));
+    const legend = el('p', 'cc-spk-legend');
+    [['ours', 'We owe the next move'], ['theirs', 'Waiting on them']].forEach(([k, label]) => {
+      const sp = el('span');
+      sp.append(el('i', 'cc-spk-key cc-spk-key-' + k), document.createTextNode(label));
+      legend.append(sp);
+    });
+    const tk = el('span');
+    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a weekday'));
+    legend.append(tk);
+    head.append(legend);
+
+    const plot = el('div', 'cc-spk-plot');
+    plot.style.setProperty('--n', String(data.length));
+    data.forEach((d, i) => {
+      const b = el('button', 'cc-spk-col');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(d.p.from === cur));
+      if (d.partial) b.classList.add('cc-spk-col-partial');
+      b.style.setProperty('--i', String(i));
+      /* The number above each column is the content here, not decoration: the question is "how many". They are
+         short integers and set in muted caption type so they recede until read. */
+      b.append(el('span', 'cc-spk-colval', intF(d.total)));
+      const bar = el('span', 'cc-spk-bar');
+      const seg = (k, v) => {
+        if (!v) return;
+        const sg = el('span', 'cc-spk-seg cc-spk-seg-' + k);
+        sg.style.setProperty('--h', (v / top * 100).toFixed(2) + '%');
+        bar.append(sg);
+      };
+      seg('theirs', d.theirs);
+      seg('ours', d.ours);
+      b.append(bar, el('span', 'cc-spk-collab', d.label));
+      b.title = d.total + (d.total === 1 ? ' conversation' : ' conversations') + ' — ' + d.ours + ' we owe, '
+        + d.theirs + ' waiting on them. Target ' + d.target + (d.partial ? '. Still running.' : '');
+      b.setAttribute('aria-label', d.label + ': ' + b.title);
+      b.addEventListener('click', () => { st.anchor = d.anchor; render(); });
+      plot.append(b);
+    });
+    /* One target line across the plot. Every period in view has the same number of weekdays bar the partial one,
+       so a single line is honest here and a stepped line would read as data. */
+    const full = data.filter((d) => !d.partial);
+    const tgt = full.length ? full[full.length - 1].target : 0;
+    if (tgt) {
+      const line = el('div', 'cc-spk-target');
+      line.style.setProperty('--y', (tgt / top * 100).toFixed(2) + '%');
+      line.append(el('span', 'cc-spk-targetlab', intF(tgt)));
+      plot.append(line);
+    }
+
+    box.append(head, plot);
+    return box;
+  };
+
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
@@ -360,17 +478,28 @@
     if (st.grain !== 'day') {
       /* Weekdays only: Mack sets no weekend target, so a weekend would drag the average down for nothing. */
       let wd = 0;
-      const today = todayCT();
-      for (let d = p.from; d <= p.to && d <= today; d = addDays(d, 1)) if (dowMon(d) < 5) wd += 1;
+      for (let d = p.from; d <= p.to && d <= lastDay(); d = addDays(d, 1)) if (dowMon(d) < 5) wd += 1;
       stats.append(stat(wd ? Math.round((rows.length / wd) * 10) / 10 : 0, 'a weekday, on average', intF(wd) + ' weekday' + (wd === 1 ? '' : 's') + ' so far'));
     }
 
-    const parts = [
+    const lists = [
       group('We owe the next move', 'The note’s Next: clause puts the move on us. Urgent means they are waiting or a moment named in the note has passed.', ours),
       group('Waiting on them', 'We have done our part; the clause puts the next move on them. These become chasing work once they go quiet.', theirs),
     ];
-    if (none.length) parts.push(group('No next step recorded', 'The bot wrote the conversation down but named no next move, so nobody owns it yet.', none));
-    body.replaceChildren(...parts);
+    if (none.length) lists.push(group('No next step recorded', 'The bot wrote the conversation down but named no next move, so nobody owns it yet.', none));
+
+    if (st.grain === 'day') {
+      body.replaceChildren(...lists);
+    } else {
+      /* Week and Month open on the trend; the rows are one click away rather than gone. */
+      const wrap = el('div', 'cc-spk-lists');
+      wrap.hidden = !st.list;
+      wrap.append(...lists);
+      const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
+        + intF(rows.length) + (rows.length === 1 ? ' conversation' : ' conversations'), () => { st.list = !st.list; render(); });
+      toggle.setAttribute('aria-expanded', String(st.list));
+      body.replaceChildren(drawChart(rows), toggle, wrap);
+    }
 
     /* What the rows rest on, and what they cannot show. */
     foot.replaceChildren();

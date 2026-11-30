@@ -71,6 +71,57 @@
 .cc-spk-pri-urgent { border-color: var(--color-bad); color: var(--color-bad); }
 .cc-spk-pri-soon { border-color: var(--color-warn); color: var(--color-warn); }
 
+
+/* ---------- the trend (Week and Month) ---------- */
+/* Two steps of one ink rather than two hues: the split is a part of a whole, every colour-vision type separates
+   a lightness step, and the page defines no second hue to reach for. The tint is mixed from the same tokens, so
+   it follows dark mode instead of being guessed twice. */
+.cc-spk-chart { display: grid; gap: var(--cds-gap-sm); }
+.cc-spk-charthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-xs) var(--cds-gap-md); }
+.cc-spk-legend { margin: 0; display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-spk-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.cc-spk-key { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.cc-spk-key-ours { background: var(--color-fg); }
+.cc-spk-key-theirs { background: color-mix(in srgb, var(--color-fg) 32%, var(--color-panel)); }
+.cc-spk-key-target { height: 0; border-top: 2px dashed var(--color-warn); border-radius: 0; }
+
+.cc-spk-plot {
+  position: relative;
+  display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 2px;
+  height: 190px; padding-top: 2px;
+  border-bottom: 1px solid var(--color-border-line);
+}
+.cc-spk-col {
+  appearance: none; background: none; border: 0; padding: 0 1px; font: inherit; cursor: pointer;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 2px; min-width: 0;
+}
+.cc-spk-colval { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+.cc-spk-collab { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-spk-bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; min-height: 0; }
+.cc-spk-seg { display: block; height: var(--h); min-height: 2px; border-radius: 1px; }
+/* The top of the stack is the data end, so only it is rounded, and only by 3px: a thin column with a big radius
+   reads as a lozenge rather than a measurement. */
+.cc-spk-bar > .cc-spk-seg:last-child { border-radius: 3px 3px 0 0; }
+.cc-spk-seg-ours { background: var(--color-fg); }
+.cc-spk-seg-theirs { background: color-mix(in srgb, var(--color-fg) 32%, var(--color-panel)); }
+/* A period still running is an outline, not a short bar: it has not missed anything yet. */
+.cc-spk-col-partial .cc-spk-seg { background: none; border: 1px dashed var(--color-fg-muted); }
+.cc-spk-col:hover .cc-spk-colval, .cc-spk-col:focus-visible .cc-spk-colval { color: var(--color-fg); }
+.cc-spk-col[aria-pressed="true"] .cc-spk-collab, .cc-spk-col[aria-pressed="true"] .cc-spk-colval { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.cc-spk-col[aria-pressed="true"] .cc-spk-bar { box-shadow: 0 2px 0 0 var(--color-fg); }
+
+.cc-spk-target { position: absolute; left: 0; right: 0; bottom: var(--y); border-top: 2px dashed var(--color-warn); pointer-events: none; }
+.cc-spk-targetlab { position: absolute; right: 0; top: -1.15em; font-size: var(--cds-font-size-caption); color: var(--color-warn); background: var(--color-panel); padding: 0 3px; font-variant-numeric: tabular-nums; }
+
+/* One orchestrated moment: the columns rise once when the view is drawn, left to right. Nothing else moves. */
+@keyframes cc-spk-rise { from { height: 0; } }
+.cc-spk-seg { animation: cc-spk-rise 420ms cubic-bezier(.2, .7, .3, 1) backwards; animation-delay: calc(var(--i, 0) * 28ms); }
+@media (prefers-reduced-motion: reduce) { .cc-spk-seg { animation: none; } }
+
+.cc-spk-toggle { justify-self: start; }
+.cc-spk-lists { display: grid; gap: var(--cds-gap-lg); }
+@media (max-width: 640px) { .cc-spk-plot { height: 150px; } .cc-spk-collab { font-size: 10px; } }
+
 .cc-spk-foot { margin: 0; }
 .cc-spk-warn { color: var(--color-warn); }
 
