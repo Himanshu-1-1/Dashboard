@@ -346,14 +346,24 @@
   };
   const fuList = (title, entries, emptyText) => {
     const box = el('section', 'cc-spk-group');
-    box.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
+    const head = el('div', 'cc-spk-fuhead');
+    head.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
+    box.append(head);
     if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
     const ul = el('ul', 'cc-spk-fu');
+    /* Back to the plain list (Hemang, Dec 1, 2026): closes every open note. Disabled while none is open. */
+    const reset = btn('cc-go cc-spk-fureset', 'Reset view', () => {
+      ul.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
+      OPEN.clear();
+      reset.disabled = true;
+    });
+    const sync = () => { reset.disabled = !ul.querySelector('details[open]'); };
+    head.append(reset);
     entries.forEach((it) => {
       const li = el('li');
       const d = el('details');
       d.open = OPEN.has(it.key);
-      d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); });
+      d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
       sm.append(el('span', 'cc-spk-fu-name', it.name));
       /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
@@ -367,6 +377,7 @@
       ul.append(li);
     });
     box.append(ul);
+    reset.disabled = !entries.some((it) => OPEN.has(it.key));
     return box;
   };
   /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries

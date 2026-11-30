@@ -120,3 +120,5 @@
 .cc-spk-goalof { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
 .cc-spk-goal-met { border-color: var(--color-ok); background: color-mix(in srgb, var(--color-ok) 8%, var(--color-panel)); box-shadow: 0 0 0 1px var(--color-ok), 0 0 14px color-mix(in srgb, var(--color-ok) 35%, transparent); }
 .cc-spk-goal-short { border-color: var(--color-bad); background: color-mix(in srgb, var(--color-bad) 6%, var(--color-panel)); box-shadow: 0 0 0 1px var(--color-bad), 0 0 14px color-mix(in srgb, var(--color-bad) 30%, transparent); }
+.cc-spk-fuhead { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-gap-sm); }
+.cc-spk-fureset:disabled { opacity: .4; cursor: default; }
