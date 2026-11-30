@@ -113,7 +113,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { anchor: lastSheetDay(), moved: false };
+  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -193,7 +193,9 @@
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
   const foot = el('p', 'cc-b2-insight cc-spk-foot');
-  card.append(head, bar, owners, stats, body, foot);
+  const calBox = el('div', 'cc-spk-cal');
+  calBox.hidden = true;
+  card.append(head, bar, calBox, owners, stats, body, foot);
 
   /* ---------- the day control ---------- */
   const drawBar = () => {
@@ -213,7 +215,17 @@
     const home = lastSheetDay();
     const reset = btn('cc-go cc-spk-reset', home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day', () => { st.anchor = home; st.moved = false; render(); });
     reset.disabled = st.anchor === home;
-    bar.append(back, fwd, now, reset);
+    /* The month at a glance (Hemang, Dec 1, 2026): which tracked days reached the goal and which did not. */
+    const calBtn = btn('cc-spk-step cc-spk-calbtn', '', () => {
+      st.cal = !st.cal;
+      if (st.cal) st.calMonth = st.anchor.slice(0, 7);
+      render();
+    });
+    calBtn.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="13" height="11.5" rx="1.5"/><path d="M2.5 7.2h13M6 2v3M12 2v3"/><circle cx="6" cy="10" r=".8"/><circle cx="9" cy="10" r=".8"/><circle cx="12" cy="10" r=".8"/><circle cx="6" cy="12.6" r=".8"/><circle cx="9" cy="12.6" r=".8"/></svg>';
+    calBtn.title = st.cal ? 'Close the calendar' : 'Show the month: which days reached the goal';
+    calBtn.setAttribute('aria-label', calBtn.title);
+    calBtn.setAttribute('aria-expanded', String(st.cal));
+    bar.append(back, fwd, calBtn, now, reset);
   };
 
   /* ---------- pieces ---------- */
@@ -370,6 +382,72 @@
   };
   const byItem = (a, b) => b.on.localeCompare(a.on) || String(a.name).localeCompare(String(b.name));
 
+  /* ---------- the month calendar ---------- */
+  /* Every day of the month, Monday first. A tracked day that is written up is green when the team followed up with
+     the goal or more people, red when it fell short; the count is printed in every cell, so the colour only repeats
+     what the number says. A tracked day the bot has not written up yet is an outline, not a miss; weekends and the
+     sheet's holidays are muted and carry no goal; days after the last one shown cannot be picked. Picking a day
+     opens it below and closes the calendar. */
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const drawCal = (days, coveredTo, since) => {
+    if (!st.cal) { calBox.hidden = true; calBox.replaceChildren(); return; }
+    calBox.hidden = false;
+    const [y, m] = st.calMonth.split('-').map(Number);
+    const first = st.calMonth + '-01';
+    const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const lastShown = lastDay();
+    const startMonth = (since || first).slice(0, 7);
+    const head = el('div', 'cc-spk-calhead');
+    const prev = btn('cc-spk-step', '', () => { st.calMonth = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); render(); });
+    prev.append(el('span', 'cc-spk-arrow', '‹'));
+    prev.setAttribute('aria-label', 'Previous month');
+    prev.disabled = st.calMonth <= startMonth;
+    const next = btn('cc-spk-step', '', () => { st.calMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); render(); });
+    next.append(el('span', 'cc-spk-arrow', '›'));
+    next.setAttribute('aria-label', 'Next month');
+    next.disabled = st.calMonth >= lastShown.slice(0, 7);
+    const title = el('p', 'cc-spk-caltitle', MONTHS[m - 1] + ' ' + y);
+    const close = btn('cc-go cc-spk-calclose', 'Close', () => { st.cal = false; render(); });
+    head.append(prev, title, next, close);
+
+    const grid = el('div', 'cc-spk-calgrid');
+    grid.setAttribute('role', 'grid');
+    grid.setAttribute('aria-label', MONTHS[m - 1] + ' ' + y + ': follow-ups each day against the goal of ' + DAILY_TARGET);
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d) => grid.append(el('span', 'cc-spk-calwd', d)));
+    for (let k = 0; k < dowMon(first); k += 1) grid.append(el('span', 'cc-spk-calpad'));
+    let met = 0; let short = 0;
+    for (let d = first; d <= last; d = addDays(d, 1)) {
+      const n = days.has(d) ? days.get(d).size : 0;
+      const tracked = isSheetDay(d);
+      const after = d > lastShown;
+      const before = since && d < since;
+      const pending = tracked && !after && coveredTo && d > coveredTo;
+      const state = after ? 'later' : !tracked ? 'off' : before ? 'off' : pending ? 'pending' : n >= DAILY_TARGET ? 'met' : 'short';
+      if (state === 'met') met += 1;
+      if (state === 'short') short += 1;
+      const cell = btn('cc-spk-calday cc-spk-cal-' + state + (d === st.anchor ? ' cc-spk-cal-sel' : ''), '', () => {
+        st.anchor = d; st.moved = true; st.cal = false; render();
+      });
+      cell.append(el('span', 'cc-spk-calnum', String(Number(d.slice(8)))));
+      if (state !== 'later' && (tracked || n)) cell.append(el('span', 'cc-spk-calcount', state === 'pending' ? '—' : String(n)));
+      cell.disabled = state === 'later' || (!tracked && !n);
+      const what = { met: n + ' followed up, goal met', short: n + ' followed up, ' + (DAILY_TARGET - n) + ' short of the goal', pending: 'Not written up by the bot yet', off: tracked ? 'Before the record began' : 'Not a tracked day', later: 'Not yet' }[state];
+      cell.setAttribute('aria-label', dayLabel(d) + ': ' + what);
+      cell.title = what;
+      grid.append(cell);
+    }
+    const sum = el('p', 'cc-spk-calsum', (met + short)
+      ? 'Goal of ' + DAILY_TARGET + ' met on ' + met + ' of ' + (met + short) + ' tracked days written up this month.'
+      : 'No tracked day written up this month yet.');
+    const key = el('p', 'cc-spk-calkey');
+    [['met', 'Goal met (' + DAILY_TARGET + ' or more)'], ['short', 'Short of the goal'], ['pending', 'Not written up yet'], ['off', 'Not tracked']].forEach(([c, t]) => {
+      const i = el('span');
+      i.append(el('i', 'cc-spk-calsw cc-spk-cal-' + c), document.createTextNode(t));
+      key.append(i);
+    });
+    calBox.replaceChildren(head, grid, sum, key);
+  };
+
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
@@ -378,6 +456,7 @@
     if (!st.moved) st.anchor = lastSheetDay();
     drawBar();
     if (!all) {
+      calBox.hidden = true;
       owners.replaceChildren();
       stats.replaceChildren();
       const loading = window.dash.data('contact_notes').status === 'loading' || window.dash.data('qa_contact_rows').status === 'loading';
@@ -400,6 +479,8 @@
     /* A day the sheet covers is written up, whatever the bot has reached. */
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const days = daysOf(items);
+    const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
+    drawCal(days, coveredTo, since);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */

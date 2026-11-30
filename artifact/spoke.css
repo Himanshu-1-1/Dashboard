@@ -76,3 +76,41 @@
 .cc-spk-fu-note p { margin: 0; }
 .cc-spk-fu-meta, .cc-spk-fu-src { color: var(--color-fg-muted); font-size: 0.88em; }
 .cc-spk-fu-story { line-height: 1.5; }
+
+/* The month calendar (Hemang, Dec 1, 2026). Green and red come from the page's own status tokens, and every cell
+   prints its count, so the colour only repeats what the number says. */
+.cc-spk-calbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.cc-spk-calbtn svg circle { fill: currentColor; stroke: none; }
+.cc-spk-calbtn[aria-expanded="true"] { border-color: var(--color-fg-muted); background: var(--color-panel); }
+.cc-spk-cal { display: grid; gap: var(--cds-gap-sm); max-width: 30rem; padding: var(--cds-pad-sm) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); }
+.cc-spk-cal[hidden] { display: none; }
+.cc-spk-calhead { display: flex; align-items: center; gap: var(--cds-gap-sm); }
+.cc-spk-caltitle { margin: 0; font-weight: var(--cds-font-weight-medium); min-width: 9rem; text-align: center; }
+.cc-spk-calclose { margin-left: auto; }
+.cc-spk-calgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cc-spk-calwd { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; }
+.cc-spk-calday {
+  appearance: none; font: inherit; cursor: pointer;
+  display: grid; justify-items: center; align-content: center; gap: 1px;
+  min-height: 3rem; padding: 4px 2px;
+  border: 1px solid var(--color-border-line); border-radius: var(--cds-radius);
+  background: var(--color-bg); color: var(--color-fg);
+}
+.cc-spk-calday:disabled { cursor: default; }
+.cc-spk-calday:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-spk-calnum { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1; }
+.cc-spk-calcount { font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.cc-spk-cal-met { border-color: var(--color-ok); background: color-mix(in srgb, var(--color-ok) 16%, var(--color-bg)); }
+.cc-spk-cal-met .cc-spk-calcount { color: var(--color-ok); }
+.cc-spk-cal-short { border-color: var(--color-bad); background: color-mix(in srgb, var(--color-bad) 10%, var(--color-bg)); }
+.cc-spk-cal-short .cc-spk-calcount { color: var(--color-bad); }
+.cc-spk-cal-pending { border-style: dashed; border-color: var(--color-fg-muted); }
+.cc-spk-cal-off, .cc-spk-cal-later { background: none; border-color: transparent; opacity: .55; }
+.cc-spk-calday:not(:disabled):hover { border-color: var(--color-fg); }
+.cc-spk-cal-sel { box-shadow: 0 0 0 2px var(--color-fg); }
+.cc-spk-calsum { margin: 0; font-size: var(--cds-font-size-caption); }
+.cc-spk-calkey { margin: 0; display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-spk-calkey span { display: inline-flex; align-items: center; gap: 5px; }
+.cc-spk-calsw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--color-border-line); flex: none; }
+.cc-spk-calsw.cc-spk-cal-off { opacity: 1; border-color: var(--color-border-line); }
+@media (max-width: 480px) { .cc-spk-calday { min-height: 2.6rem; } .cc-spk-caltitle { min-width: 0; } }
