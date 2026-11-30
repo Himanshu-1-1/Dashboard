@@ -507,7 +507,6 @@
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
-      stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with'),
       stat(first, 'first messages', 'Nothing earlier on record'),
     );
