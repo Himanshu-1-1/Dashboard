@@ -35,6 +35,16 @@
   const CT = 'America/Chicago';
   const GRAINS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
   const EMAILISH = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  /* The bot's own notes carry a handful of email addresses and the odd phone number in their text: measured
+     Nov 30, 2026, 10 of 359 titles and 6 bodies. The whole reason `contact_notes` is filtered to
+     `Conversation note:%` in the COQL is to keep contact details out of the published bundle, so the page does
+     not print one even though the bundle is behind the passcode. This is a guard at the render layer, not a fix;
+     the fix belongs in the bot, which should not write them into a note in the first place.
+     The phone pattern requires separators on purpose: a bare run of digits would also match a 19-digit Zoho
+     record id, which is exactly the false positive the LinkedIn PII scan hits. */
+  const ADDRESS_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+  const PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g;
+  const scrub = (t) => String(t || '').replace(ADDRESS_RE, '[email address]').replace(PHONE_RE, '[phone number]');
   const PRI_LABEL = { urgent: 'Urgent', soon: 'Soon', backlog: 'Backlog', watch: 'Watching' };
   /* The narrative is the point of this section, but a 60-word paragraph in a table cell makes the rows unscannable,
      so it is clamped in CSS and opened in place. */
@@ -231,7 +241,7 @@
   const storyCell = (n) => {
     const td = el('td', 'cc-spk-storycell');
     const open = STORY_OPEN.has(n.id);
-    const story = (n.story || '').replace(DATE_OPEN, '');
+    const story = scrub((n.story || '').replace(DATE_OPEN, ''));
     const p = el('p', 'cc-spk-story' + (open ? ' cc-spk-story-open' : ''), story || '—');
     td.append(p);
     /* Only offer the toggle where there is something clamped to reveal. */
@@ -248,7 +258,7 @@
   const nextCell = (n) => {
     const td = el('td');
     if (!n.next) { td.append(el('span', 'cc-empty', 'No next step in the note')); return td; }
-    td.append(el('span', 'cc-spk-next', n.next));
+    td.append(el('span', 'cc-spk-next', scrub(n.next)));
     if (n.priority) {
       const pill = el('span', 'cc-spk-pri cc-spk-pri-' + n.priority, PRI_LABEL[n.priority] || n.priority);
       if (n.reasons && n.reasons.length) pill.title = n.reasons.join('; ');
