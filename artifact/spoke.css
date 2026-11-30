@@ -140,3 +140,4 @@
   .cc-spk-reset { margin-left: 0; }
   .cc-spk-period { width: 100%; order: -1; }
 }
+.cc-spk-sheetlist { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; font-size: 0.9em; }

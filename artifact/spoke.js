@@ -102,7 +102,11 @@
      day, the newest note described Nov 23 while notes were still being filed on Nov 28 — so today is always
      incomplete and a zero on it would read as a quiet day rather than as a note not yet written. Everything
      stops at yesterday. */
-  const lastDay = () => addDays(todayCT(), -1);
+  /* One exception (Hemang, Nov 30, 2026: "include 30/11/26 data also as it is updated"): Shruti fills the 90-day
+     sheet the same day, so when the sheet already has entries for today, today is shown — its notes side reads as
+     not written up yet, which is true. `sheetToday` is set from the data on every render. */
+  let sheetToday = false;
+  const lastDay = () => (sheetToday ? todayCT() : addDays(todayCT(), -1));
   /* The days the 90-day sheet tracks (Hemang, Nov 30, 2026: "remove the weekends … I want those dates only"). Its
      DAILY TRACKING tab has 61 dated rows, Nov 2, 2026 to Jan 29, 2027: every weekday except the four it skips
      below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
@@ -134,6 +138,7 @@
   const periodLabel = (grain, anchor) => {
     const today = todayCT();
     if (grain === 'day') {
+      if (anchor === today) return 'Today, ' + dayLabel(anchor);
       if (anchor === addDays(today, -1)) return 'Yesterday, ' + dayLabel(anchor);
       return dayLabel(anchor) + (anchor.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + anchor.slice(0, 4));
     }
@@ -148,10 +153,33 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { grain: 'day', anchor: lastSheetDay(), list: false };
+  const st = { grain: 'day', anchor: lastSheetDay(), list: false, moved: false };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
+  /* Column P of the 90-day sheet's DAILY TRACKING tab, "Follow up B2B" (Hemang, Nov 30, 2026: "count them as it is
+     separated by comma in a cell"). Dataset `sheet_followups`, one row per dated sheet row: `date` (YYYY-MM-DD) and
+     `text`, the cell as typed. Counted here the way the sheet's own Follow up column (O) counts it: split on
+     commas, trim, drop empty pieces and a bare "None". Measured Nov 30, 2026, that rule reproduces column O on
+     every one of the 20 filled days, 99 in all. An entry is counted as written, so a task such as "crm work"
+     counts as one, the same as it does in the sheet. Absent from a build, the section behaves as before. */
+  const sheetItems = (t) => String(t || '').split(',').map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== 'none');
+  const sheetOf = () => {
+    const rows = dataOf('sheet_followups');
+    if (!rows || !rows.length) return null;
+    const m = new Map();
+    rows.forEach((r) => {
+      const d = String(r.date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      m.set(d, Array.isArray(r.entries) ? r.entries.map((x) => String(x).trim()).filter(Boolean) : sheetItems(r.text));
+    });
+    return m.size ? m : null;
+  };
+  const sheetIn = (sheet, from, to) => {
+    let c = 0;
+    if (sheet) sheet.forEach((e, d) => { if (d >= from && d <= to && isSheetDay(d)) c += e.length; });
+    return c;
+  };
   const cache = { key: null, notes: null };
 
   const build = () => {
@@ -223,7 +251,7 @@
   const drawBar = () => {
     bar.replaceChildren();
     const today = todayCT();
-    const back = btn('cc-spk-step', '', () => { st.anchor = shift(st.grain, st.anchor, -1); render(); });
+    const back = btn('cc-spk-step', '', () => { st.anchor = shift(st.grain, st.anchor, -1); st.moved = true; render(); });
     back.append(el('span', 'cc-spk-arrow', '‹'));
     back.title = 'Back one ' + st.grain;
     back.setAttribute('aria-label', 'Back one ' + st.grain);
@@ -241,7 +269,7 @@
 
     /* Forward stops at the period holding yesterday, since today is never shown. */
     const next = shift(st.grain, st.anchor, 1);
-    const fwd = btn('cc-spk-step', '', () => { st.anchor = next; render(); });
+    const fwd = btn('cc-spk-step', '', () => { st.anchor = next; st.moved = true; render(); });
     fwd.append(el('span', 'cc-spk-arrow', '›'));
     fwd.title = 'Forward one ' + st.grain;
     fwd.setAttribute('aria-label', 'Forward one ' + st.grain);
@@ -249,7 +277,7 @@
 
     const now = el('p', 'cc-spk-period', periodLabel(st.grain, st.anchor));
     const home = st.grain === 'day' ? lastSheetDay() : lastDay();
-    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? (home === lastDay() ? 'Yesterday' : 'Latest day') : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; render(); });
+    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? (home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day') : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; st.moved = false; render(); });
     reset.disabled = periodOf(st.grain, st.anchor).from === periodOf(st.grain, home).from;
 
     bar.append(back, group, fwd, now, reset);
@@ -448,7 +476,7 @@
       b.title = 'Spoke with ' + d.total + '. Target ' + d.target
         + (d.unrecorded ? '. The bot has not written up every conversation in this period yet.' : d.partial ? '. Still running.' : '');
       b.setAttribute('aria-label', d.label + ': ' + b.title);
-      b.addEventListener('click', () => { st.anchor = d.anchor; render(); });
+      b.addEventListener('click', () => { st.anchor = d.anchor; st.moved = true; render(); });
       plot.append(b);
     });
     /* One target line across the plot. Every period in view has the same number of weekdays bar the partial one,
@@ -494,17 +522,19 @@
     }
     return n.z ? zLink(n.name, 'Contacts', n.contactId) : el('span', null, n.name);
   };
-  const dailyLog = (days, p, coveredTo) => {
+  const dailyLog = (days, p, coveredTo, sheet) => {
     const stop = p.to > lastDay() ? lastDay() : p.to;
     const rowsOut = [];
-    let goal = 0; let done = 0;
+    let goal = 0; let done = 0; let inSheet = 0;
     for (let d = stop; d >= p.from; d = addDays(d, -1)) {
       if (!isSheetDay(d)) continue;
       const people = days.get(d);
       const n = people ? people.size : 0;
       const pending = coveredTo != null && d > coveredTo;
       if (!pending) { goal += DAILY_TARGET; done += n; }
-      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [] });
+      const said = sheet ? sheet.get(d) : null;
+      if (said) inSheet += said.length;
+      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [], said });
     }
     const wrap = el('section', 'cc-spk-log');
     const pct = goal ? Math.round((done / goal) * 1000) / 10 : null;
@@ -514,12 +544,14 @@
     t.setAttribute('data-nosort', '');
     const th = el('thead');
     const hr = el('tr');
-    ['Date', 'Goal', 'Spoke with', 'Who'].forEach((h, i) => hr.append(el('th', i === 1 || i === 2 ? 'cc-num' : null, h)));
+    ['Date', 'Goal', 'Spoke with', 'Who'].concat(sheet ? ['Sheet: Follow up B2B', 'What the sheet says'] : [])
+      .forEach((h, i) => hr.append(el('th', i === 1 || i === 2 || i === 4 ? 'cc-num' : null, h)));
     /* The sheet's own summary row sits above its header; here it heads the body, so it reads first and still sorts
        with nothing. */
     const sum = el('tr', 'cc-spk-logsum');
     sum.append(el('td', null, 'Total'), el('td', 'cc-num', intF(goal)), el('td', 'cc-num', intF(done)),
       el('td', null, pct == null ? '' : pct + '% of the goal' + (rowsOut.some((r) => r.pending) ? ', days the bot has written up' : '')));
+    if (sheet) sum.append(el('td', 'cc-num', intF(inSheet)), el('td', null, 'Entries in the sheet’s Follow up B2B column, comma by comma'));
     th.append(hr);
     const tb = el('tbody');
     tb.append(sum);
@@ -527,7 +559,7 @@
       const tr = el('tr', r.pending ? 'cc-spk-logpend' : null);
       tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', String(DAILY_TARGET)));
       if (r.pending) {
-        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not written up yet'));
+        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', r.d === todayCT() ? 'Today: not written up by the bot yet' : 'Not written up yet'));
       } else {
         tr.append(el('td', 'cc-num', intF(r.n)));
         const who = el('td', 'cc-spk-who');
@@ -538,6 +570,10 @@
         });
         tr.append(who);
       }
+      if (sheet) {
+        if (!r.said) tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not in the sheet'));
+        else tr.append(el('td', 'cc-num', intF(r.said.length)), el('td', r.said.length ? 'cc-spk-who' : 'cc-empty', r.said.length ? r.said.join(' · ') : 'Nothing entered'));
+      }
       tb.append(tr);
     });
     t.append(th, tb);
@@ -546,9 +582,25 @@
     return wrap;
   };
 
+  /* The sheet's entries for one day, as typed, one per line. */
+  const sheetDay = (said) => {
+    const box = el('section', 'cc-spk-group');
+    box.append(el('h3', 'cc-spk-gtitle', 'In Shruti’s sheet, Follow up B2B (' + intF(said ? said.length : 0) + ')'));
+    if (!said) { box.append(el('p', 'cc-empty', 'This day is not in the sheet.')); return box; }
+    if (!said.length) { box.append(el('p', 'cc-empty', 'Nothing entered.')); return box; }
+    const ul = el('ul', 'cc-spk-sheetlist');
+    said.forEach((x) => ul.append(el('li', null, x)));
+    box.append(ul);
+    return box;
+  };
+
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
+    const sheet = sheetOf();
+    const today = todayCT();
+    sheetToday = Boolean(sheet && isSheetDay(today) && (sheet.get(today) || []).length);
+    if (!st.moved) st.anchor = lastSheetDay();
     drawBar();
     if (!all) {
       owners.replaceChildren();
@@ -583,11 +635,12 @@
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     stats.replaceChildren(
       stat(spoke, 'spoke with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
-      stat(goal, 'goal', goal ? DAILY_TARGET + ' a tracked day' : 'No tracked day in range'),
+      stat(goal, 'goal', goal ? DAILY_TARGET + ' a tracked day' : pending ? 'Counted once the bot writes it up' : 'No tracked day in range'),
       stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
       stat(ours.length, 'we owe a move', 'The clause says it is ours'),
       stat(urgent, 'urgent', 'They are waiting, or a date has passed'),
     );
+    if (sheet) stats.append(stat(sheetIn(sheet, p.from, p.to > lastDay() ? lastDay() : p.to), 'in the sheet', 'Shruti’s Follow up B2B entries'));
 
     const lists = [
       group('We owe the next move', 'The note’s Next: clause puts the move on us. Urgent means they are waiting or a moment named in the note has passed.', ours),
@@ -598,7 +651,7 @@
     if (st.grain === 'day') {
       body.replaceChildren(...(pending
         ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-        : []), ...lists);
+        : []), ...(sheet ? [sheetDay(sheet.get(p.from))] : []), ...lists);
     } else {
       /* Week and Month open on the trend; the rows are one click away rather than gone. */
       const wrap = el('div', 'cc-spk-lists');
@@ -607,7 +660,7 @@
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' note' : ' notes') + ' in full', () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo), toggle, wrap);
+      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo, sheet), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
