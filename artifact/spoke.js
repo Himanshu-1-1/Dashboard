@@ -91,7 +91,7 @@
      below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
      totals and the chart all describe the same days the sheet does. Before Nov 2 the sheet did not exist, so
      earlier history falls back to plain weekdays. */
-  const SHEET_OFF = new Set(['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18']);
+  const SHEET_OFF = new Set(['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-12-25', '2027-01-01', '2027-01-18']);
   const isSheetDay = (d) => Boolean(d) && dowMon(d) < 5 && !SHEET_OFF.has(d);
   const sheetDayAtOrBefore = (d) => { let x = d; while (!isSheetDay(x)) x = addDays(x, -1); return x; };
   const sheetDayStep = (d, n) => { let x = d; const s = n < 0 ? -1 : 1; for (let k = 0; k < Math.abs(n); k += 1) { x = addDays(x, s); while (!isSheetDay(x)) x = addDays(x, s); } return x; };
