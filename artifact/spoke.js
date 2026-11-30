@@ -611,7 +611,8 @@
       + 'Counted: every person with a note that day, once, on contacts whose CRM Owner is ' + OWNER + ' — the owner of the relationship, not necessarily who sent the message. '
       + 'Who owes the next move is read from the note’s Next: clause by the same code the Chief of Staff action items use. '
     ));
-    foot.append(el('span', 'cc-spk-warn', 'A note exists only when someone shares a screenshot of the conversation in the team’s Telegram groups, so an email, call or meeting nobody screenshotted is not counted here.'));
+    foot.append(el('span', 'cc-spk-warn', 'A note exists only when someone shares a screenshot of the conversation in the team’s Telegram groups, so an email, call or meeting nobody screenshotted is not counted here. '
+      + 'A follow-up with a contact owned by Mack, or by nobody, is left out even when ' + OWNER + ' made it, so this reads lower than the hand-kept sheet.'));
   };
 
   /* ---------- mount ---------- */
