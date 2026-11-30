@@ -128,19 +128,19 @@
   };
 
   /* ---------- skeleton ---------- */
-  const card = el('section', 'cc-card cc-sw');
-  card.id = 'b2-sw';
-  card.setAttribute('aria-labelledby', 'b2-sw-title');
-  const head = el('div', 'cc-sw-head');
+  const card = el('section', 'cc-card cc-spk');
+  card.id = 'b2-spk';
+  card.setAttribute('aria-labelledby', 'b2-spk-title');
+  const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
-  title.id = 'b2-sw-title';
+  title.id = 'b2-spk-title';
   head.append(title, el('p', 'cc-b2-insight', 'Every conversation the Chief of Staff bot recorded in Zoho, on the day it happened, grouped by who owes the next move. Pick a day, week or month and step back through them.'));
-  const bar = el('div', 'cc-sw-bar');
+  const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
-  const stats = el('div', 'cc-sw-stats');
-  const body = el('div', 'cc-sw-body');
+  const stats = el('div', 'cc-spk-stats');
+  const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
-  const foot = el('p', 'cc-b2-insight cc-sw-foot');
+  const foot = el('p', 'cc-b2-insight cc-spk-foot');
   card.append(head, bar, owners, stats, body, foot);
 
   /* ---------- the period control ---------- */
@@ -163,17 +163,17 @@
   const drawBar = () => {
     bar.replaceChildren();
     const today = todayCT();
-    const back = btn('cc-sw-step', '', () => { st.anchor = shift(st.grain, st.anchor, -1); render(); });
-    back.append(el('span', 'cc-sw-arrow', '‹'));
+    const back = btn('cc-spk-step', '', () => { st.anchor = shift(st.grain, st.anchor, -1); render(); });
+    back.append(el('span', 'cc-spk-arrow', '‹'));
     back.title = 'Back one ' + st.grain;
     back.setAttribute('aria-label', 'Back one ' + st.grain);
 
-    const group = el('div', 'cc-sw-grain');
+    const group = el('div', 'cc-spk-grain');
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Arrange by');
     GRAINS.forEach(([k, label]) => {
-      const b = btn('cc-sw-gbtn', '', () => { if (st.grain !== k) { st.grain = k; render(); } });
-      b.append(glyph(k), el('span', 'cc-sw-glabel', label));
+      const b = btn('cc-spk-gbtn', '', () => { if (st.grain !== k) { st.grain = k; render(); } });
+      b.append(glyph(k), el('span', 'cc-spk-glabel', label));
       b.setAttribute('aria-pressed', String(st.grain === k));
       b.title = 'Arrange by ' + label.toLowerCase();
       group.append(b);
@@ -181,15 +181,15 @@
 
     /* Forward stops at the period holding today: there is nothing recorded after it. */
     const next = shift(st.grain, st.anchor, 1);
-    const fwd = btn('cc-sw-step', '', () => { st.anchor = next; render(); });
-    fwd.append(el('span', 'cc-sw-arrow', '›'));
+    const fwd = btn('cc-spk-step', '', () => { st.anchor = next; render(); });
+    fwd.append(el('span', 'cc-spk-arrow', '›'));
     fwd.title = 'Forward one ' + st.grain;
     fwd.setAttribute('aria-label', 'Forward one ' + st.grain);
     fwd.disabled = periodOf(st.grain, next).from > today;
 
-    const now = el('p', 'cc-sw-period', periodLabel(st.grain, st.anchor));
+    const now = el('p', 'cc-spk-period', periodLabel(st.grain, st.anchor));
     const home = st.grain === 'day' ? addDays(today, -1) : today;
-    const reset = btn('cc-go cc-sw-reset', st.grain === 'day' ? 'Yesterday' : st.grain === 'week' ? 'This week' : 'This month', () => { st.anchor = home; render(); });
+    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? 'Yesterday' : st.grain === 'week' ? 'This week' : 'This month', () => { st.anchor = home; render(); });
     reset.disabled = periodOf(st.grain, st.anchor).from === periodOf(st.grain, home).from;
 
     bar.append(back, group, fwd, now, reset);
@@ -199,7 +199,7 @@
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const zLink = (text, mod, id) => {
     if (!id) return document.createTextNode(text || '—');
-    const a = el('a', 'cc-sw-link', text || '—');
+    const a = el('a', 'cc-spk-link', text || '—');
     a.href = ZOHO + mod + '/' + id;
     a.target = '_blank';
     a.rel = 'noopener';
@@ -209,7 +209,7 @@
     const td = el('td');
     /* The brief is the fuller answer to "who is this", so the name opens it where search.js is in the build. */
     if (typeof window.CC_BRIEF === 'function' && n.contactId) {
-      const b = btn('cc-sw-name', n.name, () => window.CC_BRIEF(n.contactId));
+      const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
       b.title = 'Open ' + n.name + '’s brief';
       td.append(b);
     } else td.append(zLink(n.name, 'Contacts', n.contactId));
@@ -223,14 +223,14 @@
      the date beside the name, so repeating it in every narrative is noise. */
   const DATE_OPEN = /^[A-Z][a-z]{2}\w*\s+\d{1,2},\s+\d{4}\s*:\s*/;
   const storyCell = (n) => {
-    const td = el('td', 'cc-sw-storycell');
+    const td = el('td', 'cc-spk-storycell');
     const open = STORY_OPEN.has(n.id);
     const story = (n.story || '').replace(DATE_OPEN, '');
-    const p = el('p', 'cc-sw-story' + (open ? ' cc-sw-story-open' : ''), story || '—');
+    const p = el('p', 'cc-spk-story' + (open ? ' cc-spk-story-open' : ''), story || '—');
     td.append(p);
     /* Only offer the toggle where there is something clamped to reveal. */
     if (story.length > 150) {
-      td.append(btn('cc-sw-more', open ? 'Show less' : 'Show all', () => {
+      td.append(btn('cc-spk-more', open ? 'Show less' : 'Show all', () => {
         if (open) STORY_OPEN.delete(n.id); else STORY_OPEN.add(n.id);
         render();
       }));
@@ -242,9 +242,9 @@
   const nextCell = (n) => {
     const td = el('td');
     if (!n.next) { td.append(el('span', 'cc-empty', 'No next step in the note')); return td; }
-    td.append(el('span', 'cc-sw-next', n.next));
+    td.append(el('span', 'cc-spk-next', n.next));
     if (n.priority) {
-      const pill = el('span', 'cc-sw-pri cc-sw-pri-' + n.priority, PRI_LABEL[n.priority] || n.priority);
+      const pill = el('span', 'cc-spk-pri cc-spk-pri-' + n.priority, PRI_LABEL[n.priority] || n.priority);
       if (n.reasons && n.reasons.length) pill.title = n.reasons.join('; ');
       td.append(pill);
     }
@@ -252,7 +252,7 @@
   };
   const tableFor = (list) => {
     const wrap = el('div', 'cc-b2-wrap');
-    const t = el('table', 'cc-tbl cc-sw-tbl');
+    const t = el('table', 'cc-tbl cc-spk-tbl');
     const thead = el('thead');
     const hr = el('tr');
     ['Person', 'Company', 'Priority', 'CRM Owner', 'What happened', 'Next step'].forEach((h) => hr.append(el('th', null, h)));
@@ -272,16 +272,16 @@
     return wrap;
   };
   const group = (titleText, note, list) => {
-    const box = el('section', 'cc-sw-group');
-    box.append(el('h3', 'cc-sw-gtitle', titleText + ' (' + intF(list.length) + ')'));
+    const box = el('section', 'cc-spk-group');
+    box.append(el('h3', 'cc-spk-gtitle', titleText + ' (' + intF(list.length) + ')'));
     /* An empty group says only that it is empty: explaining what would have been in it is noise under a zero. */
-    if (note && list.length) box.append(el('p', 'cc-b2-insight cc-sw-gnote', note));
+    if (note && list.length) box.append(el('p', 'cc-b2-insight cc-spk-gnote', note));
     box.append(list.length ? tableFor(list) : el('p', 'cc-empty', 'Nothing.'));
     return box;
   };
   const stat = (n, label, hint) => {
-    const b = el('div', 'cc-sw-stat');
-    b.append(el('strong', null, intF(n)), el('span', 'cc-sw-statlab', label));
+    const b = el('div', 'cc-spk-stat');
+    b.append(el('strong', null, intF(n)), el('span', 'cc-spk-statlab', label));
     if (hint) b.append(el('small', null, hint));
     return b;
   };
@@ -359,7 +359,7 @@
       + 'Each note is dated by the day the conversation happened, read from the note itself, not by when the bot wrote it up. '
       + 'Who owes the next move is read from the note’s Next: clause by the same code the Chief of Staff action items use, so the two can never disagree. '
     ));
-    foot.append(el('span', 'cc-sw-warn', 'A conversation the bot did not write a note about does not appear here, so this is a record of what was recorded, not of everything that was said.'));
+    foot.append(el('span', 'cc-spk-warn', 'A conversation the bot did not write a note about does not appear here, so this is a record of what was recorded, not of everything that was said.'));
   };
 
   /* ---------- mount ---------- */

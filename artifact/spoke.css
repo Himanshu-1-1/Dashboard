@@ -1,80 +1,80 @@
 /* "Who we spoke with recently" (Nov 30, 2026). Every colour here is a page token: this section introduces none of
    its own, so it follows the design system into dark mode and through the light-mode contrast fix of Nov 30. */
 
-.cc-sw { display: grid; gap: var(--cds-gap-md); }
-.cc-sw-head { display: grid; gap: var(--cds-gap-xs); }
+.cc-spk { display: grid; gap: var(--cds-gap-md); }
+.cc-spk-head { display: grid; gap: var(--cds-gap-xs); }
 
 /* The period control, built to the Outlook Arrange group Hemang sent: a glyph over a word, the chosen one boxed. */
-.cc-sw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); }
-.cc-sw-step {
+.cc-spk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); }
+.cc-spk-step {
   appearance: none; font: inherit; cursor: pointer;
   width: 2rem; height: 2.5rem; display: grid; place-items: center;
   border: 1px solid var(--color-border-line); border-radius: var(--cds-radius);
   background: var(--color-bg); color: var(--color-fg);
 }
-.cc-sw-step:hover:not(:disabled) { background: var(--color-panel); }
-.cc-sw-step:disabled { opacity: .4; cursor: default; }
-.cc-sw-arrow { font-size: 18px; line-height: 1; }
+.cc-spk-step:hover:not(:disabled) { background: var(--color-panel); }
+.cc-spk-step:disabled { opacity: .4; cursor: default; }
+.cc-spk-arrow { font-size: 18px; line-height: 1; }
 
-.cc-sw-grain { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); }
-.cc-sw-gbtn {
+.cc-spk-grain { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); }
+.cc-spk-gbtn {
   appearance: none; font: inherit; cursor: pointer;
   display: grid; justify-items: center; gap: 2px;
   min-width: 3.4rem; padding: 4px 8px;
   border: 1px solid transparent; border-radius: calc(var(--cds-radius) - 2px);
   background: none; color: var(--color-fg-muted);
 }
-.cc-sw-gbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.cc-sw-gbtn svg circle { fill: currentColor; stroke: none; }
-.cc-sw-glabel { font-size: var(--cds-font-size-caption); line-height: 1; }
-.cc-sw-gbtn:hover { color: var(--color-fg); }
+.cc-spk-gbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.cc-spk-gbtn svg circle { fill: currentColor; stroke: none; }
+.cc-spk-glabel { font-size: var(--cds-font-size-caption); line-height: 1; }
+.cc-spk-gbtn:hover { color: var(--color-fg); }
 /* Boxed, not just tinted: the screenshot's selected segment is a visible outline, and an outline survives a
    forced-colours mode where a background tint does not. */
-.cc-sw-gbtn[aria-pressed="true"] { border-color: var(--color-fg-muted); background: var(--color-panel); color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.cc-spk-gbtn[aria-pressed="true"] { border-color: var(--color-fg-muted); background: var(--color-panel); color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 
-.cc-sw-period { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
-.cc-sw-reset { margin-left: auto; }
-.cc-sw-reset:disabled { opacity: .4; cursor: default; }
+.cc-spk-period { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
+.cc-spk-reset { margin-left: auto; }
+.cc-spk-reset:disabled { opacity: .4; cursor: default; }
 
-.cc-sw-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--cds-gap-sm); }
-.cc-sw-stat {
+.cc-spk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--cds-gap-sm); }
+.cc-spk-stat {
   display: grid; gap: 1px; align-content: start;
   padding: var(--cds-pad-sm) var(--cds-pad-md);
   border: 1px solid var(--color-border-line); border-radius: var(--cds-radius);
   background: var(--color-panel);
 }
-.cc-sw-stat strong { font-size: var(--cds-font-size-title); line-height: 1.1; font-variant-numeric: tabular-nums; }
-.cc-sw-statlab { font-size: var(--cds-font-size-caption); }
-.cc-sw-stat small { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-spk-stat strong { font-size: var(--cds-font-size-title); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cc-spk-statlab { font-size: var(--cds-font-size-caption); }
+.cc-spk-stat small { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 
-.cc-sw-body { display: grid; gap: var(--cds-gap-lg); }
-.cc-sw-group { display: grid; gap: var(--cds-gap-xs); }
-.cc-sw-gtitle { margin: 0; font-size: var(--cds-font-size-heading); }
-.cc-sw-gnote { margin: 0; }
+.cc-spk-body { display: grid; gap: var(--cds-gap-lg); }
+.cc-spk-group { display: grid; gap: var(--cds-gap-xs); }
+.cc-spk-gtitle { margin: 0; font-size: var(--cds-font-size-heading); }
+.cc-spk-gnote { margin: 0; }
 
-.cc-sw-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
-.cc-sw-name:hover { text-decoration-thickness: 2px; }
-.cc-sw-link { color: var(--color-fg); text-underline-offset: 2px; }
+.cc-spk-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
+.cc-spk-name:hover { text-decoration-thickness: 2px; }
+.cc-spk-link { color: var(--color-fg); text-underline-offset: 2px; }
 
 /* The narrative is the point of the section, so it is clamped rather than truncated, and opened in place. */
-.cc-sw-tbl td { max-width: 42ch; }
-.cc-sw-storycell { min-width: 24ch; }
-.cc-sw-story { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.cc-sw-story-open { display: block; overflow: visible; }
-.cc-sw-more { appearance: none; border: 0; background: none; padding: 0; margin-top: 2px; font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.cc-sw-next { display: block; }
+.cc-spk-tbl td { max-width: 42ch; }
+.cc-spk-storycell { min-width: 24ch; }
+.cc-spk-story { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.cc-spk-story-open { display: block; overflow: visible; }
+.cc-spk-more { appearance: none; border: 0; background: none; padding: 0; margin-top: 2px; font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cc-spk-next { display: block; }
 
 /* Each pill carries its own word, so colour only ever reinforces the label. Red and amber are the only two used:
    this page defines no blue, and red against green is the one pair deutan viewers cannot separate, so the two
    states that are not calls to action stay grey. */
-.cc-sw-pri { display: inline-block; margin-top: 4px; padding: 0 7px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
-.cc-sw-pri-urgent { border-color: var(--color-bad); color: var(--color-bad); }
-.cc-sw-pri-soon { border-color: var(--color-warn); color: var(--color-warn); }
+.cc-spk-pri { display: inline-block; margin-top: 4px; padding: 0 7px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
+.cc-spk-pri-urgent { border-color: var(--color-bad); color: var(--color-bad); }
+.cc-spk-pri-soon { border-color: var(--color-warn); color: var(--color-warn); }
 
-.cc-sw-foot { margin: 0; }
-.cc-sw-warn { color: var(--color-warn); }
+.cc-spk-foot { margin: 0; }
+.cc-spk-warn { color: var(--color-warn); }
 
 @media (max-width: 560px) {
-  .cc-sw-reset { margin-left: 0; }
-  .cc-sw-period { width: 100%; order: -1; }
+  .cc-spk-reset { margin-left: 0; }
+  .cc-spk-period { width: 100%; order: -1; }
 }
