@@ -462,6 +462,8 @@
     }
 
     const rows = st.owner === 'All' ? inPeriod : inPeriod.filter((n) => n.owner === st.owner);
+    /* The trend needs every period, not just the one on screen: same owner choice, no period filter. */
+    const history = st.owner === 'All' ? all : all.filter((n) => n.owner === st.owner);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
     const ours = rows.filter((n) => n.side === 'ours').sort(byDate);
     const theirs = rows.filter((n) => n.side === 'theirs').sort(byDate);
@@ -498,7 +500,7 @@
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' conversation' : ' conversations'), () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(rows), toggle, wrap);
+      body.replaceChildren(drawChart(history), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
