@@ -342,7 +342,7 @@
     const oldest = shift(grain, latest, -(SPAN[grain] - 1));
     return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
   };
-  const series = (rows, grain, selected) => {
+  const series = (rows, grain, selected, coveredTo) => {
     const anchor = windowEnd(grain, selected);
     const out = [];
     for (let i = SPAN[grain] - 1; i >= 0; i -= 1) {
@@ -357,15 +357,19 @@
         ours: mine.filter((n) => n.side === 'ours').length,
         theirs: mine.filter((n) => n.side !== 'ours').length,
         target: weekdaysIn(p) * DAILY_TARGET,
-        /* A period still running is drawn as an outline: a short bar on a part-finished week is not a miss. */
-        partial: p.to > lastDay(),
+        /* Drawn as an outline, not a bar, when the period is not finished or the bot has not written it up yet.
+           The second matters more: measured Nov 30, 2026, the newest note described Nov 23 while it was filed
+           Nov 28, so the last full week read 1 against 27 the week before — a lag in write-up, drawn as a solid
+           bar, reads as the team stopping work. */
+        partial: p.to > lastDay() || (coveredTo != null && p.to > coveredTo),
+        unrecorded: coveredTo != null && p.to > coveredTo,
       });
     }
     return out;
   };
 
-  const drawChart = (rows) => {
-    const data = series(rows, st.grain, st.anchor);
+  const drawChart = (rows, coveredTo) => {
+    const data = series(rows, st.grain, st.anchor, coveredTo);
     const box = el('section', 'cc-spk-chart');
     const peak = Math.max(1, ...data.map((d) => Math.max(d.total, d.target)));
     const top = peak * 1.15;
@@ -382,6 +386,11 @@
     const tk = el('span');
     tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a weekday'));
     legend.append(tk);
+    if (data.some((d) => d.partial)) {
+      const pk = el('span');
+      pk.append(el('i', 'cc-spk-key cc-spk-key-partial'), document.createTextNode('Not fully written up yet'));
+      legend.append(pk);
+    }
     head.append(legend);
 
     const plot = el('div', 'cc-spk-plot');
@@ -406,7 +415,8 @@
       seg('ours', d.ours);
       b.append(bar, el('span', 'cc-spk-collab', d.label));
       b.title = d.total + (d.total === 1 ? ' conversation' : ' conversations') + ' — ' + d.ours + ' we owe, '
-        + d.theirs + ' waiting on them. Target ' + d.target + (d.partial ? '. Still running.' : '');
+        + d.theirs + ' waiting on them. Target ' + d.target
+        + (d.unrecorded ? '. The bot has not written up every conversation in this period yet.' : d.partial ? '. Still running.' : '');
       b.setAttribute('aria-label', d.label + ': ' + b.title);
       b.addEventListener('click', () => { st.anchor = d.anchor; render(); });
       plot.append(b);
@@ -423,6 +433,19 @@
     }
 
     box.append(head, plot);
+    /* The one sentence that keeps the last bars from being misread. */
+    if (coveredTo && data.some((d) => d.unrecorded)) {
+      box.append(el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo)
+        + '. Anything after that is not in these bars yet, so the outlined ' + (st.grain === 'week' ? 'weeks' : 'months') + ' will fill in as it catches up.'));
+    }
+    const done = data.filter((d) => !d.partial);
+    if (done.length) {
+      const hit = done.filter((d) => d.total >= d.target).length;
+      const best = done.reduce((m, d) => (d.total > m.total ? d : m), done[0]);
+      box.append(el('p', 'cc-b2-insight cc-spk-read', hit + ' of the ' + done.length + ' finished '
+        + (st.grain === 'week' ? 'weeks' : 'months') + ' reached the target. The best was ' + best.label + ' with '
+        + intF(best.total) + ' against ' + intF(best.target) + '.'));
+    }
     return box;
   };
 
@@ -462,6 +485,8 @@
     }
 
     const rows = st.owner === 'All' ? inPeriod : inPeriod.filter((n) => n.owner === st.owner);
+    /* How far the bot has written up, across everyone: coverage is a property of the bot, not of an owner. */
+    const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     /* The trend needs every period, not just the one on screen: same owner choice, no period filter. */
     const history = st.owner === 'All' ? all : all.filter((n) => n.owner === st.owner);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
@@ -500,7 +525,7 @@
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' conversation' : ' conversations'), () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(history), toggle, wrap);
+      body.replaceChildren(drawChart(history, coveredTo), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
