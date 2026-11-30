@@ -358,3 +358,21 @@ test('parseNote carries the kind, read from the narrative and never the Next: cl
   assert.equal(n.kind, 'theirs');
   assert.equal(N.isOutbound('followup') && N.isOutbound('first') && N.isOutbound('sent') && !N.isOutbound('theirs'), true);
 });
+
+/* The bot's category tag (Dec 1, 2026). Synthetic notes in the bot's format. */
+test('parseNote: the bot tag decides the kind and is cut from the text', () => {
+  const row = (c) => ({ id: '1', Parent_Id_id: '9', Note_Title: 'Conversation note: Ann Example', Created_Time: '2026-11-25T10:00:00-06:00', Note_Content: c });
+  const f = N.parseNote(row('Nov 19, 2026: [Follow-up] Ann wrote back about the deck. Next: Waiting on Ann to send dates'));
+  assert.equal(f.kind, 'followup'); assert.equal(f.kindSrc, 'tag'); assert.equal(f.tag, 'Follow-up');
+  assert.equal(f.on, '2026-11-19'); assert.equal(f.onSrc, 'body');
+  assert.ok(!f.text.includes('[')); assert.ok(f.story.startsWith('Nov 19, 2026: Ann wrote'));
+  assert.equal(N.parseNote(row('Nov 19, 2026: [Reach out] We sent Ann an intro.')).kind, 'first');
+  /* Reply is their message even when the narrative says our side sent something too. */
+  assert.equal(N.parseNote(row('Nov 19, 2026: [Reply] We sent Ann a note and she replied.')).kind, 'theirs');
+  assert.equal(N.parseNote(row('Nov 19, 2026: [Meeting] We met Ann in person.')).kind, 'meeting');
+  /* No tag, or a tag outside the four: the narrative is read as before. */
+  const u = N.parseNote(row('Nov 19, 2026: Our side followed up with Ann on the deck.'));
+  assert.equal(u.kindSrc, 'read'); assert.equal(u.tag, null); assert.equal(u.kind, 'followup');
+  const odd = N.parseNote(row('Nov 19, 2026: [Lunch] Our side followed up with Ann.'));
+  assert.equal(odd.kindSrc, 'read'); assert.equal(odd.kind, 'followup'); assert.ok(!odd.text.includes('[Lunch]'));
+});

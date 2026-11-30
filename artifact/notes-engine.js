@@ -252,10 +252,24 @@
      "sent email to phil on referral". The first of our sentences, as the bot wrote it; null when none is ours. */
   const ourLine = (story) => sentences(story).find(isOurs) || null;
 
+  /* ---------- the bot's category tag ---------- */
+  /* Since Dec 1, 2026 the bot writes one category in square brackets right after the date line,
+     `Nov 19, 2026: [Follow-up] …`, and it retagged the older notes in place. The pattern is the bot's own, so the two
+     sides cannot drift. A tag decides the kind outright; a note with no tag, or a tag outside the four, is unknown to
+     the bot and falls back to kindOf. Reply means their message (Hemang, Dec 1, 2026), so it is never counted as ours.
+     The tag is cut from the text before anything else reads it, so it never shows on screen and the date still parses. */
+  const TAG_RE = /^([A-Z][a-z]{2} \d{1,2}, \d{4}: )\[([^\]]+)\] /;
+  const TAG_KIND = { 'Reach out': 'first', 'Follow-up': 'followup', 'Reply': 'theirs', 'Meeting': 'meeting' };
+  const tagOf = (text) => {
+    const m = TAG_RE.exec(str(text));
+    return m ? { tag: m[2], kind: TAG_KIND[m[2]] || null, text: m[1] + str(text).slice(m[0].length) } : { tag: null, kind: null, text: str(text) };
+  };
+
   /* ---------- one note, parsed ---------- */
   function parseNote(r, settings) {
     const s = settings || DEFAULTS;
-    const text = decodeEnts(str(r.Note_Content).trim());
+    const tagged = tagOf(decodeEnts(str(r.Note_Content).trim()));
+    const text = tagged.text;
     const d = conversationDate(text, r.Created_Time, s);
     const title = squash(decodeEnts(r.Note_Title));
     const next = nextClause(text);
@@ -272,7 +286,9 @@
       next,
       direction: next ? directionOf(next) : null,
       timeBound: next ? isTimeBound(next) : false,
-      kind: kindOf(next ? text.replace(STRIP_RE, '') : text),
+      tag: tagged.tag,
+      kindSrc: tagged.kind ? 'tag' : 'read',
+      kind: tagged.kind || kindOf(next ? text.replace(STRIP_RE, '') : text),
     };
   }
 
@@ -359,7 +375,7 @@
     };
   }
 
-  const api = { kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -164,7 +164,9 @@
           /* 'ours' and 'theirs' come from the clause; a note with no Next: clause has neither. */
           side: n.direction === 'ours' ? 'ours' : n.direction === 'theirs' ? 'theirs' : 'none',
           out: eng.isOutbound(n.kind),
-          line: eng.ourLine ? eng.ourLine(n.story) : null,
+          /* A note the bot tagged as ours may not phrase our side as the subject; its first sentence stands in. */
+          line: (eng.ourLine && eng.ourLine(n.story)) || (n.kindSrc === 'tag' && eng.isOutbound(n.kind)
+            ? (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0] || null : null),
         };
       }).filter((n) => n.on);
       /* What the engine reads as plainly sent (no reminder or opener wording) is a follow-up when the bot has an
@@ -280,7 +282,7 @@
     return n.z || n.mod ? zLink(n.name, n.mod || 'Contacts', n.contactId) : el('span', null, n.name);
   };
   /* The notes that day that are not follow-ups, so nothing is dropped silently and a misread can be seen. */
-  const NOT_COUNTED = { theirs: 'Only their side wrote', meeting: 'A meeting or call', other: 'Not a conversation (a CRM screen, report or internal chat)' };
+  const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call', other: 'Not a conversation (a CRM screen, report or internal chat)' };
   const notCounted = (list) => {
     const box = el('details', 'cc-spk-skip');
     box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups'));
