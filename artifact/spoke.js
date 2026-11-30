@@ -34,6 +34,7 @@
 
   const CT = 'America/Chicago';
   const GRAINS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
+  const EMAILISH = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const PRI_LABEL = { urgent: 'Urgent', soon: 'Soon', backlog: 'Backlog', watch: 'Watching' };
   /* The narrative is the point of this section, but a 60-word paragraph in a table cell makes the rows unscannable,
      so it is clamped in CSS and opened in place. */
@@ -115,7 +116,11 @@
         return {
           ...n,
           z,
-          name: (z && z.name) || n.person || 'Someone',
+          /* The bot titles a handful of notes with the person's email address where it had no name for them. The
+             whole point of filtering this dataset to `Conversation note:%` in the COQL is to keep raw addresses
+             out of the published bundle, so one is never printed on screen: the local part stands in for the name
+             and the row says the record is not a Zoho contact. */
+          name: (z && z.name) || (EMAILISH.test(n.person || '') ? String(n.person).split('@')[0].replace(/[._]+/g, ' ') : n.person) || 'Someone',
           owner: (z && z.assigned) || 'Not assigned',
           priority: p ? p.priority : null,
           reasons: p ? p.reasons : [],
@@ -208,11 +213,12 @@
   const personCell = (n) => {
     const td = el('td');
     /* The brief is the fuller answer to "who is this", so the name opens it where search.js is in the build. */
-    if (typeof window.CC_BRIEF === 'function' && n.contactId) {
+    if (typeof window.CC_BRIEF === 'function' && n.z) {
       const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
       b.title = 'Open ' + n.name + '’s brief';
       td.append(b);
-    } else td.append(zLink(n.name, 'Contacts', n.contactId));
+    } else if (n.z) td.append(zLink(n.name, 'Contacts', n.contactId));
+    else td.append(el('span', null, n.name));
     const sub = [];
     if (st.grain !== 'day') sub.push(shortDay(n.on));
     if (n.z && n.z.campaign && n.z.campaign !== 'none') sub.push(n.z.campaign);
@@ -262,8 +268,14 @@
       const tr = el('tr');
       const co = el('td');
       const z = n.z;
-      co.append(z && z.account ? zLink(z.account, 'Accounts', z.account_id) : document.createTextNode(z ? 'No Account in Zoho' : 'Not in this build'));
-      tr.append(personCell(n), co, el('td', null, z && z.priority ? 'P' + z.priority : 'Not set'), el('td', null, n.owner), storyCell(n), nextCell(n));
+      co.append(z && z.account ? zLink(z.account, 'Accounts', z.account_id)
+        : document.createTextNode(z ? 'No Account in Zoho' : 'Not a Zoho contact'));
+      /* With no contact row there is nothing to say about Priority or owner: "Not set" and "Not assigned" would
+         assert a Zoho state nobody has read. */
+      tr.append(personCell(n), co,
+        el('td', null, z ? (z.priority ? 'P' + z.priority : 'Not set') : '—'),
+        el('td', null, z ? n.owner : '—'),
+        storyCell(n), nextCell(n));
       tb.append(tr);
     });
     t.append(thead, tb);
