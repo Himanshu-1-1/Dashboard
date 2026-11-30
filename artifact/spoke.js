@@ -46,16 +46,6 @@
   /* The count is people followed up with, once per person per day: two notes about one person on one day are one
      follow-up for the tally, as they are in the sheet. */
   const personKey = (n) => (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
-  const byDay = (rows) => {
-    const m = new Map();
-    rows.forEach((n) => {
-      if (!m.has(n.on)) m.set(n.on, new Map());
-      const d = m.get(n.on);
-      const k = personKey(n);
-      if (!d.has(k)) d.set(k, n);
-    });
-    return m;
-  };
   const spokeIn = (days, from, to) => {
     let c = 0;
     days.forEach((people, d) => { if (d >= from && d <= to) c += people.size; });
@@ -95,7 +85,14 @@
      day, the newest note described Nov 23 while notes were still being filed on Nov 28 — so today is always
      incomplete and a zero on it would read as a quiet day rather than as a note not yet written. Everything
      stops at yesterday. */
-  const lastDay = () => addDays(todayCT(), -1);
+  /* The sheet import (below) runs through a known date. When that date is today, today is shown: the team wrote it
+     down the same day, so it is not a day still waiting on the bot. */
+  let sheetUpto = null;
+  const lastDay = () => {
+    const y = addDays(todayCT(), -1);
+    if (!sheetUpto || sheetUpto <= y) return y;
+    return sheetUpto < todayCT() ? sheetUpto : todayCT();
+  };
   /* The days the 90-day sheet tracks (Hemang, Nov 30, 2026: "remove the weekends … I want those dates only"). Its
      DAILY TRACKING tab has 61 dated rows, Nov 2, 2026 to Jan 29, 2027: every weekday except the four it skips
      below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
@@ -146,7 +143,23 @@
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
-  const cache = { key: null, notes: null };
+  /* Shruti's and Mack's own log, column P of the 90-day sheet's DAILY TRACKING tab, imported once through Nov 30, 2026
+     (Hemang, Dec 1, 2026: "till nov 30 add the names … as it is verified from our team members mack or shruti; if
+     there is no text mention that no screen shot shared"). Dataset `sheet_followups`, sealed on the orphan
+     `sheet-snapshot` branch: a `{date, day: true}` row for every dated sheet row, so a day the sheet records as None
+     reads as zero rather than as not written up, and one row per person named in an entry — `entry` as typed, the
+     Zoho `cid` and `mod` where the name resolves (by hand, with the Chief of Staff agent resolving the first names),
+     `why` where the bot said what happened to that day's screenshot, and `note` on how the name was matched. A sheet
+     entry counts as a follow-up on its own: the team logged it. From Dec 1 the notes are the only source. */
+  const sheetOf = () => {
+    const rows = dataOf('sheet_followups');
+    if (!rows || !rows.length) return null;
+    const days = new Set(rows.filter((r) => r.day).map((r) => String(r.date).slice(0, 10)));
+    const entries = rows.filter((r) => !r.day && r.date && r.name);
+    const through = [...days].sort().pop() || null;
+    return { days, entries, through };
+  };
+  const cache = { key: null, notes: null, by: null };
 
   const build = () => {
     const eng = window.CC_NOTES;
@@ -156,6 +169,7 @@
     const key = raw.length + '|' + people.length;
     if (cache.key !== key) {
       const by = new Map(people.map((r) => [String(r.id), r]));
+      cache.by = by;
       const today = todayCT();
       cache.key = key;
       cache.notes = raw.filter((r) => eng.isBotNote(r)).map((r) => {
@@ -303,7 +317,7 @@
     const oldest = shift(grain, latest, -(SPAN[grain] - 1));
     return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
   };
-  /* `rows` here is the person-day map from byDay, not a list of notes. */
+  /* `rows` here is the person-day map from daysOf, not a list of notes. */
   const series = (rows, grain, selected, coveredTo, since) => {
     const anchor = windowEnd(grain, selected);
     const out = [];
@@ -417,7 +431,7 @@
       b.title = 'Open ' + n.name + '’s brief';
       return b;
     }
-    return n.z ? zLink(n.name, 'Contacts', n.contactId) : el('span', null, n.name);
+    return n.z || n.mod ? zLink(n.name, n.mod || 'Contacts', n.contactId) : el('span', null, n.name);
   };
   const dailyLog = (days, p, coveredTo) => {
     const stop = p.to > lastDay() ? lastDay() : p.to;
@@ -528,46 +542,79 @@
     box.append(foot);
     return box;
   };
+  /* A sheet entry with no note behind it: say so, and what the bot said about that day's screenshot if anything. */
+  const noShot = (it) => {
+    const box = el('div', 'cc-spk-fu-note');
+    box.append(el('p', 'cc-spk-fu-meta', ['From the 90-day sheet', dayLabel(it.on)].concat(it.z && it.z.account ? [it.z.account] : []).join(' · ')));
+    const why = it.sheet.map((r) => r.why).find(Boolean);
+    box.append(el('p', 'cc-spk-fu-story cc-spk-noshot', why || 'No screenshot shared, so the Chief of Staff bot has no note on this.'));
+    const note = it.sheet.map((r) => r.note).find(Boolean);
+    if (note) box.append(el('p', 'cc-spk-fu-src', note));
+    if (it.contactId) {
+      const foot = el('p', 'cc-spk-fu-src');
+      if (it.z && typeof window.CC_BRIEF === 'function') foot.append(btn('cc-spk-name', 'Open their brief', () => window.CC_BRIEF(it.contactId)), document.createTextNode(' · '));
+      foot.append(zLink('Open in Zoho', it.mod || 'Contacts', it.contactId));
+      box.append(foot);
+    }
+    return box;
+  };
   const fuList = (title, entries, emptyText) => {
     const box = el('section', 'cc-spk-group');
     box.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
     if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
     const ul = el('ul', 'cc-spk-fu');
-    entries.forEach(({ key, notes }) => {
-      const head = notes[0];
+    entries.forEach((it) => {
       const li = el('li');
       const d = el('details');
-      d.open = OPEN.has(key);
-      d.addEventListener('toggle', () => { if (d.open) OPEN.add(key); else OPEN.delete(key); });
+      d.open = OPEN.has(it.key);
+      d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); });
       const sm = el('summary');
-      sm.append(el('span', 'cc-spk-fu-name', head.name));
-      const line = notes.map((n) => n.line).find(Boolean);
+      sm.append(el('span', 'cc-spk-fu-name', it.name));
+      /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
+      const line = it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
-      if (head.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
-      if (notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
-      d.append(sm, ...notes.map(noteDetail));
+      if (it.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
+      if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
+      d.append(sm, ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
       li.append(d);
       ul.append(li);
     });
     box.append(ul);
     return box;
   };
-  /* One entry per person per day, newest day first, then by name. An entry exists only where our side sent
-     something; that person's other notes the same day (their reply, say) ride along in the dropdown after ours. */
-  const entriesOf = (list, extra) => {
-    const m = new Map();
-    list.forEach((n) => {
-      const key = n.on + '|' + personKey(n);
-      if (!m.has(key)) m.set(key, { key, on: n.on, notes: [] });
-      m.get(key).notes.push(n);
+  /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries
+     for them. An item exists where a note says our side sent something or the sheet lists the person. */
+  const itemsOf = (all, sheet) => {
+    const items = new Map();
+    const add = (on, key, base) => {
+      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], fu: null });
+      return items.get(key);
+    };
+    all.forEach((n) => { if (n.out && isSheetDay(n.on)) add(n.on, n.on + '|' + personKey(n), n).notes.push(n); });
+    if (sheet) sheet.entries.forEach((r) => {
+      const on = String(r.date).slice(0, 10);
+      if (!isSheetDay(on)) return;
+      const z = r.cid && cache.by ? cache.by.get(String(r.cid)) || null : null;
+      const key = on + '|' + (r.cid ? 'id:' + r.cid : 'name:' + String(r.name).toLowerCase());
+      add(on, key, { name: (z && z.name) || r.name, contactId: r.cid, z, mod: r.mod, owner: (z && z.assigned) || 'Not assigned' }).sheet.push(r);
     });
-    (extra || []).forEach((n) => { const e = m.get(n.on + '|' + personKey(n)); if (e) e.notes.push(n); });
-    return [...m.values()].sort((a, b) => b.on.localeCompare(a.on) || String(a.notes[0].name).localeCompare(String(b.notes[0].name)));
+    all.forEach((n) => { if (!n.out) { const it = items.get(n.on + '|' + personKey(n)); if (it) it.notes.push(n); } });
+    items.forEach((it) => { const o = it.notes.find((n) => n.out); it.fu = o ? o.fu : 'followup'; });
+    return items;
   };
+  const daysOf = (items) => {
+    const m = new Map();
+    items.forEach((it) => { if (!m.has(it.on)) m.set(it.on, new Map()); m.get(it.on).set(it.key, it); });
+    return m;
+  };
+  const byItem = (a, b) => b.on.localeCompare(a.on) || String(a.name).localeCompare(String(b.name));
 
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
+    const sheet = sheetOf();
+    sheetUpto = sheet ? sheet.through : null;
     if (!st.moved) st.anchor = lastSheetDay();
     drawBar();
     if (!all) {
@@ -584,17 +631,16 @@
     const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to && isSheetDay(n.on));
 
     owners.replaceChildren();
-    /* Follow-ups only: notes where our side sent something. The whole history is kept for the bot's coverage edge,
-       which belongs to the bot rather than to the follow-ups. */
-    const outAll = all.filter((n) => n.out && isSheetDay(n.on));
-    const rows = inPeriod.filter((n) => n.out);
-    const counted = new Set(rows.map((n) => n.on + '|' + personKey(n)));
-    const others = inPeriod.filter((n) => !n.out);
-    /* Not counted: notes about someone our side sent nothing to that day. */
-    const skipped = others.filter((n) => !counted.has(n.on + '|' + personKey(n)));
-    const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
+    /* Follow-ups only: notes where our side sent something, plus the people the sheet lists. */
+    const items = itemsOf(all, sheet);
+    const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
+    /* Not counted: notes about someone our side sent nothing to that day and the sheet does not list. */
+    const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n)));
+    const notesTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
+    /* A day the sheet covers is written up, whatever the bot has reached. */
+    const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
-    const days = byDay(outAll);
+    const days = daysOf(items);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
@@ -616,14 +662,14 @@
     if (st.grain === 'day') {
       body.replaceChildren(...(pending
         ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-        : []), fuList('Followed up with', entriesOf(rows, others), pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
+        : []), fuList('Followed up with', rows, pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
       ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
     } else {
       /* Week and Month open on the trend; the rows are one click away rather than gone. */
       const wrap = el('div', 'cc-spk-lists');
       wrap.hidden = !st.list;
       const byOn = new Map();
-      entriesOf(rows, others).forEach((e) => { if (!byOn.has(e.on)) byOn.set(e.on, []); byOn.get(e.on).push(e); });
+      rows.forEach((e) => { if (!byOn.has(e.on)) byOn.set(e.on, []); byOn.get(e.on).push(e); });
       wrap.append(...[...byOn].map(([d, es]) => fuList(dayLabel(d), es, '')));
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' follow-up' : ' follow-ups') + ' in full', () => { st.list = !st.list; render(); });
@@ -641,6 +687,7 @@
       + 'Counted: every person our side sent something to that day — Mack, Shruti or anyone on the team — once, whoever owns the contact. '
       + 'A note counts when it says our side sent, asked, replied, reminded or followed up; one where only they wrote, a meeting, or a CRM screenshot does not, and those are listed under each day. '
       + 'A follow-up is to someone the bot already had a conversation with; a first message is to someone it had none with. '
+      + (sheetUpto ? 'Through ' + shortDay(sheetUpto) + ', everyone Mack or Shruti logged in the 90-day sheet counts too, in the team’s own words; where the bot has no note, the entry says no screenshot was shared. ' : '')
     ));
     foot.append(el('span', 'cc-spk-warn', 'The bot writes no label saying a note is a follow-up, so this is read from the wording and about one note in twenty is misread. '
       + 'A note exists only when someone shares a screenshot in the team’s Telegram groups, so a follow-up nobody screenshotted is not counted here.'));
