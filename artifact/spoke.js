@@ -41,14 +41,10 @@
   /* How many periods of history the trend shows. Twelve weeks is a quarter; six months is the campaign and the
      two before it. */
   const SPAN = { week: 12, month: 6 };
-  /* Shruti only (Hemang, Nov 30, 2026): the section replaces columns N, O and P of the 90-day daily tracking sheet,
-     which is her log. A note counts as hers when the contact's CRM Owner (Zoho Assigned) is Shruti. That is who
-     owns the relationship, not who typed the message, so a conversation Mack had with one of her contacts counts
-     here and one she had with an unassigned contact does not; the card says so. */
-  const OWNER = 'Shruti';
-  const isOwner = (n) => Boolean(n.z && n.z.assigned) && String(n.z.assigned).trim().split(/\s+/)[0].toLowerCase() === OWNER.toLowerCase();
-  /* The count is people spoken with, once per person per day (Hemang, Nov 30, 2026: "every person with a note that
-     day"). Two notes about one person on one day are one conversation for the tally, as they are in the sheet. */
+  /* Whole team (Hemang, Dec 1, 2026), replacing the Shruti-only rule of Nov 30: the notes come from Mack's and
+     Shruti's screenshots alike, so every follow-up the bot recorded counts, whoever owns the contact in Zoho. */
+  /* The count is people followed up with, once per person per day: two notes about one person on one day are one
+     follow-up for the tally, as they are in the sheet. */
   const personKey = (n) => (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
   const byDay = (rows) => {
     const m = new Map();
@@ -102,11 +98,7 @@
      day, the newest note described Nov 23 while notes were still being filed on Nov 28 — so today is always
      incomplete and a zero on it would read as a quiet day rather than as a note not yet written. Everything
      stops at yesterday. */
-  /* One exception (Hemang, Nov 30, 2026: "include 30/11/26 data also as it is updated"): Shruti fills the 90-day
-     sheet the same day, so when the sheet already has entries for today, today is shown — its notes side reads as
-     not written up yet, which is true. `sheetToday` is set from the data on every render. */
-  let sheetToday = false;
-  const lastDay = () => (sheetToday ? todayCT() : addDays(todayCT(), -1));
+  const lastDay = () => addDays(todayCT(), -1);
   /* The days the 90-day sheet tracks (Hemang, Nov 30, 2026: "remove the weekends … I want those dates only"). Its
      DAILY TRACKING tab has 61 dated rows, Nov 2, 2026 to Jan 29, 2027: every weekday except the four it skips
      below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
@@ -157,29 +149,6 @@
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
-  /* Column P of the 90-day sheet's DAILY TRACKING tab, "Follow up B2B" (Hemang, Nov 30, 2026: "count them as it is
-     separated by comma in a cell"). Dataset `sheet_followups`, one row per dated sheet row: `date` (YYYY-MM-DD) and
-     `text`, the cell as typed. Counted here the way the sheet's own Follow up column (O) counts it: split on
-     commas, trim, drop empty pieces and a bare "None". Measured Nov 30, 2026, that rule reproduces column O on
-     every one of the 20 filled days, 99 in all. An entry is counted as written, so a task such as "crm work"
-     counts as one, the same as it does in the sheet. Absent from a build, the section behaves as before. */
-  const sheetItems = (t) => String(t || '').split(',').map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== 'none');
-  const sheetOf = () => {
-    const rows = dataOf('sheet_followups');
-    if (!rows || !rows.length) return null;
-    const m = new Map();
-    rows.forEach((r) => {
-      const d = String(r.date || '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
-      m.set(d, Array.isArray(r.entries) ? r.entries.map((x) => String(x).trim()).filter(Boolean) : sheetItems(r.text));
-    });
-    return m.size ? m : null;
-  };
-  const sheetIn = (sheet, from, to) => {
-    let c = 0;
-    if (sheet) sheet.forEach((e, d) => { if (d >= from && d <= to && isSheetDay(d)) c += e.length; });
-    return c;
-  };
   const cache = { key: null, notes: null };
 
   const build = () => {
@@ -209,8 +178,17 @@
           reasons: p ? p.reasons : [],
           /* 'ours' and 'theirs' come from the clause; a note with no Next: clause has neither. */
           side: n.direction === 'ours' ? 'ours' : n.direction === 'theirs' ? 'theirs' : 'none',
+          out: eng.isOutbound(n.kind),
         };
       }).filter((n) => n.on);
+      /* What the engine reads as plainly sent (no reminder or opener wording) is a follow-up when the bot has an
+         earlier conversation with the same person on record, and a first message when it has none. */
+      const firstOn = new Map();
+      cache.notes.forEach((n) => { const k = personKey(n); if (!firstOn.has(k) || n.on < firstOn.get(k)) firstOn.set(k, n.on); });
+      cache.notes.forEach((n) => {
+        n.fu = !n.out ? null : n.kind === 'followup' ? 'followup' : n.kind === 'first' ? 'first'
+          : n.on > firstOn.get(personKey(n)) ? 'followup' : 'first';
+      });
     }
     return cache.notes;
   };
@@ -222,7 +200,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'Shruti’s follow-up log, filled from the Chief of Staff bot’s conversation notes in Zoho instead of by hand: who her contacts spoke with each day, against the goal of ' + DAILY_TARGET + ' on each day the sheet tracks (weekdays, less its four holidays). Pick a day, week or month and step back through them.'));
+  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: everyone Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Pick a day, week or month and step back through them.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -440,13 +418,13 @@
     const cur = periodOf(st.grain, st.anchor).from;
 
     const head = el('div', 'cc-spk-charthead');
-    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'People spoken with, a week' : 'People spoken with, a month'));
+    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'People followed up with, a week' : 'People followed up with, a month'));
     const legend = el('p', 'cc-spk-legend');
     const sk = el('span');
-    sk.append(el('i', 'cc-spk-key cc-spk-key-ours'), document.createTextNode('Spoke with (each person once a day)'));
+    sk.append(el('i', 'cc-spk-key cc-spk-key-ours'), document.createTextNode('Followed up with (each person once a day)'));
     legend.append(sk);
     const tk = el('span');
-    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a tracked day'));
+    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The target, ' + DAILY_TARGET + ' a tracked day'));
     legend.append(tk);
     if (data.some((d) => d.partial)) {
       const pk = el('span');
@@ -473,7 +451,7 @@
         bar.append(sg);
       }
       b.append(bar, el('span', 'cc-spk-collab', d.label));
-      b.title = 'Spoke with ' + d.total + '. Target ' + d.target
+      b.title = 'Followed up with ' + d.total + '. Target ' + d.target
         + (d.unrecorded ? '. The bot has not written up every conversation in this period yet.' : d.partial ? '. Still running.' : '');
       b.setAttribute('aria-label', d.label + ': ' + b.title);
       b.addEventListener('click', () => { st.anchor = d.anchor; st.moved = true; render(); });
@@ -510,8 +488,7 @@
 
   /* ---------- the daily log ---------- */
   /* Columns N, O and P of the 90-day sheet, filled from the notes instead of by hand: the day, its goal, how many
-     people Shruti's contacts spoke with, and who. Weekdays always get a row, as they do in the sheet; a weekend day
-     gets one only when someone was spoken to, and carries no goal. A day after the bot's write-up reaches says so
+     people the team followed up with, and who. Only the days the sheet tracks get a row. A day after the bot's write-up reaches says so
      instead of showing 0, and is left out of the totals and the percentage, so a write-up lag never reads as a day
      with no work. */
   const nameNode = (n) => {
@@ -522,19 +499,17 @@
     }
     return n.z ? zLink(n.name, 'Contacts', n.contactId) : el('span', null, n.name);
   };
-  const dailyLog = (days, p, coveredTo, sheet) => {
+  const dailyLog = (days, p, coveredTo) => {
     const stop = p.to > lastDay() ? lastDay() : p.to;
     const rowsOut = [];
-    let goal = 0; let done = 0; let inSheet = 0;
+    let goal = 0; let done = 0;
     for (let d = stop; d >= p.from; d = addDays(d, -1)) {
       if (!isSheetDay(d)) continue;
       const people = days.get(d);
       const n = people ? people.size : 0;
       const pending = coveredTo != null && d > coveredTo;
       if (!pending) { goal += DAILY_TARGET; done += n; }
-      const said = sheet ? sheet.get(d) : null;
-      if (said) inSheet += said.length;
-      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [], said });
+      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [] });
     }
     const wrap = el('section', 'cc-spk-log');
     const pct = goal ? Math.round((done / goal) * 1000) / 10 : null;
@@ -544,14 +519,12 @@
     t.setAttribute('data-nosort', '');
     const th = el('thead');
     const hr = el('tr');
-    ['Date', 'Goal', 'Spoke with', 'Who'].concat(sheet ? ['Sheet: Follow up B2B', 'What the sheet says'] : [])
-      .forEach((h, i) => hr.append(el('th', i === 1 || i === 2 || i === 4 ? 'cc-num' : null, h)));
+    ['Date', 'Goal', 'Followed up', 'Who'].forEach((h, i) => hr.append(el('th', i === 1 || i === 2 ? 'cc-num' : null, h)));
     /* The sheet's own summary row sits above its header; here it heads the body, so it reads first and still sorts
        with nothing. */
     const sum = el('tr', 'cc-spk-logsum');
     sum.append(el('td', null, 'Total'), el('td', 'cc-num', intF(goal)), el('td', 'cc-num', intF(done)),
       el('td', null, pct == null ? '' : pct + '% of the goal' + (rowsOut.some((r) => r.pending) ? ', days the bot has written up' : '')));
-    if (sheet) sum.append(el('td', 'cc-num', intF(inSheet)), el('td', null, 'Entries in the sheet’s Follow up B2B column, comma by comma'));
     th.append(hr);
     const tb = el('tbody');
     tb.append(sum);
@@ -559,20 +532,17 @@
       const tr = el('tr', r.pending ? 'cc-spk-logpend' : null);
       tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', String(DAILY_TARGET)));
       if (r.pending) {
-        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', r.d === todayCT() ? 'Today: not written up by the bot yet' : 'Not written up yet'));
+        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not written up yet'));
       } else {
         tr.append(el('td', 'cc-num', intF(r.n)));
         const who = el('td', 'cc-spk-who');
-        if (!r.people.length) who.append(el('span', 'cc-empty', 'Nobody on record'));
+        if (!r.people.length) who.append(el('span', 'cc-empty', 'No follow-up on record'));
         r.people.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((n, i) => {
           if (i) who.append(document.createTextNode(', '));
           who.append(nameNode(n));
+          if (n.fu === 'first') who.append(el('small', 'cc-spk-first', ' (first message)'));
         });
         tr.append(who);
-      }
-      if (sheet) {
-        if (!r.said) tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not in the sheet'));
-        else tr.append(el('td', 'cc-num', intF(r.said.length)), el('td', r.said.length ? 'cc-spk-who' : 'cc-empty', r.said.length ? r.said.join(' · ') : 'Nothing entered'));
       }
       tb.append(tr);
     });
@@ -582,14 +552,18 @@
     return wrap;
   };
 
-  /* The sheet's entries for one day, as typed, one per line. */
-  const sheetDay = (said) => {
-    const box = el('section', 'cc-spk-group');
-    box.append(el('h3', 'cc-spk-gtitle', 'In Shruti’s sheet, Follow up B2B (' + intF(said ? said.length : 0) + ')'));
-    if (!said) { box.append(el('p', 'cc-empty', 'This day is not in the sheet.')); return box; }
-    if (!said.length) { box.append(el('p', 'cc-empty', 'Nothing entered.')); return box; }
-    const ul = el('ul', 'cc-spk-sheetlist');
-    said.forEach((x) => ul.append(el('li', null, x)));
+  /* The notes that day that are not follow-ups, so nothing is dropped silently and a misread can be seen. */
+  const NOT_COUNTED = { theirs: 'Only their side wrote', meeting: 'A meeting or call', other: 'Not a conversation (a CRM screen, report or internal chat)' };
+  const notCounted = (list) => {
+    const box = el('details', 'cc-spk-skip');
+    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups'));
+    const ul = el('ul');
+    list.forEach((n) => {
+      const li = el('li');
+      li.append(nameNode(n), document.createTextNode(' — ' + (NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
+        el('span', 'cc-spk-skiptxt', scrub((n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
+      ul.append(li);
+    });
     box.append(ul);
     return box;
   };
@@ -597,9 +571,6 @@
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
-    const sheet = sheetOf();
-    const today = todayCT();
-    sheetToday = Boolean(sheet && isSheetDay(today) && (sheet.get(today) || []).length);
     if (!st.moved) st.anchor = lastSheetDay();
     drawBar();
     if (!all) {
@@ -613,34 +584,36 @@
       return;
     }
     const p = periodOf(st.grain, st.anchor);
-    const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to);
+    const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to && isSheetDay(n.on));
 
     owners.replaceChildren();
-    /* Shruti's contacts only; the whole history is kept for the bot's coverage edge, which belongs to the bot. */
-    const mineAll = all.filter((n) => isOwner(n) && isSheetDay(n.on));
-    const rows = inPeriod.filter((n) => isOwner(n) && isSheetDay(n.on));
+    /* Follow-ups only: notes where our side sent something. The whole history is kept for the bot's coverage edge,
+       which belongs to the bot rather than to the follow-ups. */
+    const outAll = all.filter((n) => n.out && isSheetDay(n.on));
+    const rows = inPeriod.filter((n) => n.out);
+    const skipped = inPeriod.filter((n) => !n.out);
     const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
-    const days = byDay(mineAll);
+    const days = byDay(outAll);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
     const ours = rows.filter((n) => n.side === 'ours').sort(byDate);
     const theirs = rows.filter((n) => n.side === 'theirs').sort(byDate);
     const none = rows.filter((n) => n.side === 'none').sort(byDate);
-    const urgent = rows.filter((n) => n.priority === 'urgent').length;
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
     const upto = coveredTo && coveredTo < p.to ? coveredTo : p.to;
     const spoke = spokeIn(days, p.from, upto);
     const goal = weekdaysIn(p, coveredTo || undefined) * DAILY_TARGET;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
+    let repeat = 0; let first = 0;
+    days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
     stats.replaceChildren(
-      stat(spoke, 'spoke with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
+      stat(spoke, 'followed up with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
       stat(goal, 'goal', goal ? DAILY_TARGET + ' a tracked day' : pending ? 'Counted once the bot writes it up' : 'No tracked day in range'),
       stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
-      stat(ours.length, 'we owe a move', 'The clause says it is ours'),
-      stat(urgent, 'urgent', 'They are waiting, or a date has passed'),
+      stat(repeat, 'follow-ups', 'Someone we had been in touch with'),
+      stat(first, 'first messages', 'Nothing earlier on record'),
     );
-    if (sheet) stats.append(stat(sheetIn(sheet, p.from, p.to > lastDay() ? lastDay() : p.to), 'in the sheet', 'Shruti’s Follow up B2B entries'));
 
     const lists = [
       group('We owe the next move', 'The note’s Next: clause puts the move on us. Urgent means they are waiting or a moment named in the note has passed.', ours),
@@ -651,16 +624,16 @@
     if (st.grain === 'day') {
       body.replaceChildren(...(pending
         ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-        : []), ...(sheet ? [sheetDay(sheet.get(p.from))] : []), ...lists);
+        : []), ...lists, ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
     } else {
       /* Week and Month open on the trend; the rows are one click away rather than gone. */
       const wrap = el('div', 'cc-spk-lists');
       wrap.hidden = !st.list;
       wrap.append(...lists);
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
-        + intF(rows.length) + (rows.length === 1 ? ' note' : ' notes') + ' in full', () => { st.list = !st.list; render(); });
+        + intF(rows.length) + (rows.length === 1 ? ' follow-up' : ' follow-ups') + ' in full', () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo, sheet), toggle, wrap);
+      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo), toggle, wrap);
     }
 
     /* What the rows rest on, and what they cannot show. */
@@ -670,11 +643,12 @@
       'From the Chief of Staff bot’s conversation notes in Zoho, which arrive with the hourly build'
       + (newest ? '; the newest was filed ' + stampF(newest) : '') + '. '
       + 'Each note is dated by the day the conversation happened, read from the note itself, not by when the bot wrote it up. '
-      + 'Counted: every person with a note that day, once, on contacts whose CRM Owner is ' + OWNER + ' — the owner of the relationship, not necessarily who sent the message. '
-      + 'Who owes the next move is read from the note’s Next: clause by the same code the Chief of Staff action items use. '
+      + 'Counted: every person our side sent something to that day — Mack, Shruti or anyone on the team — once, whoever owns the contact. '
+      + 'A note counts when it says our side sent, asked, replied, reminded or followed up; one where only they wrote, a meeting, or a CRM screenshot does not, and those are listed under each day. '
+      + 'A follow-up is to someone the bot already had a conversation with; a first message is to someone it had none with. '
     ));
-    foot.append(el('span', 'cc-spk-warn', 'A note exists only when someone shares a screenshot of the conversation in the team’s Telegram groups, so an email, call or meeting nobody screenshotted is not counted here. '
-      + 'A follow-up with a contact owned by Mack, or by nobody, is left out even when ' + OWNER + ' made it, so this reads lower than the hand-kept sheet.'));
+    foot.append(el('span', 'cc-spk-warn', 'The bot writes no label saying a note is a follow-up, so this is read from the wording and about one note in twenty is misread. '
+      + 'A note exists only when someone shares a screenshot in the team’s Telegram groups, so a follow-up nobody screenshotted is not counted here.'));
   };
 
   /* ---------- mount ---------- */

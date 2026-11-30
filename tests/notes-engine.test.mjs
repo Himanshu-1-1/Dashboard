@@ -328,3 +328,33 @@ test('a mistyped future date cannot supersede a contact’s real action item', (
   assert.deepEqual(ids, ['r1', 'r2'], 'both land on the same filed day, so neither supersedes the other');
   assert.ok(N.actionItems(rows, { today: TODAY }).every((i) => i.age >= 0), 'no negative ages');
 });
+
+/* kindOf: which notes record our side sending something (Hemang, Dec 1, 2026). Synthetic sentences in the bot's style. */
+test('kindOf: our side sent something', () => {
+  const k = N.kindOf;
+  assert.equal(k('Nov 19, 2026: On LinkedIn, Shruti from our side sent Alex the partner portal link.'), 'sent');
+  assert.equal(k('We emailed Brook and Mack Akhani to thank them for signing.'), 'sent');
+  assert.equal(k('Pat and our side set up an in-person catch-up.'), 'sent');
+  assert.equal(k('Since we leave on a cruise on November 22, we asked to meet in his office.'), 'sent');
+  assert.equal(k('On 17 Aug we asked Lee for his thoughts on the site.'), 'sent');
+  assert.equal(k('A LinkedIn outreach message addressed to Sam said we look forward to meeting.'), 'sent');
+});
+test('kindOf: follow-up and opener wording', () => {
+  assert.equal(N.kindOf('Our side (Shruti) got Kim\'s email, reminded her of the 10:30 meeting.'), 'followup');
+  assert.equal(N.kindOf('Shruti checked in with Jo after the conference.'), 'followup');
+  assert.equal(N.kindOf('Shruti from our side sent Max a short LinkedIn opener asking how he is.'), 'first');
+});
+test('kindOf: not ours', () => {
+  assert.equal(N.kindOf('Nick emailed us 27 days ago and our side has not replied yet.'), 'theirs');
+  assert.equal(N.kindOf('Craig asked whether the intro meeting can move to tomorrow.'), 'theirs');
+  assert.equal(N.kindOf('On a 30-minute call, Amy was promised the ICP PDF.'), 'meeting');
+  assert.equal(N.kindOf('This is a Zoho CRM screen, not a chat. It shows two records.'), 'other');
+  assert.equal(N.kindOf('Mack asked our side to review an email from Raj.'), 'other');
+  assert.equal(N.kindOf('Himanshu asked in the B2B Partners chat whether the counts open.'), 'other');
+  assert.equal(N.kindOf('Our reply is hidden behind the reaction toolbar, so it is not clear whether it was sent.'), 'theirs');
+});
+test('parseNote carries the kind, read from the narrative and never the Next: clause', () => {
+  const n = N.parseNote({ id: 'x', Note_Title: 'Conversation note: Ty', Note_Content: 'Nov 3, 2026: Ty asked about pricing. Next: We owe Ty a reply and should follow up.', Created_Time: '2026-11-03T10:00:00-06:00' });
+  assert.equal(n.kind, 'theirs');
+  assert.equal(N.isOutbound('followup') && N.isOutbound('first') && N.isOutbound('sent') && !N.isOutbound('theirs'), true);
+});

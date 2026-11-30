@@ -140,4 +140,8 @@
   .cc-spk-reset { margin-left: 0; }
   .cc-spk-period { width: 100%; order: -1; }
 }
-.cc-spk-sheetlist { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; font-size: 0.9em; }
+.cc-spk-first { color: var(--color-fg-muted); }
+.cc-spk-skip { margin-top: var(--cds-gap-sm); font-size: 0.9em; }
+.cc-spk-skip summary { cursor: pointer; color: var(--color-fg-muted); }
+.cc-spk-skip ul { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.cc-spk-skiptxt { color: var(--color-fg-muted); }

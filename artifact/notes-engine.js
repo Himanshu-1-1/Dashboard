@@ -208,6 +208,47 @@
     return { priority: 'soon', reasons, age, stale };
   }
 
+  /* ---------- what kind of exchange a note records ---------- */
+  /* Hemang, Dec 1, 2026: the follow-up log is built from the notes, so each note has to say whether our side sent
+     something. The bot writes no label, so this reads the narrative, one sentence at a time, and asks who the subject
+     of each sentence is. A sentence is ours when its subject is our side (we, our side, our team, a teammate's name),
+     optionally after a lead-in clause ("On LinkedIn, …", "Since we leave on Nov 22, …") or a partner named first
+     ("Pranav and our side set up …"), and its verb is something sent — never a negated one, because "our side has not
+     replied yet" is the opposite of a follow-up. "A LinkedIn outreach message addressed to Phil" is ours too: the bot
+     writes that when the screenshot shows our message but not who sent it.
+     Kinds: `followup` (ours, and the note says it is a reminder, check-in, chase, or after an earlier exchange),
+     `first` (ours, and it reads as an opener), `sent` (ours, neither), `meeting`, `theirs` (only their side wrote),
+     and `other` (a CRM screen, a dashboard, a flyer, a teammate asking a teammate — not a conversation with anyone).
+     Measured on the 200 newest notes on Dec 1, 2026 and checked by hand: 136 ours, 55 theirs, 8 other, 1 meeting,
+     with about one in twenty misread, mostly a teammate asking a teammate inside a partner chat. */
+  const OUR_SUBJ = /^(?:[^,.]{0,90},\s*)?(?:(?:on|in) [\w ]{1,25}? (?=(?:we|our side|our team|shruti|mack)\b))?(?:(?:then|later|earlier|also|afterward|afterwards|today|yesterday|since then|so)\s+)?(?:(?!(?:we|our|shruti|mack)\b)[A-Z][\w.' -]{1,30}? and )?(?:our side|our team|we|shruti(?: shrivastava)?|mack(?: akhani)?|hemang|himanshu)\b(?:\s+(?:from|of|on)\s+(?:our side|our team|tech ?transpire|techtranspire))?(?:\s*\([^)]*\)|,[^,]{1,60},)?\s*([\s\S]*)$/i;
+  const SENT_VERB = /\b(?:sent|messaged|emailed|wrote|asked|reminded|followed up|nudged|pinged|replied|responded|proposed|offered|shared|told|checked|apologi[sz]ed|reached out|set up|connected|invited|thanked|congratulated|introduced|confirmed|suggested|said|agreed|acknowledged|greeted|called|forwarded|requested|promised|welcomed|traded|tried|texted|answered|accepted|scheduled|booked)\b/i;
+  const NOT_SENT = /^(?:\w+\s+)?(?:(?:has|have|had|is|are|was|were|did|does|do)\s+not|hasn't|haven't|hadn't|didn't|doesn't|don't|never|(?:has|have) yet to|is yet to)\b/i;
+  const OUR_MSG = /\b(?:our (?:message|reply|email|note|outreach)|a linkedin outreach message addressed to|message from (?:our side|shruti|mack))\b(?![^.]*\b(?:hidden|not clear|unclear|cut off)\b)/i;
+  const NOT_CONV = /\b(?:this is (?:a|an) [^.]{0,40}?(?:screen|screenshot|card|queue|dashboard|event|list)|not a (?:chat|conversation)|is a crm|calendar (?:sidebar )?screenshot|prospect list|public (?:comment|post))\b|\b(?:mack|shruti|himanshu|hemang) asked (?:our side|us|the team|hemang|himanshu|shruti|mack|in the)\b|\bsomeone asked (?:hemang|himanshu|mack|shruti)\b|\ba (?:zoho )?(?:crm )?(?:report|flyer)\b[^.]{0,80}\b(?:was )?(?:shared|posted)\b|\ba screenshot of the zoho\b|\bzoho crm screen was shared\b/i;
+  const MET = /\b(?:we met|met (?:\w+ )?in person|on an? \d+-minute (?:call|meeting)|we (?:had|held) (?:a|an|our) [\w -]{0,20}(?:call|meeting)|during the (?:call|meeting))\b/i;
+  const AGAIN = /\b(?:follow(?:ed|ing)?[- ]?up|remind(?:ed|er)?|nudg\w*|chas(?:e|ed)|check(?:ed)?[- ](?:in|whether|if|back)|again|another|ping(?:ed)?|circl(?:e|ed) back|after (?:his|her|their|the) (?:reply|meeting|call)|reconnect\w*|catch(?:ing)? up)\b/i;
+  const OPENER = /\b(?:opener|intro(?:duction)? note|connection (?:message|request|note)|first message|cold (?:message|outreach)|get-to-know-you|introduc(?:ed|ing) (?:ourselves|us|our))\b/i;
+  const sentences = (story) => squash(decodeEnts(str(story)).replace(/<[^>]+>/g, ' '))
+    .replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, '')
+    .split(/(?<=[.!?])\s+(?=[A-Z"])/).map((x) => x.trim()).filter(Boolean);
+  const isOurs = (sentence) => {
+    const m = OUR_SUBJ.exec(sentence);
+    if (m && SENT_VERB.test(m[1]) && !NOT_SENT.test(m[1])) return true;
+    return OUR_MSG.test(sentence);
+  };
+  const kindOf = (story) => {
+    const ss = sentences(story);
+    if (NOT_CONV.test(ss.join(' '))) return 'other';
+    const mine = ss.filter(isOurs);
+    if (mine.length) {
+      const t = mine.join(' ');
+      return AGAIN.test(t) ? 'followup' : OPENER.test(t) ? 'first' : 'sent';
+    }
+    return MET.test(ss.join(' ')) ? 'meeting' : 'theirs';
+  };
+  const isOutbound = (kind) => kind === 'followup' || kind === 'first' || kind === 'sent';
+
   /* ---------- one note, parsed ---------- */
   function parseNote(r, settings) {
     const s = settings || DEFAULTS;
@@ -228,6 +269,7 @@
       next,
       direction: next ? directionOf(next) : null,
       timeBound: next ? isTimeBound(next) : false,
+      kind: kindOf(next ? text.replace(STRIP_RE, '') : text),
     };
   }
 
@@ -314,7 +356,7 @@
     };
   }
 
-  const api = { DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { kindOf, isOutbound, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
