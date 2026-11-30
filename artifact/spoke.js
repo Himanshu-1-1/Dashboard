@@ -103,6 +103,16 @@
      incomplete and a zero on it would read as a quiet day rather than as a note not yet written. Everything
      stops at yesterday. */
   const lastDay = () => addDays(todayCT(), -1);
+  /* The days the 90-day sheet tracks (Hemang, Nov 30, 2026: "remove the weekends … I want those dates only"). Its
+     DAILY TRACKING tab has 61 dated rows, Nov 2, 2026 to Jan 29, 2027: every weekday except the four it skips
+     below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
+     totals and the chart all describe the same days the sheet does. Before Nov 2 the sheet did not exist, so
+     earlier history falls back to plain weekdays. */
+  const SHEET_OFF = new Set(['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18']);
+  const isSheetDay = (d) => Boolean(d) && dowMon(d) < 5 && !SHEET_OFF.has(d);
+  const sheetDayAtOrBefore = (d) => { let x = d; while (!isSheetDay(x)) x = addDays(x, -1); return x; };
+  const sheetDayStep = (d, n) => { let x = d; const s = n < 0 ? -1 : 1; for (let k = 0; k < Math.abs(n); k += 1) { x = addDays(x, s); while (!isSheetDay(x)) x = addDays(x, s); } return x; };
+  const lastSheetDay = () => sheetDayAtOrBefore(lastDay());
 
   const wdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const mdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -116,7 +126,7 @@
     return { from: anchor, to: anchor };
   };
   const shift = (grain, anchor, n) => {
-    if (grain === 'day') return addDays(anchor, n);
+    if (grain === 'day') return sheetDayStep(anchor, n);
     if (grain === 'week') return addDays(anchor, 7 * n);
     const [y, m] = anchor.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
@@ -138,7 +148,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { grain: 'day', anchor: lastDay(), list: false };
+  const st = { grain: 'day', anchor: lastSheetDay(), list: false };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -184,7 +194,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'Shruti’s follow-up log, filled from the Chief of Staff bot’s conversation notes in Zoho instead of by hand: who her contacts spoke with each day, against the goal of ' + DAILY_TARGET + ' a weekday. Pick a day, week or month and step back through them.'));
+  head.append(title, el('p', 'cc-b2-insight', 'Shruti’s follow-up log, filled from the Chief of Staff bot’s conversation notes in Zoho instead of by hand: who her contacts spoke with each day, against the goal of ' + DAILY_TARGET + ' on each day the sheet tracks (weekdays, less its four holidays). Pick a day, week or month and step back through them.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -238,8 +248,8 @@
     fwd.disabled = periodOf(st.grain, next).from > lastDay();
 
     const now = el('p', 'cc-spk-period', periodLabel(st.grain, st.anchor));
-    const home = lastDay();
-    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? 'Yesterday' : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; render(); });
+    const home = st.grain === 'day' ? lastSheetDay() : lastDay();
+    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? (home === lastDay() ? 'Yesterday' : 'Latest day') : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; render(); });
     reset.disabled = periodOf(st.grain, st.anchor).from === periodOf(st.grain, home).from;
 
     bar.append(back, group, fwd, now, reset);
@@ -356,7 +366,7 @@
     let n = 0;
     let stop = p.to > lastDay() ? lastDay() : p.to;
     if (until && until < stop) stop = until;
-    for (let d = p.from; d <= stop; d = addDays(d, 1)) if (dowMon(d) < 5) n += 1;
+    for (let d = p.from; d <= stop; d = addDays(d, 1)) if (isSheetDay(d)) n += 1;
     return n;
   };
   /* The window ends at the most recent period, not at the selected one, so clicking a column selects it where it
@@ -408,7 +418,7 @@
     sk.append(el('i', 'cc-spk-key cc-spk-key-ours'), document.createTextNode('Spoke with (each person once a day)'));
     legend.append(sk);
     const tk = el('span');
-    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a weekday'));
+    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The sheet’s target, ' + DAILY_TARGET + ' a tracked day'));
     legend.append(tk);
     if (data.some((d) => d.partial)) {
       const pk = el('span');
@@ -489,13 +499,12 @@
     const rowsOut = [];
     let goal = 0; let done = 0;
     for (let d = stop; d >= p.from; d = addDays(d, -1)) {
-      const weekday = dowMon(d) < 5;
+      if (!isSheetDay(d)) continue;
       const people = days.get(d);
       const n = people ? people.size : 0;
-      if (!weekday && !n) continue;
       const pending = coveredTo != null && d > coveredTo;
-      if (!pending) { if (weekday) goal += DAILY_TARGET; done += n; }
-      rowsOut.push({ d, weekday, n, pending, people: people ? [...people.values()] : [] });
+      if (!pending) { goal += DAILY_TARGET; done += n; }
+      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [] });
     }
     const wrap = el('section', 'cc-spk-log');
     const pct = goal ? Math.round((done / goal) * 1000) / 10 : null;
@@ -516,7 +525,7 @@
     tb.append(sum);
     rowsOut.forEach((r) => {
       const tr = el('tr', r.pending ? 'cc-spk-logpend' : null);
-      tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', r.weekday ? String(DAILY_TARGET) : '—'));
+      tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', String(DAILY_TARGET)));
       if (r.pending) {
         tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not written up yet'));
       } else {
@@ -556,8 +565,8 @@
 
     owners.replaceChildren();
     /* Shruti's contacts only; the whole history is kept for the bot's coverage edge, which belongs to the bot. */
-    const mineAll = all.filter(isOwner);
-    const rows = inPeriod.filter(isOwner);
+    const mineAll = all.filter((n) => isOwner(n) && isSheetDay(n.on));
+    const rows = inPeriod.filter((n) => isOwner(n) && isSheetDay(n.on));
     const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
     const days = byDay(mineAll);
@@ -574,7 +583,7 @@
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     stats.replaceChildren(
       stat(spoke, 'spoke with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
-      stat(goal, 'goal', goal ? DAILY_TARGET + ' a weekday' : 'No weekday in range'),
+      stat(goal, 'goal', goal ? DAILY_TARGET + ' a tracked day' : 'No tracked day in range'),
       stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
       stat(ours.length, 'we owe a move', 'The clause says it is ours'),
       stat(urgent, 'urgent', 'They are waiting, or a date has passed'),
