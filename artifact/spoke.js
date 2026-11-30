@@ -192,10 +192,9 @@
   const stats = el('div', 'cc-spk-stats');
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
-  const foot = el('p', 'cc-b2-insight cc-spk-foot');
   const calBox = el('div', 'cc-spk-cal');
   calBox.hidden = true;
-  card.append(head, bar, calBox, owners, stats, body, foot);
+  card.append(head, bar, calBox, owners, stats, body);
 
   /* ---------- the day control ---------- */
   const drawBar = () => {
@@ -488,7 +487,6 @@
       body.replaceChildren(el('p', 'cc-fail', loading ? 'Loading…'
         : !window.CC_NOTES ? 'The notes engine is not in this build, so this section cannot be drawn.'
           : 'The conversation notes did not load, so this section cannot be drawn.'));
-      foot.textContent = '';
       return;
     }
     const p = periodOf(st.anchor);
@@ -526,21 +524,6 @@
       ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
       : []), fuList('Followed up with', rows, pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
     ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
-
-    /* What the rows rest on, and what they cannot show. */
-    foot.replaceChildren();
-    const newest = all.reduce((m, n) => (n.filed && (!m || n.filed > m) ? n.filed : m), null);
-    foot.append(document.createTextNode(
-      'From the Chief of Staff bot’s conversation notes in Zoho, which arrive with the hourly build'
-      + (newest ? '; the newest was filed ' + stampF(newest) : '') + '. '
-      + 'Each note is dated by the day the conversation happened, read from the note itself, not by when the bot wrote it up. '
-      + 'Counted: every person our side sent something to that day — Mack, Shruti or anyone on the team — once, whoever owns the contact. '
-      + 'A note counts when it says our side sent, asked, replied, reminded or followed up; one where only they wrote, a meeting, or a CRM screenshot does not, and those are listed under each day. '
-      + 'A follow-up is to someone the bot already had a conversation with; a first message is to someone it had none with. '
-      + (sheetUpto ? 'Through ' + shortDay(sheetUpto) + ', everyone Mack or Shruti logged in the 90-day sheet counts too, in the team’s own words; where the bot has no note, the entry says no screenshot was shared. ' : '')
-    ));
-    foot.append(el('span', 'cc-spk-warn', 'The bot writes no label saying a note is a follow-up, so this is read from the wording and about one note in twenty is misread. '
-      + 'A note exists only when someone shares a screenshot in the team’s Telegram groups, so a follow-up nobody screenshotted is not counted here.'));
   };
 
   /* ---------- mount ---------- */

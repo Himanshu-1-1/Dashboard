@@ -49,8 +49,6 @@
 
 .cc-spk-cover { margin: 0; }
 
-.cc-spk-foot { margin: 0; }
-.cc-spk-warn { color: var(--color-warn); }
 
 @media (max-width: 560px) {
   .cc-spk-reset { margin-left: 0; }
