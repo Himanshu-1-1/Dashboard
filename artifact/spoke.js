@@ -494,9 +494,13 @@
      per day, so two notes about the same person that day open together. The line is the note's own sentence saying
      what our side did, never a paraphrase. */
   const FU_LABEL = { followup: 'Follow-up', first: 'First message' };
+  const LEAD_IN = /^(?:on|in|over|via|after|during|since|earlier|later|today|yesterday)\b[^.]*?,\s*(?=(?:we|our side|our team|shruti|mack)\b[^,.]*?\b(?:sent|messaged|emailed|wrote|asked|reminded|followed|nudged|pinged|replied|responded|proposed|offered|shared|told|checked|said|agreed|confirmed|invited|thanked|introduced|called|set up)\b)/i;
   const OPEN = new Set();
   const shortLine = (t) => {
-    const x = scrub(String(t || '').replace(/^(?:on|in|over|via) [^,]{1,40},\s*/i, '')).replace(/\.$/, '');
+    /* Drop a lead-in clause ("On LinkedIn,", "In a group chat with Wally, Mack, and Shruti,") up to the comma
+       after which our side is the subject of a verb, so the line opens on what we did. */
+    let x = scrub(String(t || '').replace(LEAD_IN, '')).replace(/\.$/, '');
+    x = x.charAt(0).toUpperCase() + x.slice(1);
     return x.length > 120 ? x.slice(0, 117).replace(/\s+\S*$/, '') + '…' : x;
   };
   const noteDetail = (n) => {
