@@ -874,11 +874,19 @@
         (ff.get(p.id) || []).forEach((t) => { if (t <= now) mark(t, 'fireflies'); });
         const list = [...held.values()].sort((x, y) => x.t - y.t);
         const days = list.map((h) => h.day);
+        /* Every Central-time day on which Zoho already holds a meeting for this contact that isn't marked
+           Completed. Unlike `unmarked` below this is NOT filtered by `held`: a day a calendar also saw is
+           exactly the case that matters, because the Zoho record exists and only its status is wrong, so
+           logging a new meeting there duplicates it. Splitting on this is what separates `to_mark` from
+           `to_create` (Nov 30, 2026 — 15 of the 57 days the one combined list showed were this case). */
+        const openDays = new Set(b.unmarked.filter((u) => !b.done.has(minuteOf(u.t))).map((u) => ctDate(u.t)));
         const unmarked = b.unmarked.filter((u) => !b.done.has(minuteOf(u.t)) && !held.has(ctDate(u.t))).sort((x, y) => x.t - y.t);
         const a = added.get(p.id) || {};
         const created = Date.parse(a.Created_Time);
         const hasCreated = Number.isFinite(created);
         const first = list.length ? list[0].t : null;
+        const toLog = list.filter((h) => (h.outlook || h.fireflies) && !h.zoho)
+          .map((h) => ({ day: h.day, cals: [...h.cals, ...(h.fireflies ? ['fireflies'] : [])].join(','), open: openDays.has(h.day) }));
         const startT = hasCreated ? (first != null ? Math.min(created, first) : created) : first;
         return {
           id: p.id, name: p.name, account: p.account, account_id: p.account_id, assigned: a.Assigned || null, priority: p.priority,
@@ -889,7 +897,7 @@
           entered: [hasCreated && (first == null || created < first) ? ctDate(created) : null, days[0] || null, days[1] || null, days[2] || null, days[3] || null],
           unmarked: unmarked.map((u) => ({ at: new Date(u.t).toISOString(), day: ctDate(u.t), status: u.status })),
           sources: list.map((h) => ({ day: h.day, zoho: h.zoho, outlook: h.outlook, fireflies: h.fireflies, cals: [...h.cals].join(',') })),
-          to_log: list.filter((h) => (h.outlook || h.fireflies) && !h.zoho).map((h) => ({ day: h.day, cals: [...h.cals, ...(h.fireflies ? ['fireflies'] : [])].join(',') })),
+          to_log: toLog, to_mark: toLog.filter((h) => h.open), to_create: toLog.filter((h) => !h.open),
           cal_checked: Boolean(c), cal_as_of: c ? c.as_of || null : null, cal_cancelled: cancelled,
         };
       });
@@ -3540,7 +3548,8 @@
     ['booked', 'Meeting booked', 'Next meeting on a calendar or in Zoho', 'ok'],
     ['again', 'Talk to again', `Last met ${AGAIN_DAYS}+ days ago, nothing booked`, 'warn'],
     ['recent', 'Met recently', `Met within ${AGAIN_DAYS} days, nothing booked`, 'none'],
-    ['log', 'Log in Zoho', 'Outlook meetings Zoho doesn’t show as Completed', 'bad'],
+    ['mark', 'Mark Completed in Zoho', 'The meeting is already in Zoho, the status isn’t set', 'warn'],
+    ['log', 'Not in Zoho at all', 'A calendar meeting with no Zoho record that day', 'bad'],
   ];
   const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]+\S*$/, '') + '…' : t; };
   const agRank = { 'Out for signature': 3, 'Expired, not re-sent': 2, Signed: 4 };
@@ -3558,7 +3567,8 @@
       booked: rowsE.filter((r) => r.group === 'booked').sort((a, b) => String(a.next).localeCompare(String(b.next))),
       again: rowsE.filter((r) => r.group === 'again').sort((a, b) => (b.since || 0) - (a.since || 0)),
       recent: rowsE.filter((r) => r.group === 'recent').sort((a, b) => (a.since || 0) - (b.since || 0)),
-      log: rowsE.filter((r) => r.to_log && r.to_log.length).sort((a, b) => b.to_log.length - a.to_log.length || byName(a, b)),
+      mark: rowsE.filter((r) => (r.to_mark || []).length).sort((a, b) => b.to_mark.length - a.to_mark.length || byName(a, b)),
+      log: rowsE.filter((r) => (r.to_create || []).length).sort((a, b) => b.to_create.length - a.to_create.length || byName(a, b)),
     };
     const nameC = ['Name', (r) => link('Contacts', r.id, r.name)];
     const coC = ['Company', (r) => (r.account_id ? link('Accounts', r.account_id, r.account) : r.account || 'No company')];
@@ -3572,14 +3582,16 @@
       booked: [nameC, coC, ['Next meeting', (r) => whenF(r.next)], ['Meetings so far', (r) => intF(r.n)], lastC, stepC, ownC, ...ctxC],
       again: [nameC, coC, lastC, ['Days since', (r) => intF(r.since)], ['Meetings', (r) => intF(r.n)], stepC, ownC, ...ctxC],
       recent: [nameC, coC, lastC, ['Days since', (r) => intF(r.since)], ['Meetings', (r) => intF(r.n)], ['Source', srcF], stepC, ownC, ...ctxC],
-      log: [nameC, coC, ['Meetings to log (CT)', (r) => r.to_log.map((x) => fullDayF(x.day)).join(', ')], ['Calendars', (r) => calsF([...new Set(r.to_log.flatMap((x) => x.cals.split(',')))].join(','))], ownC],
+      mark: [nameC, coC, ['Days to mark Completed (CT)', (r) => r.to_mark.map((x) => fullDayF(x.day)).join(', ')], ['Calendars', (r) => calsF([...new Set(r.to_mark.flatMap((x) => x.cals.split(',')))].join(','))], ownC],
+      log: [nameC, coC, ['Meetings to log (CT)', (r) => r.to_create.map((x) => fullDayF(x.day)).join(', ')], ['Calendars', (r) => calsF([...new Set(r.to_create.flatMap((x) => x.cals.split(',')))].join(','))], ownC],
     };
     const NOTE = {
       ask: 'Priority 1 prospects with no meeting held in Zoho or on any team calendar, and nothing booked. Ready to ask first (connected, then those who wrote last); those to check are at the bottom. Ask with SOP 4.',
       booked: 'A meeting is booked in Zoho or on a team calendar. Soonest first.',
       again: `Met before, last meeting ${AGAIN_DAYS} or more days ago, and nothing booked. Longest gap first; the step uses the “ask next” point from their meeting brief where there is one.`,
       recent: `Met within the last ${AGAIN_DAYS} days with nothing booked yet. They move to Talk to again after ${AGAIN_DAYS} days.`,
-      log: 'Meetings on the team’s Outlook calendars that Zoho doesn’t show as Completed on that day. Log each one in Zoho as a meeting linked to the contact with Meeting Status Completed (SOP 7), so the CRM and the deal SOP see it.',
+      mark: 'A meeting on a team calendar where Zoho already holds the record for this contact that day but its Meeting Status is Scheduled or blank. Open the existing meeting and set Meeting Status to Completed — do not create a new one, that duplicates it.',
+      log: 'A meeting on a team calendar with no Zoho record linked to this contact that day. Log it in Zoho as a meeting linked to the contact with Meeting Status Completed (SOP 7). Check the contact’s day in Zoho first: an event can exist with no contact linked, and this list cannot see those (unlinked meetings are published without titles).',
     };
     const ALL = PLAN;
     const tiles = () => [...planTiles.querySelectorAll('.cc-mp-tile')];
