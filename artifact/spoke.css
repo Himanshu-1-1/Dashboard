@@ -56,11 +56,20 @@
 .cc-sw-name:hover { text-decoration-thickness: 2px; }
 .cc-sw-link { color: var(--color-fg); text-underline-offset: 2px; }
 
-/* The word is the badge; the border only separates it from the name beside it. */
-.cc-sw-first { margin-left: 6px; padding: 0 6px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
-.cc-sw-srcs { display: flex; flex-wrap: wrap; gap: 4px; }
-.cc-tbl td > .cc-sw-srcs { margin: -1px 0; }
-.cc-sw-src { padding: 1px 7px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
+/* The narrative is the point of the section, so it is clamped rather than truncated, and opened in place. */
+.cc-sw-tbl td { max-width: 42ch; }
+.cc-sw-storycell { min-width: 24ch; }
+.cc-sw-story { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.cc-sw-story-open { display: block; overflow: visible; }
+.cc-sw-more { appearance: none; border: 0; background: none; padding: 0; margin-top: 2px; font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cc-sw-next { display: block; }
+
+/* Each pill carries its own word, so colour only ever reinforces the label. Red and amber are the only two used:
+   this page defines no blue, and red against green is the one pair deutan viewers cannot separate, so the two
+   states that are not calls to action stay grey. */
+.cc-sw-pri { display: inline-block; margin-top: 4px; padding: 0 7px; border: 1px solid var(--color-border-line); border-radius: 999px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
+.cc-sw-pri-urgent { border-color: var(--color-bad); color: var(--color-bad); }
+.cc-sw-pri-soon { border-color: var(--color-warn); color: var(--color-warn); }
 
 .cc-sw-foot { margin: 0; }
 .cc-sw-warn { color: var(--color-warn); }
