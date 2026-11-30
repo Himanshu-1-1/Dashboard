@@ -248,7 +248,7 @@
     const b = el('div', 'cc-spk-stat cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
     const fig = el('strong', 'cc-spk-goalfig');
     fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || DAILY_TARGET)));
-    b.append(fig, el('span', 'cc-spk-statlab', 'followed up with, goal ' + intF(goal || DAILY_TARGET)));
+    b.append(fig, el('span', 'cc-spk-statlab', 'followed up with'));
     b.append(el('small', 'cc-spk-goalnote', !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal'));
     return b;
   };
