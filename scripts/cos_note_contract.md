@@ -185,11 +185,11 @@ Of 6,159 contacts, 137 currently carry a note.
   **Fixed on the bot side Nov 20, 2026 (its commit 4a4c63f); twelve historical titles remain.** They carry an email
   address where the person's name should be, because the bot fell back to the address when it could not name the
   person:
-  `Conversation note: manojmishra77@gmail.com` (×3), `Conversation note: manojmishra77@yahoo.com` (×3),
-  `Conversation note: Cynthia.Cianciotta@officeally.com` (×3), `Conversation note: Ashish29.goenka@gmail.com`,
-  `Conversation note: thomas.schultz@officeally.com`, `Conversation note: mike@wattnext.ai`. A thirteenth,
-  `Conversation note: bnash nashionalmedia.com`, is a domain with the @ stripped. When you cannot resolve a name,
-  write the contact's Zoho name or `Conversation note: unidentified contact` — never the address.
+  Twelve such titles exist, across six distinct addresses (three of them appearing three times each); a thirteenth
+  carries a bare domain with the `@` stripped, so a scan for `@` alone misses it. The addresses are deliberately not
+  reproduced here — this file is public, and they are real contacts' addresses. The query in §6 below lists them
+  from the CRM when you need to work through them. When you cannot resolve a name, write the contact's Zoho name or
+  `Conversation note: unidentified contact` — never the address.
 
 - Never write a note against a **Do Not Contact** record. The dashboard filters those out of its action list and
   says how many it dropped, so the note is wasted work.
