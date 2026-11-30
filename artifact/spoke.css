@@ -4,7 +4,7 @@
 .cc-spk { display: grid; gap: var(--cds-gap-md); }
 .cc-spk-head { display: grid; gap: var(--cds-gap-xs); }
 
-/* The period control, built to the Outlook Arrange group Hemang sent: a glyph over a word, the chosen one boxed. */
+/* The day control: back, forward, the day, and a jump to the latest day. */
 .cc-spk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); }
 .cc-spk-step {
   appearance: none; font: inherit; cursor: pointer;
@@ -16,21 +16,6 @@
 .cc-spk-step:disabled { opacity: .4; cursor: default; }
 .cc-spk-arrow { font-size: 18px; line-height: 1; }
 
-.cc-spk-grain { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); }
-.cc-spk-gbtn {
-  appearance: none; font: inherit; cursor: pointer;
-  display: grid; justify-items: center; gap: 2px;
-  min-width: 3.4rem; padding: 4px 8px;
-  border: 1px solid transparent; border-radius: calc(var(--cds-radius) - 2px);
-  background: none; color: var(--color-fg-muted);
-}
-.cc-spk-gbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.cc-spk-gbtn svg circle { fill: currentColor; stroke: none; }
-.cc-spk-glabel { font-size: var(--cds-font-size-caption); line-height: 1; }
-.cc-spk-gbtn:hover { color: var(--color-fg); }
-/* Boxed, not just tinted: the screenshot's selected segment is a visible outline, and an outline survives a
-   forced-colours mode where a background tint does not. */
-.cc-spk-gbtn[aria-pressed="true"] { border-color: var(--color-fg-muted); background: var(--color-panel); color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 
 .cc-spk-period { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
 .cc-spk-reset { margin-left: auto; }
@@ -50,13 +35,10 @@
 .cc-spk-body { display: grid; gap: var(--cds-gap-lg); }
 .cc-spk-group { display: grid; gap: var(--cds-gap-xs); }
 .cc-spk-gtitle { margin: 0; font-size: var(--cds-font-size-heading); }
-.cc-spk-gnote { margin: 0; }
 
 .cc-spk-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
 .cc-spk-name:hover { text-decoration-thickness: 2px; }
 .cc-spk-link { color: var(--color-fg); text-underline-offset: 2px; }
-
-/* The narrative is the point of the section, so it is clamped rather than truncated, and opened in place. */
 
 /* Each pill carries its own word, so colour only ever reinforces the label. Red and amber are the only two used:
    this page defines no blue, and red against green is the one pair deutan viewers cannot separate, so the two
@@ -65,67 +47,7 @@
 .cc-spk-pri-urgent { border-color: var(--color-bad); color: var(--color-bad); }
 .cc-spk-pri-soon { border-color: var(--color-warn); color: var(--color-warn); }
 
-
-/* ---------- the trend (Week and Month) ---------- */
-/* Two steps of one ink rather than two hues: the split is a part of a whole, every colour-vision type separates
-   a lightness step, and the page defines no second hue to reach for. The tint is mixed from the same tokens, so
-   it follows dark mode instead of being guessed twice. */
-.cc-spk-chart { display: grid; gap: var(--cds-gap-sm); }
-.cc-spk-charthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-xs) var(--cds-gap-md); }
-.cc-spk-legend { margin: 0; display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
-.cc-spk-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.cc-spk-key { width: 10px; height: 10px; border-radius: 2px; flex: none; }
-.cc-spk-key-ours { background: var(--color-fg); }
-.cc-spk-key-theirs { background: color-mix(in srgb, var(--color-fg) 32%, var(--color-panel)); }
-.cc-spk-key-target { height: 0; border-top: 2px dashed var(--color-warn); border-radius: 0; }
-.cc-spk-key-partial { background: none; border: 1px dashed var(--color-fg-muted); }
-
-.cc-spk-plot {
-  position: relative;
-  display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 2px;
-  height: 190px; padding-top: 2px;
-  border-bottom: 1px solid var(--color-border-line);
-}
-.cc-spk-col {
-  appearance: none; background: none; border: 0; padding: 0 1px; font: inherit; cursor: pointer;
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 2px; min-width: 0;
-}
-.cc-spk-colval { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
-.cc-spk-collab { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cc-spk-stack { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; min-height: 0; }
-.cc-spk-seg { display: block; height: var(--h); min-height: 2px; border-radius: 1px; }
-/* The top of the stack is the data end, so only it is rounded, and only by 3px: a thin column with a big radius
-   reads as a lozenge rather than a measurement. */
-.cc-spk-stack > .cc-spk-seg:last-child { border-radius: 3px 3px 0 0; }
-.cc-spk-seg-ours { background: var(--color-fg); }
-.cc-spk-seg-theirs { background: color-mix(in srgb, var(--color-fg) 32%, var(--color-panel)); }
-/* A period still running is an outline, not a short bar: it has not missed anything yet. */
-.cc-spk-col-partial .cc-spk-seg { background: none; border: 1px dashed var(--color-fg-muted); }
-.cc-spk-col:hover .cc-spk-colval, .cc-spk-col:focus-visible .cc-spk-colval { color: var(--color-fg); }
-.cc-spk-col[aria-pressed="true"] .cc-spk-collab, .cc-spk-col[aria-pressed="true"] .cc-spk-colval { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
-.cc-spk-col[aria-pressed="true"] .cc-spk-stack { box-shadow: 0 2px 0 0 var(--color-fg); }
-
-.cc-spk-target { position: absolute; left: 0; right: 0; bottom: var(--y); border-top: 2px dashed var(--color-warn); pointer-events: none; }
-.cc-spk-targetlab { position: absolute; right: 0; top: -1.15em; font-size: var(--cds-font-size-caption); color: var(--color-warn); background: var(--color-panel); padding: 0 3px; font-variant-numeric: tabular-nums; }
-
-/* One orchestrated moment: the columns rise once when the view is drawn, left to right. Nothing else moves. */
-@keyframes cc-spk-rise { from { height: 0; } }
-.cc-spk-seg { animation: cc-spk-rise 420ms cubic-bezier(.2, .7, .3, 1) backwards; animation-delay: calc(var(--i, 0) * 28ms); }
-@media (prefers-reduced-motion: reduce) { .cc-spk-seg { animation: none; } }
-
-.cc-spk-cover, .cc-spk-read { margin: 0; }
-.cc-spk-toggle { justify-self: start; }
-
-/* The daily log: the sheet's columns N, O and P. Names wrap as a sentence, the way the sheet's cell reads. */
-.cc-spk-log { display: grid; gap: var(--cds-gap-xs); }
-.cc-spk-logtbl td.cc-spk-who { line-height: 1.6; min-width: 28ch; }
-.cc-spk-logtbl td:first-child { white-space: nowrap; }
-.cc-spk-logsum td { font-weight: var(--cds-font-weight-medium); border-bottom-width: 2px; }
-.cc-spk-logpend td { color: var(--color-fg-muted); }
-.cc-spk-lists { display: grid; gap: var(--cds-gap-lg); }
-/* An author display rule beats the UA's [hidden] { display: none }, so the collapsed list needs saying twice. */
-.cc-spk-lists[hidden] { display: none; }
-@media (max-width: 640px) { .cc-spk-plot { height: 150px; } .cc-spk-collab { font-size: 10px; } }
+.cc-spk-cover { margin: 0; }
 
 .cc-spk-foot { margin: 0; }
 .cc-spk-warn { color: var(--color-warn); }

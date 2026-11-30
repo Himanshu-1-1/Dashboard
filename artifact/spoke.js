@@ -33,14 +33,10 @@
   if (window.CC_SPOKE) return;
 
   const CT = 'America/Chicago';
-  const GRAINS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
   /* 10 a working day, straight off the TLS 90-day tracking sheet: its Goal column reads 10 on every dated row,
      and its own header totals 190 against 19 working days. The sheet counts what Shruti typed by hand and this
      counts what the bot recorded, so the line is a reference, not the same measure — the card says so. */
   const DAILY_TARGET = 10;
-  /* How many periods of history the trend shows. Twelve weeks is a quarter; six months is the campaign and the
-     two before it. */
-  const SPAN = { week: 12, month: 6 };
   /* Whole team (Hemang, Dec 1, 2026), replacing the Shruti-only rule of Nov 30: the notes come from Mack's and
      Shruti's screenshots alike, so every follow-up the bot recorded counts, whoever owns the contact in Zoho. */
   /* The count is people followed up with, once per person per day: two notes about one person on one day are one
@@ -77,9 +73,6 @@
   const dayMs = (s) => Date.parse(String(s).slice(0, 10) + 'T12:00:00Z');
   const addDays = (s, n) => new Date(dayMs(s) + n * 864e5).toISOString().slice(0, 10);
   const dowMon = (s) => (new Date(dayMs(s)).getUTCDay() + 6) % 7;
-  const weekStart = (s) => addDays(s, -dowMon(s));
-  const monthStart = (s) => s.slice(0, 7) + '-01';
-  const monthEnd = (s) => { const [y, m] = s.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
   const todayCT = () => dayFmt.format(new Date());
   /* Today is never shown (Hemang, Nov 30, 2026). The bot writes a conversation up after the fact — measured that
      day, the newest note described Nov 23 while notes were still being filed on Nov 28 — so today is always
@@ -106,40 +99,21 @@
 
   const wdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const mdF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
-  const myF = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
   const dayLabel = (s) => wdF.format(new Date(dayMs(s)));
   const shortDay = (s) => mdF.format(new Date(dayMs(s)));
 
-  const periodOf = (grain, anchor) => {
-    if (grain === 'week') { const f = weekStart(anchor); return { from: f, to: addDays(f, 6) }; }
-    if (grain === 'month') return { from: monthStart(anchor), to: monthEnd(anchor) };
-    return { from: anchor, to: anchor };
-  };
-  const shift = (grain, anchor, n) => {
-    if (grain === 'day') return sheetDayStep(anchor, n);
-    if (grain === 'week') return addDays(anchor, 7 * n);
-    const [y, m] = anchor.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
-  };
-  const periodLabel = (grain, anchor) => {
+  /* Day only (Hemang, Dec 1, 2026: the Week and Month views were of no use and are gone). */
+  const periodOf = (anchor) => ({ from: anchor, to: anchor });
+  const periodLabel = (anchor) => {
     const today = todayCT();
-    if (grain === 'day') {
-      if (anchor === today) return 'Today, ' + dayLabel(anchor);
-      if (anchor === addDays(today, -1)) return 'Yesterday, ' + dayLabel(anchor);
-      return dayLabel(anchor) + (anchor.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + anchor.slice(0, 4));
-    }
-    const p = periodOf(grain, anchor);
-    if (grain === 'week') {
-      const now = weekStart(today);
-      const tag = p.from === now ? ' (this week)' : p.from === addDays(now, -7) ? ' (last week)' : '';
-      return shortDay(p.from) + ' – ' + shortDay(p.to) + tag;
-    }
-    return myF.format(new Date(dayMs(p.from)));
+    if (anchor === today) return 'Today, ' + dayLabel(anchor);
+    if (anchor === addDays(today, -1)) return 'Yesterday, ' + dayLabel(anchor);
+    return dayLabel(anchor) + (anchor.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + anchor.slice(0, 4));
   };
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { grain: 'day', anchor: lastSheetDay(), list: false, moved: false };
+  const st = { anchor: lastSheetDay(), moved: false };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -212,7 +186,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: everyone Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Pick a day, week or month and step back through them.'));
+  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: everyone Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Step back through the days with the arrows.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -221,56 +195,25 @@
   const foot = el('p', 'cc-b2-insight cc-spk-foot');
   card.append(head, bar, owners, stats, body, foot);
 
-  /* ---------- the period control ---------- */
-  /* Built to the Outlook Arrange control Hemang sent: a glyph over a word, the chosen one boxed. Day, Week and
-     Month only — Outlook's Work week earns a fourth segment there because a calendar grid changes shape, and here
-     it would only drop two columns from a list. */
-  const GLYPH = {
-    day: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M2.5 7h13"/>',
-    week: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M7 3.5v11M11 3.5v11"/>',
-    month: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M2.5 7h13"/><circle cx="6" cy="9.8" r=".9"/><circle cx="9" cy="9.8" r=".9"/><circle cx="12" cy="9.8" r=".9"/><circle cx="6" cy="12.3" r=".9"/><circle cx="9" cy="12.3" r=".9"/><circle cx="12" cy="12.3" r=".9"/>',
-  };
-  const glyph = (k) => {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 18 18');
-    s.setAttribute('aria-hidden', 'true');
-    s.setAttribute('focusable', 'false');
-    s.innerHTML = GLYPH[k];
-    return s;
-  };
+  /* ---------- the day control ---------- */
   const drawBar = () => {
     bar.replaceChildren();
-    const today = todayCT();
-    const back = btn('cc-spk-step', '', () => { st.anchor = shift(st.grain, st.anchor, -1); st.moved = true; render(); });
+    const back = btn('cc-spk-step', '', () => { st.anchor = sheetDayStep(st.anchor, -1); st.moved = true; render(); });
     back.append(el('span', 'cc-spk-arrow', '‹'));
-    back.title = 'Back one ' + st.grain;
-    back.setAttribute('aria-label', 'Back one ' + st.grain);
-
-    const group = el('div', 'cc-spk-grain');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Arrange by');
-    GRAINS.forEach(([k, label]) => {
-      const b = btn('cc-spk-gbtn', '', () => { if (st.grain !== k) { st.grain = k; render(); } });
-      b.append(glyph(k), el('span', 'cc-spk-glabel', label));
-      b.setAttribute('aria-pressed', String(st.grain === k));
-      b.title = 'Arrange by ' + label.toLowerCase();
-      group.append(b);
-    });
-
-    /* Forward stops at the period holding yesterday, since today is never shown. */
-    const next = shift(st.grain, st.anchor, 1);
+    back.title = 'Back one day';
+    back.setAttribute('aria-label', 'Back one day');
+    /* Forward stops at the last day shown (yesterday, or today when the sheet import covers it). */
+    const next = sheetDayStep(st.anchor, 1);
     const fwd = btn('cc-spk-step', '', () => { st.anchor = next; st.moved = true; render(); });
     fwd.append(el('span', 'cc-spk-arrow', '›'));
-    fwd.title = 'Forward one ' + st.grain;
-    fwd.setAttribute('aria-label', 'Forward one ' + st.grain);
-    fwd.disabled = periodOf(st.grain, next).from > lastDay();
-
-    const now = el('p', 'cc-spk-period', periodLabel(st.grain, st.anchor));
-    const home = st.grain === 'day' ? lastSheetDay() : lastDay();
-    const reset = btn('cc-go cc-spk-reset', st.grain === 'day' ? (home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day') : st.grain === 'week' ? 'Latest week' : 'Latest month', () => { st.anchor = home; st.moved = false; render(); });
-    reset.disabled = periodOf(st.grain, st.anchor).from === periodOf(st.grain, home).from;
-
-    bar.append(back, group, fwd, now, reset);
+    fwd.title = 'Forward one day';
+    fwd.setAttribute('aria-label', 'Forward one day');
+    fwd.disabled = next > lastDay();
+    const now = el('p', 'cc-spk-period', periodLabel(st.anchor));
+    const home = lastSheetDay();
+    const reset = btn('cc-go cc-spk-reset', home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day', () => { st.anchor = home; st.moved = false; render(); });
+    reset.disabled = st.anchor === home;
+    bar.append(back, fwd, now, reset);
   };
 
   /* ---------- pieces ---------- */
@@ -294,137 +237,7 @@
   };
 
 
-  /* ---------- the trend ---------- */
-  /* Hemang, Nov 30, 2026: Week and Month open on the picture, not the table. The question those two answer is
-     "are we keeping up", which is a shape over time, and a 60-row table does not show a shape. Day keeps the
-     table, because a single day is a list of people, not a trend.
-
-     Drawn as HTML boxes with percentage heights rather than SVG, the way the 90-day card is: responsive with no
-     viewBox arithmetic, real selectable text, and every colour from the page's own tokens, so dark mode is the
-     design system's chosen steps rather than an inversion. */
-  const weekdaysIn = (p, until) => {
-    let n = 0;
-    let stop = p.to > lastDay() ? lastDay() : p.to;
-    if (until && until < stop) stop = until;
-    for (let d = p.from; d <= stop; d = addDays(d, 1)) if (isSheetDay(d)) n += 1;
-    return n;
-  };
-  /* The window ends at the most recent period, not at the selected one, so clicking a column selects it where it
-     stands instead of throwing it to the right edge and resliding everything under the cursor. Only a selection
-     older than the window can drag it, and then the selection becomes the leftmost column. */
-  const windowEnd = (grain, anchor) => {
-    const latest = lastDay();
-    const oldest = shift(grain, latest, -(SPAN[grain] - 1));
-    return periodOf(grain, anchor).from < periodOf(grain, oldest).from ? shift(grain, anchor, SPAN[grain] - 1) : latest;
-  };
-  /* `rows` here is the person-day map from daysOf, not a list of notes. */
-  const series = (rows, grain, selected, coveredTo, since) => {
-    const anchor = windowEnd(grain, selected);
-    const out = [];
-    for (let i = SPAN[grain] - 1; i >= 0; i -= 1) {
-      const a = shift(grain, anchor, -i);
-      const p = periodOf(grain, a);
-      if (p.from > lastDay()) continue;
-      /* A period that ended before the bot wrote its first note is not a miss, it is before the record began, so
-         it is not drawn: on Nov 30, 2026 the month view otherwise opened on June and July at zero. */
-      if (since && p.to < since) continue;
-      out.push({
-        anchor: a, p,
-        label: grain === 'week' ? shortDay(p.from) : myF.format(new Date(dayMs(p.from))).replace(/ \d{4}$/, ''),
-        total: spokeIn(rows, p.from, p.to),
-        target: weekdaysIn(p) * DAILY_TARGET,
-        /* Drawn as an outline, not a bar, when the period is not finished or the bot has not written it up yet.
-           The second matters more: measured Nov 30, 2026, the newest note described Nov 23 while it was filed
-           Nov 28, so the last full week read 1 against 27 the week before — a lag in write-up, drawn as a solid
-           bar, reads as the team stopping work. */
-        partial: p.to > lastDay() || (coveredTo != null && p.to > coveredTo),
-        unrecorded: coveredTo != null && p.to > coveredTo,
-      });
-    }
-    return out;
-  };
-
-  const drawChart = (rows, coveredTo, since) => {
-    const data = series(rows, st.grain, st.anchor, coveredTo, since);
-    const box = el('section', 'cc-spk-chart');
-    const peak = Math.max(1, ...data.map((d) => Math.max(d.total, d.target)));
-    const top = peak * 1.15;
-    const cur = periodOf(st.grain, st.anchor).from;
-
-    const head = el('div', 'cc-spk-charthead');
-    head.append(el('h3', 'cc-spk-gtitle', st.grain === 'week' ? 'People followed up with, a week' : 'People followed up with, a month'));
-    const legend = el('p', 'cc-spk-legend');
-    const sk = el('span');
-    sk.append(el('i', 'cc-spk-key cc-spk-key-ours'), document.createTextNode('Followed up with (each person once a day)'));
-    legend.append(sk);
-    const tk = el('span');
-    tk.append(el('i', 'cc-spk-key cc-spk-key-target'), document.createTextNode('The target, ' + DAILY_TARGET + ' a tracked day'));
-    legend.append(tk);
-    if (data.some((d) => d.partial)) {
-      const pk = el('span');
-      pk.append(el('i', 'cc-spk-key cc-spk-key-partial'), document.createTextNode('Not fully written up yet'));
-      legend.append(pk);
-    }
-    head.append(legend);
-
-    const plot = el('div', 'cc-spk-plot');
-    plot.style.setProperty('--n', String(Math.max(data.length, 1)));
-    data.forEach((d, i) => {
-      const b = el('button', 'cc-spk-col');
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(d.p.from === cur));
-      if (d.partial) b.classList.add('cc-spk-col-partial');
-      b.style.setProperty('--i', String(i));
-      /* The number above each column is the content here, not decoration: the question is "how many". They are
-         short integers and set in muted caption type so they recede until read. */
-      b.append(el('span', 'cc-spk-colval', intF(d.total)));
-      const bar = el('span', 'cc-spk-stack');
-      if (d.total) {
-        const sg = el('span', 'cc-spk-seg cc-spk-seg-ours');
-        sg.style.setProperty('--h', (d.total / top * 100).toFixed(2) + '%');
-        bar.append(sg);
-      }
-      b.append(bar, el('span', 'cc-spk-collab', d.label));
-      b.title = 'Followed up with ' + d.total + '. Target ' + d.target
-        + (d.unrecorded ? '. The bot has not written up every conversation in this period yet.' : d.partial ? '. Still running.' : '');
-      b.setAttribute('aria-label', d.label + ': ' + b.title);
-      b.addEventListener('click', () => { st.anchor = d.anchor; st.moved = true; render(); });
-      plot.append(b);
-    });
-    /* One target line across the plot. Every period in view has the same number of weekdays bar the partial one,
-       so a single line is honest here and a stepped line would read as data. */
-    const full = data.filter((d) => !d.partial);
-    const tgt = full.length ? full[full.length - 1].target : 0;
-    if (tgt) {
-      const line = el('div', 'cc-spk-target');
-      line.style.setProperty('--y', (tgt / top * 100).toFixed(2) + '%');
-      line.append(el('span', 'cc-spk-targetlab', intF(tgt)));
-      plot.append(line);
-    }
-
-    box.append(head, plot);
-    /* The one sentence that keeps the last bars from being misread. */
-    if (coveredTo && data.some((d) => d.unrecorded)) {
-      box.append(el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo)
-        + '. Anything after that is not in these bars yet, so the outlined ' + (st.grain === 'week' ? 'weeks' : 'months') + ' will fill in as it catches up.'));
-    }
-    const done = data.filter((d) => !d.partial);
-    if (done.length) {
-      const hit = done.filter((d) => d.total >= d.target).length;
-      const best = done.reduce((m, d) => (d.total > m.total ? d : m), done[0]);
-      box.append(el('p', 'cc-b2-insight cc-spk-read', hit + ' of the ' + done.length + ' finished '
-        + (st.grain === 'week' ? 'weeks' : 'months') + ' reached the target. The best was ' + best.label + ' with '
-        + intF(best.total) + ' against ' + intF(best.target) + '.'));
-    }
-    return box;
-  };
-
-
-  /* ---------- the daily log ---------- */
-  /* Columns N, O and P of the 90-day sheet, filled from the notes instead of by hand: the day, its goal, how many
-     people the team followed up with, and who. Only the days the sheet tracks get a row. A day after the bot's write-up reaches says so
-     instead of showing 0, and is left out of the totals and the percentage, so a write-up lag never reads as a day
-     with no work. */
+  /* A person's name opens their brief where there is one, else their Zoho record, else it is plain text. */
   const nameNode = (n) => {
     if (typeof window.CC_BRIEF === 'function' && n.z) {
       const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
@@ -433,59 +246,6 @@
     }
     return n.z || n.mod ? zLink(n.name, n.mod || 'Contacts', n.contactId) : el('span', null, n.name);
   };
-  const dailyLog = (days, p, coveredTo) => {
-    const stop = p.to > lastDay() ? lastDay() : p.to;
-    const rowsOut = [];
-    let goal = 0; let done = 0;
-    for (let d = stop; d >= p.from; d = addDays(d, -1)) {
-      if (!isSheetDay(d)) continue;
-      const people = days.get(d);
-      const n = people ? people.size : 0;
-      const pending = coveredTo != null && d > coveredTo;
-      if (!pending) { goal += DAILY_TARGET; done += n; }
-      rowsOut.push({ d, n, pending, people: people ? [...people.values()] : [] });
-    }
-    const wrap = el('section', 'cc-spk-log');
-    const pct = goal ? Math.round((done / goal) * 1000) / 10 : null;
-    wrap.append(el('h3', 'cc-spk-gtitle', 'Day by day'));
-    const tw = el('div', 'cc-b2-wrap');
-    const t = el('table', 'cc-tbl cc-spk-logtbl');
-    t.setAttribute('data-nosort', '');
-    const th = el('thead');
-    const hr = el('tr');
-    ['Date', 'Goal', 'Followed up', 'Who'].forEach((h, i) => hr.append(el('th', i === 1 || i === 2 ? 'cc-num' : null, h)));
-    /* The sheet's own summary row sits above its header; here it heads the body, so it reads first and still sorts
-       with nothing. */
-    const sum = el('tr', 'cc-spk-logsum');
-    sum.append(el('td', null, 'Total'), el('td', 'cc-num', intF(goal)), el('td', 'cc-num', intF(done)),
-      el('td', null, pct == null ? '' : pct + '% of the goal' + (rowsOut.some((r) => r.pending) ? ', days the bot has written up' : '')));
-    th.append(hr);
-    const tb = el('tbody');
-    tb.append(sum);
-    rowsOut.forEach((r) => {
-      const tr = el('tr', r.pending ? 'cc-spk-logpend' : null);
-      tr.append(el('td', null, dayLabel(r.d)), el('td', 'cc-num', String(DAILY_TARGET)));
-      if (r.pending) {
-        tr.append(el('td', 'cc-num', '—'), el('td', 'cc-empty', 'Not written up yet'));
-      } else {
-        tr.append(el('td', 'cc-num', intF(r.n)));
-        const who = el('td', 'cc-spk-who');
-        if (!r.people.length) who.append(el('span', 'cc-empty', 'No follow-up on record'));
-        r.people.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((n, i) => {
-          if (i) who.append(document.createTextNode(', '));
-          who.append(nameNode(n));
-          if (n.fu === 'first') who.append(el('span', 'cc-spk-first', ' (first message)'));
-        });
-        tr.append(who);
-      }
-      tb.append(tr);
-    });
-    t.append(th, tb);
-    tw.append(t);
-    wrap.append(tw);
-    return wrap;
-  };
-
   /* The notes that day that are not follow-ups, so nothing is dropped silently and a misread can be seen. */
   const NOT_COUNTED = { theirs: 'Only their side wrote', meeting: 'A meeting or call', other: 'Not a conversation (a CRM screen, report or internal chat)' };
   const notCounted = (list) => {
@@ -627,7 +387,7 @@
       foot.textContent = '';
       return;
     }
-    const p = periodOf(st.grain, st.anchor);
+    const p = periodOf(st.anchor);
     const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to && isSheetDay(n.on));
 
     owners.replaceChildren();
@@ -639,14 +399,14 @@
     const notesTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     /* A day the sheet covers is written up, whatever the bot has reached. */
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
-    const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
     const days = daysOf(items);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
     const upto = coveredTo && coveredTo < p.to ? coveredTo : p.to;
     const spoke = spokeIn(days, p.from, upto);
-    const goal = weekdaysIn(p, coveredTo || undefined) * DAILY_TARGET;
+    /* A tracked day carries the goal once it is written up; a day still waiting on the bot carries none yet. */
+    const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     let repeat = 0; let first = 0;
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
@@ -658,24 +418,10 @@
       stat(first, 'first messages', 'Nothing earlier on record'),
     );
 
-
-    if (st.grain === 'day') {
-      body.replaceChildren(...(pending
-        ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-        : []), fuList('Followed up with', rows, pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
-      ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
-    } else {
-      /* Week and Month open on the trend; the rows are one click away rather than gone. */
-      const wrap = el('div', 'cc-spk-lists');
-      wrap.hidden = !st.list;
-      const byOn = new Map();
-      rows.forEach((e) => { if (!byOn.has(e.on)) byOn.set(e.on, []); byOn.get(e.on).push(e); });
-      wrap.append(...[...byOn].map(([d, es]) => fuList(dayLabel(d), es, '')));
-      const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
-        + intF(rows.length) + (rows.length === 1 ? ' follow-up' : ' follow-ups') + ' in full', () => { st.list = !st.list; render(); });
-      toggle.setAttribute('aria-expanded', String(st.list));
-      body.replaceChildren(drawChart(days, coveredTo, since), dailyLog(days, p, coveredTo), toggle, wrap);
-    }
+    body.replaceChildren(...(pending
+      ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
+      : []), fuList('Followed up with', rows, pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
+    ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
 
     /* What the rows rest on, and what they cannot show. */
     foot.replaceChildren();
