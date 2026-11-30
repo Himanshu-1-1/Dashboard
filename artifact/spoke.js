@@ -241,6 +241,17 @@
   /* The bot opens each note with the conversation's own date. The row is already inside a chosen day or carries
      the date beside the name, so repeating it in every narrative is noise. */
   const DATE_OPEN = /^[A-Z][a-z]{2}\w*\s+\d{1,2},\s+\d{4}\s*:\s*/;
+  /* Followed up with, against the goal, in one card (Hemang, Dec 1, 2026): the count large, the goal small beside
+     it, and the card edged and lit green when the goal is met, red when it is not. A day that carries no goal yet
+     stays neutral. The status is also written out, so the colour only repeats what the words say. */
+  const goalStat = (n, goal, noGoalHint) => {
+    const b = el('div', 'cc-spk-stat cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
+    const fig = el('strong', 'cc-spk-goalfig');
+    fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || DAILY_TARGET)));
+    b.append(fig, el('span', 'cc-spk-statlab', 'followed up with, goal ' + intF(goal || DAILY_TARGET)));
+    b.append(el('small', 'cc-spk-goalnote', !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal'));
+    return b;
+  };
   const stat = (n, label, hint) => {
     const b = el('div', 'cc-spk-stat');
     b.append(el('strong', null, intF(n)), el('span', 'cc-spk-statlab', label));
@@ -492,8 +503,7 @@
     let repeat = 0; let first = 0;
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
     stats.replaceChildren(
-      stat(spoke, 'followed up with', pending ? 'To ' + shortDay(coveredTo) + ', as far as the bot has written up' : 'Each person once a day'),
-      stat(goal, 'goal', goal ? DAILY_TARGET + ' a tracked day' : pending ? 'Counted once the bot writes it up' : 'No tracked day in range'),
+      goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(goal ? Math.round((spoke / goal) * 100) : 0, '% of the goal', 'Days written up only'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with'),
       stat(first, 'first messages', 'Nothing earlier on record'),
