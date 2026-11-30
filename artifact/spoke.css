@@ -57,12 +57,6 @@
 .cc-spk-link { color: var(--color-fg); text-underline-offset: 2px; }
 
 /* The narrative is the point of the section, so it is clamped rather than truncated, and opened in place. */
-.cc-spk-tbl td { max-width: 42ch; }
-.cc-spk-storycell { min-width: 24ch; }
-.cc-spk-story { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.cc-spk-story-open { display: block; overflow: visible; }
-.cc-spk-more { appearance: none; border: 0; background: none; padding: 0; margin-top: 2px; font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.cc-spk-next { display: block; }
 
 /* Each pill carries its own word, so colour only ever reinforces the label. Red and amber are the only two used:
    this page defines no blue, and red against green is the one pair deutan viewers cannot separate, so the two
@@ -145,3 +139,18 @@
 .cc-spk-skip summary { cursor: pointer; color: var(--color-fg-muted); }
 .cc-spk-skip ul { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
 .cc-spk-skiptxt { color: var(--color-fg-muted); }
+
+/* The follow-up list: one line per person, the bot's note under the name (Hemang, Dec 1, 2026). */
+.cc-spk-fu { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.cc-spk-fu li::marker { color: var(--color-fg-muted); }
+.cc-spk-fu summary { cursor: pointer; list-style: none; line-height: 1.45; }
+.cc-spk-fu summary::-webkit-details-marker { display: none; }
+.cc-spk-fu summary:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 2px; }
+.cc-spk-fu-name { font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-spk-fu summary:hover .cc-spk-fu-name { text-decoration-color: currentColor; }
+.cc-spk-fu details[open] > summary .cc-spk-fu-name { text-decoration-color: currentColor; }
+.cc-spk-fu-note { margin: 6px 0 8px; padding: 8px 12px; border-left: 2px solid var(--color-border-line); display: grid; gap: 4px; max-width: 78ch; }
+.cc-spk-fu-note + .cc-spk-fu-note { margin-top: 0; }
+.cc-spk-fu-note p { margin: 0; }
+.cc-spk-fu-meta, .cc-spk-fu-src { color: var(--color-fg-muted); font-size: 0.88em; }
+.cc-spk-fu-story { line-height: 1.5; }

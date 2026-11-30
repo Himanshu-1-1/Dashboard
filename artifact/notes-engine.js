@@ -248,6 +248,9 @@
     return MET.test(ss.join(' ')) ? 'meeting' : 'theirs';
   };
   const isOutbound = (kind) => kind === 'followup' || kind === 'first' || kind === 'sent';
+  /* The sentence that says what our side did, for a one-line log entry in the shape of the 90-day sheet's
+     "sent email to phil on referral". The first of our sentences, as the bot wrote it; null when none is ours. */
+  const ourLine = (story) => sentences(story).find(isOurs) || null;
 
   /* ---------- one note, parsed ---------- */
   function parseNote(r, settings) {
@@ -356,7 +359,7 @@
     };
   }
 
-  const api = { kindOf, isOutbound, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

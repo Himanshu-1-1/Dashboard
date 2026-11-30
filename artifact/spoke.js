@@ -73,9 +73,6 @@
   const PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g;
   const scrub = (t) => String(t || '').replace(ADDRESS_RE, '[email address]').replace(PHONE_RE, '[phone number]');
   const PRI_LABEL = { urgent: 'Urgent', soon: 'Soon', backlog: 'Backlog', watch: 'Watching' };
-  /* The narrative is the point of this section, but a 60-word paragraph in a table cell makes the rows unscannable,
-     so it is clamped in CSS and opened in place. */
-  const STORY_OPEN = new Set();
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const intF = (v) => new Intl.NumberFormat('en-US').format(v || 0);
@@ -179,6 +176,7 @@
           /* 'ours' and 'theirs' come from the clause; a note with no Next: clause has neither. */
           side: n.direction === 'ours' ? 'ours' : n.direction === 'theirs' ? 'theirs' : 'none',
           out: eng.isOutbound(n.kind),
+          line: eng.ourLine ? eng.ourLine(n.story) : null,
         };
       }).filter((n) => n.on);
       /* What the engine reads as plainly sent (no reminder or opener wording) is a follow-up when the bot has an
@@ -271,87 +269,9 @@
     a.rel = 'noopener';
     return a;
   };
-  const personCell = (n) => {
-    const td = el('td');
-    /* The brief is the fuller answer to "who is this", so the name opens it where search.js is in the build. */
-    if (typeof window.CC_BRIEF === 'function' && n.z) {
-      const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
-      b.title = 'Open ' + n.name + '’s brief';
-      td.append(b);
-    } else if (n.z) td.append(zLink(n.name, 'Contacts', n.contactId));
-    else td.append(el('span', null, n.name));
-    const sub = [];
-    if (st.grain !== 'day') sub.push(shortDay(n.on));
-    if (n.z && n.z.campaign && n.z.campaign !== 'none') sub.push(n.z.campaign);
-    if (sub.length) td.append(el('small', null, sub.join(' · ')));
-    return td;
-  };
   /* The bot opens each note with the conversation's own date. The row is already inside a chosen day or carries
      the date beside the name, so repeating it in every narrative is noise. */
   const DATE_OPEN = /^[A-Z][a-z]{2}\w*\s+\d{1,2},\s+\d{4}\s*:\s*/;
-  const storyCell = (n) => {
-    const td = el('td', 'cc-spk-storycell');
-    const open = STORY_OPEN.has(n.id);
-    const story = scrub((n.story || '').replace(DATE_OPEN, ''));
-    const p = el('p', 'cc-spk-story' + (open ? ' cc-spk-story-open' : ''), story || '—');
-    td.append(p);
-    /* Only offer the toggle where there is something clamped to reveal. */
-    if (story.length > 150) {
-      td.append(btn('cc-spk-more', open ? 'Show less' : 'Show all', () => {
-        if (open) STORY_OPEN.delete(n.id); else STORY_OPEN.add(n.id);
-        render();
-      }));
-    }
-    /* Where the date came from matters: the bot files some notes the evening before the day they describe. */
-    if (n.onSrc === 'filed') td.append(el('small', null, 'Dated by when the bot filed it, ' + (stampF(n.filed) || 'unknown') + ' — the note names no date.'));
-    return td;
-  };
-  const nextCell = (n) => {
-    const td = el('td');
-    if (!n.next) { td.append(el('span', 'cc-empty', 'No next step in the note')); return td; }
-    td.append(el('span', 'cc-spk-next', scrub(n.next)));
-    if (n.priority) {
-      const pill = el('span', 'cc-spk-pri cc-spk-pri-' + n.priority, PRI_LABEL[n.priority] || n.priority);
-      if (n.reasons && n.reasons.length) pill.title = n.reasons.join('; ');
-      td.append(pill);
-    }
-    return td;
-  };
-  const tableFor = (list) => {
-    const wrap = el('div', 'cc-b2-wrap');
-    const t = el('table', 'cc-tbl cc-spk-tbl');
-    const thead = el('thead');
-    const hr = el('tr');
-    ['Person', 'Company', 'Priority', 'CRM Owner', 'What happened', 'Next step'].forEach((h) => hr.append(el('th', null, h)));
-    thead.append(hr);
-    const tb = el('tbody');
-    list.forEach((n) => {
-      const tr = el('tr');
-      const co = el('td');
-      const z = n.z;
-      co.append(z && z.account ? zLink(z.account, 'Accounts', z.account_id)
-        : document.createTextNode(z ? 'No Account in Zoho' : 'Not a Zoho contact'));
-      /* With no contact row there is nothing to say about Priority or owner: "Not set" and "Not assigned" would
-         assert a Zoho state nobody has read. */
-      tr.append(personCell(n), co,
-        el('td', null, z ? (z.priority ? 'P' + z.priority : 'Not set') : '—'),
-        el('td', null, z ? n.owner : '—'),
-        storyCell(n), nextCell(n));
-      tb.append(tr);
-    });
-    t.append(thead, tb);
-    wrap.append(t);
-    if (window.CC_SORT) window.CC_SORT.wire(t);
-    return wrap;
-  };
-  const group = (titleText, note, list) => {
-    const box = el('section', 'cc-spk-group');
-    box.append(el('h3', 'cc-spk-gtitle', titleText + ' (' + intF(list.length) + ')'));
-    /* An empty group says only that it is empty: explaining what would have been in it is noise under a zero. */
-    if (note && list.length) box.append(el('p', 'cc-b2-insight cc-spk-gnote', note));
-    box.append(list.length ? tableFor(list) : el('p', 'cc-empty', 'Nothing.'));
-    return box;
-  };
   const stat = (n, label, hint) => {
     const b = el('div', 'cc-spk-stat');
     b.append(el('strong', null, intF(n)), el('span', 'cc-spk-statlab', label));
@@ -568,6 +488,79 @@
     return box;
   };
 
+  /* ---------- the follow-up list ---------- */
+  /* Hemang, Dec 1, 2026: the day reads like the sheet's own Follow up B2B cell, one short line per person
+     ("sent email to phil on referral"), and the bot's note sits one click away under the name. One entry per person
+     per day, so two notes about the same person that day open together. The line is the note's own sentence saying
+     what our side did, never a paraphrase. */
+  const FU_LABEL = { followup: 'Follow-up', first: 'First message' };
+  const OPEN = new Set();
+  const shortLine = (t) => {
+    const x = scrub(String(t || '').replace(/^(?:on|in|over|via) [^,]{1,40},\s*/i, '')).replace(/\.$/, '');
+    return x.length > 120 ? x.slice(0, 117).replace(/\s+\S*$/, '') + '…' : x;
+  };
+  const noteDetail = (n) => {
+    const box = el('div', 'cc-spk-fu-note');
+    const meta = [n.out ? FU_LABEL[n.fu] || 'Sent' : 'Their side', dayLabel(n.on)];
+    if (n.z && n.z.account) meta.push(n.z.account);
+    if (n.z) meta.push(n.z.priority ? 'P' + n.z.priority : 'Priority not set', 'Owner ' + n.owner);
+    else meta.push('Not a Zoho contact');
+    box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
+    box.append(el('p', 'cc-spk-fu-story', scrub((n.story || '').replace(DATE_OPEN, '')) || '—'));
+    if (n.next) {
+      const nx = el('p', 'cc-spk-fu-next');
+      nx.append(el('b', null, 'Next: '), document.createTextNode(scrub(n.next)));
+      if (n.priority) {
+        const pill = el('span', 'cc-spk-pri cc-spk-pri-' + n.priority, PRI_LABEL[n.priority] || n.priority);
+        if (n.reasons && n.reasons.length) pill.title = n.reasons.join('; ');
+        nx.append(document.createTextNode(' '), pill);
+      }
+      box.append(nx);
+    }
+    const foot = el('p', 'cc-spk-fu-src', 'From the Chief of Staff bot’s note, filed ' + (stampF(n.filed) || 'at an unknown time')
+      + (n.onSrc === 'filed' ? '; the note names no date, so it is dated by its filing' : '') + '. ');
+    if (n.z && typeof window.CC_BRIEF === 'function') foot.append(btn('cc-spk-name', 'Open their brief', () => window.CC_BRIEF(n.contactId)), document.createTextNode(' · '));
+    if (n.z) foot.append(zLink('Open in Zoho', 'Contacts', n.contactId));
+    box.append(foot);
+    return box;
+  };
+  const fuList = (title, entries, emptyText) => {
+    const box = el('section', 'cc-spk-group');
+    box.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
+    if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
+    const ul = el('ul', 'cc-spk-fu');
+    entries.forEach(({ key, notes }) => {
+      const head = notes[0];
+      const li = el('li');
+      const d = el('details');
+      d.open = OPEN.has(key);
+      d.addEventListener('toggle', () => { if (d.open) OPEN.add(key); else OPEN.delete(key); });
+      const sm = el('summary');
+      sm.append(el('span', 'cc-spk-fu-name', head.name));
+      const line = notes.map((n) => n.line).find(Boolean);
+      if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
+      if (head.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
+      if (notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
+      d.append(sm, ...notes.map(noteDetail));
+      li.append(d);
+      ul.append(li);
+    });
+    box.append(ul);
+    return box;
+  };
+  /* One entry per person per day, newest day first, then by name. An entry exists only where our side sent
+     something; that person's other notes the same day (their reply, say) ride along in the dropdown after ours. */
+  const entriesOf = (list, extra) => {
+    const m = new Map();
+    list.forEach((n) => {
+      const key = n.on + '|' + personKey(n);
+      if (!m.has(key)) m.set(key, { key, on: n.on, notes: [] });
+      m.get(key).notes.push(n);
+    });
+    (extra || []).forEach((n) => { const e = m.get(n.on + '|' + personKey(n)); if (e) e.notes.push(n); });
+    return [...m.values()].sort((a, b) => b.on.localeCompare(a.on) || String(a.notes[0].name).localeCompare(String(b.notes[0].name)));
+  };
+
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
@@ -591,14 +584,14 @@
        which belongs to the bot rather than to the follow-ups. */
     const outAll = all.filter((n) => n.out && isSheetDay(n.on));
     const rows = inPeriod.filter((n) => n.out);
-    const skipped = inPeriod.filter((n) => !n.out);
+    const counted = new Set(rows.map((n) => n.on + '|' + personKey(n)));
+    const others = inPeriod.filter((n) => !n.out);
+    /* Not counted: notes about someone our side sent nothing to that day. */
+    const skipped = others.filter((n) => !counted.has(n.on + '|' + personKey(n)));
     const coveredTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
     const days = byDay(outAll);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
-    const ours = rows.filter((n) => n.side === 'ours').sort(byDate);
-    const theirs = rows.filter((n) => n.side === 'theirs').sort(byDate);
-    const none = rows.filter((n) => n.side === 'none').sort(byDate);
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
     const upto = coveredTo && coveredTo < p.to ? coveredTo : p.to;
@@ -615,21 +608,19 @@
       stat(first, 'first messages', 'Nothing earlier on record'),
     );
 
-    const lists = [
-      group('We owe the next move', 'The note’s Next: clause puts the move on us. Urgent means they are waiting or a moment named in the note has passed.', ours),
-      group('Waiting on them', 'We have done our part; the clause puts the next move on them. These become chasing work once they go quiet.', theirs),
-    ];
-    if (none.length) lists.push(group('No next step recorded', 'The bot wrote the conversation down but named no next move, so nobody owns it yet.', none));
 
     if (st.grain === 'day') {
       body.replaceChildren(...(pending
         ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-        : []), ...lists, ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
+        : []), fuList('Followed up with', entriesOf(rows, others), pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
+      ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
     } else {
       /* Week and Month open on the trend; the rows are one click away rather than gone. */
       const wrap = el('div', 'cc-spk-lists');
       wrap.hidden = !st.list;
-      wrap.append(...lists);
+      const byOn = new Map();
+      entriesOf(rows, others).forEach((e) => { if (!byOn.has(e.on)) byOn.set(e.on, []); byOn.get(e.on).push(e); });
+      wrap.append(...[...byOn].map(([d, es]) => fuList(dayLabel(d), es, '')));
       const toggle = btn('cc-go cc-spk-toggle', (st.list ? 'Hide' : 'Show') + ' the '
         + intF(rows.length) + (rows.length === 1 ? ' follow-up' : ' follow-ups') + ' in full', () => { st.list = !st.list; render(); });
       toggle.setAttribute('aria-expanded', String(st.list));
