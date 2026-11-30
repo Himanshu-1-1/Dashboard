@@ -540,7 +540,7 @@
         r.people.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((n, i) => {
           if (i) who.append(document.createTextNode(', '));
           who.append(nameNode(n));
-          if (n.fu === 'first') who.append(el('small', 'cc-spk-first', ' (first message)'));
+          if (n.fu === 'first') who.append(el('span', 'cc-spk-first', ' (first message)'));
         });
         tr.append(who);
       }
