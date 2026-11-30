@@ -98,18 +98,18 @@
 }
 .cc-spk-colval { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
 .cc-spk-collab { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cc-spk-bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; min-height: 0; }
+.cc-spk-stack { display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 2px; min-height: 0; }
 .cc-spk-seg { display: block; height: var(--h); min-height: 2px; border-radius: 1px; }
 /* The top of the stack is the data end, so only it is rounded, and only by 3px: a thin column with a big radius
    reads as a lozenge rather than a measurement. */
-.cc-spk-bar > .cc-spk-seg:last-child { border-radius: 3px 3px 0 0; }
+.cc-spk-stack > .cc-spk-seg:last-child { border-radius: 3px 3px 0 0; }
 .cc-spk-seg-ours { background: var(--color-fg); }
 .cc-spk-seg-theirs { background: color-mix(in srgb, var(--color-fg) 32%, var(--color-panel)); }
 /* A period still running is an outline, not a short bar: it has not missed anything yet. */
 .cc-spk-col-partial .cc-spk-seg { background: none; border: 1px dashed var(--color-fg-muted); }
 .cc-spk-col:hover .cc-spk-colval, .cc-spk-col:focus-visible .cc-spk-colval { color: var(--color-fg); }
 .cc-spk-col[aria-pressed="true"] .cc-spk-collab, .cc-spk-col[aria-pressed="true"] .cc-spk-colval { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
-.cc-spk-col[aria-pressed="true"] .cc-spk-bar { box-shadow: 0 2px 0 0 var(--color-fg); }
+.cc-spk-col[aria-pressed="true"] .cc-spk-stack { box-shadow: 0 2px 0 0 var(--color-fg); }
 
 .cc-spk-target { position: absolute; left: 0; right: 0; bottom: var(--y); border-top: 2px dashed var(--color-warn); pointer-events: none; }
 .cc-spk-targetlab { position: absolute; right: 0; top: -1.15em; font-size: var(--cds-font-size-caption); color: var(--color-warn); background: var(--color-panel); padding: 0 3px; font-variant-numeric: tabular-nums; }
@@ -122,6 +122,8 @@
 .cc-spk-cover, .cc-spk-read { margin: 0; }
 .cc-spk-toggle { justify-self: start; }
 .cc-spk-lists { display: grid; gap: var(--cds-gap-lg); }
+/* An author display rule beats the UA's [hidden] { display: none }, so the collapsed list needs saying twice. */
+.cc-spk-lists[hidden] { display: none; }
 @media (max-width: 640px) { .cc-spk-plot { height: 150px; } .cc-spk-collab { font-size: 10px; } }
 
 .cc-spk-foot { margin: 0; }

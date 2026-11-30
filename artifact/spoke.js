@@ -404,7 +404,7 @@
       /* The number above each column is the content here, not decoration: the question is "how many". They are
          short integers and set in muted caption type so they recede until read. */
       b.append(el('span', 'cc-spk-colval', intF(d.total)));
-      const bar = el('span', 'cc-spk-bar');
+      const bar = el('span', 'cc-spk-stack');
       const seg = (k, v) => {
         if (!v) return;
         const sg = el('span', 'cc-spk-seg cc-spk-seg-' + k);
