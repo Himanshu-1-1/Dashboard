@@ -243,13 +243,16 @@
   const DATE_OPEN = /^[A-Z][a-z]{2}\w*\s+\d{1,2},\s+\d{4}\s*:\s*/;
   /* Followed up with, against the goal, in one card (Hemang, Dec 1, 2026): the count large, the goal small beside
      it, and the card edged and lit green when the goal is met, red when it is not. A day that carries no goal yet
-     stays neutral. The status is also written out, so the colour only repeats what the words say. */
+     stays neutral. */
   const goalStat = (n, goal, noGoalHint) => {
     const b = el('div', 'cc-spk-stat cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
     const fig = el('strong', 'cc-spk-goalfig');
     fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || DAILY_TARGET)));
     b.append(fig, el('span', 'cc-spk-statlab', 'followed up with'));
-    b.append(el('small', 'cc-spk-goalnote', !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal'));
+    /* Kept to the two numbers on screen (Hemang, Dec 1, 2026: as minimal as possible); the status stays in the
+       tooltip and for screen readers, and 15/10 against 7/10 already says which side of the goal a day is on. */
+    b.title = !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal';
+    b.setAttribute('aria-label', intF(n) + ' followed up with, goal ' + intF(goal || DAILY_TARGET) + '. ' + b.title);
     return b;
   };
   const stat = (n, label, hint) => {
