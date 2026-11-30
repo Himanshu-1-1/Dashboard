@@ -120,3 +120,13 @@
 .cc-spk-goal-short { border-color: var(--color-bad); background: color-mix(in srgb, var(--color-bad) 26%, var(--color-panel)); box-shadow: 0 0 0 1px var(--color-bad), 0 0 14px color-mix(in srgb, var(--color-bad) 30%, transparent); }
 .cc-spk-fuhead { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-gap-sm); }
 .cc-spk-fureset:disabled { opacity: .4; cursor: default; }
+
+/* The cards are the controls (Dec 1, 2026): each opens its list under the cards and closes it again. */
+.cc-spk-statbtn { appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cc-spk-statbtn:hover { border-color: var(--color-fg-muted); }
+.cc-spk-statbtn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-spk-stat-on { box-shadow: 0 0 0 2px var(--color-fg); }
+.cc-spk-goal-met.cc-spk-stat-on, .cc-spk-goal-short.cc-spk-stat-on { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-spk-body[hidden] { display: none; }
+.cc-spk-drill { padding: var(--cds-pad-sm) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); }
+.cc-spk-futools { display: flex; gap: var(--cds-gap-xs); }

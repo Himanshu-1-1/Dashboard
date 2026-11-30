@@ -113,7 +113,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null };
+  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null, open: null };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -243,8 +243,16 @@
   /* Followed up with, against the goal, in one card (Hemang, Dec 1, 2026): the count large, the goal small beside
      it, and the card edged and lit green when the goal is met, red when it is not. A day that carries no goal yet
      stays neutral. */
+  /* Each card opens its own list under the cards and closes it again, the way every number on the dashboard opens
+     the records behind it (Hemang, Dec 1, 2026: the cards only, the list one click away). */
+  const card2 = (key, cls) => {
+    const b = btn('cc-spk-stat cc-spk-statbtn' + (cls ? ' ' + cls : ''), '', () => { st.open = st.open === key ? null : key; render(); });
+    b.setAttribute('aria-expanded', String(st.open === key));
+    if (st.open === key) b.classList.add('cc-spk-stat-on');
+    return b;
+  };
   const goalStat = (n, goal, noGoalHint) => {
-    const b = el('div', 'cc-spk-stat cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
+    const b = card2('all', 'cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
     const fig = el('strong', 'cc-spk-goalfig');
     fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || DAILY_TARGET)));
     b.append(fig, el('span', 'cc-spk-statlab', 'followed up with'));
@@ -254,8 +262,8 @@
     b.setAttribute('aria-label', intF(n) + ' followed up with, goal ' + intF(goal || DAILY_TARGET) + '. ' + b.title);
     return b;
   };
-  const stat = (n, label, hint) => {
-    const b = el('div', 'cc-spk-stat');
+  const stat = (n, label, hint, key) => {
+    const b = card2(key);
     b.append(el('strong', null, intF(n)), el('span', 'cc-spk-statlab', label));
     if (hint) b.append(el('small', null, hint));
     return b;
@@ -343,10 +351,13 @@
     }
     return box;
   };
-  const fuList = (title, entries, emptyText) => {
-    const box = el('section', 'cc-spk-group');
+  const fuList = (title, entries, emptyText, onClose) => {
+    const box = el('section', 'cc-spk-group cc-spk-drill');
     const head = el('div', 'cc-spk-fuhead');
     head.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
+    const tools = el('div', 'cc-spk-futools');
+    head.append(tools);
+    if (onClose) tools.append(btn('cc-go cc-spk-close', 'Close', onClose));
     box.append(head);
     if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
     const ul = el('ul', 'cc-spk-fu');
@@ -357,7 +368,7 @@
       reset.disabled = true;
     });
     const sync = () => { reset.disabled = !ul.querySelector('details[open]'); };
-    head.append(reset);
+    tools.prepend(reset);
     entries.forEach((it) => {
       const li = el('li');
       const d = el('details');
@@ -481,6 +492,7 @@
     drawBar();
     if (!all) {
       calBox.hidden = true;
+      body.hidden = false;
       owners.replaceChildren();
       stats.replaceChildren();
       const loading = window.dash.data('contact_notes').status === 'loading' || window.dash.data('qa_contact_rows').status === 'loading';
@@ -516,14 +528,18 @@
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
-      stat(repeat, 'follow-ups', 'Someone we had been in touch with'),
-      stat(first, 'first messages', 'Nothing earlier on record'),
+      stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
+      stat(first, 'first messages', 'Nothing earlier on record', 'first'),
     );
 
-    body.replaceChildren(...(pending
-      ? [el('p', 'cc-b2-insight cc-spk-cover', 'The bot has written up conversations to ' + dayLabel(coveredTo) + ', so this day is not in Zoho yet. It fills in once the screenshots are shared and approved.')]
-      : []), fuList('Followed up with', rows, pending ? 'Nothing written up for this day yet.' : 'No follow-up on record this day.'),
-    ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
+    /* Nothing under the cards until one is opened. */
+    const empty = pending ? 'Nothing written up for this day yet.' : 'Nothing on record this day.';
+    const close = () => { st.open = null; render(); };
+    if (st.open === 'all') body.replaceChildren(fuList('Followed up with', rows, empty, close), ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
+    else if (st.open === 'followup') body.replaceChildren(fuList('Follow-ups', rows.filter((it) => it.fu !== 'first'), empty, close));
+    else if (st.open === 'first') body.replaceChildren(fuList('First messages', rows.filter((it) => it.fu === 'first'), empty, close));
+    else body.replaceChildren();
+    body.hidden = !st.open;
   };
 
   /* ---------- mount ---------- */
