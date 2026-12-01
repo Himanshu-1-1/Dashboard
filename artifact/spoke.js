@@ -701,7 +701,7 @@
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
       stat(first, 'first messages', 'Nothing earlier on record', 'first'),
-      stat(meets.length, 'meetings', 'Not counted toward the goal', 'meet'),
+      stat(meets.length, 'meetings', null, 'meet'),
     );
 
     /* Nothing under the cards until one is opened. */
