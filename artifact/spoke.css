@@ -133,3 +133,6 @@
 
 /* The list's chips: who to show (Hemang, Dec 1, 2026). */
 .cc-spk-segs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+/* A meeting's calendar entries, one line each (source, time, title, status). */
+.cc-spk-mtsrc { margin: 2px 0 4px; padding-left: 1.1rem; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-spk-mtsrc li { margin: 1px 0; }

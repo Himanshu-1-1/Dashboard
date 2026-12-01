@@ -282,7 +282,7 @@
     return n.z || n.mod ? zLink(n.name, n.mod || 'Contacts', n.contactId) : el('span', null, n.name);
   };
   /* The notes that day that are not follow-ups, so nothing is dropped silently and a misread can be seen. */
-  const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call', other: 'Not a conversation (a CRM screen, report or internal chat)' };
+  const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call (listed under Meetings)', other: 'Not a conversation (a CRM screen, report or internal chat)' };
   const notCounted = (list) => {
     const box = el('details', 'cc-spk-skip');
     box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups'));
@@ -350,7 +350,7 @@
   };
   const noteDetail = (n) => {
     const box = el('div', 'cc-spk-fu-note');
-    const meta = [n.out ? FU_LABEL[n.fu] || 'Sent' : 'Their side', dayLabel(n.on)];
+    const meta = [n.out ? FU_LABEL[n.fu] || 'Sent' : n.kind === 'meeting' ? 'Meeting' : 'Their side', dayLabel(n.on)];
     if (n.z && n.z.account) meta.push(n.z.account);
     if (n.z) meta.push(n.z.priority ? 'P' + n.z.priority : 'Priority not set', 'Owner ' + n.owner);
     else meta.push('Not a Zoho contact');
@@ -454,6 +454,127 @@
     return m;
   };
   const byItem = (a, b) => b.on.localeCompare(a.on) || String(a.name).localeCompare(String(b.name));
+
+  /* ---------- meetings ---------- */
+  /* Mack, Dec 1, 2026 sales call (52:00): the Lori meeting had the bot's write-up but did not show here, because a
+     meeting is not a follow-up. Hemang the same night: meetings get a card of their own, from the bot's notes and
+     the calendars together, and they never count toward the goal of 10 — the follow-up metric stays contacts we sent
+     something to. One entry per person per day, from any of four sources:
+       - a conversation note the bot tagged [Meeting] (or that kindOf reads as one), which carries the write-up;
+       - a Zoho Event linked to the contact whose start has passed, Completed or not — most held meetings are never
+         marked (Dec 1, 2026: all three that day were blank), so status is shown, not used as a gate;
+       - a past, uncancelled meeting on a team Outlook calendar (b2b_cal) and a Fireflies recording marked held
+         (b2b_ff) — both cover B2B prospects only, and the list says so.
+     A meeting with no note says the bot has no write-up, so a missing screenshot is visible rather than silent. */
+  const ctDay = (t) => dayFmt.format(new Date(t));
+  const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
+  const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
+  const meetingsIn = (all, from, to) => {
+    const m = new Map();
+    const now = Date.now();
+    const add = (on, contactId, name) => {
+      const key = on + '|' + (contactId ? 'id:' + contactId : 'name:' + String(name).toLowerCase());
+      if (!m.has(key)) {
+        const z = contactId && cache.by ? cache.by.get(String(contactId)) || null : null;
+        m.set(key, { key: 'm|' + key, on, name: (z && z.name) || name || 'Someone', contactId: contactId || null, z, notes: [], cal: [] });
+      }
+      return m.get(key);
+    };
+    all.forEach((n) => { if (n.kind === 'meeting' && n.on >= from && n.on <= to) add(n.on, n.contactId, n.name).notes.push(n); });
+    const past = (t) => Number.isFinite(t) && t <= now;
+    (dataOf('meetings') || []).forEach((r) => {
+      const t = Date.parse(r.Start_DateTime);
+      if (!r.Who_Id_id || !past(t)) return;
+      const on = ctDay(t);
+      if (on < from || on > to) return;
+      add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed' });
+    });
+    (dataOf('b2b_cal') || []).forEach((r) => {
+      const t = Date.parse(r.at);
+      if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true') return;
+      const on = ctDay(t);
+      if (on < from || on > to) return;
+      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '' });
+    });
+    (dataOf('b2b_ff') || []).forEach((r) => {
+      const t = Date.parse(r.at);
+      if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true')) return;
+      const on = ctDay(t);
+      if (on < from || on > to) return;
+      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Fireflies', t });
+    });
+    return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
+  };
+  const seenIn = (it) => {
+    const src = new Set(it.cal.map((c) => c.src));
+    const out = SRC_ORDER.filter((s) => src.has(s));
+    if (it.notes.length) out.push('the bot’s note');
+    return out.join(', ');
+  };
+  const calDetail = (it) => {
+    const box = el('div', 'cc-spk-fu-note');
+    /* With the bot's note above it, the note already carries the meeting's meta line; only the calendar entries add. */
+    const meta = ['Meeting', dayLabel(it.on)];
+    if (it.z && it.z.account) meta.push(it.z.account);
+    if (it.z) meta.push(it.z.priority ? 'P' + it.z.priority : 'Priority not set', 'Owner ' + (it.z.assigned || 'Not assigned'));
+    if (!it.notes.length) box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
+    const ul = el('ul', 'cc-spk-mtsrc');
+    [...it.cal].sort((a, b) => a.t - b.t || SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src)).forEach((c) => {
+      const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
+      if (c.title) bits.push('“' + scrub(c.title) + '”');
+      if (c.src === 'Zoho') bits.push(c.done ? 'marked Completed' : 'not marked Completed in Zoho');
+      if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
+      ul.append(el('li', null, bits.join(' · ')));
+    });
+    box.append(ul);
+    if (!it.notes.length) box.append(el('p', 'cc-spk-fu-story cc-spk-noshot', 'No write-up from the Chief of Staff bot for this meeting.'));
+    if (it.contactId && it.z && !it.notes.length) {
+      const foot = el('p', 'cc-spk-fu-src');
+      if (typeof window.CC_BRIEF === 'function') foot.append(btn('cc-spk-name', 'Open their brief', () => window.CC_BRIEF(it.contactId)), document.createTextNode(' · '));
+      foot.append(zLink('Open in Zoho', 'Contacts', it.contactId));
+      box.append(foot);
+    }
+    return box;
+  };
+  const mtList = (title, entries, emptyText, onClose) => {
+    const box = el('section', 'cc-spk-group cc-spk-drill');
+    const hd = el('div', 'cc-spk-fuhead');
+    hd.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
+    const tools = el('div', 'cc-spk-futools');
+    hd.append(tools);
+    if (onClose) tools.append(btn('cc-go cc-spk-close', 'Close', onClose));
+    box.append(hd);
+    if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
+    const ul = el('ul', 'cc-spk-fu');
+    const reset = btn('cc-go cc-spk-fureset', 'Reset view', () => {
+      ul.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
+      [...OPEN].filter((k) => k.startsWith('m|')).forEach((k) => OPEN.delete(k));
+      reset.disabled = true;
+    });
+    const sync = () => { reset.disabled = !ul.querySelector('details[open]'); };
+    tools.prepend(reset);
+    entries.forEach((it) => {
+      const li = el('li');
+      const d = el('details');
+      d.open = OPEN.has(it.key);
+      d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
+      const sm = el('summary');
+      sm.append(el('span', 'cc-spk-fu-name', it.name));
+      const story = it.notes.map((n) => (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
+      const titled = it.cal.map((c) => c.title).find(Boolean);
+      const line = story || titled;
+      if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
+      sm.append(el('span', 'cc-spk-first', ' (' + seenIn(it) + ')'));
+      if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no write-up)'));
+      d.append(sm, ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []));
+      li.append(d);
+      ul.append(li);
+    });
+    box.append(ul);
+    box.append(el('p', 'cc-spk-fu-src', 'Outlook and Fireflies cover B2B prospects only; for everyone else a meeting shows when it is in Zoho or the bot wrote it up.'));
+    reset.disabled = !entries.some((it) => OPEN.has(it.key));
+    return box;
+  };
 
   /* ---------- the month calendar ---------- */
   /* Every day of the month, Monday first. A tracked day that is written up is green when the team followed up with
@@ -562,12 +683,14 @@
     /* A tracked day carries the goal once it is written up; a day still waiting on the bot carries none yet. */
     const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
+    const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     let repeat = 0; let first = 0;
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
       stat(first, 'first messages', 'Nothing earlier on record', 'first'),
+      stat(meets.length, 'meetings', 'Not counted toward the goal', 'meet'),
     );
 
     /* Nothing under the cards until one is opened. */
@@ -577,8 +700,12 @@
     const shown = base.filter((it) => inSeg(it, st.seg));
     const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
     const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
-    const head = { all: 'Followed up with', followup: 'Follow-ups', first: 'First messages' }[st.open];
-    if (head) {
+    const head = { all: 'Followed up with', followup: 'Follow-ups', first: 'First messages', meet: 'Meetings' }[st.open];
+    if (st.open === 'meet') {
+      const mShown = meets.filter((it) => inSeg(it, st.seg));
+      body.replaceChildren(segChips(meets), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
+        st.seg === 'all' ? 'No meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met this day.', close));
+    } else if (head) {
       const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
       body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close), ...(skip.length ? [notCounted(skip.sort(byDate))] : []));
     } else body.replaceChildren();
