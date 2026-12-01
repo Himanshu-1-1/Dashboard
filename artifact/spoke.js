@@ -469,6 +469,7 @@
   const ctDay = (t) => dayFmt.format(new Date(t));
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
   const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
+  const HELD_RE = /\b(?:met (?:with )?(?!on\b)|in (?:a|the|our) (?:\d+[- ]minute )?(?:call|meeting|zoom|teams call|video call)\b|during (?:a|the|our) (?:call|meeting)|on (?:a|the) (?:\d+[- ]minute )?(?:call|zoom|teams call|video call) with)/i;
   const meetingsIn = (all, from, to) => {
     const m = new Map();
     const now = Date.now();
@@ -506,12 +507,12 @@
        notes Dec 2, 2026, 126 of 387 notes carry it and 93 of those are our side asking for or scheduling a call
        (“Shruti asked Greg for an introductory conversation”). So a calendar entry is the evidence that a meeting
        happened, and a meeting note joins the entry for that person that day. A note stands on its own only when
-       its own narrative says a meeting or call took place (kindOf reads it as one). */
-    const eng = window.CC_NOTES;
+       its own narrative says a meeting or call took place (HELD_RE: “We met Greg in person today”, “In a 30-minute
+       call, Amber…”), never on wording that only asks for, moves or books one. */
     all.forEach((n) => {
       if (n.kind !== 'meeting' || n.on < from || n.on > to) return;
       const key = n.on + '|' + (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
-      if (m.has(key) || (eng && eng.kindOf((n.story || '').replace(DATE_OPEN, '')) === 'meeting')) add(n.on, n.contactId, n.name).notes.push(n);
+      if (m.has(key) || HELD_RE.test((n.story || '').replace(DATE_OPEN, ''))) add(n.on, n.contactId, n.name).notes.push(n);
     });
     return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
   };
