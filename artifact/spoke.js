@@ -113,7 +113,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null, open: null };
+  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null, open: null, seg: 'all' };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -295,6 +295,42 @@
     });
     box.append(ul);
     return box;
+  };
+
+  /* ---------- who a person is, for the list's chips ---------- */
+  /* Hemang, Dec 1, 2026: filter the open list by who the person is. B2B partners carry the B2B tag, Founder Network is
+     the Relationship Type, as everywhere else on the dashboard; someone with both shows under both. Everyone else lands
+     in Not tagged -- ICP and untagged contacts, Leads, and sheet names that match no contact -- so the chips together
+     never drop anyone, and All always shows the whole list. The chips filter the list only: the cards and the
+     calendar stay the team's overall count against the goal. */
+  const SEGS = [
+    ['all', 'All', 'Everyone followed up with'],
+    ['b2b', 'B2B partners', 'Tagged May 2026 - 100 B2B in Zoho'],
+    ['fn', 'Founder Network', 'Relationship Type Founder Network in Zoho'],
+    ['none', 'Not tagged', 'Neither the B2B tag nor Founder Network, including people who are not a contact in Zoho'],
+  ];
+  const segsOf = (x) => {
+    const c = (x && x.z && x.z.camps) || [];
+    const out = [];
+    if (c.includes('rp')) out.push('b2b');
+    if (c.includes('fn')) out.push('fn');
+    if (!out.length) out.push('none');
+    return out;
+  };
+  const inSeg = (x, seg) => seg === 'all' || segsOf(x).includes(seg);
+  const segChips = (list) => {
+    const row = el('div', 'cc-spk-segs');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Show who');
+    SEGS.forEach(([k, label, hint]) => {
+      const b = el('button', 'cc-chip', label + ' (' + intF(list.filter((x) => inSeg(x, k)).length) + ')');
+      b.type = 'button';
+      b.title = hint;
+      b.setAttribute('aria-pressed', String(st.seg === k));
+      b.addEventListener('click', () => { st.seg = k; render(); });
+      row.append(b);
+    });
+    return row;
   };
 
   /* ---------- the follow-up list ---------- */
@@ -537,10 +573,15 @@
     /* Nothing under the cards until one is opened. */
     const empty = pending ? 'Nothing written up for this day yet.' : 'Nothing on record this day.';
     const close = () => { st.open = null; render(); };
-    if (st.open === 'all') body.replaceChildren(fuList('Followed up with', rows, empty, close), ...(skipped.length ? [notCounted(skipped.sort(byDate))] : []));
-    else if (st.open === 'followup') body.replaceChildren(fuList('Follow-ups', rows.filter((it) => it.fu !== 'first'), empty, close));
-    else if (st.open === 'first') body.replaceChildren(fuList('First messages', rows.filter((it) => it.fu === 'first'), empty, close));
-    else body.replaceChildren();
+    const base = st.open === 'followup' ? rows.filter((it) => it.fu !== 'first') : st.open === 'first' ? rows.filter((it) => it.fu === 'first') : rows;
+    const shown = base.filter((it) => inSeg(it, st.seg));
+    const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
+    const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
+    const head = { all: 'Followed up with', followup: 'Follow-ups', first: 'First messages' }[st.open];
+    if (head) {
+      const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
+      body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close), ...(skip.length ? [notCounted(skip.sort(byDate))] : []));
+    } else body.replaceChildren();
     body.hidden = !st.open;
   };
 
