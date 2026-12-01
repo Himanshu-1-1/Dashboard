@@ -18,7 +18,7 @@ and writes D/ff_summaries.json, one row per call per matched contact:
 
 Rules, so nothing private or internal goes out:
   - a call with anyone at an excluded domain (asinpa.com) is dropped whole, as everywhere else on the dashboard;
-  - a call whose title says it is an interview is dropped;
+  - a call whose title says it is an interview is dropped, and so is a personal call with Mack's family (FAMILY);
   - our own addresses never match a contact, and a call whose only outside attendees are teammates on personal
     addresses (TEAM_HASHES) is dropped, so internal calls (payroll, marketing) never attach to anyone;
   - email addresses and phone numbers are removed from the text, which is capped in length;
@@ -48,6 +48,9 @@ TEAM_HASHES = {
 def is_team(addr):
     return hashlib.sha256(addr.lower().encode()).hexdigest()[:16] in TEAM_HASHES
 INTERVIEW = re.compile(r"\binterview", re.I)
+# Mack's family share his surname and join his calendar's personal calls (a child's class, Nov 3, 2026); a call with
+# any outside address carrying it is personal and dropped whole.
+FAMILY = re.compile(r"akhani", re.I)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b")
 FF_RE = re.compile(r"^[A-Za-z0-9]{10,40}$")
@@ -97,7 +100,7 @@ def build(d):
             if e and domain(e) not in OUR_DOMAINS and not is_team(e):
                 by_email.setdefault(e, set()).add(cid)
     rows, seen = {}, set()
-    stats = {"calls": 0, "excluded_domain": 0, "interview": 0, "internal": 0, "unmatched": 0, "rows": 0}
+    stats = {"calls": 0, "excluded_domain": 0, "interview": 0, "personal": 0, "internal": 0, "unmatched": 0, "rows": 0}
     for m in meetings:
         ff = str(m.get("ff") or "")
         if not FF_RE.match(ff):
@@ -109,6 +112,9 @@ def build(d):
         emails = {str(e).strip().lower() for e in (m.get("emails") or []) if e}
         if any(domain(e) in EXCLUDED_DOMAINS for e in emails):
             stats["excluded_domain"] += 1
+            continue
+        if any(FAMILY.search(e.split("@")[0]) for e in emails if domain(e) not in OUR_DOMAINS):
+            stats["personal"] += 1
             continue
         if INTERVIEW.search(str(m.get("title") or "")):
             stats["interview"] += 1

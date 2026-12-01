@@ -17,7 +17,9 @@ Hard rules:
 3. **Calls.** Call `mcp__Fireflies__fireflies_get_transcripts` with `fromDate` = the window start, `format` "json",
    `limit` 50, and `skip` 0, 50, 100 … until a page returns fewer than 50. Each result already carries
    `summary.short_summary`, `summary.action_items`, `meetingAttendees` and `participants`; do not call
-   `fireflies_get_summary` or `fireflies_get_transcript`. Write D/meetings.json: one object per call,
+   `fireflies_get_summary` or `fireflies_get_transcript`. A full page is ~130,000 characters, so the tool usually saves
+   it to a file and returns the path: copy that file into D/pages/ and build meetings.json from the files with
+   python3 rather than retyping anything. Write D/meetings.json: one object per call,
    `{"ff": id, "at": dateString, "title": title, "minutes": duration, "summary": summary.short_summary or null,
    "actions": summary.action_items or null, "emails": [every address in meetingAttendees and participants,
    plus organizerEmail]}`. Copy summary and action items exactly as returned; do not rewrite them.
