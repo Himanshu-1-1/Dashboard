@@ -2700,8 +2700,12 @@
     fact('Still needed', intF(sc.remaining), sc.remaining ? (sc.workdays_left ? `${intF(sc.workdays_left)} weekdays left` : 'The month is over') : 'Target met', soFar);
     fact('Pace needed', sc.remaining && sc.per_week != null ? intF(sc.per_week) + ' a week' : '—', sc.remaining && sc.per_day != null ? `About ${sc.per_day < 1 ? sc.per_day.toFixed(1) : intF(Math.ceil(sc.per_day))} each weekday` : 'No more needed this month', soFar);
     fact('This week', intF(sc.week), `${intF(sc.last_week)} last week. Weeks start Monday, CT.`, () => showAdded('Counted this week', counted.filter((r) => r.day >= (() => { const t = new Date(sc.today + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); })())));
-    const diff = sc.actual - sc.prev_actual;
-    fact(monthF(sc.prev_month) + ' total', intF(sc.prev_actual), diff === 0 ? `${monthF(sc.month)} has matched it so far` : `${monthF(sc.month)} is ${intF(Math.abs(diff))} ${diff > 0 ? 'ahead' : 'behind'} so far`, () => showAdded(`Counted toward ${monthF(sc.prev_month)}`, all.filter((r) => r.month === sc.prev_month && r.counted)));
+    /* Compared with last month at the same day of the month, never its full total (Hemang, Dec 1, 2026): on the 1st
+       the whole of last month read as a deficit. A day past last month's end takes its whole month. */
+    const dom = Number(String(sc.today || '').slice(8, 10)) || 31;
+    const prevBy = all.filter((r) => r.month === sc.prev_month && r.counted && Number(String(r.day).slice(8, 10)) <= dom).length;
+    const diff = sc.actual - prevBy;
+    fact(monthF(sc.prev_month) + ' total', intF(sc.prev_actual), `${intF(prevBy)} by the same day; ${monthF(sc.month)} is ${diff === 0 ? 'level' : intF(Math.abs(diff)) + (diff > 0 ? ' ahead' : ' behind')}`, () => showAdded(`Counted toward ${monthF(sc.prev_month)}`, all.filter((r) => r.month === sc.prev_month && r.counted)));
     const p5st = state(['b2b_p5_backlog']);
     const p5 = p5st === 'ok' ? rows('b2b_p5_backlog') : [];
     const level = p5st !== 'ok' ? null : p5.length < P5_WEAK ? ['weak', '▼ Weak'] : p5.length <= P5_STRONG ? ['building', 'Building'] : ['strong', '▲ Strong'];
