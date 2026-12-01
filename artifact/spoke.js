@@ -459,8 +459,8 @@
   /* Mack, Dec 1, 2026 sales call (52:00): the Lori meeting had the bot's write-up but did not show here, because a
      meeting is not a follow-up. Hemang the same night: meetings get a card of their own, from the bot's notes and
      the calendars together, and they never count toward the goal of 10 — the follow-up metric stays contacts we sent
-     something to. One entry per person per day, from any of four sources:
-       - a conversation note the bot tagged [Meeting] (or that kindOf reads as one), which carries the write-up;
+     something to. One entry per person per day, from the calendars, with the bot's write-up attached:
+       - a conversation note the bot tagged [Meeting], joined to the calendar entry that day (see below);
        - a Zoho Event linked to the contact whose start has passed, Completed or not — most held meetings are never
          marked (Dec 1, 2026: all three that day were blank), so status is shown, not used as a gate;
        - a past, uncancelled meeting on a team Outlook calendar (b2b_cal) and a Fireflies recording marked held
@@ -480,7 +480,6 @@
       }
       return m.get(key);
     };
-    all.forEach((n) => { if (n.kind === 'meeting' && n.on >= from && n.on <= to) add(n.on, n.contactId, n.name).notes.push(n); });
     const past = (t) => Number.isFinite(t) && t <= now;
     (dataOf('meetings') || []).forEach((r) => {
       const t = Date.parse(r.Start_DateTime);
@@ -502,6 +501,17 @@
       const on = ctDay(t);
       if (on < from || on > to) return;
       add(on, String(r.Zoho_Id), null).cal.push({ src: 'Fireflies', t });
+    });
+    /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: measured on the live
+       notes Dec 2, 2026, 126 of 387 notes carry it and 93 of those are our side asking for or scheduling a call
+       (“Shruti asked Greg for an introductory conversation”). So a calendar entry is the evidence that a meeting
+       happened, and a meeting note joins the entry for that person that day. A note stands on its own only when
+       its own narrative says a meeting or call took place (kindOf reads it as one). */
+    const eng = window.CC_NOTES;
+    all.forEach((n) => {
+      if (n.kind !== 'meeting' || n.on < from || n.on > to) return;
+      const key = n.on + '|' + (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
+      if (m.has(key) || (eng && eng.kindOf((n.story || '').replace(DATE_OPEN, '')) === 'meeting')) add(n.on, n.contactId, n.name).notes.push(n);
     });
     return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
   };
