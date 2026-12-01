@@ -102,6 +102,15 @@ jobs:
               git show "FETCH_HEAD:$b.sealed.json" > "site/$b.sealed.json"
             fi
           done
+          # Fireflies meeting summaries (scripts/ff_summaries.py): one sealed part per daily run under parts/ on the
+          # ffsum-snapshot branch, joined by row key in the lock step (APPEND in scripts/lock_site.mjs).
+          if git fetch --depth=1 origin ffsum-snapshot 2>/dev/null; then
+            for f in $(git ls-tree --name-only FETCH_HEAD parts/ | grep '\.sealed\.json$'); do
+              git show "FETCH_HEAD:$f" > "site/ffsum-$(basename "$f")"
+            done
+          else
+            echo "::warning::No ffsum-snapshot branch, so the Meetings card goes out without Fireflies summaries."
+          fi
 
       - name: Add the B2B Today, Quality Assurance and Founder Network tabs
         run: |
@@ -119,6 +128,7 @@ jobs:
           for f in data.js boxbyte.js courier.js research.js mail.js cal.js ff.js linksync.js p3.js mail.sealed.json linkedin.sealed.json founder.sealed.json b2b.sealed.json lidm.sealed.json shruti.sealed.json cos.sealed.json sheet.sealed.json; do
             if [ -e "site/$f" ]; then echo "::error::site/$f is still present"; exit 1; fi
           done
+          if ls site/*.sealed.json >/dev/null 2>&1; then echo "::error::a sealed file is still in site/"; exit 1; fi
 
       - uses: actions/configure-pages@v5
 

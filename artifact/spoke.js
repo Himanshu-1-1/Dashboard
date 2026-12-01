@@ -420,7 +420,8 @@
       if (it.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
       if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
-      d.append(sm, ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
+      /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
+      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
       li.append(d);
       ul.append(li);
     });
@@ -496,12 +497,22 @@
       if (on < from || on > to) return;
       add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '' });
     });
+    /* Fireflies' own summary of each recorded call, for every Zoho contact on it (dataset ff_summaries, from the daily
+       scheduled task in scripts/ff_summaries_task.md). b2b_ff only says a B2B prospect was on a call, so it adds an
+       entry only where no summarised call already stands for that person that day. */
+    ffByDay().forEach((list, key) => {
+      const [on, zid] = key.split('|');
+      if (on < from || on > to) return;
+      const it = add(on, zid, null);
+      list.forEach((r) => it.cal.push({ src: 'Fireflies', t: r.t, title: r.title, ff: r }));
+    });
     (dataOf('b2b_ff') || []).forEach((r) => {
       const t = Date.parse(r.at);
       if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true')) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
-      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Fireflies', t });
+      const it = add(on, String(r.Zoho_Id), null);
+      if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
     });
     /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: measured on the live
        notes Dec 2, 2026, 126 of 387 notes carry it and 93 of those are our side asking for or scheduling a call
@@ -516,9 +527,57 @@
     });
     return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
   };
+  /* Calls with a Fireflies summary, by Central-time day and Zoho contact: "day|zid" -> rows, earliest first. */
+  const ffCache = { rows: null, map: null };
+  const ffByDay = () => {
+    const rows = dataOf('ff_summaries') || [];
+    if (ffCache.rows === rows) return ffCache.map;
+    const map = new Map();
+    rows.forEach((r) => {
+      const t = Date.parse(r.at);
+      if (!r.zid || !Number.isFinite(t) || t > Date.now()) return;
+      const k = ctDay(t) + '|' + String(r.zid);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push({ ...r, t });
+    });
+    map.forEach((l) => l.sort((a, b) => a.t - b.t));
+    ffCache.rows = rows;
+    ffCache.map = map;
+    return map;
+  };
+  const ffFor = (on, contactId) => (contactId ? ffByDay().get(on + '|' + contactId) || [] : []).filter((r) => r.summary || r.actions);
+  /* Fireflies' summary of a call: when, how long, its own summary paragraph and, folded, its action items. */
+  const ffBlock = (r) => {
+    const box = el('div', 'cc-spk-fu-note cc-spk-ff');
+    const meta = ['Fireflies summary', timeFmt.format(new Date(r.t)) + ' CT'];
+    if (r.mins) meta.push(r.mins + ' min');
+    if (r.title) meta.push('“' + scrub(r.title) + '”');
+    box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
+    box.append(el('p', 'cc-spk-fu-story', r.summary ? scrub(r.summary) : 'Fireflies did not summarize this call.'));
+    if (r.actions) {
+      const det = el('details', 'cc-spk-ffact');
+      det.append(el('summary', null, 'Action items'));
+      const lines = scrub(r.actions).split(/\n+/).map((x) => x.replace(/\*\*/g, '').replace(/^\s*-\s*/, '').trim()).filter(Boolean);
+      const ul = el('ul', 'cc-spk-mtsrc');
+      lines.forEach((x) => ul.append(el('li', /:$|^[A-Z][^()]*$/.test(x) && !/\(\d/.test(x) ? 'cc-spk-ffwho' : null, x)));
+      det.append(ul);
+      box.append(det);
+    }
+    if (r.ff) {
+      const foot = el('p', 'cc-spk-fu-src');
+      const a = el('a', 'cc-spk-link', 'Open in Fireflies');
+      a.href = 'https://app.fireflies.ai/view/' + encodeURIComponent(r.ff);
+      a.target = '_blank';
+      a.rel = 'noopener';
+      foot.append(a);
+      box.append(foot);
+    }
+    return box;
+  };
   const seenIn = (it) => {
     const src = new Set(it.cal.map((c) => c.src));
-    const out = SRC_ORDER.filter((s) => src.has(s));
+    const summed = it.cal.some((c) => c.ff && (c.ff.summary || c.ff.actions));
+    const out = SRC_ORDER.filter((s) => src.has(s)).map((s) => (s === 'Fireflies' && summed ? 'Fireflies summary' : s));
     if (it.notes.length) out.push('the bot’s note');
     return out.join(', ');
   };
@@ -530,15 +589,16 @@
     if (it.z) meta.push(it.z.priority ? 'P' + it.z.priority : 'Priority not set', 'Owner ' + (it.z.assigned || 'Not assigned'));
     if (!it.notes.length) box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
     const ul = el('ul', 'cc-spk-mtsrc');
-    [...it.cal].sort((a, b) => a.t - b.t || SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src)).forEach((c) => {
+    [...it.cal].filter((c) => !(c.ff && (c.ff.summary || c.ff.actions))).sort((a, b) => a.t - b.t || SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src)).forEach((c) => {
       const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
       if (c.title) bits.push('“' + scrub(c.title) + '”');
       if (c.src === 'Zoho') bits.push(c.done ? 'marked Completed' : 'not marked Completed in Zoho');
       if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
       ul.append(el('li', null, bits.join(' · ')));
     });
-    box.append(ul);
-    if (!it.notes.length) box.append(el('p', 'cc-spk-fu-story cc-spk-noshot', 'No write-up from the Chief of Staff bot for this meeting.'));
+    if (ul.children.length) box.append(ul);
+    const hasFf = it.cal.some((c) => c.ff && (c.ff.summary || c.ff.actions));
+    if (!it.notes.length && !hasFf) box.append(el('p', 'cc-spk-fu-story cc-spk-noshot', 'No write-up from the Chief of Staff bot for this meeting.'));
     if (it.contactId && it.z && !it.notes.length) {
       const foot = el('p', 'cc-spk-fu-src');
       if (typeof window.CC_BRIEF === 'function') foot.append(btn('cc-spk-name', 'Open their brief', () => window.CC_BRIEF(it.contactId)), document.createTextNode(' · '));
@@ -571,13 +631,17 @@
       d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
       sm.append(el('span', 'cc-spk-fu-name', it.name));
+      const ffs = it.cal.filter((c) => c.ff && (c.ff.summary || c.ff.actions)).map((c) => c.ff);
+      const ffLine = ffs.map((r) => (r.summary || '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
       const story = it.notes.map((n) => (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
       const titled = it.cal.map((c) => c.title).find(Boolean);
-      const line = story || titled;
+      const line = ffLine || story || titled;
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       sm.append(el('span', 'cc-spk-first', ' (' + seenIn(it) + ')'));
-      if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no write-up)'));
-      d.append(sm, ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []));
+      if (!it.notes.length && !ffs.length) sm.append(el('span', 'cc-spk-first', ' (no write-up)'));
+      /* The meeting is the latest conversation of its day, so Fireflies' summary of it leads and the bot's note on
+         the exchanges around it follows (Hemang, Dec 2, 2026). */
+      d.append(sm, ...ffs.map(ffBlock), ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []));
       li.append(d);
       ul.append(li);
     });

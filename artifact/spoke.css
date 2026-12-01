@@ -136,3 +136,7 @@
 /* A meeting's calendar entries, one line each (source, time, title, status). */
 .cc-spk-mtsrc { margin: 2px 0 4px; padding-left: 1.1rem; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .cc-spk-mtsrc li { margin: 1px 0; }
+/* Fireflies' summary of a call leads an entry; its action items fold away. */
+.cc-spk-ff { border-left-color: var(--color-fg); }
+.cc-spk-ffact > summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-spk-ffwho { list-style: none; margin-left: -1.1rem; margin-top: 4px; font-weight: var(--cds-font-weight-medium); color: var(--color-fg); }

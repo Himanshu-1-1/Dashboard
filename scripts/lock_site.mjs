@@ -16,6 +16,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 
 export const KDF = { name: 'PBKDF2-SHA256', iterations: 600000, salt: 'campaign-command-center|Himanshu-1-1/Dashboard|v1' };
+/* Datasets sealed as one file per run and joined here by row key (see the append note below). */
+const APPEND = new Set(['ff_summaries']);
 const FILES = ['data.js', 'boxbyte.js', 'courier.js', 'research.js', 'mail.js', 'cal.js', 'ff.js', 'linksync.js', 'p3.js'];
 const MIN_LENGTH = 16;
 
@@ -62,6 +64,7 @@ if (sealedFiles.length) {
     }
     const sealed = {};
     const lazy = {};
+    const appendParts = {};
     for (const f of sealedFiles) {
       try {
         const box = JSON.parse(readFileSync(join(dir, f), 'utf8'));
@@ -72,6 +75,14 @@ if (sealedFiles.length) {
         decipher.setAuthTag(raw.subarray(raw.length - 16));
         const opened = JSON.parse(Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString('utf8'));
         for (const [name, rows] of Object.entries(opened.datasets || {})) {
+          if (APPEND.has(name)) {
+            /* An append dataset arrives as one sealed file per run (scripts/ff_summaries.py): the run that writes it
+               holds only the public key, so it cannot read back and extend the previous file. The parts are joined
+               here, one row per `key`, a later sealing winning over an earlier one for the same key. */
+            if (!Array.isArray(rows) || rows.some((r) => !r || typeof r.key !== 'string')) fail(`append dataset ${name} in ${f} needs a string key on every row`);
+            (appendParts[name] = appendParts[name] || []).push({ at: String(opened.sealed_at || ''), rows });
+            continue;
+          }
           if (sealed[name]) fail(`dataset ${name} appears in more than one sealed file`);
           sealed[name] = rows;
         }
@@ -84,6 +95,12 @@ if (sealedFiles.length) {
       } catch (err) {
         console.log(`::warning::${f} could not be opened (${err.message}); the site goes out without it.`);
       }
+    }
+    for (const [name, parts] of Object.entries(appendParts)) {
+      const byKey = new Map();
+      parts.sort((a, b) => a.at.localeCompare(b.at)).forEach((p) => p.rows.forEach((r) => byKey.set(r.key, r)));
+      sealed[name] = [...byKey.values()];
+      console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
     }
     if (Object.keys(sealed).length) bundle.__SEALED__ = { datasets: sealed };
     lazyParts = lazy;
