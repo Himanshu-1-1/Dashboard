@@ -870,8 +870,6 @@
     const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    let repeat = 0;
-    days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu !== 'first') repeat += 1; }); });
     const two = twoWayOf(all);
     /* A day the sheet's two-way column covers is written up whatever the notes have reached. */
     const twoSh = twoSheet();
@@ -886,7 +884,6 @@
     } else drawCal(days, coveredTo, since);
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
-      stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
       goalStat(twoDay.length, twoGoal ? TWO_TARGET : 0, pending && !twoCovered ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
       stat(meets.length, 'meetings', null, 'meet'),
@@ -895,11 +892,11 @@
     /* Nothing under the cards until one is opened. */
     const empty = pending ? 'Nothing written up for this day yet.' : 'Nothing on record this day.';
     const close = () => { st.open = null; render(); };
-    const base = st.open === 'followup' ? rows.filter((it) => it.fu !== 'first') : rows;
+    const base = rows;
     const shown = base.filter((it) => inSeg(it, st.seg));
     const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
     const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
-    const head = { all: 'Followed up with', followup: 'Follow-ups', two: 'New two-way conversations', meet: 'Meetings' }[st.open];
+    const head = { all: 'Followed up with', two: 'New two-way conversations', meet: 'Meetings' }[st.open];
     if (st.open === 'meet') {
       const mShown = meets.filter((it) => inSeg(it, st.seg));
       body.replaceChildren(segChips(meets), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
