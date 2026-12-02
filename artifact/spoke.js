@@ -515,7 +515,7 @@
       if (!r.Who_Id_id || !past(t)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
-      add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed' });
+      add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed', mode: r.Meet_Mode || null, place: r.Venue || null });
     });
     (dataOf('b2b_cal') || []).forEach((r) => {
       const t = Date.parse(r.at);
@@ -726,6 +726,14 @@
     }
     return box;
   };
+  /* Online or in person (Hemang, Dec 2, 2026), from three signals and nothing else: a Teams or other join link on the
+     Zoho meeting is online; a place on it is in person; a Fireflies recording is online. A join link wins over a
+     recording, and a place wins over a recording too, since a call can be recorded in the room. With none of the
+     three the meeting is not known, and it is listed as such under both cards so it is never guessed into one. The
+     team Outlook calendars carry times only, so a meeting seen there alone is not known. */
+  const modeOf = (it) => (it.cal.some((c) => c.mode === 'online') ? 'online'
+    : it.cal.some((c) => c.mode === 'in_person') ? 'inperson'
+      : it.cal.some((c) => c.src === 'Fireflies') ? 'online' : 'unknown');
   const seenIn = (it) => {
     const src = new Set(it.cal.map((c) => c.src));
     const summed = it.cal.some((c) => c.ff && (c.ff.summary || c.ff.actions));
@@ -745,6 +753,8 @@
       const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
       if (c.title) bits.push('“' + scrub(c.title) + '”');
       if (c.src === 'Zoho') bits.push(c.done ? 'marked Completed' : 'not marked Completed in Zoho');
+      if (c.mode === 'online') bits.push('online, join link on the meeting');
+      if (c.mode === 'in_person') bits.push('in person' + (c.place ? ' at ' + scrub(c.place) : ''));
       if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
       ul.append(el('li', null, bits.join(' · ')));
     });
@@ -915,6 +925,9 @@
     const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const meetOn = meets.filter((it) => modeOf(it) === 'online');
+    const meetIn = meets.filter((it) => modeOf(it) === 'inperson');
+    const meetUn = meets.filter((it) => modeOf(it) === 'unknown');
     const two = twoWayOf(all);
     drawSug(all);
     /* A day the sheet's two-way column covers is written up whatever the notes have reached. */
@@ -932,7 +945,8 @@
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       goalStat(twoDay.length, twoGoal ? TWO_TARGET : 0, pending && !twoCovered ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
-      stat(meets.length, 'meetings', null, 'meet'),
+      stat(meetOn.length, 'online meetings', meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, 'meet_on'),
+      stat(meetIn.length, 'in-person meetings', meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, 'meet_in'),
     );
 
     /* Nothing under the cards until one is opened. */
@@ -942,11 +956,15 @@
     const shown = base.filter((it) => inSeg(it, st.seg));
     const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
     const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
-    const head = { all: 'Followed up with', two: 'New two-way conversations', meet: 'Meetings' }[st.open];
-    if (st.open === 'meet') {
-      const mShown = meets.filter((it) => inSeg(it, st.seg));
-      body.replaceChildren(segChips(meets), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
-        st.seg === 'all' ? 'No meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met this day.', close));
+    const head = { all: 'Followed up with', two: 'New two-way conversations', meet_on: 'Online meetings', meet_in: 'In-person meetings' }[st.open];
+    if (st.open === 'meet_on' || st.open === 'meet_in') {
+      const mine = st.open === 'meet_on' ? meetOn : meetIn;
+      const kind = st.open === 'meet_on' ? 'online' : 'in-person';
+      const mShown = mine.filter((it) => inSeg(it, st.seg));
+      const unShown = meetUn.filter((it) => inSeg(it, st.seg));
+      body.replaceChildren(segChips(mine.concat(meetUn)), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
+        st.seg === 'all' ? 'No ' + kind + ' meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met ' + (kind === 'online' ? 'online' : 'in person') + ' this day.', close),
+      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null)] : []));
     } else if (st.open === 'two') {
       /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
       let end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();

@@ -14,6 +14,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -78,7 +79,7 @@ QUERIES = {
     'partner_agreements': {"sql": "select Deal_Name, Stage, Contact_Name, Account_Name from Deals where Deal_Type like '%Referral Partner%'", "paged": True},
     'boxbyte_contacts': {"sql": "select Full_Name, Account_Name, Title, LI_Connect, Total_Meetings_Created, Created_Time from Contacts where Tag like '%BoxByte%'", "paged": True},
     'b2b_meetings': {"sql": f"select Who_Id, Start_DateTime, End_DateTime, Meeting_Status from Events where Who_Id.Tag like '%{B2B_TAG}%' order by Start_DateTime asc", "paged": True},
-    'meetings': {"sql": "select Event_Title, Start_DateTime, Meeting_Status, Who_Id, Who_Id.Relationship_Type, Who_Id.Priority, Who_Id.Tag from Events where Start_DateTime >= '2026-08-17T00:00:00-05:00' order by Start_DateTime asc", "paged": True},
+    'meetings': {"sql": "select Event_Title, Venue, Start_DateTime, Meeting_Status, Who_Id, Who_Id.Relationship_Type, Who_Id.Priority, Who_Id.Tag from Events where Start_DateTime >= '2026-08-17T00:00:00-05:00' order by Start_DateTime asc", "paged": True},
     # Who introduced us to whom (Contacts field "Introduced By (Contact)"): the Partner view lists the people each
     # signed partner introduced, with how to reach them (Hemang, Nov 7, 2026).
     # Only the bot's conversation notes, filtered in the COQL and never in the page: a blanket Notes pull would
@@ -173,6 +174,28 @@ def redact_unlinked_meetings(rows):
             row["Event_Title"] = "Meeting (no contact linked)"
 
 
+ONLINE_VENUE = re.compile(r"https?://|teams\.microsoft|zoom\.us|meet\.google|webex|\b(?:microsoft teams|zoom|google meet|online|virtual|video call|phone call)\b", re.I)
+
+
+def classify_meeting_venue(rows):
+    """Online or in person, from the meeting's Venue (Hemang, Dec 2, 2026): a join link or the name of a
+    video service is online, any other text is a place and so in person, and an empty Venue says nothing.
+    The join link itself is never published: a link lets anyone into the meeting. A place is kept only
+    on a meeting with a contact linked, since the calendar also holds personal events."""
+    for row in rows:
+        venue = (row.pop("Venue", None) or "").strip()
+        row["Meet_Mode"] = None
+        row["Venue"] = None
+        if not venue:
+            continue
+        if ONLINE_VENUE.search(venue):
+            row["Meet_Mode"] = "online"
+        else:
+            row["Meet_Mode"] = "in_person"
+            if row.get("Who_Id"):
+                row["Venue"] = venue[:80]
+
+
 def run_query(api_domain, token, sql, paged):
     if not paged:
         rows, _ = coql(api_domain, token, sql)
@@ -209,6 +232,7 @@ def main():
             continue
         if name == "meetings":
             redact_unlinked_meetings(rows)
+            classify_meeting_venue(rows)
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
 
