@@ -140,3 +140,13 @@
 .cc-spk-ff { border-left-color: var(--color-fg); }
 .cc-spk-ffact > summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .cc-spk-ffwho { list-style: none; margin-left: -1.1rem; margin-top: 4px; font-weight: var(--cds-font-weight-medium); color: var(--color-fg); }
+
+/* Exact messages from the bot (Dec 2, 2026): one row per message; who and when on the left, the words beside them.
+   Our side is marked by weight and a rule, never by color alone. */
+.cc-spk-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 92ch; }
+.cc-spk-msg { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; column-gap: 12px; row-gap: 0; font-size: 13px; line-height: 1.5; padding-left: 8px; border-left: 2px solid transparent; }
+.cc-spk-msg-ours { border-left-color: var(--color-fg-muted); }
+.cc-spk-msg-who { grid-column: 1; font-weight: var(--cds-font-weight-medium, 600); overflow-wrap: anywhere; }
+.cc-spk-msg-when { grid-column: 1; color: var(--color-fg-muted); font-size: 12px; }
+.cc-spk-msg-text { grid-column: 2; grid-row: 1 / span 2; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 560px) { .cc-spk-msg { grid-template-columns: 1fr; } .cc-spk-msg-text { grid-column: 1; grid-row: auto; } }

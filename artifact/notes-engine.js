@@ -101,14 +101,88 @@
     return k ? ENTS[k] : m;
   });
 
-  const NEXT_RE = /(?:^|\n|\.\s+)Next:\s*([\s\S]+)$/;
-  /* Separate from NEXT_RE on purpose: that one consumes the ". " before the clause, so using it to strip the clause
-     off the narrative takes the sentence's full stop with it and the timeline entry ends mid-air. */
-  const STRIP_RE = /(?:^|\n+|[ \t]+)Next:\s*[\s\S]+$/;
-  const nextClause = (text) => {
-    const m = NEXT_RE.exec(str(text).trim());
-    return m ? squash(m[1]) : null;
+  /* The clause is the LAST "Next:" in the body, to the end (the bot's contract, Dec 2, 2026): a quoted message that
+     says "Next:" is written "Next :" by the bot, and a prose narrative can mention the word before the real clause.
+     The split keeps the sentence's full stop on the narrative side, so a timeline entry never ends mid-air. */
+  const NEXT_G = /(^|\n|\.\s+)Next:\s*/g;
+  const splitNext = (text) => {
+    const t = str(text).trim();
+    let last = null; let m;
+    NEXT_G.lastIndex = 0;
+    while ((m = NEXT_G.exec(t))) { last = m; if (m[0].length === 0) NEXT_G.lastIndex += 1; }
+    if (!last) return { body: t, next: null };
+    const clause = squash(t.slice(last.index + last[0].length));
+    if (!clause) return { body: t, next: null };
+    return { body: t.slice(0, last.index + (last[1].charAt(0) === '.' ? 1 : 0)).trimEnd(), next: clause };
   };
+  const nextClause = (text) => splitNext(text).next;
+
+  /* ---------- exact messages (the bot's body since Dec 2, 2026) ---------- */
+  /* Line 1 ends "Exact messages:", then one line per message -- `<sender> (<Mon D>[, <time>]): "<text>"` -- then
+     `Logged from <source>.` with the optional Next: clause. A message can hold double quotes, so the text runs to the
+     LAST quote on its line. Message dates carry no year: line 1 is the latest day of the conversation, so each date
+     takes line 1's year unless that would put it after line 1, in which case it belongs to the year before (a note that
+     crosses New Year). Our side is "Our side", a teammate's first name, or the teammate named in the source line.
+     A note that does not open this way is the prose shape -- every note before Dec 2, 2026 and the bot's fallback --
+     and comes back null, so callers render it exactly as before. */
+  const EXACT_HEAD = /^\s*([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4}):\s*Exact messages:\s*$/;
+  const MSG_RE = /^(.+?) \(([A-Z][a-z]{2,8})\.? (\d{1,2})(?:, ([^)]+))?\): "(.*)"\s*$/;
+  const SOURCE_RE = /^Logged from (.+?)\.(?=\s|$)/;
+  const monthOf = (w) => MONTHS[str(w).slice(0, 4).toLowerCase()] || MONTHS[str(w).slice(0, 3).toLowerCase()] || null;
+  const isoDay = (y, mo, d) => {
+    const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const t = new Date(iso + 'T00:00:00Z');
+    return !Number.isNaN(t.getTime()) && t.getUTCDate() === d && t.getUTCMonth() + 1 === mo ? iso : null;
+  };
+  function parseExact(text, settings) {
+    const s = settings || DEFAULTS;
+    const lines = str(text).replace(/<br\s*\/?>/gi, '\n').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const head = lines.length ? EXACT_HEAD.exec(lines[0]) : null;
+    if (!head) return null;
+    const headMon = monthOf(head[1]); const headYear = Number(head[3]);
+    const latest = headMon ? isoDay(headYear, headMon, Number(head[2])) : null;
+    let source = null;
+    const raw = [];
+    for (const line of lines.slice(1)) {
+      const src = SOURCE_RE.exec(line);
+      if (src) { source = src[1].trim(); continue; }
+      const m = MSG_RE.exec(line);
+      if (m) raw.push({ sender: m[1].trim(), mon: monthOf(m[2]), day: Number(m[3]), time: m[4] ? m[4].trim() : null, text: m[5] });
+      /* A line that is neither is a wrapped tail of the message above (the contract says one line each; be lenient). */
+      else if (raw.length && !/^Next:/.test(line)) raw[raw.length - 1].text += ' ' + line.replace(/"\s*$/, '');
+    }
+    const owner = source && /^(.+?)(?:'|’)s LinkedIn messages$/i.exec(source);
+    const ownerFirst = owner ? owner[1].trim().split(/\s+/)[0].toLowerCase() : null;
+    const team = new Set((s.team || []).map((t) => str(t).toLowerCase()));
+    const ours = (sender) => {
+      const low = sender.toLowerCase();
+      const first = low.split(/\s+/)[0];
+      return low === 'our side' || team.has(first) || (ownerFirst !== null && first === ownerFirst);
+    };
+    const messages = raw.map((r) => {
+      let on = null;
+      if (r.mon && Number.isFinite(headYear)) {
+        on = isoDay(headYear, r.mon, r.day);
+        if (on && latest && on > latest) on = isoDay(headYear - 1, r.mon, r.day);
+        /* Feb 29 only exists in one of the two candidate years. */
+        if (!on) { const prev = isoDay(headYear - 1, r.mon, r.day); if (prev && (!latest || prev <= latest)) on = prev; }
+      }
+      return { sender: r.sender, ours: ours(r.sender), on, time: r.time, text: r.text };
+    });
+    const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
+    const mine = messages.filter((m) => m.ours);
+    const lastOurs = mine.length ? mine[mine.length - 1] : null;
+    const lastTheirs = lastOurs ? null : (messages.length ? messages[messages.length - 1] : null);
+    return {
+      messages,
+      source,
+      channel,
+      /* One line for a log: our side's last message in the note (a LinkedIn note can span days), else theirs, named. */
+      logLine: lastOurs ? squash(lastOurs.text) : lastTheirs ? `${lastTheirs.sender}: ${squash(lastTheirs.text)}` : null,
+      logOurs: Boolean(lastOurs),
+      ourDays: [...new Set(mine.map((m) => m.on).filter(Boolean))].sort(),
+    };
+  }
 
   /* ---------- whose move it is ---------- */
   /* Ours wherever the clause says we owe or need something, even when it opens with "Waiting on ...": the Cesar note
@@ -272,7 +346,9 @@
     const text = tagged.text;
     const d = conversationDate(text, r.Created_Time, s);
     const title = squash(decodeEnts(r.Note_Title));
-    const next = nextClause(text);
+    const split = splitNext(text);
+    const next = split.next;
+    const exact = parseExact(split.body, s);
     return {
       id: str(r.id) || null,
       contactId: str(r.Parent_Id_id) || null,
@@ -281,14 +357,24 @@
       onSrc: d.src,
       filed: r.Created_Time || null,
       text,
-      /* The narrative without the Next: clause, for a timeline that does not repeat the action under it. */
-      story: next ? squash(text.replace(STRIP_RE, '')) : squash(text),
+      /* The narrative without the Next: clause, for a timeline that does not repeat the action under it. For an
+         exact-message note this is the messages run together, kept for search; views draw `messages` instead. */
+      story: squash(split.body),
       next,
       direction: next ? directionOf(next) : null,
       timeBound: next ? isTimeBound(next) : false,
       tag: tagged.tag,
       kindSrc: tagged.kind ? 'tag' : 'read',
-      kind: tagged.kind || kindOf(next ? text.replace(STRIP_RE, '') : text),
+      /* Quoted speech is never read for who-did-what: an untagged exact note (the contract says there are none) is
+         ours when our side has a message in it. */
+      kind: tagged.kind || (exact ? (exact.logOurs ? 'sent' : 'theirs') : kindOf(split.body)),
+      exact: Boolean(exact),
+      messages: exact ? exact.messages : null,
+      source: exact ? exact.source : null,
+      channel: exact ? exact.channel : null,
+      logLine: exact ? exact.logLine : null,
+      logOurs: exact ? exact.logOurs : false,
+      ourDays: exact ? exact.ourDays : null,
     };
   }
 
@@ -330,7 +416,16 @@
       const p = priorityOf(n, today, settings);
       out.push(Object.assign({}, n, p, { key: 'note:' + n.id, superseded: false }));
     }
-    return out.sort((a, b) => PRIORITY[a.priority].rank - PRIORITY[b.priority].rank
+    /* One item per piece of work (Hemang, Dec 2, 2026): the bot files a screenshot note and a LinkedIn note for the
+       same person on the same day, as separate evidence, and each carries its own wording of the same next step. They
+       are one item citing both notes. Matched on the person plus a near-identical clause (`sameClause`), never exact
+       text; the higher priority leads, then the note filed last, and the rest ride along in `also`. */
+    const merged = [];
+    for (const it of out.sort((a, b) => PRIORITY[a.priority].rank - PRIORITY[b.priority].rank || byNewest(a, b))) {
+      const twin = merged.find((m) => m.contactId === it.contactId && sameClause(m.next, it.next));
+      if (twin) twin.also.push(it); else merged.push(Object.assign(it, { also: [] }));
+    }
+    return merged.sort((a, b) => PRIORITY[a.priority].rank - PRIORITY[b.priority].rank
       || Number(a.stale) - Number(b.stale)
       || (b.age || 0) - (a.age || 0)
       || str(a.person).localeCompare(str(b.person)));
@@ -350,6 +445,15 @@
     if (!x || !y || x.length < 8 || y.length < 8) return false;
     const [shortS, longS] = x.length <= y.length ? [x, y] : [y, x];
     return longS.includes(shortS) && shortS.length / longS.length > 0.5;
+  }
+  /* Two clauses written separately about the same step: one inside the other, or sharing most of their words. */
+  function sameClause(a, b) {
+    if (sameWork(a, b)) return true;
+    const x = new Set(sig(a).split(' ').filter(Boolean)); const y = new Set(sig(b).split(' ').filter(Boolean));
+    if (x.size < 3 || y.size < 3) return squash(a).toLowerCase() === squash(b).toLowerCase();
+    let both = 0;
+    for (const w of x) if (y.has(w)) both += 1;
+    return both / (x.size + y.size - both) >= 0.6;
   }
   function taskFor(item, tasks) {
     const list = (tasks || []).filter((t) => str(t.Who_Id_id) === str(item.contactId));
@@ -375,7 +479,18 @@
     };
   }
 
-  const api = { tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  /* For a transcript row and a source chip, so every view words them the same way. */
+  const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const msgWhen = (m) => {
+    const d = m && m.on ? `${MON_SHORT[Number(m.on.slice(5, 7)) - 1]} ${Number(m.on.slice(8, 10))}` : '';
+    return [d, m && m.time].filter(Boolean).join(', ');
+  };
+  const CHANNEL_LABEL = { linkedin: 'LinkedIn', screenshot: 'Screenshot' };
+  const channelLabel = (n) => (n && n.channel ? CHANNEL_LABEL[n.channel] || null : null);
+  /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
+  const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
+
+  const api = { msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

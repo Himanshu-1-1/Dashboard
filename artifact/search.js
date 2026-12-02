@@ -779,6 +779,8 @@
         if (n.onSrc === 'filed') when.title = 'The note names no date, so this is the day the bot filed it';
         else if (n.on) when.title = 'The day the conversation happened, from the note itself';
         head.append(when);
+        const chan = NE() && NE().channelLabel ? NE().channelLabel(n) : null;
+        if (chan) head.append(el('span', 'cc-fd-cnchan', 'From ' + chan));
         if (n.next) {
           const pr = (NE() && NE().PRIORITY[n.prio]) || null;
           head.append(el('span', 'cc-fd-dim', n.direction === 'theirs' ? 'Their move' : 'Ours to move'));
@@ -786,7 +788,17 @@
           if (pr) head.append(el('span', null, pr.label));
         }
         row.append(head);
-        if (n.story) row.append(el('p', 'cc-fd-cntext', n.story));
+        /* Exact messages (the bot's body since Dec 2, 2026) are drawn one row each; a prose note as before. Text
+           only, never linked: the bot's phone filter can damage a link inside a message. */
+        if (n.exact && n.messages && n.messages.length) {
+          const ol = el('ol', 'cc-fd-msgs');
+          n.messages.forEach((m) => {
+            const li = el('li', 'cc-fd-msg' + (m.ours ? ' cc-fd-msg-ours' : ''));
+            li.append(el('span', 'cc-fd-msg-who', m.sender), el('span', 'cc-fd-msg-when', NE().msgWhen(m)), el('span', 'cc-fd-msg-text', m.text));
+            ol.append(li);
+          });
+          row.append(ol);
+        } else if (n.story) row.append(el('p', 'cc-fd-cntext', n.story));
         if (n.next) row.append(el('p', 'cc-fd-cnnext', n.next));
         box.append(row);
       });

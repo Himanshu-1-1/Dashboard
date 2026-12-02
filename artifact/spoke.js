@@ -165,7 +165,9 @@
           side: n.direction === 'ours' ? 'ours' : n.direction === 'theirs' ? 'theirs' : 'none',
           out: eng.isOutbound(n.kind),
           /* A note the bot tagged as ours may not phrase our side as the subject; its first sentence stands in. */
-          line: (eng.ourLine && eng.ourLine(n.story)) || (n.kindSrc === 'tag' && eng.isOutbound(n.kind)
+          /* An exact-message note (the bot's body since Dec 2, 2026) has no sentence to pick: its line is our
+             side's last message in the note, or theirs with their name when we sent nothing. */
+          line: n.exact ? n.logLine : (eng.ourLine && eng.ourLine(n.story)) || (n.kindSrc === 'tag' && eng.isOutbound(n.kind)
             ? (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0] || null : null),
         };
       }).filter((n) => n.on);
@@ -290,7 +292,7 @@
     list.forEach((n) => {
       const li = el('li');
       li.append(nameNode(n), document.createTextNode(' — ' + (NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
-        el('span', 'cc-spk-skiptxt', scrub((n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
+        el('span', 'cc-spk-skiptxt', scrub(n.exact ? n.logLine || '' : (n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
       ul.append(li);
     });
     box.append(ul);
@@ -348,14 +350,31 @@
     x = x.charAt(0).toUpperCase() + x.slice(1);
     return x.length > 120 ? x.slice(0, 117).replace(/\s+\S*$/, '') + '…' : x;
   };
+  /* The bot's exact messages, one row each: who, when, and the words. Text only, never linked: the bot's phone filter
+     can damage a link inside a message, so a link there is not something to click. */
+  const transcript = (n) => {
+    const eng = window.CC_NOTES;
+    const ol = el('ol', 'cc-spk-msgs');
+    n.messages.forEach((m) => {
+      const li = el('li', 'cc-spk-msg' + (m.ours ? ' cc-spk-msg-ours' : ''));
+      const who = el('span', 'cc-spk-msg-who', m.sender);
+      const when = eng && eng.msgWhen ? eng.msgWhen(m) : '';
+      li.append(who, el('span', 'cc-spk-msg-when', when), el('span', 'cc-spk-msg-text', scrub(m.text)));
+      ol.append(li);
+    });
+    return ol;
+  };
   const noteDetail = (n) => {
     const box = el('div', 'cc-spk-fu-note');
     const meta = [n.out ? FU_LABEL[n.fu] || 'Sent' : n.kind === 'meeting' ? 'Meeting' : 'Their side', dayLabel(n.on)];
     if (n.z && n.z.account) meta.push(n.z.account);
     if (n.z) meta.push(n.z.priority ? 'P' + n.z.priority : 'Priority not set', 'Owner ' + n.owner);
     else meta.push('Not a Zoho contact');
+    const chan = window.CC_NOTES && window.CC_NOTES.channelLabel ? window.CC_NOTES.channelLabel(n) : null;
+    if (chan) meta.push('From ' + chan);
     box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
-    box.append(el('p', 'cc-spk-fu-story', scrub((n.story || '').replace(DATE_OPEN, '')) || '—'));
+    if (n.exact && n.messages && n.messages.length) box.append(transcript(n));
+    else box.append(el('p', 'cc-spk-fu-story', scrub((n.story || '').replace(DATE_OPEN, '')) || '—'));
     if (n.next) {
       const nx = el('p', 'cc-spk-fu-next');
       nx.append(el('b', null, 'Next: '), document.createTextNode(scrub(n.next)));
@@ -470,7 +489,6 @@
   const ctDay = (t) => dayFmt.format(new Date(t));
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
   const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
-  const HELD_RE = /\b(?:met (?:with )?(?!on\b)|in (?:a|the|our) (?:\d+[- ]minute )?(?:call|meeting|zoom|teams call|video call)\b|during (?:a|the|our) (?:call|meeting)|on (?:a|the) (?:\d+[- ]minute )?(?:call|zoom|teams call|video call) with)/i;
   const meetingsIn = (all, from, to) => {
     const m = new Map();
     const now = Date.now();
@@ -514,16 +532,17 @@
       const it = add(on, String(r.Zoho_Id), null);
       if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
     });
-    /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: measured on the live
-       notes Dec 2, 2026, 126 of 387 notes carry it and 93 of those are our side asking for or scheduling a call
-       (“Shruti asked Greg for an introductory conversation”). So a calendar entry is the evidence that a meeting
-       happened, and a meeting note joins the entry for that person that day. A note stands on its own only when
-       its own narrative says a meeting or call took place (HELD_RE: “We met Greg in person today”, “In a 30-minute
-       call, Amber…”), never on wording that only asks for, moves or books one. */
+    /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: it is applied when a
+       call is set, confirmed, moved or held (measured Dec 2, 2026: 126 of 387 notes carry it and 93 of those are our
+       side asking for or scheduling a call). So a calendar entry or a recording is the only evidence that a meeting
+       happened, and a meeting note joins the entry for that person that day; it never stands on its own (Hemang,
+       Dec 2, 2026). The wording test this replaced read quoted messages once the bot began filing exact messages,
+       where “are you free for a call with us” is not a meeting. The cost, accepted: a meeting in person with no
+       calendar entry and no recording does not show. */
     all.forEach((n) => {
       if (n.kind !== 'meeting' || n.on < from || n.on > to) return;
       const key = n.on + '|' + (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
-      if (m.has(key) || HELD_RE.test((n.story || '').replace(DATE_OPEN, ''))) add(n.on, n.contactId, n.name).notes.push(n);
+      if (m.has(key)) add(n.on, n.contactId, n.name).notes.push(n);
     });
     return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
   };
@@ -633,7 +652,7 @@
       sm.append(el('span', 'cc-spk-fu-name', it.name));
       const ffs = it.cal.filter((c) => c.ff && (c.ff.summary || c.ff.actions)).map((c) => c.ff);
       const ffLine = ffs.map((r) => (r.summary || '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
-      const story = it.notes.map((n) => (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
+      const story = it.notes.map((n) => (n.exact ? n.logLine : (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0])).find(Boolean);
       const titled = it.cal.map((c) => c.title).find(Boolean);
       const line = ffLine || story || titled;
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));

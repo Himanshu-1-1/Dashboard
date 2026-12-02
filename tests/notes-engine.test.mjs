@@ -376,3 +376,77 @@ test('parseNote: the bot tag decides the kind and is cut from the text', () => {
   const odd = N.parseNote(row('Nov 19, 2026: [Lunch] Our side followed up with Ann.'));
   assert.equal(odd.kindSrc, 'read'); assert.equal(odd.kind, 'followup'); assert.ok(!odd.text.includes('[Lunch]'));
 });
+
+/* Exact messages (the bot's body since Dec 2, 2026). Synthetic notes in the bot's contract. */
+const xrow = (id, c, filed, contact) => ({ id, Parent_Id_id: contact || '9', Note_Title: 'Conversation note: Pat Example', Created_Time: filed || '2026-12-02T15:00:00-06:00', Note_Content: c });
+const EXACT = [
+  'Dec 2, 2026: [Follow-up] Exact messages:',
+  'Mack (Dec 1, 9:14 AM): "Hi Pat, following up. Did you say "yes" to Friday?"',
+  'Pat Example (Dec 2): "Next : week works better. He said: call me."',
+  'Mack (Dec 2, 10:05 AM): "Sure, sending two times."',
+  "Logged from Mack's LinkedIn messages. Next: We owe Pat two times for next week.",
+].join('\n');
+
+test('exact messages: each line is parsed, quotes inside a message survive, and the clause is the last Next:', () => {
+  const n = N.parseNote(xrow('1', EXACT));
+  assert.equal(n.exact, true); assert.equal(n.tag, 'Follow-up'); assert.equal(n.kind, 'followup'); assert.equal(n.on, '2026-12-02');
+  assert.equal(n.next, 'We owe Pat two times for next week.'); assert.equal(n.direction, 'ours');
+  assert.equal(n.messages.length, 3);
+  assert.deepEqual(n.messages[0], { sender: 'Mack', ours: true, on: '2026-12-01', time: '9:14 AM', text: 'Hi Pat, following up. Did you say "yes" to Friday?' });
+  assert.deepEqual(n.messages[1], { sender: 'Pat Example', ours: false, on: '2026-12-02', time: null, text: 'Next : week works better. He said: call me.' });
+  assert.equal(n.source, "Mack's LinkedIn messages"); assert.equal(n.channel, 'linkedin'); assert.equal(N.channelLabel(n), 'LinkedIn');
+  assert.deepEqual(n.ourDays, ['2026-12-01', '2026-12-02'], 'a LinkedIn note can span days');
+  assert.equal(N.msgWhen(n.messages[0]), 'Dec 1, 9:14 AM'); assert.equal(N.msgWhen(n.messages[1]), 'Dec 2');
+});
+
+test('exact messages: the log line is our last message in the note, else theirs with their name', () => {
+  assert.equal(N.parseNote(xrow('1', EXACT)).logLine, 'Sure, sending two times.');
+  const theirs = N.parseNote(xrow('2', 'Dec 2, 2026: [Reply] Exact messages:\nPat Example (Dec 2, 4:02 PM): "Thanks, got it."\nLogged from a shared screenshot.'));
+  assert.equal(theirs.logLine, 'Pat Example: Thanks, got it.'); assert.equal(theirs.logOurs, false);
+  assert.equal(theirs.next, null, 'no next step: the last line is just the source'); assert.equal(theirs.channel, 'screenshot');
+  assert.equal(theirs.kind, 'theirs'); assert.deepEqual(theirs.ourDays, []);
+  const shot = N.parseNote(xrow('3', 'Dec 2, 2026: [Reach out] Exact messages:\nOur side (Dec 2): "Hello Pat."\nLogged from a shared screenshot. Next: Waiting on Pat to reply.'));
+  assert.equal(shot.messages[0].ours, true, '“Our side” is ours'); assert.equal(shot.logLine, 'Hello Pat.'); assert.equal(shot.direction, 'theirs');
+  assert.equal(N.previewOf(shot), 'Hello Pat.');
+});
+
+test('exact messages: a note that crosses New Year works the year backward from line 1', () => {
+  const n = N.parseNote(xrow('1', [
+    'Jan 2, 2027: [Follow-up] Exact messages:',
+    'Mack (Dec 30, 5:00 PM): "Happy new year soon."',
+    'Pat Example (Jan 1): "Same to you."',
+    'Mack (Jan 2): "Talk Monday."',
+    "Logged from Mack's LinkedIn messages.",
+  ].join('\n'), '2027-01-02T12:00:00-06:00'));
+  assert.deepEqual(n.messages.map((m) => m.on), ['2026-12-30', '2027-01-01', '2027-01-02']);
+  assert.deepEqual(n.ourDays, ['2026-12-30', '2027-01-02']);
+});
+
+test('the prose shape is untouched: fallback notes and everything before Dec 2, 2026', () => {
+  const p = N.parseNote(xrow('1', 'Dec 2, 2026: [Reach out] Our side sent Pat a first note on LinkedIn. Next: Waiting on Pat to reply.'));
+  assert.equal(p.exact, false); assert.equal(p.messages, null); assert.equal(p.channel, null); assert.equal(p.logLine, null);
+  assert.equal(p.story, 'Dec 2, 2026: Our side sent Pat a first note on LinkedIn.'); assert.equal(p.next, 'Waiting on Pat to reply.');
+  assert.equal(N.previewOf(p), 'Our side sent Pat a first note on LinkedIn.');
+  /* The clause is the LAST Next: in the body. */
+  const two = N.parseNote(xrow('2', 'Dec 2, 2026: Pat wrote. Next: was his word for the plan. We agreed. Next: We owe Pat the plan.'));
+  assert.equal(two.next, 'We owe Pat the plan.'); assert.ok(two.story.endsWith('We agreed.'));
+  /* A quoted message never decides who did what on an untagged note. */
+  const quoted = N.parseNote(xrow('3', 'Dec 2, 2026: Exact messages:\nPat Example (Dec 2): "We sent you the deck and followed up twice."\nLogged from a shared screenshot.'));
+  assert.equal(quoted.kindSrc, 'read'); assert.equal(quoted.kind, 'theirs');
+});
+
+test('action items: a screenshot note and a LinkedIn note of one day with the same step are one item citing both', () => {
+  const rows = [
+    xrow('a', 'Dec 2, 2026: [Follow-up] Exact messages:\nOur side (Dec 2): "Two times coming."\nLogged from a shared screenshot. Next: We owe Pat two meeting times for next week.', '2026-12-02T15:00:00-06:00'),
+    xrow('b', EXACT, '2026-12-02T16:00:00-06:00'),
+    xrow('c', 'Dec 2, 2026: [Follow-up] Our side asked Pat for the signed agreement. Next: Waiting on Pat to sign the agreement.', '2026-12-02T17:00:00-06:00'),
+    xrow('d', 'Dec 2, 2026: [Follow-up] Our side wrote. Next: We owe Pat two times for next week.', '2026-12-02T15:00:00-06:00', '77'),
+  ];
+  const items = N.actionItems(rows, { today: '2026-12-02' });
+  assert.equal(items.length, 3, 'different work on the same person stays separate; another person is never merged');
+  const merged = items.find((i) => i.contactId === '9' && i.direction === 'ours');
+  assert.equal(merged.id, 'b', 'the note filed last leads'); assert.deepEqual(merged.also.map((o) => o.id), ['a']);
+  assert.equal(items.find((i) => i.id === 'c').also.length, 0);
+  assert.equal(N.sameClause('We owe Pat two times for next week.', 'We owe Pat two meeting times for next week.'), true);
+  assert.equal(N.sameClause('We owe Pat two times for next week.', 'Waiting on Pat to sign the agreement.'), false);
+});

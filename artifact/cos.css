@@ -133,3 +133,13 @@ p.cc-cos-verdict.cc-cos-prio-bad { color: var(--color-bad); background: none; pa
 @media (prefers-reduced-motion: reduce) { .cc-cos-root * { scroll-behavior: auto; } }
 
 .cc-cos-views[hidden] { display: none; }
+
+/* Exact messages from the bot (Dec 2, 2026): one row per message; who and when on the left, the words beside them.
+   Our side is marked by weight and a rule, never by color alone. */
+.cc-cos-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 92ch; }
+.cc-cos-msg { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; column-gap: 12px; row-gap: 0; font-size: 13px; line-height: 1.5; padding-left: 8px; border-left: 2px solid transparent; }
+.cc-cos-msg-ours { border-left-color: var(--color-fg-muted); }
+.cc-cos-msg-who { grid-column: 1; font-weight: var(--cds-font-weight-medium, 600); overflow-wrap: anywhere; }
+.cc-cos-msg-when { grid-column: 1; color: var(--color-fg-muted); font-size: 12px; }
+.cc-cos-msg-text { grid-column: 2; grid-row: 1 / span 2; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 560px) { .cc-cos-msg { grid-template-columns: 1fr; } .cc-cos-msg-text { grid-column: 1; grid-row: auto; } }

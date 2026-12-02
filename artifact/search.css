@@ -161,3 +161,14 @@
   .cc-fd-title h2 { font-size: 22px; }
   .cc-fd-close { margin-left: 0; }
 }
+
+/* Exact messages from the bot (Dec 2, 2026): one row per message; who and when on the left, the words beside them.
+   Our side is marked by weight and a rule, never by color alone. */
+.cc-fd-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 92ch; }
+.cc-fd-msg { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; column-gap: 12px; row-gap: 0; font-size: 13px; line-height: 1.5; padding-left: 8px; border-left: 2px solid transparent; }
+.cc-fd-msg-ours { border-left-color: var(--color-fg-muted); }
+.cc-fd-msg-who { grid-column: 1; font-weight: var(--cds-font-weight-medium, 600); overflow-wrap: anywhere; }
+.cc-fd-msg-when { grid-column: 1; color: var(--color-fg-muted); font-size: 12px; }
+.cc-fd-msg-text { grid-column: 2; grid-row: 1 / span 2; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 560px) { .cc-fd-msg { grid-template-columns: 1fr; } .cc-fd-msg-text { grid-column: 1; grid-row: auto; } }
+.cc-fd-cnhead > span.cc-fd-cnchan { color: var(--color-fg-muted); }

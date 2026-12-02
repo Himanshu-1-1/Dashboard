@@ -585,19 +585,43 @@
   const evidenceBox = (it) => {
     const box = el('div', 'cc-days');
     box.append(el('p', 'cc-days-title', `Conversation note on ${it.person || it.name}${it.on ? ', ' + dayOnlyF(it.on) : ''}`));
-    if (it.story) box.append(el('p', 'cc-cos-evtext', it.story));
-    const nx = el('p', 'cc-cos-evnext');
-    nx.append(el('b', null, 'Next: '), document.createTextNode(it.next || ''));
-    box.append(nx);
+    const eng = NE();
+    /* The note's body: exact messages one row each (the bot's shape since Dec 2, 2026), or the prose as written.
+       Text only, never linked: the bot's phone filter can damage a link inside a message. */
+    const bodyOf = (n) => {
+      if (n.exact && n.messages && n.messages.length) {
+        const ol = el('ol', 'cc-cos-msgs');
+        n.messages.forEach((m) => {
+          const li = el('li', 'cc-cos-msg' + (m.ours ? ' cc-cos-msg-ours' : ''));
+          li.append(el('span', 'cc-cos-msg-who', m.sender), el('span', 'cc-cos-msg-when', eng && eng.msgWhen ? eng.msgWhen(m) : ''), el('span', 'cc-cos-msg-text', m.text));
+          ol.append(li);
+        });
+        return ol;
+      }
+      return n.story ? el('p', 'cc-cos-evtext', n.story) : null;
+    };
+    const nextOf = (n) => { const p = el('p', 'cc-cos-evnext'); p.append(el('b', null, 'Next: '), document.createTextNode(n.next || '')); return p; };
+    const chanOf = (n) => (eng && eng.channelLabel ? eng.channelLabel(n) : null);
+    const main = bodyOf(it);
+    if (main) box.append(main);
+    box.append(nextOf(it));
+    /* The same step recorded twice (a screenshot and a LinkedIn read of one day): one item, every note shown. */
+    (it.also || []).forEach((o) => {
+      box.append(el('p', 'cc-days-title', `Also recorded${chanOf(o) ? ' from ' + chanOf(o) : ''}${o.on ? ', ' + dayOnlyF(o.on) : ''}${o.filed ? ' (filed ' + atF(o.filed) + ')' : ''}`));
+      const b2 = bodyOf(o);
+      if (b2) box.append(b2);
+      box.append(nextOf(o));
+    });
     const facts = el('ul', 'cc-days-list');
     const line = (k, v) => { const li = el('li'); li.append(el('b', null, k), el('span', null, v)); facts.append(li); };
     line('Dated', it.onSrc === 'body'
       ? `${dayOnlyF(it.on)}, from the note's own opening line`
       : `${it.on ? dayOnlyF(it.on) : 'unknown'}, the day the bot filed it — the note names no date`);
     if (it.filed) line('Filed', atF(it.filed));
+    if (chanOf(it)) line('Logged from', chanOf(it) + (it.source ? ` (${it.source})` : ''));
     line('Why this priority', (it.reasons || []).join('. '));
     if (it.task) line('Zoho task', String(it.task.Subject || '') + (it.task.Due_Date ? `, due ${dueF(it.task.Due_Date)}` : ''));
-    line('Zoho note id', it.id || 'unknown');
+    line((it.also || []).length ? 'Zoho note ids' : 'Zoho note id', [it.id || 'unknown', ...(it.also || []).map((o) => o.id)].join(', '));
     box.append(facts);
     if (it.contactId) {
       const a = zohoLink('Contacts', it.contactId, 'Open the contact in Zoho, where this note sits');
