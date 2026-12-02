@@ -311,6 +311,7 @@
     if (m && SENT_VERB.test(m[1]) && !NOT_SENT.test(m[1])) return true;
     return OUR_MSG.test(sentence);
   };
+  const MEET_TALK = /\b(?:meeting|meet(?:ing)? (?:link|invite)|call|zoom|teams|google meet|calendly|calendar (?:invite|link)|invite|resched\w*|joined|joining|join (?:us|me|the)|dropping off|running (?:a few minutes )?late|waited \d+|are you (?:there|joining|available)|what time works|book(?:ed|ing)? (?:a|the|some) (?:time|slot)|coffee|lunch)\b/i;
   const kindOf = (story) => {
     const ss = sentences(story);
     if (NOT_CONV.test(ss.join(' '))) return 'other';
@@ -375,6 +376,11 @@
       logLine: exact ? exact.logLine : null,
       logOurs: exact ? exact.logOurs : false,
       ourDays: exact ? exact.ourDays : null,
+      /* Whether the exchange is about a meeting: arranging one, moving it, or the day itself ("I have joined, are
+         you joining?"). From Dec 2, 2026 the bot stops tagging and files the messages as written, so this is read
+         from the words: the messages of an exact note, the narrative of a prose one. A Meeting tag on an older note
+         still says so outright. It never means a meeting took place; a calendar entry or a recording says that. */
+      aboutMeeting: tagged.kind === 'meeting' || MEET_TALK.test(exact ? exact.messages.map((m) => m.text).join(' ') : split.body),
     };
   }
 

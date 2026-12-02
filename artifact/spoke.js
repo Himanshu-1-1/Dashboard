@@ -374,7 +374,7 @@
   };
   const noteDetail = (n) => {
     const box = el('div', 'cc-spk-fu-note');
-    const meta = [n.out ? (FU_LABEL[n.fu] || 'Sent') + (n.kind === 'meeting' ? ' (about a meeting)' : n.kind === 'theirs' ? ' (with their reply)' : '') : n.kind === 'meeting' ? 'Meeting' : 'Their side', dayLabel(n.on)];
+    const meta = [n.out ? (FU_LABEL[n.fu] || 'Sent') + (n.kind === 'meeting' || n.aboutMeeting ? ' (about a meeting)' : n.kind === 'theirs' ? ' (with their reply)' : '') : n.kind === 'meeting' ? 'Meeting' : n.aboutMeeting ? 'Their side (about a meeting)' : 'Their side', dayLabel(n.on)];
     if (n.z && n.z.account) meta.push(n.z.account);
     if (n.z) meta.push(n.z.priority ? 'P' + n.z.priority : 'Priority not set', 'Owner ' + n.owner);
     else meta.push('Not a Zoho contact');
@@ -549,7 +549,7 @@
        where “are you free for a call with us” is not a meeting. The cost, accepted: a meeting in person with no
        calendar entry and no recording does not show. */
     all.forEach((n) => {
-      if (n.kind !== 'meeting' || n.on < from || n.on > to) return;
+      if (!(n.kind === 'meeting' || n.aboutMeeting) || n.on < from || n.on > to) return;
       const key = n.on + '|' + (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
       if (m.has(key)) add(n.on, n.contactId, n.name).notes.push(n);
     });

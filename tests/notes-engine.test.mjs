@@ -492,3 +492,19 @@ test('firstTwoWay: prose notes go by kind, a [Meeting] note is never evidence, a
   assert.equal(m.get('1').on, '2026-11-12', 'the first reply, never a later one'); assert.equal(m.get('2').on, '2026-11-14');
   assert.equal(m.get('5').on, '2026-11-09'); assert.equal(m.get('5').note.id, 't3');
 });
+
+test('untagged notes (the bot from Dec 2, 2026): who wrote, two-way and meeting talk are read from the messages', () => {
+  const day = (b, id = 'u1') => N.parseNote(xrow(id, b, '2026-12-03T10:00:00-06:00', '7'));
+  const ours = day('Dec 2, 2026: Exact messages:\nShruti (Dec 2, 9:01 AM): "I have joined the meeting, are you joining?"\nLogged from Shruti\'s LinkedIn messages.');
+  assert.equal(ours.tag, null); assert.equal(ours.kind, 'sent'); assert.equal(ours.logOurs, true); assert.equal(ours.aboutMeeting, true);
+  const theirs = day('Dec 2, 2026: Exact messages:\nKim Lee (Dec 2): "Sounds great, thanks."\nLogged from a shared screenshot.');
+  assert.equal(theirs.kind, 'theirs'); assert.equal(theirs.aboutMeeting, false);
+  const plain = day('Dec 2, 2026: Exact messages:\nOur side (Dec 2): "Sharing the case study we spoke about."\nLogged from a shared screenshot.');
+  assert.equal(plain.kind, 'sent'); assert.equal(plain.aboutMeeting, false);
+  assert.equal(day('Nov 14, 2026: [Meeting] Our side asked Kim for Friday.').aboutMeeting, true, 'an older Meeting tag still says so');
+  const m = N.firstTwoWay([
+    xrow('v1', 'Dec 1, 2026: Exact messages:\nOur side (Dec 1): "Hi Kim, would you be open to an intro?"\nLogged from a shared screenshot.', '2026-12-01T10:00:00-06:00', '8'),
+    xrow('v2', 'Dec 2, 2026: Exact messages:\nKim Lee (Dec 2): "Sure, happy to."\nLogged from a shared screenshot.', '2026-12-02T10:00:00-06:00', '8'),
+  ].map((r) => N.parseNote(r)));
+  assert.equal(m.get('8').on, '2026-12-02', 'two-way on the day they answer, with no tag on either note');
+});
