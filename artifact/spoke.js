@@ -400,8 +400,31 @@
     box.append(foot);
     return box;
   };
-  /* A sheet entry with no note behind it: say so, and what the bot said about that day's screenshot if anything. */
+  /* The bot dates a note by the conversation, and a LinkedIn note carries every message since the previous one, so the
+     note behind a sheet entry can land a day or two either side of the day the sheet lists. Notes on that person within
+     NEAR_DAYS of the sheet's day, nearest first (Hemang, Dec 2, 2026: entries read "no screenshot" when one was sent). */
+  const NEAR_DAYS = 3;
+  let notesNow = [];
+  const nearNotes = (it) => {
+    if (!it.contactId) return [];
+    const id = String(it.contactId);
+    const lo = addDays(it.on, -NEAR_DAYS);
+    const hi = addDays(it.on, NEAR_DAYS);
+    const dist = (d) => Math.abs(Date.parse(d + 'T12:00:00Z') - Date.parse(it.on + 'T12:00:00Z'));
+    return notesNow.filter((n) => String(n.contactId) === id && n.on >= lo && n.on <= hi && n.on !== it.on)
+      .sort((a, b) => dist(a.on) - dist(b.on) || String(a.on).localeCompare(String(b.on)));
+  };
+  /* A sheet entry with no note that day: the bot's note on them from a nearby day when there is one, otherwise say no
+     screenshot was shared, and what the bot said about that day's screenshot if anything. */
   const noShot = (it) => {
+    const near = nearNotes(it);
+    if (near.length) {
+      const wrap = el('div', 'cc-spk-fu-near');
+      const days = [...new Set(near.map((n) => n.on))].map(shortDay);
+      wrap.append(el('p', 'cc-spk-fu-src', 'Listed on the 90-day sheet ' + dayLabel(it.on) + '. The bot’s note on them is dated ' + days.join(' and ') + ', the day the messages in it carry.'));
+      near.forEach((n) => wrap.append(noteDetail(n)));
+      return wrap;
+    }
     const box = el('div', 'cc-spk-fu-note');
     box.append(el('p', 'cc-spk-fu-meta', ['From the 90-day sheet', dayLabel(it.on)].concat(it.z && it.z.account ? [it.z.account] : []).join(' · ')));
     const why = it.sheet.map((r) => r.why).find(Boolean);
@@ -446,7 +469,7 @@
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       if (it.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
-      if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      if (!it.notes.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
       d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
@@ -886,6 +909,7 @@
   /* ---------- render ---------- */
   const render = () => {
     const all = build();
+    notesNow = all;
     const sheet = sheetOf();
     sheetUpto = sheet ? sheet.through : null;
     if (!st.moved) st.anchor = lastSheetDay();
