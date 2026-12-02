@@ -153,3 +153,9 @@
 
 /* New two-way conversations: the running total above its list. */
 .cc-spk-twosum { margin: 0 0 8px; color: var(--color-fg-muted); font-size: 0.92em; line-height: 1.5; max-width: 92ch; }
+
+/* Two names to start a conversation with today. */
+.cc-spk-sug { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--color-border-line); border-radius: 8px; }
+.cc-spk-sug[hidden] { display: none; }
+.cc-spk-sugline { margin: 0; line-height: 1.6; }
+.cc-spk-sugnote { margin: 2px 0 0; color: var(--color-fg-muted); font-size: 0.88em; }

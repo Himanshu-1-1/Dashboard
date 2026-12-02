@@ -194,11 +194,12 @@
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
+  const sug = el('div', 'cc-spk-sug');
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
   const calBox = el('div', 'cc-spk-cal');
   calBox.hidden = true;
-  card.append(head, bar, calBox, owners, stats, body);
+  card.append(head, bar, calBox, owners, stats, sug, body);
 
   /* ---------- the day control ---------- */
   const drawBar = () => {
@@ -559,6 +560,43 @@
   const TWO_TARGET = 2;
   const TWO_START = '2026-11-02';
   const OWN_ACCT = /tech ?transpire|true ?lean|akhani/i;
+  /* Two people to start a conversation with today (Hemang, Dec 2, 2026: "i want 2 names everyday", so Shruti has
+     somewhere to start). The pool is B2B partners at Priority 3 or 5 we are connected with on LinkedIn, so a message
+     can go today, who have no conversation note, no meeting and no place on the sheet's two-way list, and are not Do
+     Not Contact. Newest in Zoho first, Priority 3 before 5. The pair steps two down the list each tracked day, so the
+     names change daily even when nobody acts, and anyone who gets a note drops out by themselves. It is always about
+     today, whichever day the section is showing. */
+  const SUG_START = '2026-12-02';
+  const suggestOf = (all) => {
+    const people = dataOf('qa_contact_rows');
+    if (!people) return [];
+    const noted = new Set(all.map((n) => String(n.contactId)));
+    const sh = twoSheet();
+    if (sh) sh.entries.forEach((r) => { if (r.cid) noted.add(String(r.cid)); });
+    const pool = people.filter((z) => (z.camps || []).includes('rp') && !z.dnc && !z.staff && (z.priority === '3' || z.priority === '5')
+      && z.li === 'Connected' && !z.meetings && !noted.has(String(z.id)) && z.name && z.name !== '—');
+    pool.sort((a, b) => String(b.created || '').slice(0, 10).localeCompare(String(a.created || '').slice(0, 10))
+      || Number(a.priority) - Number(b.priority) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
+    if (pool.length <= 2) return pool;
+    let k = 0;
+    for (let d = SUG_START; d < todayCT(); d = addDays(d, 1)) if (isSheetDay(d)) k += 1;
+    const at = (k * 2) % pool.length;
+    return [pool[at], pool[(at + 1) % pool.length]];
+  };
+  const drawSug = (all) => {
+    const picks = suggestOf(all);
+    sug.hidden = !picks.length;
+    if (!picks.length) { sug.replaceChildren(); return; }
+    const p = el('p', 'cc-spk-sugline');
+    p.append(el('b', null, 'Start a conversation today: '));
+    picks.forEach((z, i) => {
+      if (i) p.append(document.createTextNode(' · '));
+      const open = typeof window.CC_BRIEF === 'function' ? btn('cc-spk-name', z.name, () => window.CC_BRIEF(z.id)) : zLink(z.name, 'Contacts', z.id);
+      p.append(open, document.createTextNode([z.title, z.account].filter(Boolean).length ? ', ' + [z.title, z.account].filter(Boolean).join(' at ') : ''),
+        el('span', 'cc-spk-first', ' (P' + z.priority + ', owner ' + (z.assigned || 'not assigned') + ')'));
+    });
+    sug.replaceChildren(p, el('p', 'cc-spk-sugnote', 'Two B2B partners we are connected with on LinkedIn and have no conversation on record with. New names each tracked day.'));
+  };
   /* Dataset `sheet_twoway`, sealed beside `sheet_followups` in sheet.sealed.json: a `{date, day: true}` row for every
      sheet row that was filled in, and one row per name listed (`entry` as typed, `name`, and the Zoho `cid` where the
      name resolved, with `note` on how). */
@@ -841,6 +879,7 @@
       body.hidden = false;
       owners.replaceChildren();
       stats.replaceChildren();
+      sug.hidden = true;
       const loading = window.dash.data('contact_notes').status === 'loading' || window.dash.data('qa_contact_rows').status === 'loading';
       body.replaceChildren(el('p', 'cc-fail', loading ? 'Loading…'
         : !window.CC_NOTES ? 'The notes engine is not in this build, so this section cannot be drawn.'
@@ -871,6 +910,7 @@
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const two = twoWayOf(all);
+    drawSug(all);
     /* A day the sheet's two-way column covers is written up whatever the notes have reached. */
     const twoSh = twoSheet();
     const twoCovered = !!twoSh && p.from <= twoSh.through;
