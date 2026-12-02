@@ -766,7 +766,11 @@
      sheet's holidays are muted and carry no goal; days after the last one shown cannot be picked. Picking a day
      opens it below and closes the calendar. */
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const drawCal = (days, coveredTo, since) => {
+  const drawCal = (days, coveredTo, since, o) => {
+    /* With the two-way card open the same calendar shows that measure (Hemang, Dec 2, 2026): new two-way
+       conversations each day against 2, green at the goal and red under it. Otherwise follow-ups against 10. */
+    const T = o ? o.target : DAILY_TARGET;
+    const did = o ? o.did : 'followed up';
     if (!st.cal) { calBox.hidden = true; calBox.replaceChildren(); return; }
     calBox.hidden = false;
     const [y, m] = st.calMonth.split('-').map(Number);
@@ -783,13 +787,13 @@
     next.append(el('span', 'cc-spk-arrow', '›'));
     next.setAttribute('aria-label', 'Next month');
     next.disabled = st.calMonth >= lastShown.slice(0, 7);
-    const title = el('p', 'cc-spk-caltitle', MONTHS[m - 1] + ' ' + y);
+    const title = el('p', 'cc-spk-caltitle', MONTHS[m - 1] + ' ' + y + (o ? ' · ' + o.name : ''));
     const close = btn('cc-go cc-spk-calclose', 'Close', () => { st.cal = false; render(); });
     head.append(prev, title, next, close);
 
     const grid = el('div', 'cc-spk-calgrid');
     grid.setAttribute('role', 'grid');
-    grid.setAttribute('aria-label', MONTHS[m - 1] + ' ' + y + ': follow-ups each day against the goal of ' + DAILY_TARGET);
+    grid.setAttribute('aria-label', MONTHS[m - 1] + ' ' + y + ': ' + (o ? o.name.toLowerCase() : 'follow-ups') + ' each day against the goal of ' + T);
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach((d) => grid.append(el('span', 'cc-spk-calwd', d)));
     for (let k = 0; k < dowMon(first); k += 1) grid.append(el('span', 'cc-spk-calpad'));
     let met = 0; let short = 0;
@@ -799,7 +803,7 @@
       const after = d > lastShown;
       const before = since && d < since;
       const pending = tracked && !after && coveredTo && d > coveredTo;
-      const state = after ? 'later' : !tracked ? 'off' : before ? 'off' : pending ? 'pending' : n >= DAILY_TARGET ? 'met' : 'short';
+      const state = after ? 'later' : !tracked ? 'off' : before ? 'off' : pending ? 'pending' : n >= T ? 'met' : 'short';
       if (state === 'met') met += 1;
       if (state === 'short') short += 1;
       const cell = btn('cc-spk-calday cc-spk-cal-' + state + (d === st.anchor ? ' cc-spk-cal-sel' : ''), '', () => {
@@ -808,16 +812,16 @@
       cell.append(el('span', 'cc-spk-calnum', String(Number(d.slice(8)))));
       if (state !== 'later' && (tracked || n)) cell.append(el('span', 'cc-spk-calcount', state === 'pending' ? '—' : String(n)));
       cell.disabled = state === 'later' || (!tracked && !n);
-      const what = { met: n + ' followed up, goal met', short: n + ' followed up, ' + (DAILY_TARGET - n) + ' short of the goal', pending: 'Not written up by the bot yet', off: tracked ? 'Before the record began' : 'Not a tracked day', later: 'Not yet' }[state];
+      const what = { met: n + ' ' + did + ', goal met', short: n + ' ' + did + ', ' + (T - n) + ' short of the goal', pending: 'Not written up by the bot yet', off: tracked ? 'Before the record began' : 'Not a tracked day', later: 'Not yet' }[state];
       cell.setAttribute('aria-label', dayLabel(d) + ': ' + what);
       cell.title = what;
       grid.append(cell);
     }
     const sum = el('p', 'cc-spk-calsum', (met + short)
-      ? 'Goal of ' + DAILY_TARGET + ' met on ' + met + ' of ' + (met + short) + ' tracked days written up this month.'
+      ? 'Goal of ' + T + (o ? ' new two-way conversations' : '') + ' met on ' + met + ' of ' + (met + short) + ' tracked days written up this month.'
       : 'No tracked day written up this month yet.');
     const key = el('p', 'cc-spk-calkey');
-    [['met', 'Goal met (' + DAILY_TARGET + ' or more)'], ['short', 'Short of the goal'], ['pending', 'Not written up yet'], ['off', 'Not tracked']].forEach(([c, t]) => {
+    [['met', 'Goal met (' + T + ' or more)'], ['short', 'Short of the goal'], ['pending', 'Not written up yet'], ['off', 'Not tracked']].forEach(([c, t]) => {
       const i = el('span');
       i.append(el('i', 'cc-spk-calsw cc-spk-cal-' + c), document.createTextNode(t));
       key.append(i);
@@ -857,7 +861,6 @@
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const days = daysOf(items);
     const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
-    drawCal(days, coveredTo, since);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
@@ -875,6 +878,12 @@
     const twoCovered = !!twoSh && p.from <= twoSh.through;
     const twoDay = two.filter((it) => it.on >= p.from && it.on <= (twoCovered ? p.to : upto));
     const twoGoal = twoCovered ? (isSheetDay(p.from) ? TWO_TARGET : 0) : goal;
+    if (st.open === 'two') {
+      const byDay = new Map();
+      two.forEach((it) => { if (!byDay.has(it.on)) byDay.set(it.on, new Set()); byDay.get(it.on).add(it.key); });
+      const twoTo = twoSh && (!coveredTo || twoSh.through > coveredTo) ? (twoSh.through > lastDay() ? lastDay() : twoSh.through) : coveredTo;
+      drawCal(byDay, twoTo, since && since > TWO_START ? since : TWO_START, { target: TWO_TARGET, did: 'new two-way', name: 'New two-way conversations' });
+    } else drawCal(days, coveredTo, since);
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
