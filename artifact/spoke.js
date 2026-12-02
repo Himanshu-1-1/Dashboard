@@ -255,15 +255,16 @@
     if (st.open === key) b.classList.add('cc-spk-stat-on');
     return b;
   };
-  const goalStat = (n, goal, noGoalHint) => {
-    const b = card2('all', 'cc-spk-goalstat' + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
+  const goalStat = (n, goal, noGoalHint, o) => {
+    const k = o || { key: 'all', label: 'followed up with', target: DAILY_TARGET, cls: '' };
+    const b = card2(k.key, 'cc-spk-goalstat' + (k.cls ? ' ' + k.cls : '') + (goal ? (n >= goal ? ' cc-spk-goal-met' : ' cc-spk-goal-short') : ''));
     const fig = el('strong', 'cc-spk-goalfig');
-    fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || DAILY_TARGET)));
-    b.append(fig, el('span', 'cc-spk-statlab', 'followed up with'));
+    fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || k.target)));
+    b.append(fig, el('span', 'cc-spk-statlab', k.label));
     /* Kept to the two numbers on screen (Hemang, Dec 1, 2026: as minimal as possible); the status stays in the
        tooltip and for screen readers, and 15/10 against 7/10 already says which side of the goal a day is on. */
     b.title = !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal';
-    b.setAttribute('aria-label', intF(n) + ' followed up with, goal ' + intF(goal || DAILY_TARGET) + '. ' + b.title);
+    b.setAttribute('aria-label', intF(n) + ' ' + k.label + ', goal ' + intF(goal || k.target) + '. ' + b.title);
     return b;
   };
   const stat = (n, label, hint, key) => {
@@ -434,9 +435,10 @@
       const sm = el('summary');
       sm.append(el('span', 'cc-spk-fu-name', it.name));
       /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
-      const line = it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
+      const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       if (it.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
+      if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
       if (!it.notes.length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
@@ -546,6 +548,54 @@
     });
     return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
   };
+  /* ---------- new two-way conversations ---------- */
+  /* Hemang, Dec 2, 2026 (Mack's daily question to Shruti: which two new people did you start talking with): how many
+     new people wrote back that day, against 2 a tracked day. Not how many were messaged. The rule is the engine's
+     `firstTwoWay` (a person counts once, on the first day they write after our side has), narrowed here by Hemang's
+     answers: B2B partners only, whoever owns them; new people only, so someone who had already met us (a calendar
+     entry or a recording before that day) is an existing relationship and is left out; a prose [Meeting] note never
+     counts; teammates and the bot's “unidentified contact” are skipped. A reply on a day the sheet does not track
+     (a weekend, a holiday) rolls forward to the next tracked day, and the row says when it really came. */
+  const TWO_TARGET = 2;
+  const TWO_START = '2026-11-02';
+  const OWN_ACCT = /tech ?transpire|true ?lean|akhani/i;
+  const twoWayOf = (all) => {
+    const eng = window.CC_NOTES;
+    if (!eng || typeof eng.firstTwoWay !== 'function') return [];
+    const firstMet = new Map();
+    meetingsIn(all, '0000-00-00', todayCT()).forEach((it) => {
+      if (!it.contactId || !it.cal.length) return;
+      const k = String(it.contactId);
+      if (!firstMet.has(k) || it.on < firstMet.get(k)) firstMet.set(k, it.on);
+    });
+    const base = new Map();
+    all.forEach((n) => { if (n.contactId && !base.has(n.contactId)) base.set(n.contactId, n); });
+    const team = new Set((eng.DEFAULTS.team || []).map((t) => String(t).toLowerCase()));
+    const out = [];
+    eng.firstTwoWay(all).forEach((t, id) => {
+      const b = base.get(id);
+      const z = b && b.z;
+      if (!z || !(z.camps || []).includes('rp')) return;
+      if (/unidentified contact/i.test(b.person || '')) return;
+      if (team.has(String(b.name).trim().split(/\s+/)[0].toLowerCase()) && (!z.account || OWN_ACCT.test(z.account))) return;
+      const met = firstMet.get(String(id));
+      if (met && met < t.on) return;
+      let day = t.on;
+      while (!isSheetDay(day)) day = addDays(day, 1);
+      const theirs = t.note.exact ? t.note.messages.filter((m) => !m.ours && (m.on || t.note.on) === t.on).map((m) => m.text).pop() : null;
+      const tail = [];
+      if (day !== t.on) tail.push('replied ' + dayLabel(t.on));
+      if (t.ourOn !== t.on) tail.push('we first wrote ' + shortDay(t.ourOn));
+      out.push({
+        key: 'tw|' + id, on: day, repliedOn: t.on, ourOn: t.ourOn, name: b.name, contactId: id, z, owner: b.owner, sheet: [], fu: null,
+        line: theirs || (t.note.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0] || null,
+        tail: tail.join('; ') || null,
+        notes: all.filter((n) => n.contactId === id && n.on === t.note.on),
+      });
+    });
+    return out.sort((x, y) => String(y.on).localeCompare(String(x.on)) || String(x.name).localeCompare(String(y.name)));
+  };
+
   /* Calls with a Fireflies summary, by Central-time day and Zoho contact: "day|zid" -> rows, earliest first. */
   const ffCache = { rows: null, map: null };
   const ffByDay = () => {
@@ -778,27 +828,41 @@
     const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
     const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    let repeat = 0; let first = 0;
-    days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu === 'first') first += 1; else repeat += 1; }); });
+    let repeat = 0;
+    days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu !== 'first') repeat += 1; }); });
+    const two = twoWayOf(all);
+    const twoDay = two.filter((it) => it.on >= p.from && it.on <= upto);
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
-      stat(first, 'first messages', 'Nothing earlier on record', 'first'),
+      goalStat(twoDay.length, goal ? TWO_TARGET : 0, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
+        { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
       stat(meets.length, 'meetings', null, 'meet'),
     );
 
     /* Nothing under the cards until one is opened. */
     const empty = pending ? 'Nothing written up for this day yet.' : 'Nothing on record this day.';
     const close = () => { st.open = null; render(); };
-    const base = st.open === 'followup' ? rows.filter((it) => it.fu !== 'first') : st.open === 'first' ? rows.filter((it) => it.fu === 'first') : rows;
+    const base = st.open === 'followup' ? rows.filter((it) => it.fu !== 'first') : rows;
     const shown = base.filter((it) => inSeg(it, st.seg));
     const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
     const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
-    const head = { all: 'Followed up with', followup: 'Follow-ups', first: 'First messages', meet: 'Meetings' }[st.open];
+    const head = { all: 'Followed up with', followup: 'Follow-ups', two: 'New two-way conversations', meet: 'Meetings' }[st.open];
     if (st.open === 'meet') {
       const mShown = meets.filter((it) => inSeg(it, st.seg));
       body.replaceChildren(segChips(meets), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
         st.seg === 'all' ? 'No meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met this day.', close));
+    } else if (st.open === 'two') {
+      /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
+      const end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
+      let tracked = 0;
+      for (let d = TWO_START; d <= end; d = addDays(d, 1)) if (isSheetDay(d)) tracked += 1;
+      const total = two.filter((it) => it.on >= TWO_START && it.on <= end).length;
+      const want = tracked * TWO_TARGET;
+      const sum = el('p', 'cc-spk-twosum', want
+        ? `Since ${shortDay(TWO_START)}: ${intF(total)} new two-way ${total === 1 ? 'conversation' : 'conversations'} against a goal of ${intF(want)} (${TWO_TARGET} a tracked day, ${intF(tracked)} days), ${Math.round((total / want) * 100)}% of goal. B2B partners who wrote back for the first time after one of our messages.`
+        : 'B2B partners who wrote back for the first time after one of our messages.');
+      body.replaceChildren(sum, fuList(head, twoDay, pending ? 'Nothing written up for this day yet.' : 'No new B2B partner wrote back this day.', close));
     } else if (head) {
       const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
       body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close), ...(skip.length ? [notCounted(skip.sort(byDate))] : []));

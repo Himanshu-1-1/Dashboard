@@ -450,3 +450,45 @@ test('action items: a screenshot note and a LinkedIn note of one day with the sa
   assert.equal(N.sameClause('We owe Pat two times for next week.', 'We owe Pat two meeting times for next week.'), true);
   assert.equal(N.sameClause('We owe Pat two times for next week.', 'Waiting on Pat to sign the agreement.'), false);
 });
+
+/* New two-way conversations (Hemang, Dec 2, 2026): judged per person, on the first day they write after we have. */
+test('firstTwoWay: our message in one note and their reply alone in the next is two-way on the reply day', () => {
+  const P = (rows) => N.firstTwoWay(rows.map((r) => N.parseNote(r)));
+  const li = (id, c, day, lines, next) => xrow(id, [`${day}: [${lines.tag}] Exact messages:`, ...lines.m, `Logged from Shruti's LinkedIn messages.${next ? ' Next: ' + next : ''}`].join('\n'), '2026-12-03T10:00:00-06:00', c);
+  const m = P([
+    li('a1', '1', 'Dec 1, 2026', { tag: 'Reach out', m: ['Shruti (Dec 1, 9:00 AM): "Hello Pat."'] }, 'Waiting on Pat to reply.'),
+    li('a2', '1', 'Dec 3, 2026', { tag: 'Reply', m: ['Pat Example (Dec 3): "Hi, happy to talk."'] }),
+    /* Outreach alone never counts. */
+    li('b1', '2', 'Dec 1, 2026', { tag: 'Reach out', m: ['Shruti (Dec 1): "Hello Sam."'] }),
+    /* A message from them with nothing from us before it (a cold pitch) never counts. */
+    li('c1', '3', 'Dec 2, 2026', { tag: 'Reply', m: ['Cold Caller (Dec 2): "Want free leads?"'] }),
+    /* One note carrying both sides: the day is their message's own date, not line 1. */
+    li('d1', '4', 'Dec 3, 2026', { tag: 'Follow-up', m: ['Shruti (Nov 30): "Hello Di."', 'Di Example (Dec 1): "Hello!"', 'Shruti (Dec 3): "Great."'] }),
+  ]);
+  assert.deepEqual([...m.keys()].sort(), ['1', '4']);
+  assert.equal(m.get('1').on, '2026-12-03'); assert.equal(m.get('1').ourOn, '2026-12-01'); assert.equal(m.get('1').note.id, 'a2');
+  assert.equal(m.get('4').on, '2026-12-01', 'the reply day comes from the message, not the note’s first line');
+});
+
+test('firstTwoWay: prose notes go by kind, a [Meeting] note is never evidence, and each person has one first day', () => {
+  const P = (rows) => N.firstTwoWay(rows.map((r) => N.parseNote(r)));
+  const m = P([
+    xrow('p1', 'Nov 10, 2026: [Reach out] Our side sent Pat an intro note.', '2026-11-10T10:00:00-06:00', '1'),
+    xrow('p2', 'Nov 12, 2026: [Reply] Pat wrote back and asked for the deck.', '2026-11-12T10:00:00-06:00', '1'),
+    xrow('p3', 'Nov 20, 2026: [Reply] Pat wrote again.', '2026-11-20T10:00:00-06:00', '1'),
+    /* A prose Reply whose own narrative shows our message is both sides in one note. */
+    xrow('q1', 'Nov 14, 2026: [Reply] Our side asked Sam about a call and Sam replied yes.', '2026-11-14T10:00:00-06:00', '2'),
+    /* A prose Reply with nothing from us anywhere: not two-way. */
+    xrow('r1', 'Nov 14, 2026: [Reply] Lee sent a pitch for lead generation.', '2026-11-14T10:00:00-06:00', '3'),
+    /* Meeting notes on both sides of the exchange count for nothing. */
+    xrow('s1', 'Nov 14, 2026: [Meeting] Our side asked Kim for a call on Friday.', '2026-11-14T10:00:00-06:00', '4'),
+    xrow('s2', 'Nov 15, 2026: [Meeting] Kim confirmed Friday at 10.', '2026-11-15T10:00:00-06:00', '4'),
+    /* Their message first, ours later, then theirs again: two-way on their first message after ours. */
+    xrow('t1', 'Nov 3, 2026: [Reply] Jo sent a pitch.', '2026-11-03T10:00:00-06:00', '5'),
+    xrow('t2', 'Nov 5, 2026: [Follow-up] Our side asked Jo a question.', '2026-11-05T10:00:00-06:00', '5'),
+    xrow('t3', 'Nov 9, 2026: [Reply] Jo answered.', '2026-11-09T10:00:00-06:00', '5'),
+  ]);
+  assert.deepEqual([...m.keys()].sort(), ['1', '2', '5']);
+  assert.equal(m.get('1').on, '2026-11-12', 'the first reply, never a later one'); assert.equal(m.get('2').on, '2026-11-14');
+  assert.equal(m.get('5').on, '2026-11-09'); assert.equal(m.get('5').note.id, 't3');
+});

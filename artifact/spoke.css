@@ -150,3 +150,6 @@
 .cc-spk-msg-when { grid-column: 1; color: var(--color-fg-muted); font-size: 12px; }
 .cc-spk-msg-text { grid-column: 2; grid-row: 1 / span 2; overflow-wrap: anywhere; white-space: normal; }
 @media (max-width: 560px) { .cc-spk-msg { grid-template-columns: 1fr; } .cc-spk-msg-text { grid-column: 1; grid-row: auto; } }
+
+/* New two-way conversations: the running total above its list. */
+.cc-spk-twosum { margin: 0 0 8px; color: var(--color-fg-muted); font-size: 0.92em; line-height: 1.5; max-width: 92ch; }

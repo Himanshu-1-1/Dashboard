@@ -479,6 +479,41 @@
     };
   }
 
+  /* ---------- the day a person first wrote back ---------- */
+  /* Hemang, Dec 2, 2026: the number that matters is new two-way conversations in a day, not how many people were
+     messaged. A person becomes two-way on the first day they write after our side has written to them; outreach alone
+     never counts, and neither does a message from them with nothing from us before it (a cold pitch sent to us).
+     Judged per person across all their notes, never per note: a LinkedIn note carries only the messages since the
+     previous note, so the usual shape is our message in one note and their reply, alone, in the next.
+     Who wrote, and when: an exact-message note gives it per message. A prose note gives it by kind: Reach out and
+     Follow-up are ours on the note's day; Reply is theirs, and ours too when its own narrative says our side sent
+     something (the screenshot showed both). A prose [Meeting] note is never evidence either way (Hemang, Dec 2,
+     2026: most of them are our side asking for a call), and a note that is not a conversation is ignored.
+     Returns Map contactId -> { on, ourOn, note }: the day, the day of our first message, and the note with the reply. */
+  function firstTwoWay(notes) {
+    const by = new Map();
+    for (const n of notes || []) {
+      if (!n || !n.contactId || !n.on) continue;
+      let ev = by.get(n.contactId);
+      if (!ev) { ev = { ours: [], theirs: [] }; by.set(n.contactId, ev); }
+      if (n.exact && n.messages) {
+        for (const m of n.messages) (m.ours ? ev.ours : ev.theirs).push({ on: m.on || n.on, note: n });
+      } else if (isOutbound(n.kind)) ev.ours.push({ on: n.on, note: n });
+      else if (n.kind === 'theirs') {
+        ev.theirs.push({ on: n.on, note: n });
+        if (ourLine(n.story)) ev.ours.push({ on: n.on, note: n });
+      }
+    }
+    const out = new Map();
+    for (const [id, ev] of by) {
+      if (!ev.ours.length || !ev.theirs.length) continue;
+      const ourOn = ev.ours.reduce((m, e) => (e.on < m ? e.on : m), ev.ours[0].on);
+      const hit = ev.theirs.filter((e) => e.on >= ourOn).sort((x, y) => x.on.localeCompare(y.on) || byNewest(y.note, x.note))[0];
+      if (hit) out.set(id, { on: hit.on, ourOn, note: hit.note });
+    }
+    return out;
+  }
+
   /* For a transcript row and a source chip, so every view words them the same way. */
   const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const msgWhen = (m) => {
@@ -490,7 +525,7 @@
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
 
-  const api = { msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { firstTwoWay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
