@@ -3553,7 +3553,6 @@
     ['again', 'Talk to again', `Last met ${AGAIN_DAYS}+ days ago, nothing booked`, 'warn'],
     ['recent', 'Met recently', `Met within ${AGAIN_DAYS} days, nothing booked`, 'none'],
     ['mark', 'Mark Completed in Zoho', 'The meeting is already in Zoho, the status isn’t set', 'warn'],
-    ['log', 'Not in Zoho at all', 'A calendar meeting with no Zoho record that day', 'bad'],
   ];
   const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]+\S*$/, '') + '…' : t; };
   const agRank = { 'Out for signature': 3, 'Expired, not re-sent': 2, Signed: 4 };

@@ -297,8 +297,8 @@
   dash.calc('qa_checks', {
     title: 'Data health checks',
     description: 'Each check lists the Zoho records that fail it, with why it matters and how to fix it. Our own team’s contacts (techtranspire.com, trueleansolutions.com) are left out of the contact checks. The LI Connect checks compare Zoho with Mack’s LinkedIn data export (li_dm, matched by LinkedIn profile).',
-    inputs: ['qa_contact_rows', 'qa_account_rows', 'deals_tagged', 'other_links', 'li_dm'],
-    fn: (people, accounts, deals_tagged, other_links, li_dm) => {
+    inputs: ['qa_contact_rows', 'qa_account_rows', 'deals_tagged', 'other_links', 'li_dm', 'mtg_people'],
+    fn: (people, accounts, deals_tagged, other_links, li_dm, mtg_people) => {
       const C = people.filter((p) => !p.staff);
       const otherAcc = new Set(other_links.filter((l) => l.Other_Contacts_id && l.Other_Accounts_id).map((l) => String(l.Other_Contacts_id) + '|' + String(l.Other_Accounts_id)));
       const camp = (p) => p.camp !== 'none';
@@ -318,6 +318,15 @@
       check('c-case', 'Contacts', 'Name in all capitals or all lower case', 'low', 'Looks careless in emails and mail merges.', 'Write the name as the person does, e.g. “Kiran Patil”.', C.filter((p) => isCaseOff(p.first) || isCaseOff(p.last)));
       check('c-noprio', 'Contacts', 'Campaign contact with no Priority', 'medium', 'Without a Priority nobody knows which stage they are in, and the funnels miss them.', 'Set Priority per the B2B Priority Definition (5 backlog, 3 outreach, 1 two-way, 99 signed).', C.filter((p) => camp(p) && !p.priority), (p) => CAMP_NAME[p.camp]);
       check('c-noowner', 'Contacts', 'B2B prospect with no CRM Owner (Assigned)', 'medium', 'Nobody owns the follow-up, and the CRM Owner tabs on B2B Today put them under Not assigned (Mack, Oct 28, 2026).', 'Set Assigned to the teammate who works this relationship (Mack keeps the sensitive ones; Shruti takes people both of them know).', C.filter((p) => p.camps.includes('rp') && !p.assigned && !p.dnc && !['9', '11'].includes(p.priority)), (p) => (p.priority ? 'Priority ' + p.priority : 'No Priority'));
+      /* Meetings held that Zoho has no record of (Mack, Dec 2, 2026 sales call: a data issue for the tech team, not a
+         chore for whoever owns the partner; Hemang the same day: show on the quality side which meetings aren't
+         logged). One row per B2B prospect with the days a team calendar or a recording shows a meeting and Zoho holds
+         nothing linked to them that day. The meeting already counts once everywhere, so this is low severity and
+         does not touch the clean score. It was the "Not in Zoho at all" tile on Who to talk to next until then. */
+      const dayTxt = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+      const notLogged = new Map((mtg_people || []).filter((m) => (m.to_create || []).length).map((m) => [String(m.id), m.to_create]));
+      check('c-mtg-notlogged', 'Contacts', 'Meeting held but not logged in Zoho', 'low', 'A team calendar or a recording shows a meeting with this B2B prospect and Zoho has no meeting linked to them that day. It still counts once on the dashboard, but the contact’s record in Zoho is missing it.', 'Check the contact’s day in Zoho first: an event can exist with no contact linked, so link that one. Otherwise log the meeting on the contact with Meeting Status Completed (SOP 7).',
+        people.filter((p) => notLogged.has(p.id)), (p) => { const l = notLogged.get(p.id); return l.length + (l.length === 1 ? ' meeting: ' : ' meetings: ') + l.map((x) => dayTxt(x.day)).join(', '); });
       /* LI Connect against Mack's LinkedIn export (connections, and the requests he sent that are still pending). Requests
          sent from another teammate's account aren't in his export, so the none-on-LinkedIn checks are low severity. */
       const liBy = new Map((li_dm || []).map((r) => [String(r.contact_id), r]));

@@ -163,7 +163,13 @@
           reasons: p ? p.reasons : [],
           /* 'ours' and 'theirs' come from the clause; a note with no Next: clause has neither. */
           side: n.direction === 'ours' ? 'ours' : n.direction === 'theirs' ? 'theirs' : 'none',
-          out: eng.isOutbound(n.kind),
+          /* A follow-up is any message our side sent, answered or not (Mack, Dec 2, 2026 sales call: "one message
+             we sent out is a follow up"). So a note counts when the bot tagged it Reach out or Follow-up, and also
+             when it is tagged Reply or Meeting but itself shows our side writing: an exact-message note carrying one
+             of our messages, or a prose note whose narrative says our side sent something. Asking for a call is
+             tagged Meeting, and those were being left out. A note that is not a conversation still never counts. */
+          out: eng.isOutbound(n.kind) || (n.exact ? Boolean(n.logOurs || (n.ourDays && n.ourDays.length))
+            : (n.kind === 'meeting' || n.kind === 'theirs') && eng.isOutbound(eng.kindOf(n.story))),
           /* A note the bot tagged as ours may not phrase our side as the subject; its first sentence stands in. */
           /* An exact-message note (the bot's body since Dec 2, 2026) has no sentence to pick: its line is our
              side's last message in the note, or theirs with their name when we sent nothing. */
@@ -368,7 +374,7 @@
   };
   const noteDetail = (n) => {
     const box = el('div', 'cc-spk-fu-note');
-    const meta = [n.out ? FU_LABEL[n.fu] || 'Sent' : n.kind === 'meeting' ? 'Meeting' : 'Their side', dayLabel(n.on)];
+    const meta = [n.out ? (FU_LABEL[n.fu] || 'Sent') + (n.kind === 'meeting' ? ' (about a meeting)' : n.kind === 'theirs' ? ' (with their reply)' : '') : n.kind === 'meeting' ? 'Meeting' : 'Their side', dayLabel(n.on)];
     if (n.z && n.z.account) meta.push(n.z.account);
     if (n.z) meta.push(n.z.priority ? 'P' + n.z.priority : 'Priority not set', 'Owner ' + n.owner);
     else meta.push('Not a Zoho contact');
