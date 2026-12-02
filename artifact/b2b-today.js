@@ -1334,7 +1334,8 @@
   p3Head.append(p3TitleBox, p3Sop);
   const p3Grid = el('div', 'cc-p3-grid');
   const p3Note = el('p', 'cc-b2-insight cc-p3-note');
-  p3.append(p3Head, p3Grid, p3Note);
+  const p3Owners = el('div', 'cc-pm-owners');
+  p3.append(p3Head, p3Owners, p3Grid, p3Note);
   const na = el('section', 'cc-card cc-na');
   na.id = 'b2-na';
   na.setAttribute('aria-labelledby', 'b2-na-title');
@@ -2816,18 +2817,49 @@
     drill.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  /* CRM Owner tabs on the Priority 3 panel (Mack, Dec 2, 2026, Sri Harish MSA call: "so Shruti can see what is
+     hers"). The owner is Zoho's Assigned, read through assignedOf (mtg_people), the same source as every other owner
+     tab on this tab. Every card, every period cell and every list follows the choice: balances are rebuilt from the
+     period's joined and left lists, which hold contact ids, so filtering them gives the owner's own net change.
+     The choice is published as window.CC_P3_OWNER with a cc-p3-owner event so the inactive check below the panel
+     (p3check.js, public site) follows it too. */
+  let p3Owner = 'All';
+  const p3Pick = (o) => { p3Owner = o; drawP3(); };
   const drawP3 = () => {
     p3Grid.replaceChildren();
     const st = state(['p3_state']);
     if (st !== 'ok') {
+      p3Owners.replaceChildren();
       p3Note.textContent = st === 'error' ? 'The B2B contacts didn’t load from Zoho, so the Priority 3 panel can’t be worked out. Reload, or check the source in the dashboard menu.' : 'Loading Priority 3 from Zoho…';
       p3Note.classList.toggle('cc-b2-bad', st === 'error');
       return;
     }
     p3Note.classList.remove('cc-b2-bad');
-    const ppl = rows('p3_state');
+    const pplAll = rows('p3_state');
+    const asgOk = state(['mtg_people']) === 'ok';
+    const ownOf = (id) => { const a = assignedOf(id); return a === NO_OWNER ? null : a; };
+    if (asgOk) p3Owner = ownerTabs(p3Owners, pplAll.filter((p) => p.priority === '3').map((p) => ({ assigned: ownOf(p.id) })), p3Owner, p3Pick);
+    else { p3Owners.replaceChildren(); p3Owner = 'All'; }
+    const own = (id) => p3Owner === 'All' || (ownOf(id) || NO_OWNER) === p3Owner;
+    window.CC_P3_OWNER = p3Owner;
+    document.dispatchEvent(new CustomEvent('cc-p3-owner', { detail: { owner: p3Owner } }));
+    const ppl = p3Owner === 'All' ? pplAll : pplAll.filter((p) => own(p.id));
+    const ownT = (t) => (p3Owner === 'All' ? t : `${p3Owner === NO_OWNER ? 'No CRM Owner' : p3Owner}: ${t}`);
+    const p3Show = (t, ...rest) => showP3(ownT(t), ...rest);
+    const p3Table = (t, ...rest) => showTable(ownT(t), ...rest);
     const per = state(['p3_periods']) === 'ok' ? rows('p3_periods') : null;
-    const pr = (k) => (per ? per.find((r) => r.key === k) : null);
+    const pr = (k) => {
+      const r = per ? per.find((x) => x.key === k) : null;
+      if (!r || p3Owner === 'All') return r;
+      const o = { ...r };
+      Object.keys(P3_KPIS).forEach((x) => {
+        o[x + '_in'] = (r[x + '_in'] || []).filter(own);
+        o[x + '_out'] = (r[x + '_out'] || []).filter(own);
+        o[x + '_net'] = o[x + '_in'].length - o[x + '_out'].length;
+      });
+      ['pursued', 'newly_connected', 'newly_email', 'promoted'].forEach((x) => { if (Array.isArray(r[x])) o[x] = r[x].filter((e) => own(e.id)); });
+      return o;
+    };
     const list = (f) => ppl.filter((p) => f({ pr: p.priority, li: p.li }));
     const signed = (n) => (n > 0 ? '+' + intF(n) : n < 0 ? '−' + intF(-n) : '0');
     const cell = (v) => (per ? v : '—');
@@ -2875,7 +2907,7 @@
       const r = pr(key) || {};
       const asRow = (id, how) => ({ ...(byIdP3.get(id) || { id, name: 'Contact ' + id, priority: null, li: null }), how });
       const list = [...(r[k + '_in'] || []).map((id) => asRow(id, 'Joined')), ...(r[k + '_out'] || []).map((id) => asRow(id, 'Left'))];
-      showTable(`${NET_NAME[k]}: who joined or left ${word}`, [
+      p3Table(`${NET_NAME[k]}: who joined or left ${word}`, [
         ['Change', (p) => p.how],
         ['Name', (p) => link('Contacts', p.id, p.name)],
         ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account) : p.account || 'No company')],
@@ -2886,10 +2918,10 @@
     };
     const net = (k) => PERIODS.map(([key, label, word]) => [label, cell(signed((pr(key) || {})[k + '_net'])), per ? () => showNet(k, key, word) : null]);
     const EVT_NAME = { pursued: 'New requests sent (Priority 3)', newly_connected: 'Newly connected (Priority 3)', newly_email: 'Newly Email Required (Priority 3)', promoted: 'New two-way conversations (Priority 3 to 1 while Connected)' };
-    const evt = (k) => PERIODS.map(([key, label, word]) => [label, cell(intF(((pr(key) || {})[k] || []).length)), per ? () => showP3(`${EVT_NAME[k]}, ${word}`, (pr(key) || {})[k] || [], 'Each contact once, with the change recorded (Priority from Zoho’s Priority History; LI Connect from the daily check, or from Mack’s LinkedIn export before tracking began, marked LinkedIn).', true) : null]);
+    const evt = (k) => PERIODS.map(([key, label, word]) => [label, cell(intF(((pr(key) || {})[k] || []).length)), per ? () => p3Show(`${EVT_NAME[k]}, ${word}`, (pr(key) || {})[k] || [], 'Each contact once, with the change recorded (Priority from Zoho’s Priority History; LI Connect from the daily check, or from Mack’s LinkedIn export before tracking began, marked LinkedIn).', true) : null]);
     const evtList = (k, title) => () => {
-      if (!per) { showP3(title + ': this month', [], 'The change history didn’t load, so changes can’t be listed. Reload, or check the sources in the dashboard menu.', true); return; }
-      showP3(title + ' this month', (pr('month') || {})[k] || [], 'Each contact once, with the change recorded (Priority from Zoho’s Priority History; LI Connect from the daily check, or from Mack’s LinkedIn export before tracking began, marked LinkedIn).', true);
+      if (!per) { p3Show(title + ': this month', [], 'The change history didn’t load, so changes can’t be listed. Reload, or check the sources in the dashboard menu.', true); return; }
+      p3Show(title + ' this month', (pr('month') || {})[k] || [], 'Each contact once, with the change recorded (Priority from Zoho’s Priority History; LI Connect from the daily check, or from Mack’s LinkedIn export before tracking began, marked LinkedIn).', true);
     };
 
     const backlog = list(P3_KPIS.backlog);
@@ -2899,11 +2931,11 @@
     const email = list(P3_KPIS.email);
     const p1c = ppl.filter((p) => p.priority === '1' && p.li === 'Connected');
 
-    kpi({ key: 'backlog', theme: 'neutral', icon: 'backlog', label: 'Priority 3 backlog', big: intF(backlog.length), sub: 'Current total', rows: net('backlog'), go: () => showP3('Priority 3 backlog', backlog) });
-    kpi({ key: 'untouched', theme: untouched.length ? 'bad' : 'good', icon: 'untouched', label: 'Untouched records', big: intF(untouched.length), sub: untouched.length ? 'LI Connect is empty: no request sent' : 'All contacts pursued', rows: net('untouched'), flag: untouched.length ? 'Action required until this reaches 0' : null, go: () => showP3('Untouched: Priority 3, LI Connect empty', untouched, 'Send each one a connection request (SOP 2) and set LI Connect to Requested.') });
-    kpi({ key: 'pursued', theme: 'progress', icon: 'pursued', label: 'Pursued / pending', big: intF(pending.length), sub: 'Requests pending now', blocks: [{ title: 'New requests sent', rows: evt('pursued') }, { title: 'Pending total ', total: intF(pending.length), rows: net('pending'), foot: 'Net change in pending requests' }], go: () => showP3('Pending: Priority 3, LI Connect Requested', pending, 'Requests pending now. New requests sent today, this week or this month open from the cells below.') });
-    kpi({ key: 'connected', theme: 'teal', icon: 'connected', label: 'Contacts connected', big: intF(connected.length), sub: 'Priority 3 at Connected now', rows: evt('newly_connected'), go: () => showP3('Connected: Priority 3, LI Connect Connected', connected, 'An accepted connection isn’t a conversation yet. When they write back or talk with us, move them to Priority 1.') });
-    kpi({ key: 'email', theme: 'gray', icon: 'email', label: 'Email Required', big: intF(email.length), sub: 'Blocked — No action available', rows: evt('newly_email'), go: () => showP3('Email Required: Priority 3', email, 'Tracking only. LinkedIn needs their email to send a request, so there is nothing to do here for now.') });
+    kpi({ key: 'backlog', theme: 'neutral', icon: 'backlog', label: 'Priority 3 backlog', big: intF(backlog.length), sub: 'Current total', rows: net('backlog'), go: () => p3Show('Priority 3 backlog', backlog) });
+    kpi({ key: 'untouched', theme: untouched.length ? 'bad' : 'good', icon: 'untouched', label: 'Untouched records', big: intF(untouched.length), sub: untouched.length ? 'LI Connect is empty: no request sent' : 'All contacts pursued', rows: net('untouched'), flag: untouched.length ? 'Action required until this reaches 0' : null, go: () => p3Show('Untouched: Priority 3, LI Connect empty', untouched, 'Send each one a connection request (SOP 2) and set LI Connect to Requested.') });
+    kpi({ key: 'pursued', theme: 'progress', icon: 'pursued', label: 'Pursued / pending', big: intF(pending.length), sub: 'Requests pending now', blocks: [{ title: 'New requests sent', rows: evt('pursued') }, { title: 'Pending total ', total: intF(pending.length), rows: net('pending'), foot: 'Net change in pending requests' }], go: () => p3Show('Pending: Priority 3, LI Connect Requested', pending, 'Requests pending now. New requests sent today, this week or this month open from the cells below.') });
+    kpi({ key: 'connected', theme: 'teal', icon: 'connected', label: 'Contacts connected', big: intF(connected.length), sub: 'Priority 3 at Connected now', rows: evt('newly_connected'), go: () => p3Show('Connected: Priority 3, LI Connect Connected', connected, 'An accepted connection isn’t a conversation yet. When they write back or talk with us, move them to Priority 1.') });
+    kpi({ key: 'email', theme: 'gray', icon: 'email', label: 'Email Required', big: intF(email.length), sub: 'Blocked — No action available', rows: evt('newly_email'), go: () => p3Show('Email Required: Priority 3', email, 'Tracking only. LinkedIn needs their email to send a request, so there is nothing to do here for now.') });
     /* Two-way means they replied to us, not just a Priority: a meeting held (Zoho, Outlook or Fireflies), an email from
        them, or a reviewed LinkedIn conversation (talking, wrote last, said yes). Every Priority 1 prospect is checked, and
        Priority 3 prospects with a reply on record are named so they can be moved up. */
@@ -2980,9 +3012,9 @@
       sub: 'Priority 1 and 3 prospects who replied (meeting, email or LinkedIn)',
       blocks: [
         { title: 'Who replied', rows: [
-          ['Priority 1', intF(twoWay.length), () => showTable('Two-way conversations: Priority 1 who replied', TW_COLS, twoWay, twNote)],
-          ['Priority 3', intF(p3Talking.length), () => showTable('Two-way conversations: Priority 3 who replied', TW_COLS, p3Talking, twNote + ' They are in a conversation, so move them to Priority 1 in Zoho.')],
-          ['P1, no reply', intF(unproven.length), () => showTable('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.')],
+          ['Priority 1', intF(twoWay.length), () => p3Table('Two-way conversations: Priority 1 who replied', TW_COLS, twoWay, twNote)],
+          ['Priority 3', intF(p3Talking.length), () => p3Table('Two-way conversations: Priority 3 who replied', TW_COLS, p3Talking, twNote + ' They are in a conversation, so move them to Priority 1 in Zoho.')],
+          ['P1, no reply', intF(unproven.length), () => p3Table('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.')],
         ] },
         { title: since ? `New since ${dayF(since)} (Priority 3 to 1 while Connected)` : 'New (Priority 3 to 1 while Connected)', rows: evt('promoted') },
       ],
@@ -2993,17 +3025,17 @@
         p3Talking.length ? `Move the ${intF(p3Talking.length)} at Priority 3 to 1.` : null,
         unproven.length ? `${intF(unproven.length)} at Priority 1 show no reply: confirm or move back to 3.` : null,
       ].filter(Boolean).join(' ') || null,
-      flagGo: unproven.length ? () => showTable('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.') : null,
+      flagGo: unproven.length ? () => p3Table('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.') : null,
       flagLabel: unproven.length ? `List the ${intF(unproven.length)}` : null,
-      go: () => showTable('Two-way conversations: Priority 1 and 3 who replied', TW_COLS, [...twoWay, ...p3Talking],
+      go: () => p3Table('Two-way conversations: Priority 1 and 3 who replied', TW_COLS, [...twoWay, ...p3Talking],
         twNote + ` Listed: Priority 1 (${intF(twoWay.length)}), then Priority 3 (${intF(p3Talking.length)}), who should move to 1. The ${intF(unproven.length)} at Priority 1 with no reply found open from the card’s flag line.`) });
 
     const m = pr('month');
-    p3Note.textContent = !per
+    p3Note.textContent = (p3Owner === 'All' ? '' : `Showing B2B prospects ${ownerLabel(p3Owner)}. `) + (!per
       ? 'Today, Week and Month show — because the change history (Zoho’s Priority History and the daily LI Connect check) didn’t load. Reload, or check the sources in the dashboard menu; nothing is estimated.'
       : (m && m.partial ? (m.li_from
         ? `Priority changes are counted from ${dayF(m.tracked)}, when tracking began; before that Priority is taken as it stood then. LI Connect changes before ${dayF(m.tracked)} come from Mack’s LinkedIn export (requests he sent and their acceptances, from ${dayF(m.li_from)}); requests sent from another teammate’s account aren’t in it. `
-        : `Changes are counted from ${dayF(m.tracked)}, when tracking began, so this week’s and this month’s figures are partial. `) : '') + 'Priority changes come from Zoho’s Priority History as they happen; LI Connect changes from a daily check, so they show up the next morning, dated at the contact’s last edit. Times are Central; weeks start Monday.';
+        : `Changes are counted from ${dayF(m.tracked)}, when tracking began, so this week’s and this month’s figures are partial. `) : '') + 'Priority changes come from Zoho’s Priority History as they happen; LI Connect changes from a daily check, so they show up the next morning, dated at the contact’s last edit. Times are Central; weeks start Monday.');
   };
 
   const drawMonday = () => {

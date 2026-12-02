@@ -1,0 +1,18 @@
+/* Priority 3 inactive check (p3check.js): a single row under the panel's cards that opens the list in place. */
+.cc-p3c { margin: 12px 0 4px; border: 1px solid var(--color-border-line); border-radius: 10px; background: var(--color-panel); }
+.cc-p3c-head { appearance: none; width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.cc-p3c-head:disabled { cursor: default; color: var(--color-fg-muted); }
+.cc-p3c-head:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.cc-p3c-title { flex: 1 1 auto; font-weight: 600; }
+.cc-p3c-count { font-size: 22px; line-height: 1; min-width: 1.5ch; text-align: right; font-variant-numeric: tabular-nums; }
+.cc-p3c-has .cc-p3c-count { color: var(--color-warn); }
+.cc-p3c-chev { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; flex: none; }
+.cc-p3c-head[aria-expanded="true"] .cc-p3c-chev { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .cc-p3c-chev { transition: none; } }
+.cc-p3c-body { padding: 0 14px 12px; display: grid; gap: 8px; }
+.cc-p3c-body[hidden] { display: none; }
+.cc-p3c-body .cc-b2-insight { margin: 0; }
+.cc-p3c-tbl { width: 100%; }
+.cc-p3c-empty { margin: 0; font-weight: 500; }
+.cc-p3c-missing { color: var(--color-warn); }
+.cc-p3c-flag { display: inline-block; padding: 0 6px; border: 1px solid var(--color-bad); border-radius: 999px; color: var(--color-bad); font-size: 12px; }
