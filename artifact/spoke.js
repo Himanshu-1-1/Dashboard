@@ -545,7 +545,7 @@
       if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true') return;
       const on = ctDay(t);
       if (on < from || on > to) return;
-      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '' });
+      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' && r.place ? String(r.place) : null });
     });
     /* Fireflies' own summary of each recorded call, for every Zoho contact on it (dataset ff_summaries, from the daily
        scheduled task in scripts/ff_summaries_task.md). b2b_ff only says a B2B prospect was on a call, so it adds an
@@ -688,7 +688,7 @@
       if (met && met < t.on) return;
       let day = t.on;
       while (!isSheetDay(day)) day = addDays(day, 1);
-      const theirs = t.note.exact ? t.note.messages.filter((m) => !m.ours && (m.on || t.note.on) === t.on).map((m) => m.text).pop() : null;
+      const theirs = t.note.exact ? t.note.messages.filter((m) => !m.ours && !m.unknown && (m.on || t.note.on) === t.on).map((m) => m.text).pop() : null;
       const tail = [];
       if (day !== t.on) tail.push('replied ' + dayLabel(t.on));
       if (t.ourOn !== t.on) tail.push('we first wrote ' + shortDay(t.ourOn));
@@ -776,7 +776,7 @@
       const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
       if (c.title) bits.push('“' + scrub(c.title) + '”');
       if (c.src === 'Zoho') bits.push(c.done ? 'marked Completed' : 'not marked Completed in Zoho');
-      if (c.mode === 'online') bits.push('online, join link on the meeting');
+      if (c.mode === 'online') bits.push(c.src === 'Zoho' ? 'online, join link on the meeting' : 'online');
       if (c.mode === 'in_person') bits.push('in person' + (c.place ? ' at ' + scrub(c.place) : ''));
       if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
       ul.append(el('li', null, bits.join(' · ')));

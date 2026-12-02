@@ -508,3 +508,15 @@ test('untagged notes (the bot from Dec 2, 2026): who wrote, two-way and meeting 
   ].map((r) => N.parseNote(r)));
   assert.equal(m.get('8').on, '2026-12-02', 'two-way on the day they answer, with no tag on either note');
 });
+
+test('exact messages: an "Unknown" sender (a cropped screenshot) is neither ours nor theirs', () => {
+  const only = N.parseNote(xrow('1', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "Sounds good."\nLogged from a shared screenshot.'));
+  assert.equal(only.messages[0].ours, false); assert.equal(only.messages[0].unknown, true);
+  assert.equal(only.logLine, null, 'nothing known to log'); assert.deepEqual(only.ourDays, []);
+  const ours = N.parseNote(xrow('2', 'Dec 1, 2026: Exact messages:\nOur side (Dec 1): "Hi Pat, following up."\nLogged from a shared screenshot.'));
+  const mixed = N.parseNote(xrow('3', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "Thanks."\nLogged from a shared screenshot.'));
+  assert.equal(N.firstTwoWay([ours, mixed]).size, 0, 'an Unknown reply never makes a two-way conversation');
+  const named = N.parseNote(xrow('4', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "Thanks."\nPat Example (Dec 2): "Talk soon."\nLogged from a shared screenshot.'));
+  assert.equal(named.logLine, 'Pat Example: Talk soon.', 'the log line skips the unknown sender');
+  assert.equal(N.firstTwoWay([ours, named]).size, 1);
+});

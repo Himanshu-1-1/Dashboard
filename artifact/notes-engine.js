@@ -167,12 +167,16 @@
         /* Feb 29 only exists in one of the two candidate years. */
         if (!on) { const prev = isoDay(headYear - 1, r.mon, r.day); if (prev && (!latest || prev <= latest)) on = prev; }
       }
-      return { sender: r.sender, ours: ours(r.sender), on, time: r.time, text: r.text };
+      /* "Unknown" is the bot's sender when a cropped screenshot does not show who wrote (Dec 2, 2026): not ours and not
+         theirs, so it never makes a follow-up, a reply or a two-way conversation. */
+      const unknown = /^unknown$/i.test(r.sender.trim());
+      return { sender: r.sender, ours: !unknown && ours(r.sender), on, time: r.time, text: r.text, ...(unknown ? { unknown: true } : {}) };
     });
     const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
     const mine = messages.filter((m) => m.ours);
     const lastOurs = mine.length ? mine[mine.length - 1] : null;
-    const lastTheirs = lastOurs ? null : (messages.length ? messages[messages.length - 1] : null);
+    const known = messages.filter((m) => !m.unknown);
+    const lastTheirs = lastOurs ? null : (known.length ? known[known.length - 1] : null);
     return {
       messages,
       source,
@@ -503,7 +507,7 @@
       let ev = by.get(n.contactId);
       if (!ev) { ev = { ours: [], theirs: [] }; by.set(n.contactId, ev); }
       if (n.exact && n.messages) {
-        for (const m of n.messages) (m.ours ? ev.ours : ev.theirs).push({ on: m.on || n.on, note: n });
+        for (const m of n.messages) if (!m.unknown) (m.ours ? ev.ours : ev.theirs).push({ on: m.on || n.on, note: n });
       } else if (isOutbound(n.kind)) ev.ours.push({ on: n.on, note: n });
       else if (n.kind === 'theirs') {
         ev.theirs.push({ on: n.on, note: n });
