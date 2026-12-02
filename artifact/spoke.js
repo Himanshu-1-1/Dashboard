@@ -601,7 +601,7 @@
         const tail = [];
         if (firstOn.has(who)) tail.push('also listed ' + shortDay(firstOn.get(who)));
         else firstOn.set(who, day);
-        if (!cid) tail.push('not matched to a Zoho contact');
+        if (!cid) tail.push('not in Zoho');
         if (cid) counted.add(cid);
         out.push({
           key: 'tws|' + r.date + '|' + r.i, on: day, repliedOn: day, ourOn: null, name: (z && z.name) || r.name, contactId: cid, mod: r.mod || 'Contacts',
