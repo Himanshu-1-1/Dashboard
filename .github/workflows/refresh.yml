@@ -95,7 +95,7 @@ jobs:
       - name: Add the sealed private datasets
         run: |
           # Email history, Mack's LinkedIn matches and the Founder Network imports (Telegram, Fireflies, Outlook, Mack's
-          # LinkedIn export), Mack's reviewed LinkedIn conversations (lidm), Shruti's LinkedIn network (shruti), the Chief of Staff bot's work conversations (cos, written hourly by scripts/cos_feed.mjs on Hemang's laptop) the B2B partner meeting briefs (Fireflies summaries) and the 90-day sheet's Follow up B2B names through Nov 30, 2026 (sheet) sit on their own branches sealed with scripts/seal.mjs (RSA public key in scripts/seal_key.pub.pem);
+          # LinkedIn export), Mack's reviewed LinkedIn conversations (lidm), Shruti's LinkedIn network (shruti), the Chief of Staff bot's work conversations (cos, written hourly by scripts/cos_feed.mjs on Hemang's laptop) the B2B partner meeting briefs (Fireflies summaries) and the 90-day sheet's Follow up B2B names through Nov 30, 2026 and its New B2B Partners Introduced names through Dec 1, 2026 (sheet) sit on their own branches sealed with scripts/seal.mjs (RSA public key in scripts/seal_key.pub.pem);
           # only the MAIL_KEY secret opens them, in the lock step below.
           for b in mail linkedin founder b2b lidm shruti cos sheet; do
             if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then

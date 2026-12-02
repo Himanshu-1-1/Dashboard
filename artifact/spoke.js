@@ -559,6 +559,16 @@
   const TWO_TARGET = 2;
   const TWO_START = '2026-11-02';
   const OWN_ACCT = /tech ?transpire|true ?lean|akhani/i;
+  /* Dataset `sheet_twoway`, sealed beside `sheet_followups` in sheet.sealed.json: a `{date, day: true}` row for every
+     sheet row that was filled in, and one row per name listed (`entry` as typed, `name`, and the Zoho `cid` where the
+     name resolved, with `note` on how). */
+  const twoSheet = () => {
+    const rows = dataOf('sheet_twoway');
+    if (!rows || !rows.length) return null;
+    const through = rows.filter((r) => r.day).map((r) => String(r.date).slice(0, 10)).sort().pop() || null;
+    if (!through) return null;
+    return { through, entries: rows.filter((r) => !r.day && r.date && r.name).sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.i || 0) - (b.i || 0)) };
+  };
   const twoWayOf = (all) => {
     const eng = window.CC_NOTES;
     if (!eng || typeof eng.firstTwoWay !== 'function') return [];
@@ -572,7 +582,36 @@
     all.forEach((n) => { if (n.contactId && !base.has(n.contactId)) base.set(n.contactId, n); });
     const team = new Set((eng.DEFAULTS.team || []).map((t) => String(t).toLowerCase()));
     const out = [];
+    /* The team's own record first (Hemang, Dec 2, 2026: "use this data to enter as a two way communication content
+       after that we will monitor notes"): column E of the 90-day sheet, New B2B Partners Introduced, through its
+       last filled day. Every name the sheet lists counts on the day it lists it, as the sheet counted it; a name
+       listed on an earlier day too says so. The notes take over the day after, and nobody the sheet already
+       counted is counted again from a note. */
+    const sh = twoSheet();
+    const counted = new Set();
+    if (sh) {
+      const firstOn = new Map();
+      sh.entries.forEach((r) => {
+        const cid = r.cid ? String(r.cid) : null;
+        const who = cid || 'n|' + String(r.name).toLowerCase();
+        const z = cid && (!r.mod || r.mod === 'Contacts') && cache.by ? cache.by.get(cid) || null : null;
+        let day = String(r.date).slice(0, 10);
+        while (!isSheetDay(day)) day = addDays(day, 1);
+        const notes = cid ? all.filter((n) => n.contactId === cid && n.on === String(r.date).slice(0, 10)) : [];
+        const tail = [];
+        if (firstOn.has(who)) tail.push('also listed ' + shortDay(firstOn.get(who)));
+        else firstOn.set(who, day);
+        if (!cid) tail.push('not matched to a Zoho contact');
+        if (cid) counted.add(cid);
+        out.push({
+          key: 'tws|' + r.date + '|' + r.i, on: day, repliedOn: day, ourOn: null, name: (z && z.name) || r.name, contactId: cid, mod: r.mod || 'Contacts',
+          z, owner: (z && z.assigned) || 'Not assigned', sheet: [r], fu: null,
+          line: 'Listed on the 90-day sheet as ' + String(r.entry).trim(), tail: tail.join('; ') || null, notes,
+        });
+      });
+    }
     eng.firstTwoWay(all).forEach((t, id) => {
+      if (sh && (t.on <= sh.through || counted.has(String(id)))) return;
       const b = base.get(id);
       const z = b && b.z;
       if (!z || !(z.camps || []).includes('rp')) return;
@@ -831,11 +870,15 @@
     let repeat = 0;
     days.forEach((people, d) => { if (d >= p.from && d <= upto) people.forEach((n) => { if (n.fu !== 'first') repeat += 1; }); });
     const two = twoWayOf(all);
-    const twoDay = two.filter((it) => it.on >= p.from && it.on <= upto);
+    /* A day the sheet's two-way column covers is written up whatever the notes have reached. */
+    const twoSh = twoSheet();
+    const twoCovered = !!twoSh && p.from <= twoSh.through;
+    const twoDay = two.filter((it) => it.on >= p.from && it.on <= (twoCovered ? p.to : upto));
+    const twoGoal = twoCovered ? (isSheetDay(p.from) ? TWO_TARGET : 0) : goal;
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       stat(repeat, 'follow-ups', 'Someone we had been in touch with', 'followup'),
-      goalStat(twoDay.length, goal ? TWO_TARGET : 0, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
+      goalStat(twoDay.length, twoGoal ? TWO_TARGET : 0, pending && !twoCovered ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
       stat(meets.length, 'meetings', null, 'meet'),
     );
@@ -854,15 +897,19 @@
         st.seg === 'all' ? 'No meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met this day.', close));
     } else if (st.open === 'two') {
       /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
-      const end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
+      let end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
+      if (twoSh && twoSh.through > end) end = twoSh.through < lastDay() ? twoSh.through : lastDay();
       let tracked = 0;
       for (let d = TWO_START; d <= end; d = addDays(d, 1)) if (isSheetDay(d)) tracked += 1;
       const total = two.filter((it) => it.on >= TWO_START && it.on <= end).length;
       const want = tracked * TWO_TARGET;
+      const twoSrc = twoSh
+        ? `Through ${shortDay(twoSh.through)} these are the names the team logged on the 90-day sheet; from the next day, B2B partners who wrote back for the first time after one of our messages, from the bot's notes.`
+        : 'B2B partners who wrote back for the first time after one of our messages.';
       const sum = el('p', 'cc-spk-twosum', want
-        ? `Since ${shortDay(TWO_START)}: ${intF(total)} new two-way ${total === 1 ? 'conversation' : 'conversations'} against a goal of ${intF(want)} (${TWO_TARGET} a tracked day, ${intF(tracked)} days), ${Math.round((total / want) * 100)}% of goal. B2B partners who wrote back for the first time after one of our messages.`
-        : 'B2B partners who wrote back for the first time after one of our messages.');
-      body.replaceChildren(sum, fuList(head, twoDay, pending ? 'Nothing written up for this day yet.' : 'No new B2B partner wrote back this day.', close));
+        ? `Since ${shortDay(TWO_START)}: ${intF(total)} new two-way ${total === 1 ? 'conversation' : 'conversations'} against a goal of ${intF(want)} (${TWO_TARGET} a tracked day, ${intF(tracked)} days), ${Math.round((total / want) * 100)}% of goal. ${twoSrc}`
+        : twoSrc);
+      body.replaceChildren(sum, fuList(head, twoDay, pending && !twoCovered ? 'Nothing written up for this day yet.' : twoCovered ? 'The sheet lists no new B2B partner this day.' : 'No new B2B partner wrote back this day.', close));
     } else if (head) {
       const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
       body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close), ...(skip.length ? [notCounted(skip.sort(byDate))] : []));
