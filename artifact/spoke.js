@@ -574,7 +574,7 @@
     const sh = twoSheet();
     if (sh) sh.entries.forEach((r) => { if (r.cid) noted.add(String(r.cid)); });
     const pool = people.filter((z) => (z.camps || []).includes('rp') && !z.dnc && !z.staff && (z.priority === '3' || z.priority === '5')
-      && z.li === 'Connected' && !z.assigned && !z.meetings && !noted.has(String(z.id)) && z.name && z.name !== '—');
+      && !z.assigned && !z.meetings && !noted.has(String(z.id)) && z.name && z.name !== '—');
     pool.sort((a, b) => String(b.created || '').slice(0, 10).localeCompare(String(a.created || '').slice(0, 10))
       || Number(a.priority) - Number(b.priority) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
     if (pool.length <= 2) return pool;
@@ -593,9 +593,9 @@
       if (i) p.append(document.createTextNode(' · '));
       const open = typeof window.CC_BRIEF === 'function' ? btn('cc-spk-name', z.name, () => window.CC_BRIEF(z.id)) : zLink(z.name, 'Contacts', z.id);
       p.append(open, document.createTextNode([z.title, z.account].filter(Boolean).length ? ', ' + [z.title, z.account].filter(Boolean).join(' at ') : ''),
-        el('span', 'cc-spk-first', ' (P' + z.priority + ', no owner yet)'));
+        el('span', 'cc-spk-first', ' (P' + z.priority + ', ' + (z.li === 'Connected' ? 'connected on LinkedIn' : z.li === 'Requested' ? 'LinkedIn request pending' : z.li ? 'LinkedIn: ' + z.li : 'send a LinkedIn request first') + ')'));
     });
-    sug.replaceChildren(p, el('p', 'cc-spk-sugnote', 'Two B2B partners with no owner in Zoho, connected on LinkedIn, and no conversation on record. New names each tracked day.'));
+    sug.replaceChildren(p, el('p', 'cc-spk-sugnote', 'Two B2B partners with no owner in Zoho and no conversation on record. New names each tracked day.'));
   };
   /* Dataset `sheet_twoway`, sealed beside `sheet_followups` in sheet.sealed.json: a `{date, day: true}` row for every
      sheet row that was filled in, and one row per name listed (`entry` as typed, `name`, and the Zoho `cid` where the
