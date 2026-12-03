@@ -5,7 +5,8 @@
 .cc-p3c-head:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .cc-p3c-title { flex: 1 1 auto; font-weight: 600; }
 .cc-p3c-count { font-size: 22px; line-height: 1; min-width: 1.5ch; text-align: right; font-variant-numeric: tabular-nums; }
-.cc-p3c-has .cc-p3c-count { color: var(--color-warn); }
+.cc-p3c-has { border-color: var(--color-bad); }
+.cc-p3c-has .cc-p3c-count { color: var(--color-bad); }
 .cc-p3c-chev { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; flex: none; }
 .cc-p3c-head[aria-expanded="true"] .cc-p3c-chev { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { .cc-p3c-chev { transition: none; } }
