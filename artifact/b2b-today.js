@@ -2958,9 +2958,26 @@
        and `sn_rows` lives in network.js, which loads after this file. Done here in the view rather than inside
        `b2b_li_people` so a build without her export behaves exactly as before. */
     const snBy = new Map();
-    if (state(['shruti_network']) === 'ok' && state(['b2b_added_rows']) === 'ok') {
-      const bySlug = new Map();
-      rows('b2b_added_rows').forEach((r) => { const k = liKey(r.linkedin); if (k && !bySlug.has(k)) bySlug.set(k, String(r.id)); });
+    const bySlug = new Map();
+    if (state(['b2b_added_rows']) === 'ok') rows('b2b_added_rows').forEach((r) => { const k = liKey(r.linkedin); if (k && !bySlug.has(k)) bySlug.set(k, String(r.id)); });
+    /* LinkedIn messages both ways, straight from Mack's and Shruti's latest exports (li_twoway, sealed beside
+       li_invites; Hemang, Dec 3, 2026: "check the contact if there is two way communication"). Mechanical, no review:
+       a one-to-one conversation, or a group with one person outside the team, where they wrote at least once and our
+       side at least once. It is what keeps this card current between the reviewed rebuilds of li_dm and shruti_network. */
+    const twBy = new Map();
+    const twAsOf = {};
+    if (state(['li_twoway']) === 'ok') rows('li_twoway').forEach((r) => {
+      if (r.kind === 'export') { twAsOf[r.who] = r.as_of; return; }
+      const id = bySlug.get(liKey('linkedin.com/in/' + r.slug));
+      if (!id) return;
+      const prev = twBy.get(id);
+      if (!prev || String(r.last_in) > String(prev.last_in)) twBy.set(id, r);
+    });
+    /* The Chief of Staff bot's conversation notes: they wrote after our side had written (the engine's firstTwoWay,
+       the same rule as New two-way conversations in Who we spoke with), so a reply sent on any channel the bot saw counts. */
+    const ntBy = window.CC_NOTES && state(['contact_notes']) === 'ok'
+      ? window.CC_NOTES.firstTwoWay(rows('contact_notes').filter(window.CC_NOTES.isBotNote).map(window.CC_NOTES.parseNote)) : new Map();
+    if (state(['shruti_network']) === 'ok' && bySlug.size) {
       rows('shruti_network').forEach((r) => {
         const k = liKey(r.url || r.linkedin);
         const id = k ? bySlug.get(k) : null;
@@ -2980,30 +2997,32 @@
       const ml = mailBy.get(p.id); if (ml && ml.n_in > 0) out.push(`${intF(ml.n_in)} ${ml.n_in === 1 ? 'email' : 'emails'} from them, last ${dayF(ctDay(ml.last_in))}`);
       const lk = liBy.get(p.id); if (lk && lk.theirs > 0 && LI_TWO.has(lk.status)) out.push(`LinkedIn: ${lk.label.toLowerCase()}${lk.last_in ? ', last ' + dayF(ctDay(lk.last_in)) : ''}`);
       const sn = snBy.get(p.id); if (sn && LI_TWO.has(sn.status)) out.push(`LinkedIn (Shruti): ${String(LI_STATUS[sn.status] || sn.status).toLowerCase()}${sn.last ? ', last ' + dayF(ctDay(sn.last)) : ''}`);
+      const tw = twBy.get(p.id); if (tw && !out.some((x) => x.startsWith('LinkedIn'))) out.push(`LinkedIn messages both ways (${tw.who === 'shruti' ? 'Shruti' : 'Mack'}): ${intF(tw.n_in)} from them, last ${dayF(tw.last_in)}`);
+      const nt = ntBy.get(String(p.id)); if (nt) out.push(`Conversation note: they wrote back ${dayF(nt.on)}`);
       return out;
     };
     const p1all = ppl.filter((p) => p.priority === '1').map((p) => ({ ...p, proof: proof(p) }));
     const twoWay = p1all.filter((p) => p.proof.length);
     const unproven = p1all.filter((p) => !p.proof.length);
     const p3Talking = ppl.filter((p) => p.priority === '3').map((p) => ({ ...p, proof: proof(p) })).filter((p) => p.proof.length);
-    const srcGap = [mtgBy.size ? null : 'meetings', mailBy.size ? null : 'email', liBy.size ? null : 'LinkedIn'].filter(Boolean);
+    const srcGap = [mtgBy.size ? null : 'meetings', mailBy.size ? null : 'email', liBy.size || twBy.size ? null : 'LinkedIn', ntBy.size ? null : 'conversation notes'].filter(Boolean);
     /* How current the LinkedIn evidence is (Hemang, Nov 13, 2026). Both LinkedIn sources are hand-made exports, so this
        number silently stops moving when nobody downloads a new one — which is exactly how it read as a broken count for
        days. The card now says how old each export is and goes amber past LI_STALE_DAYS, so a frozen input announces
        itself instead of looking like a flat week. Meetings and email come from the hourly feed and need no such note. */
     const newest = (vals) => vals.filter(Boolean).map((v) => ctDay(v)).filter(Boolean).sort().pop() || null;
-    const liAsOf = newest([...liBy.values()].map((x) => x.as_of));
-    const snAsOf = newest([...snBy.values()].map((d) => d.last));
+    const liAsOf = newest([...liBy.values()].map((x) => x.as_of).concat(twAsOf.mack || null));
+    const snAsOf = newest([...snBy.values()].map((d) => d.last).concat(twAsOf.shruti || null));
     const agedays = (d) => (d ? Math.round((dayMs(todayCT()) - dayMs(d)) / 864e5) : null);
     const liAge = agedays(liAsOf);
     const snAge = agedays(snAsOf);
     const stale = [
-      liBy.size && liAge != null && liAge > LI_STALE_DAYS ? `Mack’s is ${intF(liAge)} days old` : null,
-      snBy.size && snAge != null && snAge > LI_STALE_DAYS ? `Shruti’s is ${intF(snAge)} days old` : null,
+      (liBy.size || twAsOf.mack) && liAge != null && liAge > LI_STALE_DAYS ? `Mack’s is ${intF(liAge)} days old` : null,
+      (snBy.size || twAsOf.shruti) && snAge != null && snAge > LI_STALE_DAYS ? `Shruti’s is ${intF(snAge)} days old` : null,
     ].filter(Boolean);
     const liFresh = [
-      liBy.size ? `Mack’s export ${liAsOf ? 'as of ' + dayF(liAsOf) : 'date unknown'}` : null,
-      snBy.size ? `Shruti’s ${snAsOf ? 'newest message ' + dayF(snAsOf) : 'date unknown'}` : 'Shruti’s LinkedIn is not in this build',
+      liBy.size || twAsOf.mack ? `Mack’s export ${liAsOf ? 'as of ' + dayF(liAsOf) : 'date unknown'}` : null,
+      snBy.size || twAsOf.shruti ? `Shruti’s ${snAsOf ? 'as of ' + dayF(snAsOf) : 'date unknown'}` : 'Shruti’s LinkedIn is not in this build',
     ].filter(Boolean).join('; ');
     const TW_COLS = [
       ['Name', (p) => link('Contacts', p.id, p.name)],
@@ -3011,12 +3030,12 @@
       ['Priority', (p) => (p.priority ? 'P' + p.priority : 'Not set')],
       ['LI Connect', (p) => p.li || 'Empty'],
       ['Assigned', (p) => assignedOf(p.id)],
-      ['Reply on record', (p) => (p.proof.length ? p.proof.join('; ') : 'None found: no meeting, email or LinkedIn reply')],
+      ['Reply on record', (p) => (p.proof.length ? p.proof.join('; ') : 'None found: no meeting, email, LinkedIn reply or conversation note')],
     ];
-    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, or a reviewed LinkedIn conversation on Mack’s or Shruti’s account.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.`;
+    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, LinkedIn messages both ways on Mack’s or Shruti’s account, or a conversation note from the Chief of Staff bot showing they wrote back after we wrote.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.`;
     const since = (pr('all') || {}).tracked;
     kpi({ key: 'twoway', theme: 'good', icon: 'twoway', label: 'Two-way conversations', big: intF(twoWay.length + p3Talking.length),
-      sub: 'Priority 1 and 3 prospects who replied (meeting, email or LinkedIn)',
+      sub: 'Priority 1 and 3 prospects who replied (meeting, email, LinkedIn or a conversation note)',
       blocks: [
         { title: 'Who replied', rows: [
           ['Priority 1', intF(twoWay.length), () => p3Table('Two-way conversations: Priority 1 who replied', TW_COLS, twoWay, twNote)],
