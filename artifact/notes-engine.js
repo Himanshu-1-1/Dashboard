@@ -173,11 +173,20 @@
          the sender but not the signature, so that one is ours (Hemang, Dec 3, 2026). Only a sign-off word followed by
          a teammate's first name at the very end counts; a name anywhere else in the text never does. */
       const unknownSender = /^unknown$/i.test(r.sender.trim());
-      const sig = unknownSender ? SIGNOFF_RE.exec(str(r.text).replace(/["”\s]+$/, '')) : null;
-      const signed = Boolean(sig && team.has(sig[1].toLowerCase()));
-      const unknown = unknownSender && !signed;
-      return { sender: r.sender, ours: signed || (!unknownSender && ours(r.sender)), on, time: r.time, text: r.text, ...(unknown ? { unknown: true } : {}), ...(signed ? { signed: sig[1] } : {}) };
+      return { sender: r.sender, ours: !unknownSender && ours(r.sender), on, time: r.time, text: r.text, ...(unknownSender ? { unknown: true } : {}) };
     });
+    /* A run of consecutive Unknown messages is one cropped bubble the bot may have split line by line ("…each
+       other." / "Regards" / "Shruti", Dustin Stucker, Dec 2, 2026), so the sign-off is read on the run joined up,
+       and a signed run is ours as a whole. */
+    for (let i = 0; i < messages.length;) {
+      if (!messages[i].unknown) { i += 1; continue; }
+      let j = i;
+      while (j < messages.length && messages[j].unknown) j += 1;
+      const run = messages.slice(i, j);
+      const sig = SIGNOFF_RE.exec(run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''));
+      if (sig && team.has(sig[1].toLowerCase())) run.forEach((m) => { delete m.unknown; m.ours = true; m.signed = sig[1]; });
+      i = j;
+    }
     const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
     const mine = messages.filter((m) => m.ours);
     const lastOurs = mine.length ? mine[mine.length - 1] : null;
@@ -321,7 +330,7 @@
     if (m && SENT_VERB.test(m[1]) && !NOT_SENT.test(m[1])) return true;
     return OUR_MSG.test(sentence);
   };
-  const MEET_TALK = /\b(?:meeting|met|meet(?:ing)? (?:link|invite)|call|zoom|teams|google meet|calendly|calendar (?:invite|link)|invite|resched\w*|joined|joining|join (?:us|me|the)|dropping off|running (?:a few minutes )?late|waited \d+|are you (?:there|joining|available)|what time works|book(?:ed|ing)? (?:a|the|some) (?:time|slot)|coffee|lunch)\b/i;
+  const MEET_TALK = /\b(?:meeting|met|meet(?:ing)? (?:link|invite)|call|zoom|(?:ms |microsoft )?teams (?:call|meeting|link|invite)|on teams|google meet|calendly|calendar (?:invite|link)|invite|resched\w*|joined|joining|join (?:us|me|the)|dropping off|running (?:a few minutes )?late|waited \d+|are you (?:there|joining|available)|what time works|book(?:ed|ing)? (?:a|the|some) (?:time|slot)|coffee|lunch)\b/i;
   const kindOf = (story) => {
     const ss = sentences(story);
     if (NOT_CONV.test(ss.join(' '))) return 'other';
