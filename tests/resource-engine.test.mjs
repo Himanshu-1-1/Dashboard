@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const E = createRequire(import.meta.url)('../artifact/resource-engine.js');
+
+const person = (position, company, extra) => { const p = { name: 'X ' + position, position, company: company || '', ...extra }; p.c = E.classify(p); return p; };
+
+test('a role phrase picks its skill and keeps the role word as a preference', () => {
+  const q = E.parseQuery('flutter developer');
+  assert.deepEqual(q.skills, ['mobile']);
+  assert.deepEqual(q.roles, ['developer']);
+});
+
+test('the longest phrase wins: network security is cybersecurity, not networking', () => {
+  assert.deepEqual(E.parseQuery('network security').skills, ['cyber']);
+});
+
+test('a bare role word maps to the skill that owns it', () => {
+  assert.deepEqual(E.parseQuery('developer').skills, ['software']);
+});
+
+test('the person whose title is the thing asked for ranks first', () => {
+  const people = [person('Financial Analyst', 'Acme'), person('Chief Financial Officer', 'Beta'), person('Senior Network Engineer', 'Gamma')];
+  const r = E.search(people, 'cfo');
+  assert.equal(r.rows[0].p.position, 'Chief Financial Officer');
+  assert.ok(!r.rows.some((x) => x.p.position === 'Senior Network Engineer'));
+});
+
+test('a vendor name in the employer alone is not a skill; in the title it is', () => {
+  assert.ok(!person('Account Manager', 'Salesforce').c.skills.some((s) => s.key === 'salesforce'));
+  assert.ok(person('Salesforce Developer', 'Acme').c.skills.some((s) => s.key === 'salesforce'));
+});
+
+test('business networking groups are not computer networking', () => {
+  assert.ok(!person('Chief Executive Officer', 'Success Champions Networking').c.skills.some((s) => s.key === 'networking'));
+});
+
+test('acronyms match only in capitals', () => {
+  assert.ok(person('Head of IT', 'Acme').c.skills.some((s) => s.key === 'itlead') || person('IT Manager', 'Acme').c.skills.some((s) => s.key === 'itlead'));
+  assert.ok(!person('Make it happen coach', 'Acme').c.skills.some((s) => s.key === 'itsupport'));
+});
+
+test('IT recruiters are offered for technical roles, general recruiters are not', () => {
+  const people = [person('Senior Technical Recruiter', 'Staffco'), person('Recruiter', 'Retailco'), person('Network Engineer', 'Netco')];
+  const r = E.search(people, 'network engineer');
+  const fits = Object.fromEntries(r.rows.map((x) => [x.p.position, x.fit]));
+  assert.equal(fits['Network Engineer'], 'does');
+  assert.equal(fits['Senior Technical Recruiter'], 'sources');
+  assert.equal(fits.Recruiter, undefined);
+  assert.ok(!E.search([person('Senior Technical Recruiter', 'Staffco')], 'cfo').rows.length);
+});
+
+test('our team and confirmed partners carry the capability map, an inferred map tag carries little', () => {
+  const team = person('Operations Leader', 'Tech Transpire', { grp: 'Internal team', conf: 'Confirmed', caps: 'ERP & CRM Platforms' });
+  const inferred = person('Chief Executive Officer', 'Acme', { grp: 'Referral partner', conf: 'Inferred from CRM title/company', caps: 'IT Infrastructure & Network' });
+  const eng = person('Network Engineer', 'Netco');
+  assert.equal(E.search([team], 'zoho').rows[0].fit, 'team');
+  const r = E.search([inferred, eng], 'network engineer');
+  assert.equal(r.rows[0].p.position, 'Network Engineer');
+});
+
+test('an owner of a firm our notes say offers it is the firm, an employee of a vendor only works in the field', () => {
+  const owner = person('Founder', 'Acme', { detail: 'Core offering is managed IT services and network support for SMBs.', conf: 'Web research', caps: 'IT Infrastructure & Network' });
+  assert.equal(E.search([owner], 'managed it').rows[0].fit, 'firm');
+  const vend = person('Account Executive', 'Cisco Meraki Networks');
+  assert.ok(!E.search([vend], 'network engineer').rows.some((x) => x.fit === 'does'));
+});
+
+test('plain words with no skill search titles, companies and names', () => {
+  const people = [person('Director', 'Simpatico Systems'), person('Director', 'Other')];
+  const r = E.search(people, 'simpatico');
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].p.company, 'Simpatico Systems');
+});
+
+test('students and retired people rank below working practitioners', () => {
+  const people = [person('Data Engineering Intern', 'Uni'), person('Data Engineer', 'Corp')];
+  assert.equal(E.search(people, 'data engineer').rows[0].p.position, 'Data Engineer');
+});
+
+test('suggestions while typing start with the closest skill', () => {
+  assert.equal(E.suggest('netw')[0].key, 'networking');
+  assert.equal(E.suggest('vci')[0].key, 'ciso');
+  assert.deepEqual(E.suggest('n'), []);
+});
+
+test('every skill belongs to a capability area of the map or is a named domain', () => {
+  const caps = new Set(['IT Infrastructure & Network', 'Security & Compliance', 'Cloud & DevOps', 'Custom Software', 'QA & Test Automation', 'Data & Analytics', 'Enterprise AI', 'ERP & CRM Platforms', 'Integration & Automation', 'Tech Strategy & Advisory', 'Program & Project Management', 'Lean, Process & Fractional Leadership', 'Design & UX', 'Marketing & Content', 'Sales & Business Development', 'Recruiting & Staffing', 'Accounting, Tax & Finance', 'Healthcare Domain', 'Insurance & Financial Services Domain', 'Manufacturing Domain', 'Logistics Domain', 'Legal']);
+  E.SKILLS.forEach((s) => assert.ok(s.cap === null || caps.has(s.cap), s.key + ' ' + s.cap));
+  assert.equal(new Set(E.SKILLS.map((s) => s.key)).size, E.SKILLS.length);
+});
