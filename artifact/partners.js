@@ -1,0 +1,546 @@
+/* Partners (#pt; Hemang, Dec 4, 2026). One place per company: what they offer, what they told us about themselves,
+   and what we only inferred, so a call with a partner (theAppPlace (TAP) Innovations, say) starts from one page.
+
+   Which companies (Hemang, Dec 4, 2026: every Account with data): every Zoho Account carrying a Sourcing Model or
+   an Account Type (dataset `account_caps`), grouped by kind. Clients are listed too, under their own chip.
+
+   Sources, each labelled on the page so a reader can tell what the company said from what we worked out:
+     They told us   - `acct_intel` rows of kind "told" (points read out of their calls and emails; sealed),
+                      Fireflies' own summaries of recorded calls with their people (`ff_summaries`; sealed),
+                      email summaries from the team mailboxes (`acct_mail`; sealed), the Chief of Staff bot's
+                      conversation notes on their people (`contact_notes`).
+     In Zoho        - the capability fields on the Account (Dec 3, 2026), Description, Account Type, contacts,
+                      deals, Zoho Sign agreements and meetings.
+     We inferred    - `acct_intel` rows of kind "inferred", the Capability Confidence of the Zoho fields, and the
+                      Akhani LLC Capability Map entries for their people (`res_people`).
+   Every source is optional: a build without it shows the rest and names what is missing.
+
+   Public passcode-locked site only. Loads after notes-engine.js and search.js (names open the contact brief through
+   window.CC_BRIEF) and before rowlinks.js. Read-only: corrections are made in Zoho. */
+(() => {
+  if (window.CC_PARTNERS) return;
+  window.CC_PARTNERS = true;
+  const dash = window.dash;
+  if (!dash) return;
+
+  /* account_caps keeps multi-selects as arrays: Capability Areas such as "Lean, Process, Fractional" carry commas,
+     so the page's usual comma-joined text would split them wrongly. */
+  dash.loader('account_caps', {
+    description: 'Zoho Accounts with a Sourcing Model or an Account Type, with their capability fields; a lookup becomes its name (and _id), a multi-select stays a list.',
+    fn: ({ answer }) => {
+      const a = typeof answer === 'string' ? (answer.trim() ? JSON.parse(answer) : {}) : (answer || {});
+      if (a.status === 'error' || (a.code && !a.data)) throw new Error(a.message || a.code || 'Zoho CRM refused the query');
+      const body = a.data && !Array.isArray(a.data) ? a.data : a;
+      const list = Array.isArray(body.data) ? body.data : [];
+      const rows = list.map((r) => {
+        const o = {};
+        for (const [k, v] of Object.entries(r)) {
+          if (Array.isArray(v)) o[k] = v.map((x) => (x && typeof x === 'object' ? x.name : x)).filter((x) => x != null && x !== '');
+          else if (v && typeof v === 'object') { o[k] = v.name ?? null; o[k + '_id'] = v.id ?? null; }
+          else o[k] = v;
+        }
+        return o;
+      });
+      return { columns: rows.length ? Object.keys(rows[0]) : [], rows, cut: Boolean(body.info && body.info.more_records) };
+    },
+  });
+
+  const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
+  const PAGE = 40;
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const dataOf = (id) => { try { return dash.data(id) || { status: 'loading' }; } catch (err) { return { status: 'error' }; } };
+  const rowsOf = (id) => { const d = dataOf(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const has = (id) => dataOf(id).status === 'ok' && rowsOf(id).length > 0;
+  const intF = (n) => Number(n || 0).toLocaleString('en-US');
+  const blank = (v) => v == null || v === '' || v === 'null' || (Array.isArray(v) && !v.length);
+  const list = (v) => (Array.isArray(v) ? v : blank(v) ? [] : String(v).split(/;\s*/)).filter(Boolean);
+  /* A plain day is read at midday so it never shows as the day before in Central time. */
+  const dayF = (s) => {
+    if (blank(s)) return null;
+    const t = typeof s === 'number' ? s : /^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? Date.parse(s + 'T12:00:00Z') : Date.parse(s);
+    return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : null;
+  };
+  const tOf = (s) => { if (blank(s)) return 0; if (typeof s === 'number') return s; const t = /^\d{4}-\d{2}-\d{2}$/.test(String(s)) ? Date.parse(s + 'T12:00:00Z') : Date.parse(s); return Number.isFinite(t) ? t : 0; };
+  const LEGAL = new Set(['inc', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company', 'pvt', 'private', 'plc', 'gmbh', 'llp', 'pllc', 'the']);
+  const normCo = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&amp;|&/g, ' and ').split(/[^a-z0-9]+/).filter((w) => w && !LEGAL.has(w)).join(' ');
+  const slugOf = (s) => normCo(s).replace(/ /g, '-') || 'account';
+  const webHost = (u) => { const s = String(u || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0]; return s && s.includes('.') ? s.toLowerCase() : null; };
+  const href = (u) => (blank(u) ? null : /^https?:\/\//i.test(u) ? u : 'https://' + String(u).trim());
+  const link = (text, url, cls) => { const a = el('a', cls || null, text); a.href = url; a.target = '_blank'; a.rel = 'noopener'; return a; };
+
+  /* ---------- kinds ---------- */
+  /* One company can be several things (a referral partner that is also a client); the first match is its main kind,
+     the rest show as extra pills. */
+  const SUPPLY = new Set(['Partner-delivered', 'Staffing vendor', 'Platform resell/implement', 'Advisor']);
+  const KINDS = [
+    { key: 'ours', label: 'Our company', test: (a) => a.sourcing === 'In-house' || a.types.includes('Home Account') },
+    { key: 'supplier', label: 'Delivers work', test: (a) => SUPPLY.has(a.sourcing) || a.types.includes('Vendor') || a.types.includes('Platform Provider') },
+    { key: 'partner', label: 'Referral partner', test: (a) => a.types.includes('Referral Partner') || a.types.includes('Strategic Partnership') || a.sourcing === 'Referral only' },
+    { key: 'network', label: 'Network', test: (a) => a.sourcing === 'Network contact' },
+    { key: 'client', label: 'Client', test: (a) => a.sourcing === 'Client' || a.types.includes('Client') },
+  ];
+  const KIND = new Map(KINDS.map((k) => [k.key, k]));
+
+  /* ---------- the model, rebuilt when a source changes ---------- */
+  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel', 'acct_mail'];
+  let model = null;
+  let built = null;
+  const sig = () => SOURCES.map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
+
+  const build = () => {
+    const s = sig();
+    if (model && built === s) return model;
+    built = s;
+    const raw = rowsOf('account_caps');
+    if (!raw.length) { model = { ready: false, status: dataOf('account_caps').status }; return model; }
+    const acc = new Map();
+    const byName = new Map();
+    raw.forEach((r) => {
+      const a = {
+        id: String(r.id), name: r.Account_Name || '—', nname: normCo(r.Account_Name), website: r.Website || null, li: r.Company_LinkedIn || null,
+        desc: blank(r.Description) ? null : r.Description, industries: r.Industries || null, size: r.No_Of_employees || null,
+        types: list(r.Account_Type_s), priority: blank(r.Priority) ? null : String(r.Priority), tags: list(r.Tag),
+        caps: list(r.Capability_Areas), skills: blank(r.Skills_Tools) ? null : r.Skills_Tools, certs: blank(r.Certifications) ? null : r.Certifications,
+        rate: blank(r.Rate_Commercial_Terms) ? null : r.Rate_Commercial_Terms, coverage: blank(r.Coverage) ? null : r.Coverage,
+        jobs: blank(r.Jobs_Delivered_With_Us) ? null : Number(r.Jobs_Delivered_With_Us), verified: blank(r.Capabilities_Verified_On) ? null : r.Capabilities_Verified_On,
+        capNotes: blank(r.Capability_Notes) ? null : r.Capability_Notes, conf: blank(r.Capability_Confidence) ? null : r.Capability_Confidence,
+        sourcing: blank(r.Sourcing_Model) ? null : r.Sourcing_Model, avail: blank(r.Availability) ? null : r.Availability, quality: blank(r.Quality_Rating) ? null : r.Quality_Rating,
+        modified: r.Modified_Time || null,
+        people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], mail: [], told: [], inferred: [],
+      };
+      a.kinds = KINDS.filter((k) => k.test(a)).map((k) => k.key);
+      if (!a.kinds.length) a.kinds = ['other'];
+      a.kind = a.kinds[0];
+      acc.set(a.id, a);
+      if (a.nname && !byName.has(a.nname)) byName.set(a.nname, a);
+    });
+    const contactAcc = new Map();
+    rowsOf('qa_contact_rows').forEach((z) => {
+      const a = z.account_id && acc.get(String(z.account_id));
+      if (!a) return;
+      contactAcc.set(String(z.id), a);
+      a.people.push(z);
+    });
+    rowsOf('deals_tagged').forEach((d) => {
+      const a = (d.account_id && acc.get(String(d.account_id))) || (d.contact_id && contactAcc.get(String(d.contact_id)));
+      if (a) a.deals.push(d);
+    });
+    rowsOf('agreements').forEach((g) => {
+      const a = (g.account_id && acc.get(String(g.account_id))) || (g.contact_id && contactAcc.get(String(g.contact_id)));
+      if (a && !a.agreements.some((x) => x.key === g.key)) a.agreements.push(g);
+    });
+    const now = Date.now();
+    rowsOf('meetings').forEach((m) => {
+      const a = m.Who_Id_id && contactAcc.get(String(m.Who_Id_id));
+      if (!a) return;
+      const t = Date.parse(m.Start_DateTime);
+      if (!Number.isFinite(t)) return;
+      a.meetings.push({ t, title: m.Event_Title || 'Meeting', who: m.Who_Id || null, status: m.Meeting_Status || null, future: t > now });
+    });
+    const callSeen = new Map();
+    rowsOf('ff_summaries').forEach((c) => {
+      const a = c.zid && contactAcc.get(String(c.zid));
+      if (!a) return;
+      const seen = callSeen.get(a.id) || new Set();
+      callSeen.set(a.id, seen);
+      const z = a.people.find((p) => String(p.id) === String(c.zid));
+      const prior = a.calls.find((x) => x.ff === c.ff);
+      if (prior) { if (z && !prior.with.includes(z.name)) prior.with.push(z.name); return; }
+      seen.add(c.ff);
+      a.calls.push({ ff: c.ff, t: Date.parse(c.at) || 0, title: c.title || 'Recorded call', mins: c.mins || null, summary: c.summary || null, actions: c.actions || null, with: z ? [z.name] : [] });
+    });
+    const eng = window.CC_NOTES;
+    if (eng) {
+      rowsOf('contact_notes').forEach((r) => {
+        if (eng.isBotNote && !eng.isBotNote(r)) return;
+        const a = r.Parent_Id_id && contactAcc.get(String(r.Parent_Id_id));
+        if (!a) return;
+        const n = eng.parseNote(r);
+        a.notes.push({ id: n.id, on: n.on, person: n.person, story: String(n.story || '').replace(/^[A-Z][a-z]{2} \d{1,2}, \d{4}:\s*/, ''), messages: n.messages, next: n.next, contactId: n.contactId });
+      });
+    }
+    rowsOf('res_people').forEach((p) => {
+      if ((p.kind !== 'person' && p.kind !== 'unconnected') || (!p.caps && !p.detail)) return;
+      const a = (p.zid && contactAcc.get(String(p.zid))) || (p.org && byName.get(normCo(p.org))) || null;
+      if (a && !a.mapRows.some((x) => x.n === p.n)) a.mapRows.push({ n: p.n, caps: list(p.caps), detail: p.detail || null, conf: p.conf || null, src: p.src || null, grp: p.grp || null, agr: Boolean(p.agr) });
+    });
+    rowsOf('acct_mail').forEach((m) => { const a = acc.get(String(m.aid)); if (a) a.mail.push(m); });
+    rowsOf('acct_intel').forEach((r) => { const a = acc.get(String(r.aid)); if (!a) return; (r.kind === 'inferred' ? a.inferred : a.told).push(r); });
+    const all = [...acc.values()];
+    all.forEach((a) => {
+      a.slug = slugOf(a.name);
+      a.meetings.sort((x, y) => y.t - x.t);
+      a.calls.sort((x, y) => y.t - x.t);
+      a.notes.sort((x, y) => String(y.on).localeCompare(String(x.on)));
+      a.mail.sort((x, y) => tOf(y.at) - tOf(x.at));
+      a.told.sort((x, y) => tOf(y.at) - tOf(x.at));
+      const last = Math.max(0, ...a.meetings.filter((m) => !m.future).map((m) => m.t), ...a.calls.map((c) => c.t), ...a.mail.map((m) => tOf(m.at)), ...a.notes.map((n) => tOf(n.on)));
+      a.last = last || null;
+      a.signed = a.agreements.some((g) => g.kind === 'Referral agreement' && g.state === 'Signed');
+      a.heard = a.told.length + a.calls.length + a.mail.length + a.notes.length;
+      a.depth = a.heard * 4 + a.people.length + a.deals.length * 2 + (a.caps.length ? 2 : 0) + (a.skills ? 2 : 0) + a.mapRows.length;
+      a.gaps = gapsOf(a);
+    });
+    const slugs = new Map();
+    all.slice().sort((x, y) => y.depth - x.depth || x.id.localeCompare(y.id)).forEach((a) => {
+      const n = slugs.get(a.slug) || 0;
+      slugs.set(a.slug, n + 1);
+      if (n) a.slug = a.slug + '-' + (n + 1);
+    });
+    model = { ready: true, all, byId: acc, bySlug: new Map(all.map((a) => [a.slug, a])) };
+    return model;
+  };
+
+  /* What a partner profile is still missing, so the gap is visible where the call is prepared. Only kinds we would
+     send work to are checked for commercials; a referral partner needs an agreement, not a rate. */
+  const gapsOf = (a) => {
+    const g = [];
+    const sends = a.kind === 'supplier';
+    const refers = a.kinds.includes('partner') || sends;
+    if (a.kind === 'client' || a.kind === 'ours') return g;
+    if (!a.caps.length && !a.skills) g.push('No capabilities recorded in Zoho');
+    if (a.conf && /inferred/i.test(a.conf)) g.push('Capabilities only inferred from a job title');
+    if (refers && !a.signed) g.push('No signed referral agreement in Zoho Sign');
+    if (sends && !a.rate) g.push('No rate or commercial terms');
+    if (sends && !a.avail) g.push('Availability not known');
+    if (sends && (!a.verified || Date.now() - tOf(a.verified) > 90 * 864e5)) g.push(a.verified ? 'Capabilities not checked in 90 days' : 'Capabilities never confirmed with them');
+    if (!a.heard) g.push('Nothing on record in their own words');
+    return g;
+  };
+
+  /* ---------- search ---------- */
+  /* A typed role or skill reaches the capability areas through Find a resource's vocabulary when it is loaded, so
+     "network engineer" finds companies tagged IT Infrastructure/Network; anything else matches the text. */
+  /* Zoho's picklist shortens the map's area names to 25 characters (IT Infrastructure/Network, Program & Project
+     Mgmt), so areas are compared on their first eight letters. */
+  const capKey = (c) => String(c || '').toLowerCase().replace(/&|\band\b/g, '').replace(/[^a-z]/g, '').slice(0, 8);
+  const matcher = (q) => {
+    const text = q.trim().toLowerCase();
+    if (!text) return null;
+    const caps = new Set();
+    const E = window.CC_RES;
+    if (E && E.parseQuery) {
+      try { const pq = E.parseQuery(q); (pq.skills || []).forEach((k) => { const s = E.SKILL.get(k.key || k); if (s && s.cap) caps.add(capKey(s.cap)); }); } catch (err) { /* plain text only */ }
+    }
+    const words = text.split(/\s+/).filter((w) => w.length > 1);
+    return (a) => {
+      if (caps.size && a.caps.some((c) => caps.has(capKey(c)))) return 3;
+      const hay = [a.name, a.skills, a.desc, a.certs, a.coverage, a.capNotes, a.industries, a.caps.join(' '), ...a.told.map((t) => t.text), ...a.mapRows.map((m) => (m.caps.join(' ') + ' ' + (m.detail || '')))].filter(Boolean).join(' ').toLowerCase();
+      if (a.name.toLowerCase().includes(text)) return 4;
+      if (hay.includes(text)) return 2;
+      return words.length && words.every((w) => hay.includes(w)) ? 1 : 0;
+    };
+  };
+
+  /* ---------- state ---------- */
+  const st = { q: '', kind: 'all', cap: null, shown: PAGE, open: null };
+  let root = null; let listBox = null; let profileBox = null; let input = null;
+
+  const pill = (text, cls) => el('span', 'cc-pt-pill' + (cls ? ' ' + cls : ''), text);
+  const kindPills = (a) => { const w = el('span', 'cc-pt-kinds'); a.kinds.forEach((k) => w.append(pill(KIND.get(k) ? KIND.get(k).label : 'Other', 'cc-pt-k-' + k))); return w; };
+
+  const drawList = () => {
+    const m = build();
+    listBox.replaceChildren();
+    if (!m.ready) { listBox.append(el('p', 'cc-pt-note', m.status === 'loading' || m.status === 'pending' ? 'Loading the companies from Zoho…' : 'The company list is not in this build yet. It comes from Zoho with the next site build.')); return; }
+    const match = matcher(st.q);
+    const scored = m.all.map((a) => ({ a, s: match ? match(a) : 1 })).filter((x) => x.s > 0);
+    const counts = { all: scored.length };
+    KINDS.forEach((k) => { counts[k.key] = scored.filter((x) => x.a.kinds.includes(k.key)).length; });
+    const chips = el('div', 'cc-pt-chips');
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Kind of company');
+    [['all', 'All'], ...KINDS.filter((k) => k.key !== 'ours').map((k) => [k.key, k.label])].forEach(([k, label]) => {
+      const b = el('button', 'cc-chip', `${label} ${intF(counts[k] || 0)}`);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(st.kind === k));
+      b.addEventListener('click', () => { st.kind = k; st.shown = PAGE; drawList(); });
+      chips.append(b);
+    });
+    listBox.append(chips);
+    const rows = scored.filter((x) => st.kind === 'all' || x.a.kinds.includes(st.kind))
+      .sort((x, y) => y.s - x.s || y.a.depth - x.a.depth || x.a.name.localeCompare(y.a.name));
+    if (!rows.length) { listBox.append(el('p', 'cc-pt-note', st.q ? `No company matches “${st.q}”. Try a capability such as ERP or cybersecurity, or part of the name.` : 'No companies of this kind.')); return; }
+    const wrap = el('div', 'cc-pt-tblwrap');
+    const t = el('table', 'cc-tbl cc-pt-tbl');
+    const thead = el('thead');
+    const hr = el('tr');
+    ['Company', 'Kind', 'What they offer', 'Heard from them', 'Agreement', 'Last contact'].forEach((h) => hr.append(el('th', null, h)));
+    thead.append(hr);
+    const tb = el('tbody');
+    rows.slice(0, st.shown).forEach(({ a }) => {
+      const tr = el('tr');
+      const td0 = el('td', 'cc-pt-co');
+      const b = el('button', 'cc-pt-name', a.name);
+      b.type = 'button';
+      b.addEventListener('click', () => openProfile(a.slug));
+      td0.append(b);
+      if (a.people.length) td0.append(el('small', null, `${intF(a.people.length)} ${a.people.length === 1 ? 'person' : 'people'} in Zoho`));
+      const td1 = el('td'); td1.append(kindPills(a));
+      const td2 = el('td', 'cc-pt-offer');
+      if (a.caps.length) td2.append(el('span', null, a.caps.join(' · ')));
+      if (a.skills) td2.append(el('small', null, a.skills.length > 140 ? a.skills.slice(0, 137) + '…' : a.skills));
+      if (!a.caps.length && !a.skills) td2.append(el('span', 'cc-pt-muted', 'Nothing recorded'));
+      if (a.conf) td2.append(el('small', 'cc-pt-conf', a.conf));
+      const td3 = el('td', 'cc-pt-heard');
+      const bits = [[a.told.length, 'points'], [a.calls.length, 'calls'], [a.mail.length, 'emails'], [a.notes.length, 'notes']].filter(([n]) => n).map(([n, w]) => `${intF(n)} ${n === 1 ? w.replace(/s$/, '') : w}`);
+      td3.textContent = bits.length ? bits.join(', ') : '—';
+      const td4 = el('td');
+      const ag = a.agreements.find((g) => g.kind === 'Referral agreement');
+      td4.append(ag ? pill(ag.state, ag.state === 'Signed' ? 'cc-pt-ok' : 'cc-pt-warn') : el('span', 'cc-pt-muted', '—'));
+      const td5 = el('td', null, a.last ? dayF(a.last) : '—');
+      tr.append(td0, td1, td2, td3, td4, td5);
+      tb.append(tr);
+    });
+    t.append(thead, tb);
+    wrap.append(t);
+    listBox.append(wrap);
+    const foot = el('div', 'cc-pt-foot');
+    foot.append(el('span', 'cc-pt-note', `Showing ${intF(Math.min(st.shown, rows.length))} of ${intF(rows.length)}, most known about first.`));
+    if (rows.length > st.shown) {
+      const more = el('button', 'cc-chip', 'Show more');
+      more.type = 'button';
+      more.addEventListener('click', () => { st.shown += PAGE; drawList(); });
+      foot.append(more);
+    }
+    listBox.append(foot);
+  };
+
+  /* ---------- the profile ---------- */
+  const section = (title, note) => {
+    const s = el('section', 'cc-pt-sec');
+    s.append(el('h3', null, title));
+    if (note) s.append(el('p', 'cc-pt-note', note));
+    return s;
+  };
+  const facts = (pairs) => {
+    const dl = el('dl', 'cc-pt-facts');
+    pairs.forEach(([k, v, cls]) => { dl.append(el('dt', null, k)); const dd = el('dd', cls || null); if (v instanceof Node) dd.append(v); else dd.textContent = v; dl.append(dd); });
+    return dl;
+  };
+  const SRC = { call: 'From a call', email: 'From an email', note: 'From a conversation note', web: 'Web research', map: 'Capability map', zoho: 'Zoho record', linkedin: 'LinkedIn' };
+  const pointList = (rows) => {
+    const ul = el('ul', 'cc-pt-points');
+    rows.forEach((r) => {
+      const li = el('li');
+      li.append(el('span', 'cc-pt-ptext', r.text));
+      const meta = [SRC[r.src] || r.src, r.who ? r.who : null, dayF(r.at)].filter(Boolean).join(' · ');
+      const m = el('small', 'cc-pt-meta', meta);
+      if (r.url) { m.append(' · '); m.append(link('source', r.url)); }
+      li.append(m);
+      ul.append(li);
+    });
+    return ul;
+  };
+
+  const drawProfile = () => {
+    profileBox.replaceChildren();
+    const m = build();
+    if (!st.open) { profileBox.hidden = true; listBox.hidden = false; return; }
+    profileBox.hidden = false;
+    listBox.hidden = true;
+    const back = el('button', 'cc-chip cc-pt-back', '← All companies');
+    back.type = 'button';
+    back.addEventListener('click', closeProfile);
+    profileBox.append(back);
+    if (!m.ready) { profileBox.append(el('p', 'cc-pt-note', 'Loading…')); return; }
+    const a = m.bySlug.get(st.open);
+    if (!a) { profileBox.append(el('p', 'cc-pt-note', 'That company isn’t in this build. It may have been renamed in Zoho; pick it from the list.')); return; }
+
+    const head = el('header', 'cc-pt-head');
+    head.append(el('h2', null, a.name), kindPills(a));
+    const links = el('p', 'cc-pt-links');
+    const web = href(a.website);
+    if (web) links.append(link(webHost(a.website) || 'Website', web));
+    if (a.li) links.append(link('LinkedIn', href(a.li)));
+    links.append(link('Open in Zoho', ZOHO + 'Accounts/' + a.id));
+    head.append(links);
+    if (a.gaps.length) {
+      const gp = el('ul', 'cc-pt-gaps');
+      gp.setAttribute('aria-label', 'Missing from this profile');
+      a.gaps.forEach((g) => gp.append(el('li', null, g)));
+      head.append(gp);
+    }
+    profileBox.append(head);
+
+    /* 1. In their own words */
+    const told = section('What they told us', 'Points they made about themselves on calls and in email, each with where and when. Read before a call.');
+    if (a.told.length) told.append(pointList(a.told));
+    else told.append(el('p', 'cc-pt-muted', has('acct_intel') ? 'Nothing read out of their calls or emails yet.' : 'The points read out of calls and emails are not in this build yet.'));
+    profileBox.append(told);
+
+    /* 2. Zoho's record of what they offer */
+    const zoho = section('What we have recorded in Zoho', a.conf ? `Capability Confidence: ${a.conf}.` : null);
+    zoho.append(facts([
+      ['Offers', a.caps.length ? a.caps.join(' · ') : 'Not recorded', a.caps.length ? null : 'cc-pt-muted'],
+      ['Skills and tools', a.skills || 'Not recorded', a.skills ? null : 'cc-pt-muted'],
+      ['Certifications', a.certs || 'Not recorded', a.certs ? null : 'cc-pt-muted'],
+      ['Rate or terms', a.rate || 'Not recorded', a.rate ? null : 'cc-pt-muted'],
+      ['Coverage', a.coverage || 'Not recorded', a.coverage ? null : 'cc-pt-muted'],
+      ['Availability', a.avail || 'Not known', a.avail ? null : 'cc-pt-muted'],
+      ['How we work with them', a.sourcing || 'Not recorded', a.sourcing ? null : 'cc-pt-muted'],
+      ['Jobs delivered with us', a.jobs != null ? intF(a.jobs) : 'Not recorded', a.jobs != null ? null : 'cc-pt-muted'],
+      ['Quality', a.quality || 'Not rated', a.quality ? null : 'cc-pt-muted'],
+      ['Confirmed with them on', dayF(a.verified) || 'Never', a.verified ? null : 'cc-pt-muted'],
+      ...(a.industries || a.size ? [['Industry and size', [a.industries, a.size ? a.size + ' employees' : null].filter(Boolean).join(' · ')]] : []),
+    ]));
+    if (a.desc) zoho.append(el('p', 'cc-pt-desc', a.desc));
+    if (a.capNotes) zoho.append(el('p', 'cc-pt-desc', a.capNotes));
+    profileBox.append(zoho);
+
+    /* 3. What we worked out ourselves */
+    const inf = section('What we inferred', 'Our own reading, not their words: web research and the capability map. Confirm on the call.');
+    const infRows = [...a.inferred];
+    a.mapRows.forEach((r) => infRows.push({ text: [r.n, r.caps.length ? r.caps.join(', ') : null, r.detail].filter(Boolean).join(': '), src: 'map', who: r.conf || null }));
+    if (infRows.length) inf.append(pointList(infRows));
+    else inf.append(el('p', 'cc-pt-muted', 'Nothing beyond the Zoho record above.'));
+    profileBox.append(inf);
+
+    /* 4. Calls */
+    if (a.calls.length || a.meetings.length) {
+      const cs = section('Calls and meetings', `${intF(a.calls.length)} recorded ${a.calls.length === 1 ? 'call' : 'calls'} with Fireflies’ own summary, and ${intF(a.meetings.length)} Zoho ${a.meetings.length === 1 ? 'meeting' : 'meetings'} since Aug 17, 2026.`);
+      const next = a.meetings.filter((x) => x.future).sort((x, y) => x.t - y.t)[0];
+      if (next) cs.append(el('p', 'cc-pt-next', `Next: ${next.title}, ${dayF(next.t)}${next.who ? ' with ' + next.who : ''}.`));
+      a.calls.forEach((c) => {
+        const d = el('details', 'cc-pt-call');
+        const sm = el('summary');
+        sm.append(el('b', null, c.title), el('span', 'cc-pt-meta', ' ' + [dayF(c.t), c.mins ? Math.round(c.mins) + ' min' : null, c.with.length ? 'with ' + c.with.join(', ') : null].filter(Boolean).join(' · ')));
+        d.append(sm);
+        if (c.summary) d.append(el('p', null, c.summary));
+        if (c.actions) { const p = el('p', 'cc-pt-actions'); p.append(el('b', null, 'Action items: '), c.actions); d.append(p); }
+        d.append(link('Open in Fireflies', 'https://app.fireflies.ai/view/' + encodeURIComponent(c.ff)));
+        cs.append(d);
+      });
+      const past = a.meetings.filter((x) => !x.future).slice(0, 12);
+      if (past.length) {
+        const ul = el('ul', 'cc-pt-mtgs');
+        past.forEach((x) => ul.append(el('li', null, `${dayF(x.t)}: ${x.title}${x.who ? ' (' + x.who + ')' : ''}${x.status && x.status !== 'Completed' ? ' · ' + x.status + ' in Zoho' : ''}`)));
+        cs.append(ul);
+      }
+      profileBox.append(cs);
+    }
+
+    /* 5. Email */
+    if (a.mail.length) {
+      const ms = section('Email', 'Short summaries of what was said, from the team mailboxes. No addresses or message text are kept.');
+      const ul = el('ul', 'cc-pt-points');
+      a.mail.slice(0, 20).forEach((x) => {
+        const li = el('li');
+        li.append(el('span', 'cc-pt-ptext', x.summary));
+        li.append(el('small', 'cc-pt-meta', [x.dir === 'in' ? 'From them' : x.dir === 'out' ? 'From us' : 'Thread', x.box ? x.box + ' mailbox' : null, dayF(x.at)].filter(Boolean).join(' · ')));
+        ul.append(li);
+      });
+      ms.append(ul);
+      if (a.mail.length > 20) ms.append(el('p', 'cc-pt-note', `${intF(a.mail.length - 20)} older threads not shown.`));
+      profileBox.append(ms);
+    }
+
+    /* 6. Conversation notes */
+    if (a.notes.length) {
+      const ns = section('Conversation notes', 'The Chief of Staff bot’s notes on their people, newest first.');
+      const ul = el('ul', 'cc-pt-points');
+      a.notes.slice(0, 15).forEach((n) => {
+        const li = el('li');
+        const text = n.messages && n.messages.length ? n.messages.map((x) => `${x.sender}: “${x.text}”`).join(' ') : n.story;
+        li.append(el('span', 'cc-pt-ptext', text || ''));
+        li.append(el('small', 'cc-pt-meta', [n.person, dayF(n.on)].filter(Boolean).join(' · ') + (n.next ? ' · Next: ' + n.next : '')));
+        ul.append(li);
+      });
+      ns.append(ul);
+      profileBox.append(ns);
+    }
+
+    /* 7. People */
+    const ps = section('People there', a.people.length ? null : 'No contacts linked to this Account in Zoho.');
+    if (a.people.length) {
+      const ul = el('ul', 'cc-pt-people');
+      a.people.slice().sort((x, y) => (y.meetings || 0) - (x.meetings || 0) || String(x.name).localeCompare(String(y.name))).forEach((p) => {
+        const li = el('li');
+        const nm = el('button', 'cc-pt-name', p.name);
+        nm.type = 'button';
+        nm.dataset.cid = p.id;
+        nm.addEventListener('click', () => { if (window.CC_BRIEF) window.CC_BRIEF(p.id); else window.open(ZOHO + 'Contacts/' + p.id, '_blank', 'noopener'); });
+        li.append(nm);
+        const bits = [p.title, p.priority ? 'Priority ' + p.priority : null, p.assigned ? 'Owner ' + p.assigned : null, p.meetings ? intF(p.meetings) + ' meetings' : null].filter(Boolean).join(' · ');
+        if (bits) li.append(el('small', 'cc-pt-meta', bits));
+        ul.append(li);
+      });
+      ps.append(ul);
+    }
+    profileBox.append(ps);
+
+    /* 8. Deals and agreements */
+    if (a.deals.length || a.agreements.length) {
+      const ds = section('Deals and agreements');
+      a.agreements.forEach((g) => ds.append(el('p', null, `${g.kind}: ${g.state === 'Signed' && g.completed ? 'Signed ' + dayF(g.completed) : g.state + (g.sent ? ', sent ' + dayF(g.sent) : '')}${g.partner ? ' (' + g.partner + ')' : ''}.`)));
+      if (a.deals.length) {
+        const ul = el('ul', 'cc-pt-deals');
+        a.deals.forEach((d) => {
+          const li = el('li');
+          li.append(link(d.deal || 'Deal', ZOHO + 'Potentials/' + d.id));
+          li.append(el('small', 'cc-pt-meta', ' ' + [d.deal_type, d.stage, d.amount ? '$' + intF(d.amount) : null].filter(Boolean).join(' · ')));
+          ul.append(li);
+        });
+        ds.append(ul);
+      }
+      profileBox.append(ds);
+    }
+
+    const missing = [['acct_intel', 'points read from calls and email'], ['ff_summaries', 'Fireflies summaries'], ['acct_mail', 'email summaries'], ['contact_notes', 'conversation notes'], ['res_people', 'the capability map']].filter(([id]) => !has(id)).map(([, w]) => w);
+    profileBox.append(el('p', 'cc-pt-note', `Zoho record last changed ${dayF(a.modified) || 'on an unknown date'}.` + (missing.length ? ` Not in this build: ${missing.join(', ')}.` : '')));
+    window.scrollTo({ top: Math.max(0, root.getBoundingClientRect().top + window.scrollY - 12) });
+  };
+
+  const openProfile = (slug) => { st.open = slug; if (location.hash !== '#pt=' + slug) history.replaceState(null, '', '#pt=' + slug); drawProfile(); };
+  const closeProfile = () => { st.open = null; history.replaceState(null, '', '#pt'); drawProfile(); drawList(); };
+
+  /* ---------- mount ---------- */
+  const mount = () => {
+    const sec = document.getElementById('pt');
+    if (!sec) return false;
+    root = el('div', 'cc-pt-root');
+    const card = el('div', 'cc-card');
+    const headc = el('div', 'cc-card-head');
+    headc.append(el('h2', null, 'Partners'), el('p', null, 'Every company we work with or might: what they offer, what they told us themselves, and what we only inferred. Search by name or by a capability such as ERP, cybersecurity or network engineer.'));
+    const box = el('div', 'cc-pt-box');
+    input = el('input', 'cc-pt-input');
+    input.type = 'search';
+    input.placeholder = 'Company name, or a capability: ERP, cybersecurity, staffing…';
+    input.setAttribute('aria-label', 'Search companies by name or capability');
+    input.autocomplete = 'off';
+    let timer = null;
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.q = input.value; st.shown = PAGE; if (st.open) closeProfile(); else drawList(); }, 150); });
+    box.append(input);
+    listBox = el('div', 'cc-pt-list');
+    profileBox = el('div', 'cc-pt-profile');
+    profileBox.hidden = true;
+    card.append(headc, box, listBox, profileBox);
+    root.append(card);
+    sec.append(root);
+    return true;
+  };
+
+  let stale = true;
+  const visible = () => { const sec = document.getElementById('pt'); return Boolean(sec && !sec.hidden); };
+  const draw = () => { if (!root) return; if (!visible()) { stale = true; return; } stale = false; if (st.open) drawProfile(); else drawList(); };
+  const fromHash = () => {
+    const h = location.hash;
+    if (!/^#pt(=|$)/.test(h)) return false;
+    const v = (h.match(/^#pt=(.+)$/) || [])[1];
+    try { st.open = v ? decodeURIComponent(v) : null; } catch (err) { st.open = v || null; }
+    const tab = document.getElementById('tab-pt');
+    if (tab && document.getElementById('pt').hidden) tab.click();
+    return true;
+  };
+  const start = () => {
+    if (!mount()) return;
+    const sec = document.getElementById('pt');
+    new MutationObserver(() => { if (!sec.hidden && stale) draw(); }).observe(sec, { attributes: true, attributeFilter: ['hidden'] });
+    window.addEventListener('hashchange', () => { if (fromHash()) draw(); });
+    fromHash();
+    dash.onData(draw);
+    draw();
+  };
+  window.CC_PARTNER = (slugOrName) => { const m = build(); const s = m.ready ? (m.bySlug.has(slugOrName) ? slugOrName : slugOf(slugOrName)) : slugOf(slugOrName); location.hash = '#pt=' + s; };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

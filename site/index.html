@@ -275,7 +275,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     showGate(lock);
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [] };
+  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], account_caps: [], acct_intel: [], acct_mail: [], ff_summaries: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -804,6 +804,7 @@ body.cc-locked .cc { display: none; }
   <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
     <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
     <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
+    <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Partners</button>
     <button type="button" class="cc-tab" role="tab" id="tab-rp" data-tab="rp" aria-controls="rp"><i class="cc-dot" data-hue="rp"></i>B2B Campaign</button>
     <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B Today</button>
     <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
@@ -1534,6 +1535,7 @@ body.cc-locked .cc { display: none; }
   <section class="cc-page" id="qa" role="tabpanel" aria-labelledby="tab-qa" hidden><link rel="stylesheet" href="qa.css"><div class="cc-qa-root" id="qa-root"></div></section>
   <section class="cc-page" id="mn" role="tabpanel" aria-labelledby="tab-mn" hidden><link rel="stylesheet" href="network.css"><div class="cc-mn-root" id="mn-root"></div></section>
   <section class="cc-page" id="res" role="tabpanel" aria-labelledby="tab-res" hidden><link rel="stylesheet" href="resources.css"><link rel="stylesheet" href="rowlinks.css"></section>
+  <section class="cc-page" id="pt" role="tabpanel" aria-labelledby="tab-pt" hidden><link rel="stylesheet" href="partners.css"></section>
   <section class="cc-page" id="cos" role="tabpanel" aria-labelledby="tab-cos" hidden><link rel="stylesheet" href="cos.css"><div class="cc-cos-root" id="cos-root"></div></section>
 </div>
 
@@ -6766,6 +6768,7 @@ dash.calc('attention', {
 <script src="p3check.js"></script>
 <script src="resource-engine.js"></script>
 <script src="resources.js"></script>
+<script src="partners.js"></script>
 <script src="rowlinks.js"></script>
 </main>
 </body>
