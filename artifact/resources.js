@@ -215,7 +215,7 @@
       const tr = el('tr');
       const who = el('td', 'cc-res-who'); who.append(nameNode(p));
       if (p.buyer) who.append(el('span', 'cc-res-buyer', p.buyer === 'icp' ? 'ICP prospect' : 'Client'));
-      if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
+      if (p.grp === 'Client') { /* the Client label above already says it */ } else if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
       else if (p.grp) who.append(el('small', null, p.grp));
       const role = el('td', 'cc-res-role');
       role.append(el('span', null, p.position || 'No title on LinkedIn'));
