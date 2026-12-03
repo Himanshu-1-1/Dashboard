@@ -168,22 +168,20 @@
              when it is tagged Reply or Meeting but itself shows our side writing: an exact-message note carrying one
              of our messages, or a prose note whose narrative says our side sent something. Asking for a call is
              tagged Meeting, and those were being left out. A note that is not a conversation still never counts. */
-          out: eng.isOutbound(n.kind) || (n.exact ? Boolean(n.logOurs || (n.ourDays && n.ourDays.length))
-            : (n.kind === 'meeting' || n.kind === 'theirs') && eng.isOutbound(eng.kindOf(n.story))),
+          /* Tags decide nothing (Hemang, Dec 3, 2026): an exact note counts when our side has a message in it, a
+             prose note when its narrative says our side sent something. */
+          out: n.exact ? Boolean(n.logOurs || (n.ourDays && n.ourDays.length)) : eng.isOutbound(n.kind),
           /* A note the bot tagged as ours may not phrase our side as the subject; its first sentence stands in. */
           /* An exact-message note (the bot's body since Dec 2, 2026) has no sentence to pick: its line is our
              side's last message in the note, or theirs with their name when we sent nothing. */
-          line: n.exact ? n.logLine : (eng.ourLine && eng.ourLine(n.story)) || (n.kindSrc === 'tag' && eng.isOutbound(n.kind)
+          line: n.exact ? n.logLine : (eng.ourLine && eng.ourLine(n.story)) || (eng.isOutbound(n.kind)
             ? (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0] || null : null),
         };
       }).filter((n) => n.on);
-      /* What the engine reads as plainly sent (no reminder or opener wording) is a follow-up when the bot has an
-         earlier conversation with the same person on record, and a first message when it has none. */
-      const firstOn = new Map();
-      cache.notes.forEach((n) => { const k = personKey(n); if (!firstOn.has(k) || n.on < firstOn.get(k)) firstOn.set(k, n.on); });
       cache.notes.forEach((n) => {
-        n.fu = !n.out ? null : n.kind === 'followup' ? 'followup' : n.kind === 'first' ? 'first'
-          : n.on > firstOn.get(personKey(n)) ? 'followup' : 'first';
+        /* Every message our side sends is a follow-up (Mack, Dec 2, 2026 Sales Engine call, 39:20); the first-message
+           label is gone (Hemang, Dec 3, 2026). */
+        n.fu = n.out ? 'followup' : null;
       });
     }
     return cache.notes;
@@ -348,7 +346,7 @@
      ("sent email to phil on referral"), and the bot's note sits one click away under the name. One entry per person
      per day, so two notes about the same person that day open together. The line is the note's own sentence saying
      what our side did, never a paraphrase. */
-  const FU_LABEL = { followup: 'Follow-up', first: 'First message' };
+  const FU_LABEL = { followup: 'Follow-up' };
   const LEAD_IN = /^(?:on|in|over|via|after|during|since|earlier|later|today|yesterday)\b[^.]*?,\s*(?=(?:we|our side|our team|shruti|mack)\b[^,.]*?\b(?:sent|messaged|emailed|wrote|asked|reminded|followed|nudged|pinged|replied|responded|proposed|offered|shared|told|checked|said|agreed|confirmed|invited|thanked|introduced|called|set up)\b)/i;
   const OPEN = new Set();
   const shortLine = (t) => {
@@ -467,7 +465,6 @@
       /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
       const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
-      if (it.fu === 'first') sm.append(el('span', 'cc-spk-first', ' (first message)'));
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
       if (!it.notes.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));

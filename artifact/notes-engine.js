@@ -169,8 +169,14 @@
       }
       /* "Unknown" is the bot's sender when a cropped screenshot does not show who wrote (Dec 2, 2026): not ours and not
          theirs, so it never makes a follow-up, a reply or a two-way conversation. */
-      const unknown = /^unknown$/i.test(r.sender.trim());
-      return { sender: r.sender, ours: !unknown && ours(r.sender), on, time: r.time, text: r.text, ...(unknown ? { unknown: true } : {}) };
+      /* Except when the message itself ends on a teammate's sign-off ("… Regards Shruti"): a cropped screenshot hides
+         the sender but not the signature, so that one is ours (Hemang, Dec 3, 2026). Only a sign-off word followed by
+         a teammate's first name at the very end counts; a name anywhere else in the text never does. */
+      const unknownSender = /^unknown$/i.test(r.sender.trim());
+      const sig = unknownSender ? SIGNOFF_RE.exec(str(r.text).replace(/["”\s]+$/, '')) : null;
+      const signed = Boolean(sig && team.has(sig[1].toLowerCase()));
+      const unknown = unknownSender && !signed;
+      return { sender: r.sender, ours: signed || (!unknownSender && ours(r.sender)), on, time: r.time, text: r.text, ...(unknown ? { unknown: true } : {}), ...(signed ? { signed: sig[1] } : {}) };
     });
     const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
     const mine = messages.filter((m) => m.ours);
@@ -304,7 +310,7 @@
   const NOT_SENT = /^(?:\w+\s+)?(?:(?:has|have|had|is|are|was|were|did|does|do)\s+not|hasn't|haven't|hadn't|didn't|doesn't|don't|never|(?:has|have) yet to|is yet to)\b/i;
   const OUR_MSG = /\b(?:our (?:message|reply|email|note|outreach)|a linkedin outreach message addressed to|message from (?:our side|shruti|mack))\b(?![^.]*\b(?:hidden|not clear|unclear|cut off)\b)/i;
   const NOT_CONV = /\b(?:this is (?:a|an) [^.]{0,40}?(?:screen|screenshot|card|queue|dashboard|event|list)|not a (?:chat|conversation)|is a crm|calendar (?:sidebar )?screenshot|prospect list|public (?:comment|post))\b|\b(?:mack|shruti|himanshu|hemang) asked (?:our side|us|the team|hemang|himanshu|shruti|mack|in the)\b|\bsomeone asked (?:hemang|himanshu|mack|shruti)\b|\ba (?:zoho )?(?:crm )?(?:report|flyer)\b[^.]{0,80}\b(?:was )?(?:shared|posted)\b|\ba screenshot of the zoho\b|\bzoho crm screen was shared\b/i;
-  const MET = /\b(?:we met|met (?:\w+ )?in person|on an? \d+-minute (?:call|meeting)|we (?:had|held) (?:a|an|our) [\w -]{0,20}(?:call|meeting)|during the (?:call|meeting))\b/i;
+  const MET = /\b(?:(?:we|our side|our team|mack|shruti|hemang) met|met (?:\w+ )?in person|on an? \d+-minute (?:call|meeting)|we (?:had|held) (?:a|an|our) [\w -]{0,20}(?:call|meeting)|during the (?:call|meeting))\b/i;
   const AGAIN = /\b(?:follow(?:ed|ing)?[- ]?up|remind(?:ed|er)?|nudg\w*|chas(?:e|ed)|check(?:ed)?[- ](?:in|whether|if|back)|again|another|ping(?:ed)?|circl(?:e|ed) back|after (?:his|her|their|the) (?:reply|meeting|call)|reconnect\w*|catch(?:ing)? up)\b/i;
   const OPENER = /\b(?:opener|intro(?:duction)? note|connection (?:message|request|note)|first message|cold (?:message|outreach)|get-to-know-you|introduc(?:ed|ing) (?:ourselves|us|our))\b/i;
   const sentences = (story) => squash(decodeEnts(str(story)).replace(/<[^>]+>/g, ' '))
@@ -315,7 +321,7 @@
     if (m && SENT_VERB.test(m[1]) && !NOT_SENT.test(m[1])) return true;
     return OUR_MSG.test(sentence);
   };
-  const MEET_TALK = /\b(?:meeting|meet(?:ing)? (?:link|invite)|call|zoom|teams|google meet|calendly|calendar (?:invite|link)|invite|resched\w*|joined|joining|join (?:us|me|the)|dropping off|running (?:a few minutes )?late|waited \d+|are you (?:there|joining|available)|what time works|book(?:ed|ing)? (?:a|the|some) (?:time|slot)|coffee|lunch)\b/i;
+  const MEET_TALK = /\b(?:meeting|met|meet(?:ing)? (?:link|invite)|call|zoom|teams|google meet|calendly|calendar (?:invite|link)|invite|resched\w*|joined|joining|join (?:us|me|the)|dropping off|running (?:a few minutes )?late|waited \d+|are you (?:there|joining|available)|what time works|book(?:ed|ing)? (?:a|the|some) (?:time|slot)|coffee|lunch)\b/i;
   const kindOf = (story) => {
     const ss = sentences(story);
     if (NOT_CONV.test(ss.join(' '))) return 'other';
@@ -337,6 +343,7 @@
      sides cannot drift. A tag decides the kind outright; a note with no tag, or a tag outside the four, is unknown to
      the bot and falls back to kindOf. Reply means their message (Hemang, Dec 1, 2026), so it is never counted as ours.
      The tag is cut from the text before anything else reads it, so it never shows on screen and the date still parses. */
+  const SIGNOFF_RE = /(?:^|[\s.!,])(?:warm regards|kind regards|best regards|regards|thanks|thank you|best|cheers|sincerely|warmly)[\s,.!:-]*([A-Za-z]+)[.!]?$/i;
   const TAG_RE = /^([A-Z][a-z]{2} \d{1,2}, \d{4}: )\[([^\]]+)\] /;
   const TAG_KIND = { 'Reach out': 'first', 'Follow-up': 'followup', 'Reply': 'theirs', 'Meeting': 'meeting' };
   const tagOf = (text) => {
@@ -368,11 +375,12 @@
       next,
       direction: next ? directionOf(next) : null,
       timeBound: next ? isTimeBound(next) : false,
+      /* The tag is kept for reference only and decides nothing (Hemang, Dec 3, 2026: disregard all tags in notes, as
+         agreed on the Dec 2 Sales Engine call). Who wrote is read from the note itself: per message for an exact
+         note, from the narrative for a prose one, whatever tag the bot put on it. */
       tag: tagged.tag,
-      kindSrc: tagged.kind ? 'tag' : 'read',
-      /* Quoted speech is never read for who-did-what: an untagged exact note (the contract says there are none) is
-         ours when our side has a message in it. */
-      kind: tagged.kind || (exact ? (exact.logOurs ? 'sent' : 'theirs') : kindOf(split.body)),
+      kindSrc: 'read',
+      kind: exact ? (exact.logOurs ? 'sent' : 'theirs') : kindOf(split.body),
       exact: Boolean(exact),
       messages: exact ? exact.messages : null,
       source: exact ? exact.source : null,
@@ -383,8 +391,8 @@
       /* Whether the exchange is about a meeting: arranging one, moving it, or the day itself ("I have joined, are
          you joining?"). From Dec 2, 2026 the bot stops tagging and files the messages as written, so this is read
          from the words: the messages of an exact note, the narrative of a prose one. A Meeting tag on an older note
-         still says so outright. It never means a meeting took place; a calendar entry or a recording says that. */
-      aboutMeeting: tagged.kind === 'meeting' || MEET_TALK.test(exact ? exact.messages.map((m) => m.text).join(' ') : split.body),
+         no longer counts for anything; a prose narrative that kindOf reads as a meeting ("Our side met Cara") does. It never means a meeting took place; a calendar entry or a recording says that. */
+      aboutMeeting: (!exact && kindOf(split.body) === 'meeting') || MEET_TALK.test(exact ? exact.messages.map((m) => m.text).join(' ') : split.body),
     };
   }
 

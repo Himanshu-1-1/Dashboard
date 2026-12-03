@@ -360,21 +360,18 @@ test('parseNote carries the kind, read from the narrative and never the Next: cl
 });
 
 /* The bot's category tag (Dec 1, 2026). Synthetic notes in the bot's format. */
-test('parseNote: the bot tag decides the kind and is cut from the text', () => {
+test('parseNote: a tag decides nothing (Hemang, Dec 3, 2026) and is still cut from the text', () => {
   const row = (c) => ({ id: '1', Parent_Id_id: '9', Note_Title: 'Conversation note: Ann Example', Created_Time: '2026-11-25T10:00:00-06:00', Note_Content: c });
   const f = N.parseNote(row('Nov 19, 2026: [Follow-up] Ann wrote back about the deck. Next: Waiting on Ann to send dates'));
-  assert.equal(f.kind, 'followup'); assert.equal(f.kindSrc, 'tag'); assert.equal(f.tag, 'Follow-up');
+  assert.equal(f.kindSrc, 'read'); assert.equal(f.tag, 'Follow-up'); assert.equal(f.kind, 'theirs', 'the narrative, not the tag, says who wrote');
   assert.equal(f.on, '2026-11-19'); assert.equal(f.onSrc, 'body');
   assert.ok(!f.text.includes('[')); assert.ok(f.story.startsWith('Nov 19, 2026: Ann wrote'));
-  assert.equal(N.parseNote(row('Nov 19, 2026: [Reach out] We sent Ann an intro.')).kind, 'first');
-  /* Reply is their message even when the narrative says our side sent something too. */
-  assert.equal(N.parseNote(row('Nov 19, 2026: [Reply] We sent Ann a note and she replied.')).kind, 'theirs');
-  assert.equal(N.parseNote(row('Nov 19, 2026: [Meeting] We met Ann in person.')).kind, 'meeting');
-  /* No tag, or a tag outside the four: the narrative is read as before. */
-  const u = N.parseNote(row('Nov 19, 2026: Our side followed up with Ann on the deck.'));
-  assert.equal(u.kindSrc, 'read'); assert.equal(u.tag, null); assert.equal(u.kind, 'followup');
-  const odd = N.parseNote(row('Nov 19, 2026: [Lunch] Our side followed up with Ann.'));
-  assert.equal(odd.kindSrc, 'read'); assert.equal(odd.kind, 'followup'); assert.ok(!odd.text.includes('[Lunch]'));
+  /* Every tag reads exactly as the same note without it. */
+  for (const [tag, body] of [['Reach out', 'We sent Ann an intro.'], ['Reply', 'We sent Ann a note and she replied.'], ['Meeting', 'We met Ann in person.'], ['Lunch', 'Our side followed up with Ann.']]) {
+    const t = N.parseNote(row(`Nov 19, 2026: [${tag}] ${body}`)); const u = N.parseNote(row(`Nov 19, 2026: ${body}`));
+    assert.equal(t.kind, u.kind, tag); assert.equal(t.aboutMeeting, u.aboutMeeting, tag); assert.ok(!t.text.includes('[' + tag));
+  }
+  assert.ok(N.isOutbound(N.parseNote(row('Nov 19, 2026: [Reply] We sent Ann a note and she replied.')).kind), 'a Reply tag no longer hides our message');
 });
 
 /* Exact messages (the bot's body since Dec 2, 2026). Synthetic notes in the bot's contract. */
@@ -389,7 +386,7 @@ const EXACT = [
 
 test('exact messages: each line is parsed, quotes inside a message survive, and the clause is the last Next:', () => {
   const n = N.parseNote(xrow('1', EXACT));
-  assert.equal(n.exact, true); assert.equal(n.tag, 'Follow-up'); assert.equal(n.kind, 'followup'); assert.equal(n.on, '2026-12-02');
+  assert.equal(n.exact, true); assert.equal(n.tag, 'Follow-up'); assert.equal(n.kind, 'sent'); assert.equal(n.on, '2026-12-02');
   assert.equal(n.next, 'We owe Pat two times for next week.'); assert.equal(n.direction, 'ours');
   assert.equal(n.messages.length, 3);
   assert.deepEqual(n.messages[0], { sender: 'Mack', ours: true, on: '2026-12-01', time: '9:14 AM', text: 'Hi Pat, following up. Did you say "yes" to Friday?' });
@@ -470,17 +467,17 @@ test('firstTwoWay: our message in one note and their reply alone in the next is 
   assert.equal(m.get('4').on, '2026-12-01', 'the reply day comes from the message, not the note’s first line');
 });
 
-test('firstTwoWay: prose notes go by kind, a [Meeting] note is never evidence, and each person has one first day', () => {
+test('firstTwoWay: prose notes go by their narrative whatever the tag, and each person has one first day', () => {
   const P = (rows) => N.firstTwoWay(rows.map((r) => N.parseNote(r)));
   const m = P([
     xrow('p1', 'Nov 10, 2026: [Reach out] Our side sent Pat an intro note.', '2026-11-10T10:00:00-06:00', '1'),
     xrow('p2', 'Nov 12, 2026: [Reply] Pat wrote back and asked for the deck.', '2026-11-12T10:00:00-06:00', '1'),
     xrow('p3', 'Nov 20, 2026: [Reply] Pat wrote again.', '2026-11-20T10:00:00-06:00', '1'),
-    /* A prose Reply whose own narrative shows our message is both sides in one note. */
+    /* A prose note telling both sides in one sentence is read as ours only: a reply needs its own record. */
     xrow('q1', 'Nov 14, 2026: [Reply] Our side asked Sam about a call and Sam replied yes.', '2026-11-14T10:00:00-06:00', '2'),
     /* A prose Reply with nothing from us anywhere: not two-way. */
     xrow('r1', 'Nov 14, 2026: [Reply] Lee sent a pitch for lead generation.', '2026-11-14T10:00:00-06:00', '3'),
-    /* Meeting notes on both sides of the exchange count for nothing. */
+    /* Tagged Meeting, but the words say we asked and Kim answered: that is two-way. */
     xrow('s1', 'Nov 14, 2026: [Meeting] Our side asked Kim for a call on Friday.', '2026-11-14T10:00:00-06:00', '4'),
     xrow('s2', 'Nov 15, 2026: [Meeting] Kim confirmed Friday at 10.', '2026-11-15T10:00:00-06:00', '4'),
     /* Their message first, ours later, then theirs again: two-way on their first message after ours. */
@@ -488,8 +485,8 @@ test('firstTwoWay: prose notes go by kind, a [Meeting] note is never evidence, a
     xrow('t2', 'Nov 5, 2026: [Follow-up] Our side asked Jo a question.', '2026-11-05T10:00:00-06:00', '5'),
     xrow('t3', 'Nov 9, 2026: [Reply] Jo answered.', '2026-11-09T10:00:00-06:00', '5'),
   ]);
-  assert.deepEqual([...m.keys()].sort(), ['1', '2', '5']);
-  assert.equal(m.get('1').on, '2026-11-12', 'the first reply, never a later one'); assert.equal(m.get('2').on, '2026-11-14');
+  assert.deepEqual([...m.keys()].sort(), ['1', '4', '5']);
+  assert.equal(m.get('1').on, '2026-11-12', 'the first reply, never a later one'); assert.equal(m.get('4').on, '2026-11-15');
   assert.equal(m.get('5').on, '2026-11-09'); assert.equal(m.get('5').note.id, 't3');
 });
 
@@ -501,7 +498,7 @@ test('untagged notes (the bot from Dec 2, 2026): who wrote, two-way and meeting 
   assert.equal(theirs.kind, 'theirs'); assert.equal(theirs.aboutMeeting, false);
   const plain = day('Dec 2, 2026: Exact messages:\nOur side (Dec 2): "Sharing the case study we spoke about."\nLogged from a shared screenshot.');
   assert.equal(plain.kind, 'sent'); assert.equal(plain.aboutMeeting, false);
-  assert.equal(day('Nov 14, 2026: [Meeting] Our side asked Kim for Friday.').aboutMeeting, true, 'an older Meeting tag still says so');
+  assert.equal(day('Nov 14, 2026: [Meeting] Our side asked Kim for Friday.').aboutMeeting, false, 'a Meeting tag says nothing; the words have to');
   const m = N.firstTwoWay([
     xrow('v1', 'Dec 1, 2026: Exact messages:\nOur side (Dec 1): "Hi Kim, would you be open to an intro?"\nLogged from a shared screenshot.', '2026-12-01T10:00:00-06:00', '8'),
     xrow('v2', 'Dec 2, 2026: Exact messages:\nKim Lee (Dec 2): "Sure, happy to."\nLogged from a shared screenshot.', '2026-12-02T10:00:00-06:00', '8'),
@@ -519,4 +516,15 @@ test('exact messages: an "Unknown" sender (a cropped screenshot) is neither ours
   const named = N.parseNote(xrow('4', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "Thanks."\nPat Example (Dec 2): "Talk soon."\nLogged from a shared screenshot.'));
   assert.equal(named.logLine, 'Pat Example: Talk soon.', 'the log line skips the unknown sender');
   assert.equal(N.firstTwoWay([ours, named]).size, 1);
+});
+
+test('exact messages: an Unknown sender whose message ends on a teammate\'s sign-off is ours (Hemang, Dec 3, 2026)', () => {
+  const note = (msg) => N.parseNote(xrow('s1', `Dec 2, 2026: [Reach out] Exact messages:\nUnknown (Dec 2): "${msg}"\nLogged from a shared screenshot.`));
+  const ed = note('teams. Would be great to stay connected and get to know each other. Regards Shruti');
+  assert.equal(ed.messages[0].ours, true); assert.equal(ed.messages[0].signed, 'Shruti'); assert.ok(!ed.messages[0].unknown);
+  assert.equal(ed.logOurs, true); assert.deepEqual(ed.ourDays, ['2026-12-02']); assert.equal(ed.kind, 'sent');
+  assert.equal(note('Thanks, Mack.').messages[0].ours, true);
+  for (const m of ['Regards Priya', 'Shruti mentioned you, regards', 'Talk soon', 'Best wishes']) {
+    const n = note(m); assert.equal(n.messages[0].ours, false, m); assert.equal(n.messages[0].unknown, true, m); assert.equal(n.logOurs, false, m);
+  }
 });
