@@ -1,9 +1,9 @@
 /* Find a resource (#res; Hemang, Dec 4, 2026). Type a role or a skill and get the people we could use for it.
 
    Who is searched (Hemang's rules, Dec 4, 2026): everyone Mack or Shruti is connected with on LinkedIn, plus our own
-   team; ICP prospects and clients are left out, since we sell to them rather than send them to do work. Someone Zoho
-   marks as a client or ICP prospect stays in when Zoho also marks them as a partner (B2B tag, Founder Network, or a
-   Contact Type naming a partner, vendor or employee), because then they are also a supplier.
+   team. ICP prospects and clients were left out at first and put back the same day (Hemang: giving them business can
+   build the relationship and bring deals back), ranked like everyone else and labelled ICP prospect or Client, with
+   chips to show or hide them. Client wins when a person is both.
 
    Data: `res_people` (sealed, resources.sealed.json on the orphan resources-snapshot branch, built by
    scripts/resources_build.mjs from the two LinkedIn exports and the Akhani LLC Capability Map), joined live in the
@@ -31,7 +31,6 @@
   const parseMaybe = (v) => { if (blank(v)) return null; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (err) { return null; } };
 
   const PARTNERISH = /partner|vendor|employee|advisor|contractor|consultant/i;
-  const isClientish = (z) => z && (z.camps.includes('icp') || /client/i.test(z.type || '') || /client/i.test(z.rel || ''));
   const isPartnerish = (z) => z && (z.camps.includes('rp') || z.camps.includes('fn') || PARTNERISH.test(z.type || '') || PARTNERISH.test(z.rel || ''));
 
   /* ---------- the model: built once per data change ---------- */
@@ -55,7 +54,7 @@
       grade.set(k, { fit: blank(g.fit) ? null : g.fit, type: blank(g.type) ? null : g.type, why: blank(g.why) ? null : g.why, refer: blank(g.refer) ? null : g.refer, calls: Number(g.calls) || 0, talked: Boolean(dm && Number(dm.n_in) > 0 && Number(dm.n_out) > 0), who });
     }));
     const people = [];
-    let leftOut = 0;
+    const buyers = { icp: 0, client: 0 };
     const exports = {};
     const unconnected = [];
     raw.forEach((r) => {
@@ -64,13 +63,14 @@
       if (r.kind !== 'person') return;
       const z = (r.s && zBySlug.get(String(r.s).toLowerCase())) || (r.zid && zById.get(String(r.zid))) || null;
       const ours = r.grp === 'Internal team';
-      if (!ours && ((isClientish(z) && !isPartnerish(z)) || (r.grp === 'Client' && !isPartnerish(z)))) { leftOut += 1; return; }
+      const buyer = ours ? null : (r.grp === 'Client' || (z && (/client/i.test(z.type || '') || /client/i.test(z.rel || '')))) ? 'client' : (z && z.camps.includes('icp')) ? 'icp' : null;
+      if (buyer) buyers[buyer] += 1;
       const g = (r.s && grade.get(String(r.s).toLowerCase())) || null;
       const p = {
         name: r.n, slug: r.s || null, position: r.p || '', company: r.c || '', mack: r.m || null, shruti: r.h || null,
         grp: r.grp || null, conf: r.conf || null, caps: r.caps || null, detail: r.detail || null, src: r.src || null, agr: Boolean(r.agr), org: r.org || null,
         zid: z ? String(z.id) : (r.zid || null), priority: z ? z.priority : null, owner: z ? z.assigned : null, dnc: z ? z.dnc : false,
-        partner: isPartnerish(z) || (r.grp && /partner|vendor|advisor/i.test(r.grp)),
+        buyer, partner: isPartnerish(z) || (r.grp && /partner|vendor|advisor/i.test(r.grp)),
         gfit: g && g.fit, gtype: g && g.type, gwhy: g && g.why, grefer: g && g.refer, calls: g ? g.calls : 0, talked: g ? g.talked : false,
       };
       p.c = E.classify(p);
@@ -78,13 +78,13 @@
     });
     const counts = {};
     people.forEach((p) => p.c.skills.forEach((k) => { counts[k.key] = (counts[k.key] || 0) + 1; }));
-    model = { ready: true, people, counts, leftOut, exports, unconnected, noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length };
+    model = { ready: true, people, counts, buyers, exports, unconnected, noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length };
     built = s;
     return model;
   };
 
   /* ---------- state ---------- */
-  const st = { q: '', fit: 'all', who: 'all', zoho: false, shown: PAGE, sel: -1, sugg: [] };
+  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', shown: PAGE, sel: -1, sugg: [] };
   let root = null;
   let input = null;
   let sugBox = null;
@@ -97,6 +97,7 @@
     st.fit = 'all';
     st.who = 'all';
     st.zoho = false;
+    st.buyer = 'all';
     input.value = q;
     closeSug();
     drawResults();
@@ -192,9 +193,17 @@
     zb.type = 'button'; zb.setAttribute('aria-pressed', String(st.zoho));
     zb.addEventListener('click', () => { st.zoho = !st.zoho; st.shown = PAGE; drawResults(); });
     chips2.append(zb);
+    const byBuyer = { icp: 0, client: 0 };
+    res.rows.forEach((r) => { if (r.p.buyer) byBuyer[r.p.buyer] += 1; });
+    const chips3 = el('div', 'cc-res-chips');
+    chips3.setAttribute('aria-label', 'ICP prospects and clients');
+    [['all', 'Everyone', res.rows.length], ['icp', 'ICP prospects', byBuyer.icp], ['client', 'Clients', byBuyer.client], ['none', 'Neither', res.rows.length - byBuyer.icp - byBuyer.client]]
+      .filter(([k, , n]) => k === 'all' || n > 0 || st.buyer === k)
+      .forEach(([k, label, n]) => chips3.append(chip(label, n, st.buyer === k, () => { st.buyer = st.buyer === k && k !== 'all' ? 'all' : k; st.shown = PAGE; drawResults(); })));
     resultsBox.append(chips, chips2);
+    if (byBuyer.icp || byBuyer.client) resultsBox.append(chips3);
 
-    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid));
+    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)));
     const wrap = el('div', 'cc-res-tblwrap');
     const tbl = el('table', 'cc-tbl cc-res-tbl');
     const th = el('thead'); const hr = el('tr');
@@ -205,6 +214,7 @@
       const p = r.p;
       const tr = el('tr');
       const who = el('td', 'cc-res-who'); who.append(nameNode(p));
+      if (p.buyer) who.append(el('span', 'cc-res-buyer', p.buyer === 'icp' ? 'ICP prospect' : 'Client'));
       if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
       else if (p.grp) who.append(el('small', null, p.grp));
       const role = el('td', 'cc-res-role');
@@ -271,7 +281,7 @@
     });
     const list = [...caps.values()].sort((a, b) => b.n - a.n);
     const intro = el('p', 'cc-res-note');
-    intro.textContent = `${intF(m.people.length)} people: Mack’s and Shruti’s LinkedIn connections plus our own team, after leaving out ${intF(m.leftOut)} ICP prospects and clients. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
+    intro.textContent = `${intF(m.people.length)} people: Mack’s and Shruti’s LinkedIn connections plus our own team, ${intF(m.buyers.icp)} of them ICP prospects and ${intF(m.buyers.client)} clients, labelled as such. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
     overview.append(intro);
     const grid = el('div', 'cc-res-grid');
     list.forEach((r) => {
@@ -303,7 +313,7 @@
     root = el('div', 'cc-res-root');
     const card = el('div', 'cc-card');
     const headc = el('div', 'cc-card-head');
-    headc.append(el('h2', null, 'Find a resource'), el('p', null, 'Type a role, a skill or a tool, for example network engineer, Salesforce, Power BI or vCISO, and see who among Mack’s and Shruti’s connections and our team could do it, lead it, or bring a firm that does. ICP prospects and clients are left out.'));
+    headc.append(el('h2', null, 'Find a resource'), el('p', null, 'Type a role, a skill or a tool, for example network engineer, Salesforce, Power BI or vCISO, and see who among Mack’s and Shruti’s connections and our team could do it, lead it, or bring a firm that does. ICP prospects and clients are included and labelled.'));
     const box = el('div', 'cc-res-box');
     input = el('input', 'cc-res-input');
     input.type = 'search';
