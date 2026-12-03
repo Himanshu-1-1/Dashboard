@@ -1,22 +1,23 @@
-/* LinkedIn and Zoho icons beside every person on B2B Today (Mack, Dec 3, 2026 Sales Engine call, 00:08–00:49; rules
-   Hemang, Dec 3, 2026). The work on an early-stage row is "check them on LinkedIn, then update the CRM", so each row
-   carries both links as small icons rather than a word or a raw URL, and the team can validate a row without hunting
-   for either.
+/* LinkedIn and Zoho icons beside every person on the dashboard (Mack, Dec 3, 2026 Sales Engine call, 00:08–00:49;
+   rules Hemang, Dec 3, 2026; widened from B2B Today to every tab, the partner view and the contact brief, Hemang,
+   Dec 4, 2026). The work on a row is "check them on LinkedIn, then update the CRM", so each person carries both links
+   as small icons beside the name, and the separate LinkedIn and Profile columns some lists had are gone.
 
-   Which rows: every list on the B2B Today tab (#today), which includes Who we spoke with and the Priority 3 inactive
-   check. A person is found as the first link to a Zoho Contact in a table row or list item, or any element marked
-   `data-cid` (spoke.js marks its names, which open the contact brief rather than Zoho). One person per row, so a
-   row naming a partner and the contact they introduced gets icons once, on the first.
+   Which people: anywhere in the page, the first link to a Zoho Contact in a table row or list item, or any element
+   marked `data-cid` (spoke.js, fn.js and network.js mark names that open something other than Zoho). One person per
+   row, so a row naming a partner and the contact they introduced gets icons once, on the first. An element marked
+   `data-li-url` and no `data-cid` is someone not in Zoho (web research, a LinkedIn connection with no record): it
+   gets the LinkedIn icon alone. `data-norl` on an ancestor opts a region out.
 
    What shows: the LinkedIn icon when Zoho holds a public profile URL for them (qa_contact_rows.linkedin, /in/ or
    /pub/), "No LinkedIn" in amber when it holds none or something else, so the gap is visible on the row where the
    work happens; nothing when the contact isn't in qa_contact_rows, because then nothing is known either way. A row
-   that already links LinkedIn itself (the inactive check's Open profile column) gets no second LinkedIn icon. The
-   Zoho icon shows on every row, even where the name already opens Zoho (Hemang: same two icons everywhere).
+   that already links LinkedIn itself gets no second LinkedIn icon. The Zoho icon shows on every Zoho person, even
+   where the name already opens Zoho (Hemang: same two icons everywhere).
 
-   How: a MutationObserver on #today decorates new rows after each redraw, batched to one pass a frame. Lists that
-   render before qa_contact_rows has loaded get their LinkedIn half on the next data event. Public site only; loads
-   after qa.js (qa_contact_rows) and spoke.js. Read-only. */
+   How: a MutationObserver on the whole document collects the nodes each redraw adds and decorates only those, batched
+   to one pass a frame, so tooltips and hover redraws cost nothing. Lists that render before qa_contact_rows has loaded
+   get their LinkedIn half on the next data event. Public site only; loads last. Read-only. */
 (() => {
   if (window.CC_ROWLINKS) return;
   window.CC_ROWLINKS = true;
@@ -100,51 +101,77 @@
     const who = nameOf(node);
     const row = rowOf(node);
     const box = el('span', 'cc-rl');
-    box.dataset.cid = id;
     /* Clicks on the icons open their link and nothing else: not the row's Zoho handler, a details toggle or a sort. */
     box.addEventListener('click', (e) => e.stopPropagation());
-    box.append(iconLink('cc-rl-z', ZOHO + 'Contacts/' + id, `Open ${who} in Zoho CRM`));
-    liPart(box, id, who, row, idx);
+    if (id) {
+      box.dataset.cid = id;
+      box.append(iconLink('cc-rl-z', ZOHO + 'Contacts/' + id, `Open ${who} in Zoho CRM`));
+      liPart(box, id, who, row, idx);
+    } else {
+      const u = String(node.dataset.liUrl || '').trim();
+      if (!PROFILE_RE.test(u)) { node.dataset.rl = 'skip'; return; }
+      box.dataset.li = 'web';
+      box.append(iconLink('cc-rl-li', withScheme(u), `Open ${who} on LinkedIn`));
+    }
     node.after(box);
     node.dataset.rl = '1';
     if (row) row.dataset.rlRow = '1';
   };
 
-  const scan = (root) => {
-    const idx = index();
-    /* Rows drawn before the dataset arrived: fill in their LinkedIn half now. */
-    if (idx) root.querySelectorAll('.cc-rl[data-li="unknown"]').forEach((box) => {
+  const PICK = '[data-cid]:not(.cc-rl):not([data-rl]), [data-li-url]:not([data-rl]), a[href*="/tab/Contacts/"]:not([data-rl]):not(.cc-rl-ico)';
+  const fillUnknown = (root, idx) => {
+    root.querySelectorAll('.cc-rl[data-li="unknown"]').forEach((box) => {
       const prev = box.previousElementSibling;
       liPart(box, box.dataset.cid, prev ? nameOf(prev) : 'this contact', rowOf(box), idx);
     });
+  };
+  const scan = (root) => {
+    if (!root || root.nodeType !== 1 || !root.isConnected) return;
+    const idx = index();
+    const nodes = Array.from(root.querySelectorAll(PICK));
+    if (root.matches(PICK)) nodes.unshift(root);
     const seen = new Set();
-    root.querySelectorAll('[data-cid]:not(.cc-rl):not([data-rl]), a[href*="/tab/Contacts/"]:not([data-rl]):not(.cc-rl-ico)').forEach((node) => {
-      if (node.closest('.cc-rl')) return;
-      const marked = node.hasAttribute('data-cid') && !node.classList.contains('cc-rl');
+    nodes.forEach((node) => {
+      if (node.closest('.cc-rl, [data-norl]')) return;
+      const marked = node.hasAttribute('data-cid');
       let id = marked ? node.dataset.cid : null;
-      if (!id) { const m = String(node.getAttribute('href') || '').match(CONTACT_RE); id = m && m[1]; }
-      if (!id) return;
+      if (!id && node.tagName === 'A') { const m = String(node.getAttribute('href') || '').match(CONTACT_RE); id = m && m[1]; }
+      const web = !id && node.hasAttribute('data-li-url');
+      if (!id && !web) return;
       const row = node.closest('tr, li');
-      if (!marked && !row) return;
+      if (!marked && !web && !row) return;
       if (row && (row.dataset.rlRow || seen.has(row))) { node.dataset.rl = 'skip'; return; }
       if (row) seen.add(row);
-      decorate(node, String(id), idx);
+      decorate(node, id ? String(id) : null, idx);
     });
   };
 
+  /* Only what each redraw added is scanned; a data event also fills in rows drawn before the contacts loaded. */
+  const pending = new Set();
   let queued = false;
-  let target = null;
-  const run = () => { queued = false; if (target) { obs.disconnect(); try { scan(target); } finally { obs.observe(target, { childList: true, subtree: true }); } } };
+  let full = false;
+  const run = () => {
+    queued = false;
+    obs.disconnect();
+    try {
+      const idx = index();
+      if (full) { full = false; pending.clear(); if (idx) fillUnknown(document.body, idx); scan(document.body); }
+      else { const roots = Array.from(pending); pending.clear(); roots.forEach(scan); }
+    } finally { obs.observe(document.body, { childList: true, subtree: true }); }
+  };
   const queue = () => { if (!queued) { queued = true; requestAnimationFrame(run); } };
-  const obs = new MutationObserver(queue);
+  const obs = new MutationObserver((records) => {
+    records.forEach((r) => r.addedNodes.forEach((n) => { if (n.nodeType === 1 && !n.classList.contains('cc-rl')) pending.add(n); }));
+    if (pending.size) queue();
+  });
 
   const start = () => {
-    target = document.getElementById('today');
-    if (!target || !window.dash) return;
-    obs.observe(target, { childList: true, subtree: true });
-    window.dash.onData(queue);
+    if (!window.dash || !document.body) return;
+    obs.observe(document.body, { childList: true, subtree: true });
+    window.dash.onData(() => { full = true; queue(); });
+    full = true;
     queue();
   };
-  window.CC_ROWLINKS_SCAN = (root) => scan(root || target || document);
+  window.CC_ROWLINKS_SCAN = (root) => { const idx = index(); const r = root || document.body; if (idx) fillUnknown(r, idx); scan(r); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

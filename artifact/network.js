@@ -338,7 +338,14 @@
     return b;
   };
   const gradePill = (g) => { const p = el('span', 'cc-mn-grade cc-mn-g' + g, g); p.title = (GRADES.find((x) => x[0] === g) || [])[1] || ''; return p; };
-  const personLink = (r) => (r.url ? link(r.url, r.name, 'Open the LinkedIn profile') : el('b', null, r.name));
+  /* On the public site the name is plain and rowlinks.js puts the icons beside it: Zoho and LinkedIn for someone in
+     Zoho, LinkedIn alone for a connection with no record (Hemang, Dec 4, 2026). The private copy keeps the link. */
+  const personLink = (r) => {
+    if (!window.CC_ROWLINKS) return r.url ? link(r.url, r.name, 'Open the LinkedIn profile') : el('b', null, r.name);
+    const n = el('b', null, r.name);
+    if (r.zoho_id) n.dataset.cid = String(r.zoho_id); else if (r.url) n.dataset.liUrl = r.url;
+    return n;
+  };
   const relLine = (r) => {
     const parts = [];
     const y = yearOf(r.connected);

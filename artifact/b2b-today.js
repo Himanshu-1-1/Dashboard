@@ -2617,7 +2617,8 @@
     drill.querySelector('h3').textContent = title + ' (' + intF(list.length) + ')';
     const tbl = el('table', 'cc-tbl');
     const th = el('thead'); const hr = el('tr');
-    ['Name', 'Company', 'Added', 'LinkedIn', 'Source', 'Assigned to', 'Counts toward 50'].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
+    const liCol = !window.CC_ROWLINKS;
+    ['Name', 'Company', 'Added', liCol ? 'LinkedIn' : null, 'Source', 'Assigned to', 'Counts toward 50'].filter(Boolean).forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
     th.append(hr); tbl.append(th);
     const tb = el('tbody');
     list.slice().sort((a, b) => b.day.localeCompare(a.day) || String(a.name).localeCompare(String(b.name))).forEach((r) => {
@@ -2625,7 +2626,7 @@
       const n = el('td'); n.append(link('Contacts', r.id, r.name)); tr.append(n);
       const a = el('td'); if (r.account_id) a.append(link('Accounts', r.account_id, r.account)); else a.textContent = 'No company'; tr.append(a);
       tr.append(el('td', null, dayF(r.day)));
-      const li = el('td'); if (r.linkedin) { const x = el('a', 'cc-zlink', 'Profile'); x.href = r.linkedin; x.target = '_blank'; x.rel = 'noopener'; li.append(x); } else li.textContent = 'Missing'; tr.append(li);
+      if (liCol) { const li = el('td'); if (r.linkedin) { const x = el('a', 'cc-zlink', 'Profile'); x.href = r.linkedin; x.target = '_blank'; x.rel = 'noopener'; li.append(x); } else li.textContent = 'Missing'; tr.append(li); }
       tr.append(el('td', null, r.source), el('td', null, r.assigned || 'Not assigned'), el('td', r.counted ? (r.missing ? 'cc-b2-wait' : null) : 'cc-b2-late', r.counted ? (r.missing ? 'Yes. ' + r.missing : 'Yes') : r.reason));
       tb.append(tr);
     });

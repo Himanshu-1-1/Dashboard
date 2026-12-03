@@ -162,7 +162,7 @@
   const table = (list) => {
     const tbl = el('table', 'cc-tbl cc-p3c-tbl');
     const thead = el('thead'); const hr = el('tr');
-    ['Name', 'Company', 'Status', 'Request since', 'Days', 'LinkedIn', 'CRM Owner'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+    ['Name', 'Company', 'Status', 'Request since', 'Days', 'CRM Owner'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
     thead.append(hr); tbl.append(thead);
     const tb = el('tbody');
     list.forEach((r) => {
@@ -174,10 +174,7 @@
       const since = el('td');
       since.append(document.createTextNode((r.lower ? 'Before ' : '') + dayF(r.since)));
       if (r.sinceNote) since.append(el('span', 'cc-p3c-src', r.sinceNote));
-      const li = el('td');
-      if (r.linkedin) { const l = el('a', 'cc-zlink', 'Open profile'); l.href = r.linkedin; l.target = '_blank'; l.rel = 'noopener'; l.title = 'Check the request on LinkedIn'; li.append(l); }
-      else li.append(el('span', 'cc-p3c-missing', 'Not in Zoho'));
-      tr.append(n, a, st, since, el('td', null, intF(r.days) + (r.lower ? '+' : '')), li, el('td', null, r.assigned || NO_OWNER));
+      tr.append(n, a, st, since, el('td', null, intF(r.days) + (r.lower ? '+' : '')), el('td', null, r.assigned || NO_OWNER));
       tb.append(tr);
     });
     tbl.append(tb);

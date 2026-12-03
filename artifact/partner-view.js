@@ -325,7 +325,10 @@
     /* LinkedIn is a column of its own, after Title (Hemang, Nov 9, 2026): beside the name it read as part of the
        name and was easy to miss. A row with no profile says so in words rather than showing the same dash as every
        other empty cell, because the point of the column is to find the people whose profile Zoho is missing. */
-    ['Person', 'Company', 'Title', 'LinkedIn', 'Email', 'Phone', 'Relationship', 'Added to Zoho'].forEach((t) => { const th = el('th', null, t); th.scope = 'col'; hr.append(th); });
+    /* On the public site rowlinks.js puts the LinkedIn and Zoho icons beside the name, and the column goes (Hemang,
+       Dec 4, 2026: icons everywhere, no separate LinkedIn columns); the private copy has no rowlinks and keeps it. */
+    const liCol = !window.CC_ROWLINKS;
+    ['Person', 'Company', 'Title', liCol ? 'LinkedIn' : null, 'Email', 'Phone', 'Relationship', 'Added to Zoho'].filter(Boolean).forEach((t) => { const th = el('th', null, t); th.scope = 'col'; hr.append(th); });
     thead.append(hr);
     const tb = el('tbody');
     people.forEach((x) => {
@@ -344,7 +347,7 @@
       if (x.email) { const a = el('a', 'cc-pv-mail', x.email); a.href = 'mailto:' + x.email; mail.append(a); } else mail.textContent = '—';
       const tel = el('td', 'cc-pv-contactcell');
       if (x.phone) { const a = el('a', 'cc-pv-mail', x.phone); a.href = 'tel:' + String(x.phone).replace(/[^+0-9]/g, ''); tel.append(a); } else tel.textContent = '—';
-      tr.append(who, co, el('td', null, capName(x.title) || '—'), lin, mail, tel, el('td', null, x.rel || '—'), el('td', null, fmtDate(x.added)));
+      tr.append(...[who, co, el('td', null, capName(x.title) || '—'), liCol ? lin : null, mail].filter(Boolean), tel, el('td', null, x.rel || '—'), el('td', null, fmtDate(x.added)));
       tb.append(tr);
     });
     table.append(thead, tb);

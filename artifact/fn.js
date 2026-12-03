@@ -107,6 +107,9 @@
 
   /* ---------- helpers ---------- */
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  /* A founder in Zoho carries their contact id, so the public site's rowlinks.js puts the LinkedIn and Zoho icons
+     beside the name (Hemang, Dec 4, 2026). Inert where rowlinks isn't loaded. */
+  const withCid = (node, f) => { if (f && f.zoho && f.zoho.id) node.dataset.cid = String(f.zoho.id); return node; };
   const btn = (cls, text, fn, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; if (fn) b.addEventListener('click', fn); return b; };
   const link = (href, text, title) => { const a = el('a', 'cc-fx-link', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; if (title) a.title = title; return a; };
   const intF = (n) => (n == null ? '—' : Number(n).toLocaleString('en-US'));
@@ -146,7 +149,7 @@
     let timer; s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => fn(s.value), 180); }); return s;
   };
   /* A person cell: their name opens the profile drawer, company underneath. Shared by every table. */
-  const nameCell = (f) => { const td = el('td'); td.append(btn('cc-fx-name', f.name, () => openProfile(f.id))); if (f.company) td.append(el('small', null, f.company)); return td; };
+  const nameCell = (f) => { const td = el('td'); td.append(withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f)); if (f.company) td.append(el('small', null, f.company)); return td; };
   const has = (q, ...parts) => !q || parts.join(' ').toLowerCase().includes(q.trim().toLowerCase());
   const csv = (rows, cols, name) => {
     const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -304,7 +307,7 @@
       const card = el('article', 'cc-fx-reachcard');
       const top = el('div', 'cc-fx-reachtop');
       const who = el('div');
-      who.append(btn('cc-fx-name cc-fx-reachname', f.name, () => openProfile(f.id)), el('p', 'cc-fx-sub', [f.title, f.company].filter(Boolean).join(', ') || 'No role or company on record'));
+      who.append(withCid(btn('cc-fx-name cc-fx-reachname', f.name, () => openProfile(f.id)), f), el('p', 'cc-fx-sub', [f.title, f.company].filter(Boolean).join(', ') || 'No role or company on record'));
       const talkedBefore = (c.reviewed && c.reasons[0] && /agreed|talked|introduc|asked|started|outreach|messag/i.test(c.reasons[0].why)) || (f.outlook && f.outlook.identity === 'same person' && f.outlook.email_count > 0);
       top.append(who, pill(talkedBefore ? 'Messaged, never met' : 'Not talked to yet', 'bad'));
       const top3 = c.reasons.filter((r) => r.points === 0).concat(c.reasons.filter((r) => r.points > 0).sort((a, b) => b.points - a.points)).slice(0, 3).map((r) => r.why);
@@ -332,7 +335,7 @@
       const det = el('details', 'cc-fx-leftout');
       det.append(el('summary', null, `${intF(list.leftOut.length)} left out: already talking, or not prospects`));
       const ul = el('ul', 'cc-fx-rules');
-      list.leftOut.slice().sort((a, b) => String(a.f.name).localeCompare(String(b.f.name))).forEach((x) => { const li = el('li'); li.append(btn('cc-fx-name', x.f.name, () => openProfile(x.f.id)), document.createTextNode(': ' + x.why)); ul.append(li); });
+      list.leftOut.slice().sort((a, b) => String(a.f.name).localeCompare(String(b.f.name))).forEach((x) => { const li = el('li'); li.append(withCid(btn('cc-fx-name', x.f.name, () => openProfile(x.f.id)), x.f), document.createTextNode(': ' + x.why)); ul.append(li); });
       det.append(ul);
       sec2.append(det);
     }
@@ -554,7 +557,7 @@
     const ul = el('ol', 'cc-fx-focus');
     for (const f of ranked) {
       const li = el('li');
-      const name = btn('cc-fx-name', f.name, () => openProfile(f.id));
+      const name = withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f);
       const why = f.priorityInfo.urgentBecause || f.priorityInfo.reasons.slice().sort((a, b) => b.points - a.points).slice(0, 2).map((r) => r.why).join('; ');
       li.append(pill(f.priorityInfo.band), name, el('span', 'cc-fx-co', f.company ? ' · ' + f.company : ''), el('p', null, why));
       if (f.next && f.next !== why) li.append(el('p', 'cc-fx-next', 'Next: ' + f.next));
@@ -599,7 +602,7 @@
     const s = el('td'); s.append(pill(a.status, toneOf(a.status === 'Needs review' ? 'Needs verification' : a.statusLabel)));
     if (a.overdueDays) s.append(el('small', 'cc-fx-od', `${a.overdueDays} day${a.overdueDays === 1 ? '' : 's'} late`));
     const what = el('td'); what.append(el('b', null, a.text), el('small', 'cc-fx-cat', `${a.category} · ${KIND_NAME[a.kind]}`));
-    const who = el('td'); who.append(btn('cc-fx-name', a.name, () => openProfile(a.founder))); if (a.company) who.append(el('small', null, a.company));
+    const who = el('td'); who.append(withCid(btn('cc-fx-name', a.name, () => openProfile(a.founder)), a.f)); if (a.company) who.append(el('small', null, a.company));
     const due = el('td', null, a.due ? `${dayF(a.due)} (${ago(a.due, today)})` : '—');
     const owner = el('td', null, a.owner || 'Not recorded');
     const ev = el('td', 'cc-fx-ev');
@@ -690,7 +693,7 @@
     t.t.dataset.source = 'fn_founders'; t.t.dataset.rowKey = 'id';
     for (const f of vis.slice(s.page * PAGE, (s.page + 1) * PAGE)) {
       const tr = el('tr'); tr.dataset.key = f.id;
-      const n = el('td'); n.append(btn('cc-fx-name', f.name, () => openProfile(f.id))); if (f.company || f.title) n.append(el('small', null, [f.title, f.company].filter(Boolean).join(', ')));
+      const n = el('td'); n.append(withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f)); if (f.company || f.title) n.append(el('small', null, [f.title, f.company].filter(Boolean).join(', ')));
       const p = el('td'); p.append(pill(f.priorityInfo.band), el('small', null, `score ${f.priorityInfo.score}${f.priority ? ' · Zoho P' + f.priority : ''}${f.telegramPriority && String(f.telegramPriority).replace('P', '') !== f.priority ? ' · chat ' + f.telegramPriority : ''}`));
       const li = el('td', null, f.lastInteraction ? `${dayF(f.lastInteraction)} (${ago(f.lastInteraction, today)})` : 'None recorded');
       const up = el('td', null, f.upcoming ? dayF(f.upcoming) : '—');
@@ -715,7 +718,7 @@
       const h = el('div', 'cc-fx-colhead'); h.append(people.length ? btn('cc-fx-numbtn cc-fx-colnum', intF(people.length), () => go('founders', { stage: s, band: null }), `Show all ${people.length} at ${s}`) : el('b', null, '0'), el('span', null, s));
       col.append(h, el('p', 'cc-fx-rule', E.STAGE_RULES[s]));
       const ul = el('ul');
-      people.slice(0, 8).forEach((f) => { const li = el('li'); li.append(btn('cc-fx-name', f.name, () => openProfile(f.id)), pill(f.priorityInfo.band)); ul.append(li); });
+      people.slice(0, 8).forEach((f) => { const li = el('li'); li.append(withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f), pill(f.priorityInfo.band)); ul.append(li); });
       col.append(ul);
       if (people.length > 8) col.append(btn('cc-chip', `All ${intF(people.length)}`, () => go('founders', { stage: s, band: null })));
       board.append(col);
@@ -738,7 +741,7 @@
     const list = el('ol', 'cc-fx-tl');
     for (const a of vis.slice(s.page * PAGE, (s.page + 1) * PAGE)) {
       const li = el('li');
-      const top = el('div', 'cc-fx-tltop'); top.append(el('time', null, dayF(a.day)), srcChip(a.source), el('span', 'cc-fx-kind', a.type), btn('cc-fx-name', a.f.name, () => openProfile(a.f.id)));
+      const top = el('div', 'cc-fx-tltop'); top.append(el('time', null, dayF(a.day)), srcChip(a.source), el('span', 'cc-fx-kind', a.type), withCid(btn('cc-fx-name', a.f.name, () => openProfile(a.f.id)), a.f));
       li.append(top, el('p', null, a.text + (a.by ? ` (${a.by})` : '')));
       if (a.ref) li.append(link(zohoHref(a.ref), /fireflies/.test(a.ref) ? 'Open the call in Fireflies' : 'Open in Zoho'));
       list.append(li);
@@ -774,7 +777,7 @@
     for (const i of vis.slice(s.page * PAGE, (s.page + 1) * PAGE)) {
       const tr = el('tr');
       const sev = el('td'); sev.append(pill(i.severity === 'high' ? 'High' : i.severity === 'medium' ? 'Medium' : 'Low', SEV[i.severity]));
-      const who = el('td'); who.append(btn('cc-fx-name', i.f.name, () => openProfile(i.f.id)));
+      const who = el('td'); who.append(withCid(btn('cc-fx-name', i.f.name, () => openProfile(i.f.id)), i.f));
       const act = el('td');
       if (i.f.zoho) act.append(link(contactHref(i.f), 'Open in Zoho'));
       else act.append(link(ZOHO + 'Contacts/create', 'New contact in Zoho', 'Search Zoho for the name first'));

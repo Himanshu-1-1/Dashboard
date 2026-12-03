@@ -6133,6 +6133,8 @@ dash.calc('attention', {
   };
   const wiWebName = (r) => {
     if (!r.linkedin) return el('span', null, r.name);
+    /* Public site: plain name, LinkedIn icon beside it from rowlinks.js (Hemang, Dec 4, 2026). */
+    if (window.CC_ROWLINKS) { const n = el('span', null, r.name); n.dataset.liUrl = r.linkedin; return n; }
     const a = el('a', 'cc-zlink', r.name);
     a.href = r.linkedin; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open their LinkedIn profile';
     return a;
