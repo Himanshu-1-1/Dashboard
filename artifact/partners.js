@@ -334,6 +334,8 @@
   /* ---------- their messages from the Chief of Staff feed ---------- */
   const FEED_SRC = { m365_mail: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp', fireflies: 'Call' };
   const FEED_SHOW = 25;
+  /* Calendar replies and booking confirmations say nothing about the company and carry addresses; left out. */
+  const NOISE = /^(?:accepted|tentative|declined|canceled|cancelled|updated invitation|invitation|new booking|booking (?:confirmed|cancelled|canceled|rescheduled))\b/i;
   const clip = (t, n) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
   const safeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? u : null);
   const drawFeed = (a, box) => {
@@ -346,7 +348,7 @@
       const pids = new Map();
       (F.people || []).forEach((p) => { if (String(p.zoho_account || '') === a.id || (p.zoho_id && ids.has(String(p.zoho_id)))) pids.set(p.id, p.name); });
       if (!pids.size) { box.append(el('p', 'cc-pt-muted', 'The Chief of Staff bot has no one from this company.')); return; }
-      const items = F.items.filter((it) => FEED_SRC[it.src] && (it.p || []).some(([pid]) => pids.has(pid)) && !(it.src === 'fireflies' && a.calls.length))
+      const items = F.items.filter((it) => FEED_SRC[it.src] && !NOISE.test(String(it.title || '')) && !/^\s*Customer Info\b/i.test(String(it.text || '')) && (it.p || []).some(([pid]) => pids.has(pid)) && !(it.src === 'fireflies' && a.calls.length))
         .sort((x, y) => String(y.at).localeCompare(String(x.at)));
       if (!items.length) { box.append(el('p', 'cc-pt-muted', 'No email or chat with their people in the feed.')); return; }
       const nameOf = new Map((F.people || []).map((p) => [p.id, p.name]));
@@ -577,6 +579,8 @@
     try { st.open = v ? decodeURIComponent(v) : null; } catch (err) { st.open = v || null; }
     const tab = document.getElementById('tab-pt');
     if (tab && document.getElementById('pt').hidden) tab.click();
+    /* The tab bar writes #pt on click; put the company back so a reload or a shared link reopens it. */
+    if (st.open && location.hash !== '#pt=' + st.open) history.replaceState(null, '', '#pt=' + st.open);
     return true;
   };
   const start = () => {
