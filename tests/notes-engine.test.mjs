@@ -526,7 +526,7 @@ test('exact messages: an Unknown sender whose message ends on a teammate\'s sign
   assert.equal(note('Thanks, Mack.').messages[0].ours, true);
   const split = N.parseNote(xrow('s2', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "teams. Would be great to stay connected."\nUnknown (Dec 2): "Regards"\nUnknown (Dec 2): "Shruti"\nLogged from a shared screenshot.'));
   assert.ok(split.messages.every((m) => m.ours && m.signed === 'Shruti'), 'a sign-off split across lines still signs the whole run');
-  assert.equal(split.logOurs, true); assert.equal(split.aboutMeeting, false, 'a cut-off "teams." is not a Teams meeting');
+  assert.equal(split.logOurs, true); assert.equal(split.logLine, 'teams. Would be great to stay connected. Regards Shruti', 'the log line is the whole bubble'); assert.equal(split.aboutMeeting, false, 'a cut-off "teams." is not a Teams meeting');
   for (const m of ['Regards Priya', 'Shruti mentioned you, regards', 'Talk soon', 'Best wishes']) {
     const n = note(m); assert.equal(n.messages[0].ours, false, m); assert.equal(n.messages[0].unknown, true, m); assert.equal(n.logOurs, false, m);
   }

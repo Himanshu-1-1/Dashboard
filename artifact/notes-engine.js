@@ -184,7 +184,11 @@
       while (j < messages.length && messages[j].unknown) j += 1;
       const run = messages.slice(i, j);
       const sig = SIGNOFF_RE.exec(run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''));
-      if (sig && team.has(sig[1].toLowerCase())) run.forEach((m) => { delete m.unknown; m.ours = true; m.signed = sig[1]; });
+      if (sig && team.has(sig[1].toLowerCase())) {
+        run.forEach((m) => { delete m.unknown; m.ours = true; m.signed = sig[1]; });
+        /* The log line shows the bubble whole, not its last line ("Shruti"). */
+        if (run.length > 1) run[run.length - 1].run = run.map((m) => str(m.text)).join(' ');
+      }
       i = j;
     }
     const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
@@ -197,7 +201,7 @@
       source,
       channel,
       /* One line for a log: our side's last message in the note (a LinkedIn note can span days), else theirs, named. */
-      logLine: lastOurs ? squash(lastOurs.text) : lastTheirs ? `${lastTheirs.sender}: ${squash(lastTheirs.text)}` : null,
+      logLine: lastOurs ? squash(lastOurs.run || lastOurs.text) : lastTheirs ? `${lastTheirs.sender}: ${squash(lastTheirs.text)}` : null,
       logOurs: Boolean(lastOurs),
       ourDays: [...new Set(mine.map((m) => m.on).filter(Boolean))].sort(),
     };
