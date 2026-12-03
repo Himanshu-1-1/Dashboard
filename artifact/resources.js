@@ -30,13 +30,20 @@
   const blank = (v) => v == null || v === '' || v === 'None' || v === 'null';
   const parseMaybe = (v) => { if (blank(v)) return null; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (err) { return null; } };
 
+  const LEGAL = new Set(['inc', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company', 'pvt', 'private', 'plc', 'gmbh', 'llp', 'pllc', 'the']);
+  const normCo = (v) => String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&amp;|&/g, ' and ').split(/[^a-z0-9]+/).filter((w) => w && !LEGAL.has(w)).join(' ');
+  /* Nobody is left out: a person the vocabulary cannot place is counted and listable as not categorized yet. */
+  const uncategorized = (p) => !p.c.skills.length && !(p.c.caps || []).length && !p.c.func.length && !p.c.ind.length;
+  const FUNC_LABEL = new Map([...E.FUNCTIONS, ['none', 'Not categorized yet']]);
+  const IND_LABEL = new Map([...E.INDUSTRIES, ['none', 'Industry not known']]);
+  const SEN_ORDER = ['owner', 'exec', 'director', 'manager', 'ic', 'junior', 'retired', 'unknown'];
   const PARTNERISH = /partner|vendor|employee|advisor|contractor|consultant/i;
   const isPartnerish = (z) => z && (z.camps.includes('rp') || z.camps.includes('fn') || PARTNERISH.test(z.type || '') || PARTNERISH.test(z.rel || ''));
 
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
+  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
 
   const build = () => {
     const s = sig();
@@ -53,6 +60,18 @@
       const dm = parseMaybe(g.dm);
       grade.set(k, { fit: blank(g.fit) ? null : g.fit, type: blank(g.type) ? null : g.type, why: blank(g.why) ? null : g.why, refer: blank(g.refer) ? null : g.refer, calls: Number(g.calls) || 0, talked: Boolean(dm && Number(dm.n_in) > 0 && Number(dm.n_out) > 0), who });
     }));
+    /* Their company's Zoho Account (Partners tab, Dec 4, 2026): what the firm offers and its industry. A founder whose
+       title says only "Founder" is placed through it. Found through their Zoho contact's Account, else by company name. */
+    const accById = new Map();
+    const accByName = new Map();
+    rowsOf('account_caps').forEach((a) => {
+      const caps = (Array.isArray(a.Capability_Areas) ? a.Capability_Areas : String(a.Capability_Areas || '').split(';')).map((x) => String(x).trim()).filter(Boolean);
+      const inferred = /inferred/i.test(a.Capability_Confidence || '');
+      const r = { name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
+      accById.set(String(a.id), r);
+      const k = normCo(a.Account_Name);
+      if (k && !accByName.has(k)) accByName.set(k, r);
+    });
     const people = [];
     const buyers = { icp: 0, client: 0 };
     const exports = {};
@@ -71,25 +90,78 @@
         grp: r.grp || null, conf: r.conf || null, caps: r.caps || null, detail: r.detail || null, src: r.src || null, agr: Boolean(r.agr), org: r.org || null,
         zid: z ? String(z.id) : (r.zid || null), priority: z ? z.priority : null, owner: z ? z.assigned : null, dnc: z ? z.dnc : false,
         buyer, partner: isPartnerish(z) || (r.grp && /partner|vendor|advisor/i.test(r.grp)),
+        acct: null,
         gfit: g && g.fit, gtype: g && g.type, gwhy: g && g.why, grefer: g && g.refer, calls: g ? g.calls : 0, talked: g ? g.talked : false,
       };
+      const acc = (z && z.account_id && accById.get(String(z.account_id))) || (r.c && accByName.get(normCo(r.c))) || null;
+      if (acc) { p.acct = acc.name; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
       p.c = E.classify(p);
       people.push(p);
     });
     const counts = {};
     people.forEach((p) => p.c.skills.forEach((k) => { counts[k.key] = (counts[k.key] || 0) + 1; }));
-    model = { ready: true, people, counts, buyers, exports, unconnected, noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length };
+    const facet = { func: {}, ind: {}, sen: {} };
+    people.forEach((p) => {
+      (p.c.func.length ? p.c.func : ['none']).forEach((k) => { facet.func[k] = (facet.func[k] || 0) + 1; });
+      (p.c.ind.length ? p.c.ind : ['none']).forEach((k) => { facet.ind[k] = (facet.ind[k] || 0) + 1; });
+      facet.sen[p.c.sen] = (facet.sen[p.c.sen] || 0) + 1;
+    });
+    model = { ready: true, people, counts, buyers, exports, unconnected, facet,
+      noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length,
+      uncat: people.filter(uncategorized).length };
     built = s;
     return model;
   };
 
   /* ---------- state ---------- */
-  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', shown: PAGE, sel: -1, sugg: [] };
+  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', func: 'all', sen: 'all', ind: 'all', shown: PAGE, sel: -1, sugg: [] };
   let root = null;
   let input = null;
   let sugBox = null;
   let resultsBox = null;
   let overview = null;
+  let facetBox = null;
+  const facetOn = () => st.func !== 'all' || st.sen !== 'all' || st.ind !== 'all';
+  const facetOk = (p) => (st.func === 'all' || (st.func === 'none' ? !p.c.func.length : p.c.func.includes(st.func)))
+    && (st.ind === 'all' || (st.ind === 'none' ? !p.c.ind.length : p.c.ind.includes(st.ind)))
+    && (st.sen === 'all' || p.c.sen === st.sen);
+  /* Function, seniority and industry: three dropdowns under the search box, each counting what the other two and the
+     typed search leave, so a choice never leads to an empty list without saying so. */
+  const drawFacets = (base) => {
+    if (!facetBox) return;
+    facetBox.replaceChildren();
+    const m = build();
+    if (!m.ready) return;
+    const mk = (key, label, options, valueOf) => {
+      const cnt = {};
+      base.forEach((p) => {
+        const saved = st[key]; st[key] = 'all';
+        const ok = facetOk(p);
+        st[key] = saved;
+        if (!ok) return;
+        valueOf(p).forEach((v) => { cnt[v] = (cnt[v] || 0) + 1; });
+      });
+      const wrap = el('label', 'cc-res-facet');
+      wrap.append(el('span', null, label));
+      const sel = el('select');
+      const all = el('option', null, 'Any'); all.value = 'all'; sel.append(all);
+      options.forEach(([k, text]) => { if (!cnt[k] && st[key] !== k) return; const o = el('option', null, `${text} (${intF(cnt[k] || 0)})`); o.value = k; sel.append(o); });
+      sel.value = st[key];
+      sel.addEventListener('change', () => { st[key] = sel.value; st.shown = PAGE; drawResults(); });
+      wrap.append(sel);
+      facetBox.append(wrap);
+    };
+    mk('func', 'Function', [...E.FUNCTIONS, ['none', 'Not categorized yet']], (p) => (p.c.func.length ? p.c.func : ['none']));
+    mk('sen', 'Seniority', SEN_ORDER.map((k) => [k, E.SEN_LABEL[k] || k]), (p) => [p.c.sen]);
+    mk('ind', 'Industry', [...E.INDUSTRIES, ['none', 'Industry not known']], (p) => (p.c.ind.length ? p.c.ind : ['none']));
+    if (facetOn()) {
+      const clr = el('button', 'cc-chip', 'Clear filters');
+      clr.type = 'button';
+      clr.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; st.shown = PAGE; drawResults(); });
+      facetBox.append(clr);
+    }
+  };
+  const browse = (f) => { Object.assign(st, { func: 'all', sen: 'all', ind: 'all' }, f); st.shown = PAGE; if (st.q) { st.q = ''; input.value = ''; } drawResults(); root.scrollIntoView({ block: 'start' }); };
 
   const runSearch = (q) => {
     st.q = q;
@@ -138,6 +210,7 @@
   };
 
   /* ---------- results ---------- */
+  const SUPPLIERS = new Set(['Delivery partner', 'Platform provider / vendor', 'Advisor']);
   const FIT_ORDER = ['team', 'partner', 'does', 'leads', 'firm', 'sources', 'knows'];
   const nameNode = (p) => {
     const n = el('button', 'cc-res-name', p.name);
@@ -162,21 +235,33 @@
   const drawResults = () => {
     const m = build();
     resultsBox.replaceChildren();
-    overview.hidden = Boolean(st.q);
-    if (!st.q) return;
-    if (!m.ready) { resultsBox.append(el('p', 'cc-res-note', 'The people list is not in this build yet.')); return; }
-    const res = E.search(m.people, st.q);
+    const browsing = !st.q && facetOn();
+    overview.hidden = Boolean(st.q) || browsing;
+    if (!m.ready) { if (st.q || browsing) resultsBox.append(el('p', 'cc-res-note', 'The people list is not in this build yet.')); return; }
+    if (!st.q && !browsing) { drawFacets(m.people); return; }
+    let res;
+    if (browsing) {
+      /* No search typed, only filters: everyone they leave, ours and partners first, then those we know best. */
+      const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + (p.calls || p.talked ? 6 : 0) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
+      const rows = m.people.map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: rank(p), sk: null, reasons: [], browse: true }));
+      rows.sort((a, b) => b.sc - a.sc || String(a.p.name).localeCompare(String(b.p.name)));
+      res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows };
+    } else res = E.search(m.people, st.q);
+    drawFacets(res.rows.map((r) => r.p));
     const q = res.q;
     const wanted = q.skills.map((k) => E.SKILL.get(k)).filter(Boolean);
+    const matched = res.rows.filter((r) => facetOk(r.p)).length;
     const head = el('div', 'cc-res-head');
-    const title = el('h3', null, `${intF(res.rows.length)} ${res.rows.length === 1 ? 'person' : 'people'} for “${st.q}”`);
+    const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null].filter(Boolean).join(' · ');
+    const title = el('h3', null, browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
-    head.append(el('p', 'cc-res-note', wanted.length
-      ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.'
+    if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
+      ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.' + (E.fixQuery(st.q) !== st.q.trim().toLowerCase().replace(/\s+/g, ' ') ? ' (Read “' + st.q + '” as “' + E.fixQuery(st.q) + '”.)' : '')
       : 'No skill in the vocabulary matched, so this is a plain search of titles, companies, names and our notes.'));
+    else if (st.func === 'none') head.append(el('p', 'cc-res-note', 'Nothing in their title, company name, our notes or their firm’s Zoho record names a function. Most are founders and owners whose title is only “Founder” or “CEO”; recording what their firm does on its Zoho Account places them.'));
     resultsBox.append(head);
-    if (!res.rows.length) {
-      resultsBox.append(el('p', 'cc-res-note', 'Nobody matched. Try a broader word (security instead of SOC 2 auditor), a tool (Salesforce, Power BI), or a company name.'));
+    if (!res.rows.length || !matched) {
+      resultsBox.append(el('p', 'cc-res-note', res.rows.length ? 'Nobody matches the filters as well as the search. Clear a filter above.' : 'Nobody matched. Try a broader word (security instead of SOC 2 auditor), a tool (Salesforce, Power BI), or a company name.'));
       drawUnconnected(wanted);
       return;
     }
@@ -203,7 +288,7 @@
     resultsBox.append(chips, chips2);
     if (byBuyer.icp || byBuyer.client) resultsBox.append(chips3);
 
-    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)));
+    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)) && facetOk(r.p));
     const wrap = el('div', 'cc-res-tblwrap');
     const tbl = el('table', 'cc-tbl cc-res-tbl');
     const th = el('thead'); const hr = el('tr');
@@ -220,9 +305,19 @@
       const role = el('td', 'cc-res-role');
       role.append(el('span', null, p.position || 'No title on LinkedIn'));
       if (p.company) role.append(el('small', null, p.company));
-      const fit = el('td'); fit.append(el('span', 'cc-res-fit cc-res-fit-' + r.fit, E.FIT[r.fit].label));
+      const tags = [...p.c.func.slice(0, 2).map((k) => FUNC_LABEL.get(k)), ...p.c.ind.slice(0, 2).map((k) => IND_LABEL.get(k))].filter(Boolean);
+      if (tags.length) role.append(el('small', 'cc-res-tags', tags.join(' · ')));
+      const fit = el('td'); fit.append(el('span', 'cc-res-fit cc-res-fit-' + r.fit, r.browse && r.fit === 'knows' ? (E.SEN_LABEL[p.c.sen] || 'Connection') : E.FIT[r.fit].label));
       const why = el('td', 'cc-res-why');
       E.whyOf(r).forEach((w) => why.append(el('span', null, w)));
+      if (r.browse && p.c.skills.length) why.append(el('span', null, 'Skills: ' + p.c.skills.slice(0, 4).map((k) => E.SKILL.get(k.key).label).join(', ')));
+      if (p.acct && (p.c.skills.some((k) => k.firm) || (r.sk && r.sk.firm))) {
+        const fb = el('button', 'cc-res-firm', 'Their firm: ' + p.acct);
+        fb.type = 'button';
+        fb.title = 'Open the firm on the Partners tab';
+        fb.addEventListener('click', () => { if (typeof window.CC_PARTNER === 'function') window.CC_PARTNER(p.acct); });
+        why.append(fb);
+      }
       if (p.gwhy) why.append(el('span', 'cc-res-muted', 'Our grade: ' + p.gwhy));
       if (p.calls) why.append(el('span', 'cc-res-muted', `On ${intF(p.calls)} recorded call${p.calls === 1 ? '' : 's'} with us`));
       if (p.talked) why.append(el('span', 'cc-res-muted', 'Two-way LinkedIn conversation'));
@@ -281,8 +376,33 @@
     });
     const list = [...caps.values()].sort((a, b) => b.n - a.n);
     const intro = el('p', 'cc-res-note');
-    intro.textContent = `${intF(m.people.length)} people: Mack’s and Shruti’s LinkedIn connections plus our own team, ${intF(m.buyers.icp)} of them ICP prospects and ${intF(m.buyers.client)} clients, labelled as such. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
+    intro.textContent = `${intF(m.people.length)} people, ${intF(E.SKILLS.length)} skills in ${intF(new Set(E.SKILLS.map((x) => x.cap || 'Other domains')).size)} areas: Mack’s and Shruti’s LinkedIn connections plus our own team, ${intF(m.buyers.icp)} of them ICP prospects and ${intF(m.buyers.client)} clients, labelled as such. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
     overview.append(intro);
+    /* Browse without typing: every function and industry with its count, and the people nothing places yet. */
+    const browseBlock = (title, list, counts, key) => {
+      const b = el('div', 'cc-res-browse');
+      b.append(el('h4', null, title));
+      const row = el('div', 'cc-res-capchips');
+      list.filter(([k]) => counts[k]).sort((a, b2) => counts[b2[0]] - counts[a[0]]).forEach(([k, label]) => {
+        const btn = el('button', 'cc-res-skill', label + ' ' + intF(counts[k]));
+        btn.type = 'button';
+        btn.addEventListener('click', () => browse({ [key]: k }));
+        row.append(btn);
+      });
+      b.append(row);
+      return b;
+    };
+    const bw = el('div', 'cc-res-browsegrid');
+    bw.append(browseBlock('By function', E.FUNCTIONS, m.facet.func, 'func'), browseBlock('By industry', E.INDUSTRIES, m.facet.ind, 'ind'));
+    overview.append(bw);
+    if (m.uncat) {
+      const u = el('p', 'cc-res-note cc-res-uncat');
+      const ub = el('button', 'cc-res-skill', `Not categorized yet: ${intF(m.uncat)}`);
+      ub.type = 'button';
+      ub.addEventListener('click', () => browse({ func: 'none', ind: 'none' }));
+      u.append(ub, ` people whose title, company, our notes and their firm’s Zoho record name no skill, function or industry. ${intF((m.facet.func.none || 0) - m.uncat)} more have an industry but no function. Open the list to see them; recording what their firm does on its Zoho Account places them.`);
+      overview.append(u);
+    }
     const grid = el('div', 'cc-res-grid');
     list.forEach((r) => {
       const card = el('div', 'cc-res-cap');
@@ -333,7 +453,7 @@
     go.addEventListener('click', () => runSearch(input.value.trim()));
     const clear = el('button', 'cc-chip', 'Clear');
     clear.type = 'button';
-    clear.addEventListener('click', () => { runSearch(''); input.focus(); });
+    clear.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; runSearch(''); input.focus(); });
     input.addEventListener('input', () => { st.sel = -1; drawSug(); });
     input.addEventListener('focus', drawSug);
     input.addEventListener('blur', () => setTimeout(closeSug, 120));
@@ -347,7 +467,10 @@
     box.append(input, go, clear, sugBox);
     resultsBox = el('div', 'cc-res-results');
     overview = el('div', 'cc-res-overview');
-    card.append(headc, box, resultsBox, overview);
+    facetBox = el('div', 'cc-res-facets');
+    facetBox.setAttribute('role', 'group');
+    facetBox.setAttribute('aria-label', 'Narrow by function, seniority and industry');
+    card.append(headc, box, facetBox, resultsBox, overview);
     root.append(card);
     sec.append(root);
     return true;

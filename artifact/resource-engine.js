@@ -60,7 +60,7 @@
 
     /* Custom Software */
     { key: 'software', label: 'Software development', cap: 'Custom Software', role: 'Software developer',
-      terms: ['software engineer', 'software developer', 'software development', 'software engineering', 'developer', 'programmer', 'full stack', 'full-stack', 'fullstack', 'backend', 'back-end', 'back end', 'frontend', 'front-end', 'front end', 'web developer', 'application developer', 'applications developer', 'coder', 'sde', 'swe', 'engineering manager', 'software', 'custom software', 'app development', 'application development', 'software house', 'product engineering'] },
+      terms: ['forward deployed engineer', 'sde', 'swe', 'software development engineer', 'application developer', 'applications developer', 'programming', 'software engineer', 'software developer', 'software development', 'software engineering', 'developer', 'programmer', 'full stack', 'full-stack', 'fullstack', 'backend', 'back-end', 'back end', 'frontend', 'front-end', 'front end', 'web developer', 'application developer', 'applications developer', 'coder', 'sde', 'swe', 'engineering manager', 'software', 'custom software', 'app development', 'application development', 'software house', 'product engineering'] },
     { key: 'mobile', label: 'Mobile apps (iOS, Android, Flutter)', cap: 'Custom Software', role: 'Mobile developer',
       terms: ['mobile developer', 'mobile app', 'mobile apps', 'mobile application', 'mobile engineer', 'ios', 'android', 'flutter', 'react native', 'swift', 'kotlin', 'xamarin', 'app developer'] },
     { key: 'dotnet', label: '.NET and C#', cap: 'Custom Software', role: '.NET developer',
@@ -137,7 +137,7 @@
 
     /* Program & Project Management */
     { key: 'pm', label: 'Project and program management (PMO)', cap: 'Program & Project Management', role: 'Project manager',
-      terms: ['project manager', 'project management', 'program manager', 'program management', 'programme manager', 'pmo', 'pmp', 'portfolio manager', 'delivery manager', 'delivery lead', 'delivery head', 'head of delivery', 'implementation manager', 'implementation lead', 'implementation consultant', 'technical project manager', 'it project manager', 'project lead', 'project director', 'program director', 'engagement manager'],
+      terms: ['project coordinator', 'program coordinator', 'project specialist', 'project analyst', 'projects', 'project lead', 'project manager', 'project management', 'program manager', 'program management', 'programme manager', 'pmo', 'pmp', 'portfolio manager', 'delivery manager', 'delivery lead', 'delivery head', 'head of delivery', 'implementation manager', 'implementation lead', 'implementation consultant', 'technical project manager', 'it project manager', 'project lead', 'project director', 'program director', 'engagement manager'],
       acr: ['PMO', 'PMP', 'TPM'] },
     { key: 'agile', label: 'Agile and Scrum', cap: 'Program & Project Management', role: 'Scrum master or agile coach',
       terms: ['scrum master', 'agile coach', 'agile', 'scrum', 'safe', 'release train engineer', 'kanban', 'product owner', 'agile delivery', 'agile transformation'],
@@ -146,7 +146,7 @@
       terms: ['business analyst', 'business analysis', 'systems analyst', 'system analyst', 'requirements', 'business systems analyst', 'functional analyst', 'process analyst', 'iiba', 'cbap'],
       acr: ['BA', 'BSA'] },
     { key: 'product', label: 'Product management', cap: 'Program & Project Management', role: 'Product manager',
-      terms: ['product manager', 'product management', 'product owner', 'head of product', 'director of product', 'vp of product', 'vp product', 'chief product officer', 'product lead', 'product leader', 'group product manager', 'product strategy'],
+      terms: ['product analyst', 'product specialist', 'product consultant', 'product development', 'product strategy', 'product marketing', 'product manager', 'product management', 'product owner', 'head of product', 'director of product', 'vp of product', 'vp product', 'chief product officer', 'product lead', 'product leader', 'group product manager', 'product strategy'],
       acr: ['CPO'] },
 
     /* Lean, Process & Fractional Leadership */
@@ -200,7 +200,7 @@
     { key: 'salescoach', label: 'Sales coaching and enablement', cap: 'Sales & Business Development', role: 'Sales coach',
       terms: ['sales coach', 'sales coaching', 'sales trainer', 'sales training', 'sales enablement', 'enablement', 'revenue operations', 'revops', 'sales operations'] },
     { key: 'cs', label: 'Customer success and account management', cap: 'Sales & Business Development', role: 'Customer success manager',
-      terms: ['customer success', 'client success', 'customer experience', 'client services', 'client relationship', 'relationship manager', 'customer service', 'account management', 'key account'],
+      terms: ['client engagement', 'client experience', 'customer engagement', 'account development', 'strategic accounts', 'national accounts', 'customer success', 'client success', 'customer experience', 'client services', 'client relationship', 'relationship manager', 'customer service', 'account management', 'key account'],
       acr: ['CSM', 'CX'] },
 
     /* Recruiting & Staffing */
@@ -210,7 +210,7 @@
     { key: 'itstaff', label: 'IT staffing and bench sales', cap: 'Recruiting & Staffing', role: 'IT staffing specialist',
       terms: ['technical recruiter', 'it recruiter', 'tech recruiter', 'technology recruiter', 'it staffing', 'technical staffing', 'bench sales', 'us it staffing', 'us it recruiter', 'c2c', 'corp to corp', 'w2', 'staff augmentation', 'contract staffing', 'resource manager', 'talent supply'] },
     { key: 'hr', label: 'HR and people operations', cap: 'Recruiting & Staffing', role: 'HR manager',
-      terms: ['human resources', 'hr', 'hrbp', 'hr business partner', 'people operations', 'people and culture', 'people & culture', 'chief people officer', 'chro', 'hr manager', 'hr director', 'head of hr', 'talent management', 'employee experience', 'compensation', 'benefits', 'payroll'],
+      terms: ['total rewards', 'compensation', 'benefits', 'employee relations', 'workforce', 'workforce management', 'people partner', 'employee experience', 'hr generalist', 'human resources', 'hr', 'hrbp', 'hr business partner', 'people operations', 'people and culture', 'people & culture', 'chief people officer', 'chro', 'hr manager', 'hr director', 'head of hr', 'talent management', 'employee experience', 'compensation', 'benefits', 'payroll'],
       acr: ['HR', 'HRBP', 'CHRO'] },
     { key: 'training', label: 'Training and learning', cap: 'Recruiting & Staffing', role: 'Trainer',
       terms: ['trainer', 'training', 'learning and development', 'learning & development', 'instructional designer', 'corporate trainer', 'facilitator', 'instructor', 'l&d', 'educator', 'teacher', 'professor', 'lecturer', 'faculty'] },
@@ -222,22 +222,107 @@
     { key: 'tax', label: 'Tax', cap: 'Accounting, Tax & Finance', role: 'Tax specialist',
       terms: ['tax', 'taxation', 'sales tax', 'indirect tax', 'enrolled agent', 'tax advisor', 'tax consultant', 'tax manager', 'avalara', 'vertex', 'transfer pricing'] },
     { key: 'finance', label: 'Finance and FP&A (CFO)', cap: 'Accounting, Tax & Finance', role: 'Finance lead or CFO',
-      terms: ['chief financial officer', 'cfo', 'fractional cfo', 'finance manager', 'finance director', 'director of finance', 'head of finance', 'vp finance', 'vp of finance', 'fp&a', 'financial planning', 'financial analyst', 'treasury', 'corporate finance', 'finance', 'financial controller', 'cost accountant'],
+      terms: ['investor relations', 'treasury', 'treasurer', 'financial strategist', 'financial analyst', 'controllership', 'chief financial officer', 'cfo', 'fractional cfo', 'finance manager', 'finance director', 'director of finance', 'head of finance', 'vp finance', 'vp of finance', 'fp&a', 'financial planning', 'financial analyst', 'treasury', 'corporate finance', 'finance', 'financial controller', 'cost accountant'],
       acr: ['CFO'] },
 
     /* Domains */
     { key: 'health', label: 'Healthcare', cap: 'Healthcare Domain', role: 'Healthcare specialist',
-      terms: ['healthcare', 'health care', 'health', 'clinical', 'medical', 'hospital', 'nurse', 'nursing', 'physician', 'doctor', 'pharma', 'pharmaceutical', 'pharmacy', 'patient', 'ehr', 'emr', 'epic', 'cerner', 'meditech', 'health it', 'healthtech', 'life sciences', 'biotech', 'dental', 'behavioral health', 'therapist', 'revenue cycle', 'medical billing', 'payer', 'provider', 'telehealth'] },
+      terms: ['revenue cycle', 'rcm', 'medical billing', 'medical coding', 'dentist', 'dental', 'therapist', 'pharmacist', 'behavioral health', 'mental health', 'telehealth', 'healthstream', 'press ganey', 'care management', 'home health', 'healthcare', 'health care', 'health', 'clinical', 'medical', 'hospital', 'nurse', 'nursing', 'physician', 'doctor', 'pharma', 'pharmaceutical', 'pharmacy', 'patient', 'ehr', 'emr', 'epic', 'cerner', 'meditech', 'health it', 'healthtech', 'life sciences', 'biotech', 'dental', 'behavioral health', 'therapist', 'revenue cycle', 'medical billing', 'payer', 'provider', 'telehealth'] },
     { key: 'fs', label: 'Banking, insurance and financial services', cap: 'Insurance & Financial Services Domain', role: 'Financial services specialist',
       terms: ['insurance', 'underwriting', 'underwriter', 'actuary', 'actuarial', 'claims', 'banking', 'bank', 'banker', 'lending', 'loan', 'mortgage', 'credit', 'wealth management', 'financial advisor', 'financial planner', 'investment', 'investments', 'asset management', 'private equity', 'venture capital', 'fintech', 'payments', 'capital markets', 'broker', 'brokerage'] },
     { key: 'mfg', label: 'Manufacturing', cap: 'Manufacturing Domain', role: 'Manufacturing specialist',
       terms: ['manufacturing', 'plant manager', 'plant', 'production manager', 'production', 'factory', 'industrial', 'mes', 'quality manager', 'quality engineer', 'quality control', 'manufacturing engineer', 'mechanical engineer', 'cnc', 'machining', 'fabrication', 'assembly'] },
     { key: 'logistics', label: 'Logistics and supply chain', cap: 'Logistics Domain', role: 'Logistics or supply chain specialist',
-      terms: ['logistics', 'supply chain', 'warehouse', 'warehousing', 'distribution', 'transportation', 'freight', 'shipping', 'courier', 'delivery', 'fleet', '3pl', 'procurement', 'purchasing', 'inventory', 'fulfillment', 'last mile', 'trucking', 'import', 'export', 'customs'] },
+      terms: ['logistics', 'supply chain', 'warehouse', 'warehousing', 'distribution', 'transportation', 'freight', 'shipping', 'courier', 'delivery', 'fleet', '3pl', 'inventory', 'fulfillment', 'last mile', 'trucking', 'import', 'export', 'customs'] },
     { key: 'legal', label: 'Legal and contracts', cap: 'Legal', role: 'Lawyer or contracts specialist',
       terms: ['attorney', 'lawyer', 'legal counsel', 'general counsel', 'counsel', 'legal', 'paralegal', 'law firm', 'contracts manager', 'contract manager', 'intellectual property', 'patent', 'litigation', 'corporate law', 'solicitor', 'advocate'] },
     { key: 'realestate', label: 'Real estate and construction', cap: null, role: 'Real estate or construction specialist',
       terms: ['real estate', 'realtor', 'realty', 'property management', 'property manager', 'commercial real estate', 'construction', 'general contractor', 'architecture firm', 'facilities', 'facility manager'] },
+
+    /* ---- Added Dec 4, 2026 (Hemang: "categorized more, wider options of skills, nothing left out"). Built from a
+       gap report of the titles and company names of the 2,810 connections the first vocabulary could not place. A
+       skill with `parent` is narrower than that skill, and a search for the parent finds it too ("cloud" finds an
+       AWS engineer). ---- */
+    { key: 'aws', label: 'AWS', cap: 'Cloud & DevOps', parent: 'cloud', role: 'AWS engineer',
+      terms: ['aws', 'amazon web services', 'aws certified', 'ec2', 'lambda', 'cloudformation'] },
+    { key: 'azure', label: 'Microsoft Azure', cap: 'Cloud & DevOps', parent: 'cloud', role: 'Azure engineer',
+      terms: ['azure', 'microsoft azure', 'azure devops', 'azure architect', 'azure engineer'] },
+    { key: 'gcp', label: 'Google Cloud', cap: 'Cloud & DevOps', parent: 'cloud', role: 'Google Cloud engineer',
+      terms: ['gcp', 'google cloud', 'google cloud platform', 'bigquery'] },
+    { key: 'itconsult', label: 'IT consulting and general IT', cap: 'IT Infrastructure & Network', role: 'IT consultant',
+      terms: ['it consultant', 'it consulting', 'information technology', 'it professional', 'technology specialist', 'technologist', 'technical consultant', 'it project', 'it manager', 'systems specialist'],
+      acr: ['IT'] },
+    { key: 'iam', label: 'Identity and access management', cap: 'Security & Compliance', parent: 'cyber', role: 'IAM engineer',
+      terms: ['identity and access management', 'identity management', 'access management', 'okta', 'sailpoint', 'cyberark', 'ping identity', 'single sign-on', 'sso', 'privileged access'] },
+    { key: 'secops', label: 'Security operations (SOC, SIEM)', cap: 'Security & Compliance', parent: 'cyber', role: 'SOC analyst',
+      terms: ['soc analyst', 'security operations center', 'siem', 'splunk', 'sentinel', 'qradar', 'threat hunting', 'threat intelligence', 'mdr', 'xdr', 'edr', 'crowdstrike'] },
+    { key: 'risk', label: 'Risk management and business continuity', cap: 'Security & Compliance', role: 'Risk manager',
+      terms: ['risk management', 'risk manager', 'enterprise risk', 'operational risk', 'risk advisor', 'risk analyst', 'business continuity', 'resilience', 'crisis management', 'internal control', 'internal controls', 'sox'] },
+    { key: 'fabric', label: 'Microsoft data platform (Fabric, Synapse, ADF)', cap: 'Data & Analytics', parent: 'dataeng', role: 'Microsoft data engineer',
+      terms: ['microsoft fabric', 'synapse', 'azure data factory', 'data factory', 'adf', 'ssis', 'ssrs', 'ssas'] },
+    { key: 'excel', label: 'Excel, VBA and spreadsheet models', cap: 'Data & Analytics', role: 'Excel or VBA specialist',
+      terms: ['excel', 'advanced excel', 'vba', 'macros', 'spreadsheet', 'spreadsheets', 'financial model', 'financial modeling', 'financial modelling', 'google sheets'] },
+    { key: 'embedded', label: 'Embedded systems and IoT', cap: 'Custom Software', role: 'Embedded or IoT engineer',
+      terms: ['embedded', 'firmware', 'iot', 'internet of things', 'microcontroller', 'fpga', 'rtos', 'embedded software', 'hardware engineer', 'electronics engineer'] },
+    { key: 'gaming', label: 'Games and interactive', cap: 'Custom Software', role: 'Game developer',
+      terms: ['game developer', 'game designer', 'game design', 'gaming', 'unity', 'unreal engine', 'unreal', 'esports'] },
+    { key: 'web3', label: 'Blockchain and Web3', cap: 'Custom Software', role: 'Blockchain developer',
+      terms: ['blockchain', 'web3', 'web 3', 'crypto', 'cryptocurrency', 'smart contract', 'smart contracts', 'solidity', 'defi', 'nft', 'nfts', 'ethereum', 'bitcoin'] },
+    { key: 'xr', label: 'AR, VR and spatial', cap: 'Custom Software', role: 'AR/VR developer',
+      terms: ['augmented reality', 'virtual reality', 'mixed reality', 'ar/vr', 'vr/ar', 'xr', 'metaverse', 'spatial computing'] },
+    { key: 'ecommerce', label: 'E-commerce and marketplaces', cap: 'Custom Software', role: 'E-commerce specialist',
+      terms: ['e-commerce', 'ecommerce', 'e commerce', 'shopify', 'amazon seller', 'amazon fba', 'marketplace', 'online store', 'd2c', 'dtc', 'direct to consumer', 'bigcommerce', 'woocommerce'] },
+    { key: 'presales', label: 'Pre-sales and solution engineering', cap: 'Sales & Business Development', role: 'Sales or solutions engineer',
+      terms: ['sales engineer', 'solutions engineer', 'solution engineer', 'solutions consultant', 'solution consultant', 'presales', 'pre-sales', 'pre sales', 'technical sales', 'forward deployed', 'field engineer', 'customer engineer', 'value engineer', 'solutions advisor'] },
+    { key: 'implement', label: 'Implementation and onboarding', cap: 'Program & Project Management', role: 'Implementation consultant',
+      terms: ['implementation specialist', 'implementation consultant', 'implementation manager', 'implementation lead', 'implementation', 'onboarding specialist', 'onboarding manager', 'client onboarding', 'customer onboarding', 'professional services', 'deployment', 'go-live', 'rollout'] },
+    { key: 'atlassian', label: 'Jira, Confluence and Atlassian', cap: 'Program & Project Management', role: 'Jira administrator',
+      terms: ['jira', 'confluence', 'atlassian', 'monday.com', 'asana', 'smartsheet', 'clickup'] },
+    { key: 'mgmtconsult', label: 'Management and business consulting', cap: 'Business & Management Consulting', role: 'Business consultant',
+      terms: ['management consultant', 'management consulting', 'business consultant', 'business consulting', 'strategy consultant', 'strategy consulting', 'business strategist', 'business advisor', 'consultant', 'consulting', 'advisor', 'adviser', 'advisory', 'strategist', 'subject matter expert', 'mckinsey', 'bain', 'boston consulting', 'bcg', 'deloitte', 'accenture', 'kpmg', 'pwc', 'ernst & young', 'big 4'] },
+    { key: 'growth', label: 'Growth and business strategy', cap: 'Business & Management Consulting', role: 'Growth strategist',
+      terms: ['growth', 'business growth', 'growth strategy', 'growth strategist', 'growth consultant', 'growth advisor', 'scaling', 'go-to-market', 'go to market', 'market entry', 'expansion', 'strategic initiatives', 'business strategy', 'corporate strategy', 'strategic planning'] },
+    { key: 'board', label: 'Board and governance', cap: 'Board, Investors & M&A', role: 'Board member or advisor',
+      terms: ['board member', 'board director', 'board of directors', 'member of the board', 'chairman', 'chairwoman', 'chairperson', 'chair of the board', 'trustee', 'non-executive director', 'non executive director', 'independent director', 'advisory board', 'board advisor', 'corporate governance', 'governance'] },
+    { key: 'investor', label: 'Investors (VC, PE, angel)', cap: 'Board, Investors & M&A', role: 'Investor',
+      terms: ['investor', 'angel investor', 'angel', 'venture capital', 'venture capitalist', 'venture partner', 'ventures', 'private equity', 'family office', 'limited partner', 'general partner', 'fund manager', 'portfolio manager', 'investment manager', 'investment banker', 'investment banking', 'capital partners', 'startup investor'],
+      acr: ['VC', 'PE'] },
+    { key: 'mna', label: 'M&A, corporate development and exits', cap: 'Board, Investors & M&A', role: 'M&A advisor',
+      terms: ['m&a', 'mergers and acquisitions', 'mergers & acquisitions', 'mergers', 'acquisitions', 'corporate development', 'due diligence', 'exit planning', 'business broker', 'business brokerage', 'valuation', 'deal advisory', 'capital raising', 'fundraising advisor'] },
+    { key: 'mecheng', label: 'Mechanical and design engineering', cap: 'Engineering (non-software)', role: 'Mechanical engineer',
+      terms: ['mechanical engineer', 'mechanical engineering', 'mechanical design', 'design engineer', 'product design engineer', 'solidworks', 'autocad', 'cad', 'catia', 'creo', 'hvac', 'mechanical'] },
+    { key: 'eleceng', label: 'Electrical and electronics engineering', cap: 'Engineering (non-software)', role: 'Electrical engineer',
+      terms: ['electrical engineer', 'electrical engineering', 'electrical', 'electronics', 'power systems', 'pcb', 'circuit design', 'instrumentation', 'semiconductor'] },
+    { key: 'civileng', label: 'Civil, structural and construction engineering', cap: 'Engineering (non-software)', role: 'Civil or construction engineer',
+      terms: ['civil engineer', 'civil engineering', 'structural engineer', 'structural engineering', 'geotechnical', 'preconstruction', 'estimator', 'cost estimator', 'quantity surveyor', 'project engineer', 'site engineer', 'construction manager', 'superintendent'] },
+    { key: 'proceng', label: 'Process, chemical and industrial engineering', cap: 'Engineering (non-software)', role: 'Process engineer',
+      terms: ['process engineer', 'chemical engineer', 'chemical engineering', 'industrial engineer', 'industrial engineering', 'process technician', 'reliability engineer', 'maintenance engineer', 'maintenance manager', 'manufacturing engineer'] },
+    { key: 'indauto', label: 'Industrial automation and robotics', cap: 'Engineering (non-software)', role: 'Controls or automation engineer',
+      terms: ['plc', 'scada', 'controls engineer', 'control systems', 'industrial automation', 'robotics', 'robotic', 'mechatronics', 'dcs', 'hmi', 'rockwell', 'allen-bradley', 'siemens automation'] },
+    { key: 'quality', label: 'Quality management (QMS, ISO 9001)', cap: 'Engineering (non-software)', role: 'Quality manager',
+      terms: ['quality assurance', 'quality management', 'quality manager', 'quality analyst', 'quality specialist', 'quality control', 'quality engineer', 'qms', 'iso 9001', 'iso 13485', 'quality systems', 'gmp', 'regulatory affairs', 'capa', 'quality'] },
+    { key: 'research', label: 'Research and science (R&D)', cap: 'Research & Science', role: 'Researcher or scientist',
+      terms: ['researcher', 'research', 'research analyst', 'research scientist', 'research associate', 'research and development', 'r&d', 'scientist', 'phd', 'ph.d', 'postdoc', 'postdoctoral', 'laboratory', 'lab manager', 'biotech', 'biotechnology', 'biology', 'chemistry', 'chemist', 'physicist', 'clinical research', 'market research'] },
+    { key: 'procure', label: 'Procurement, sourcing and vendor management', cap: 'Procurement & Vendor Management', role: 'Procurement or sourcing specialist',
+      terms: ['procurement', 'purchasing', 'buyer', 'strategic sourcing', 'sourcing manager', 'sourcing', 'vendor management', 'vendor manager', 'supplier management', 'supplier relations', 'category manager', 'category management', 'contracting', 'contracts', 'spend management', 'coupa'] },
+    { key: 'education', label: 'Education and academia', cap: 'Education', role: 'Educator',
+      terms: ['education', 'educator', 'teacher', 'teaching', 'tutor', 'tutoring', 'professor', 'lecturer', 'faculty', 'dean', 'academic', 'university', 'college', 'school', 'academy', 'admissions', 'student affairs', 'career services', 'curriculum', 'edtech', 'k-12', 'higher education'] },
+    { key: 'nonprofit', label: 'Nonprofit, community and faith', cap: 'Nonprofit & Community', role: 'Nonprofit leader',
+      terms: ['nonprofit', 'non-profit', 'not-for-profit', 'ngo', 'foundation', 'philanthropy', 'philanthropic', 'charity', 'fundraising', 'grant writer', 'grants', 'grant', 'volunteer', 'community outreach', 'community development', 'ministry', 'pastor', 'church', 'chaplain', 'social impact', 'csr'] },
+    { key: 'media', label: 'Media, entertainment and the arts', cap: 'Media & Entertainment', role: 'Media or entertainment professional',
+      terms: ['media', 'journalist', 'journalism', 'reporter', 'publisher', 'publishing', 'podcast', 'podcaster', 'radio', 'television', 'tv', 'broadcast', 'broadcasting', 'entertainment', 'music', 'musician', 'artist', 'actor', 'actress', 'photographer', 'photography', 'festival', 'theatre', 'theater', 'studios', 'studio', 'author', 'host', 'screenwriter'] },
+    { key: 'retail', label: 'Retail and consumer goods', cap: 'Retail, Hospitality & Consumer', role: 'Retail or consumer goods specialist',
+      terms: ['retail', 'store manager', 'store', 'stores', 'merchandising', 'merchandiser', 'cpg', 'fmcg', 'consumer goods', 'consumer products', 'franchise', 'franchisee', 'franchisor', 'apparel', 'fashion', 'beauty', 'cosmetics'] },
+    { key: 'hospitality', label: 'Hospitality, food and travel', cap: 'Retail, Hospitality & Consumer', role: 'Hospitality specialist',
+      terms: ['hospitality', 'hotel', 'hotels', 'restaurant', 'restaurants', 'food and beverage', 'food & beverage', 'f&b', 'chef', 'catering', 'travel', 'tourism', 'guest experience', 'guest relations', 'resort', 'food', 'beverage', 'brewery', 'winery'] },
+    { key: 'energy', label: 'Energy, utilities and sustainability', cap: 'Energy & Sustainability', role: 'Energy or sustainability specialist',
+      terms: ['energy', 'oil and gas', 'oil & gas', 'utilities', 'utility', 'renewable', 'renewables', 'solar', 'wind energy', 'sustainability', 'esg', 'climate', 'carbon', 'decarbonization', 'clean energy', 'electric vehicle', 'ev charging', 'petroleum', 'power plant'] },
+    { key: 'gov', label: 'Government, public sector and defense', cap: 'Government & Public Sector', role: 'Public sector specialist',
+      terms: ['government', 'public sector', 'federal', 'state government', 'municipal', 'city of', 'county', 'public policy', 'policy', 'public affairs', 'government affairs', 'defense', 'defence', 'military', 'army', 'navy', 'air force', 'marine corps', 'veteran', 'commissioner', 'council member', 'govcon', 'govtech'] },
+    { key: 'admin', label: 'Executive assistance and office administration', cap: 'Admin & Support', role: 'Executive or virtual assistant',
+      terms: ['executive assistant', 'administrative assistant', 'administrative', 'office manager', 'office administrator', 'virtual assistant', 'personal assistant', 'receptionist', 'administrator', 'coordinator', 'clerk', 'secretary', 'data entry', 'chief of staff'] },
+    { key: 'support', label: 'Customer support and contact center', cap: 'Admin & Support', role: 'Customer support specialist',
+      terms: ['customer support', 'customer care', 'call center', 'contact center', 'client relations', 'member services', 'support representative', 'customer service representative', 'help center', 'support specialist'] },
   ];
 
   /* Words a person types to say what kind of person they want, not what skill. They narrow the ranking. */
@@ -253,6 +338,9 @@
   const SENIOR_WORDS = /\b(senior|sr\.?|principal|lead|staff)\b/i;
 
   /* ---------- term matching ---------- */
+  /* Zoho's Capability Areas picklist shortens the map's names to 25 characters, so areas compare on their first
+     eight letters. */
+  const capKey = (c) => String(c || '').toLowerCase().replace(/&|\band\b/g, '').replace(/[^a-z]/g, '').slice(0, 8);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   /* Word boundaries that also hold around ".net", "c#", "ci/cd" and "ai/ml": a term is bounded by anything that is
      not a letter or a digit. */
@@ -262,12 +350,16 @@
     const parts = { cig: terms.length ? bounded(terms.map(esc).join('|'), 'gi') : null, csg: s.acr && s.acr.length ? bounded(s.acr.map(esc).join('|'), 'g') : null };
     /* Generic one-word terms ("security", "data", "software", "cloud", "operations") are weak on their own: they
        count only beside another signal from the same skill, or as the noun of the title ("Head of Data"). */
-    const weak = new Set(['security', 'data', 'software', 'cloud', 'operations', 'infrastructure', 'testing', 'content', 'video', 'film', 'event', 'events', 'brand', 'branding', 'revenue', 'production', 'industrial', 'plant', 'delivery', 'distribution', 'health', 'medical', 'clinical', 'provider', 'patient', 'credit', 'investment', 'investments', 'bank', 'finance', 'creative', 'designer', 'website', 'websites', 'automation', 'integration', 'integrations', 'innovation', 'transformation', 'advisory', 'culture', 'adoption', 'chair', 'mentor', 'coach', 'coaching', 'lean', 'channel', 'partnership', 'partnerships', 'reporting', 'requirements', 'compliance', 'privacy', 'training', 'payroll', 'benefits', 'agile', 'scrum', 'safe', 'node', 'react', 'swift', 'epic', 'sage', 'infor', 'ifs', 'exchange', 'entra', 'threat', 'tester', 'architect', 'developer', 'auditor', 'audit', 'interim', 'fractional', 'outreach', 'prospecting', 'hiring', 'placement', 'staffing', 'counsel', 'legal', 'advocate', 'patent', 'educator', 'teacher', 'professor', 'faculty', 'lecturer', 'instructor', 'author', 'editor', 'writer', 'producer', 'commercials', 'documentary', 'construction', 'facilities', 'insurance', 'claims', 'broker', 'brokerage', 'shipping', 'freight', 'import', 'export', 'customs', 'procurement', 'purchasing', 'inventory', 'fulfillment', 'warehouse', 'logistics', 'courier', 'fleet', 'trucking', 'manufacturing', 'factory', 'assembly', 'fabrication', 'machining', 'tax', 'accounting', 'controller', 'oracle', 'database', 'sql', 'tableau crm', 'api', 'apis', 'rag', 'copilot', 'payments', 'lending', 'loan', 'mortgage', 'banking', 'banker', 'fintech', 'pharma', 'hospital', 'nurse', 'nursing', 'doctor', 'physician', 'dental', 'therapist', 'biotech', 'healthcare', 'health care', 'realtor', 'realty', 'real estate', 'analytics', 'dashboards', 'ux', 'ui', 'wan', 'lan', 'backup', 'cabling', 'routing', 'switching', 'wireless', 'wifi', 'wi-fi', 'telecom', 'telecommunications', 'voip', 'wordpress', 'shopify developer', 'cyber', 'consultant', 'networking', 'cisco', 'juniper', 'aruba', 'fortinet', 'palo alto', 'meraki', 'oracle', 'sap', 'salesforce', 'zoho', 'hubspot', 'odoo', 'workday', 'adp', 'servicenow', 'netsuite', 'microsoft teams', 'agentforce']);
+    const weak = new Set(['consultant', 'consulting', 'advisor', 'adviser', 'advisory', 'strategist', 'growth', 'governance', 'research', 'quality', 'sourcing', 'contracts', 'contracting', 'policy', 'federal', 'county', 'school', 'college', 'university', 'academy', 'grant', 'grants', 'foundation', 'media', 'music', 'entertainment', 'electrical', 'mechanical', 'implementation', 'deployment', 'rollout', 'expansion', 'scaling', 'energy', 'utility', 'utilities', 'travel', 'fashion', 'beauty', 'angel', 'ventures', 'acquisitions', 'mergers', 'store', 'stores', 'food', 'beverage', 'host', 'studio', 'studios', 'artist', 'administrator', 'administrative', 'coordinator', 'clerk', 'marketplace', 'crypto', 'unity', 'cad', 'electronics', 'robotics', 'carbon', 'climate', 'climate', 'franchise', 'tv', 'radio', 'film', 'festival', 'security', 'data', 'software', 'cloud', 'operations', 'infrastructure', 'testing', 'content', 'video', 'film', 'event', 'events', 'brand', 'branding', 'revenue', 'production', 'industrial', 'plant', 'delivery', 'distribution', 'health', 'medical', 'clinical', 'provider', 'patient', 'credit', 'investment', 'investments', 'bank', 'finance', 'creative', 'designer', 'website', 'websites', 'automation', 'integration', 'integrations', 'innovation', 'transformation', 'advisory', 'culture', 'adoption', 'chair', 'mentor', 'coach', 'coaching', 'lean', 'channel', 'partnership', 'partnerships', 'reporting', 'requirements', 'compliance', 'privacy', 'training', 'payroll', 'benefits', 'agile', 'scrum', 'safe', 'node', 'react', 'swift', 'epic', 'sage', 'infor', 'ifs', 'exchange', 'entra', 'threat', 'tester', 'architect', 'developer', 'auditor', 'audit', 'interim', 'fractional', 'outreach', 'prospecting', 'hiring', 'placement', 'staffing', 'counsel', 'legal', 'advocate', 'patent', 'educator', 'teacher', 'professor', 'faculty', 'lecturer', 'instructor', 'author', 'editor', 'writer', 'producer', 'commercials', 'documentary', 'construction', 'facilities', 'insurance', 'claims', 'broker', 'brokerage', 'shipping', 'freight', 'import', 'export', 'customs', 'procurement', 'purchasing', 'inventory', 'fulfillment', 'warehouse', 'logistics', 'courier', 'fleet', 'trucking', 'manufacturing', 'factory', 'assembly', 'fabrication', 'machining', 'tax', 'accounting', 'controller', 'oracle', 'database', 'sql', 'tableau crm', 'api', 'apis', 'rag', 'copilot', 'payments', 'lending', 'loan', 'mortgage', 'banking', 'banker', 'fintech', 'pharma', 'hospital', 'nurse', 'nursing', 'doctor', 'physician', 'dental', 'therapist', 'biotech', 'healthcare', 'health care', 'realtor', 'realty', 'real estate', 'analytics', 'dashboards', 'ux', 'ui', 'wan', 'lan', 'backup', 'cabling', 'routing', 'switching', 'wireless', 'wifi', 'wi-fi', 'telecom', 'telecommunications', 'voip', 'wordpress', 'shopify developer', 'cyber', 'consultant', 'networking', 'cisco', 'juniper', 'aruba', 'fortinet', 'palo alto', 'meraki', 'oracle', 'sap', 'salesforce', 'zoho', 'hubspot', 'odoo', 'workday', 'adp', 'servicenow', 'netsuite', 'microsoft teams', 'agentforce']);
     /* Vendor and platform names are weak too: an account manager at Cisco or Salesforce works for the vendor, so
        the name of the employer alone says little about what the person can deliver. In a title they count. */
     return { s, parts, weak };
   });
   const SKILL = new Map(SKILLS.map((s) => [s.key, s]));
+  /* Generic title words that say little when the title also names something specific: "SAP Consultant" is an SAP
+     person, not a management consultant; "Network Administrator" is not office administration. A skill reached only
+     through these words is kept only when the title names nothing else. */
+  const SOLO = new Set(['consultant', 'consulting', 'advisor', 'adviser', 'advisory', 'strategist', 'specialist', 'administrator', 'administrative', 'coordinator', 'governance', 'quality', 'research', 'growth', 'implementation', 'deployment', 'host', 'store', 'stores', 'sourcing', 'contracts', 'contracting', 'policy', 'expansion', 'scaling', 'professional services', 'it']);
 
   const scanText = (text, src, out) => {
     if (!text) return;
@@ -304,6 +396,82 @@
   const isRecruiter = (t) => /\b(recruit|talent acquisition|sourcer|headhunter|executive search|staffing|bench sales|talent partner|talent advisor)/i.test(String(t || ''));
   const IGNORE_TITLE = /^(self[- ]employed|freelance|freelancer|independent|consultant|entrepreneur|business owner|owner|ceo|founder|co-?founder|--|n\/?a|na|-|\.|retired)$/i;
 
+  /* ---------- three ways to narrow a search: function, seniority, industry (Hemang, Dec 4, 2026) ---------- */
+  /* Function: what the person does, read from the skills their own title (or our notes) names. Domain skills
+     (healthcare, banking …) say where they work rather than what they do, so most of them feed industry instead. */
+  const FUNCTIONS = [
+    ['exec', 'Founders and executives'], ['eng', 'Software and engineering'], ['it', 'IT and infrastructure'],
+    ['security', 'Security and risk'], ['data', 'Data and AI'], ['platforms', 'ERP, CRM and integration'],
+    ['product', 'Product, projects and delivery'], ['design', 'Design and UX'], ['sales', 'Sales and partnerships'],
+    ['marketing', 'Marketing, media and content'], ['ops', 'Operations and supply chain'],
+    ['finance', 'Finance, accounting and investing'], ['people', 'HR, recruiting and training'], ['legal', 'Legal'],
+    ['consult', 'Consulting and advisory'], ['engineering', 'Engineering (non-software)'],
+    ['research', 'Research and science'], ['education', 'Education'], ['clinical', 'Healthcare practice'],
+    ['admin', 'Admin and support'],
+  ];
+  const FUNC_OF = {
+    software: 'eng', mobile: 'eng', dotnet: 'eng', java: 'eng', python: 'eng', js: 'eng', php: 'eng', golang: 'eng', architect: 'eng', qa: 'eng', embedded: 'eng', gaming: 'eng', web3: 'eng', xr: 'eng',
+    networking: 'it', sysadmin: 'it', itsupport: 'it', msp: 'it', itlead: 'it', m365: 'it', cloud: 'it', aws: 'it', azure: 'it', gcp: 'it', devops: 'it', itconsult: 'it',
+    cyber: 'security', pentest: 'security', grc: 'security', ciso: 'security', privacy: 'security', iam: 'security', secops: 'security', risk: 'security',
+    dataeng: 'data', bi: 'data', analytics: 'data', datasci: 'data', database: 'data', ai: 'data', fabric: 'data', excel: 'data',
+    salesforce: 'platforms', dynamics: 'platforms', sap: 'platforms', oracle: 'platforms', odoo: 'platforms', zoho: 'platforms', hubspot: 'platforms', servicenow: 'platforms', erp: 'platforms', hcm: 'platforms', integration: 'platforms', rpa: 'platforms',
+    pm: 'product', agile: 'product', ba: 'product', product: 'product', implement: 'product', atlassian: 'product',
+    ux: 'design', graphic: 'design', webdesign: 'design',
+    sales: 'sales', leadgen: 'sales', partner: 'sales', salescoach: 'sales', cs: 'sales', presales: 'sales', realestate: 'sales',
+    marketing: 'marketing', seo: 'marketing', content: 'marketing', social: 'marketing', video: 'marketing', brand: 'marketing', events: 'marketing', media: 'marketing', ecommerce: 'marketing',
+    ops: 'ops', lean: 'ops', logistics: 'ops', procure: 'ops', quality: 'ops', mfg: 'ops',
+    accounting: 'finance', tax: 'finance', finance: 'finance', investor: 'finance', mna: 'finance', fs: 'finance',
+    recruit: 'people', itstaff: 'people', hr: 'people', training: 'people',
+    legal: 'legal',
+    strategy: 'consult', mgmtconsult: 'consult', growth: 'consult', coach: 'consult', fractional: 'consult', change: 'consult',
+    cto: 'exec', board: 'exec',
+    mecheng: 'engineering', eleceng: 'engineering', civileng: 'engineering', proceng: 'engineering', indauto: 'engineering',
+    research: 'research', education: 'education', health: 'clinical', admin: 'admin', support: 'admin',
+  };
+  /* From the title first; our notes, the capability map and their firm only when the title names nothing. Owners and
+     executives are founders and executives whatever else they do. */
+  const functionsOf = (skills, sen) => {
+    const pick = (fn) => [...new Set(skills.filter(fn).map((k) => FUNC_OF[k.key]).filter(Boolean))];
+    let out = pick((k) => k.title);
+    if (!out.length) out = pick((k) => k.curated || k.map);
+    if ((sen === 'owner' || sen === 'exec') && !out.includes('exec')) out.unshift('exec');
+    return out;
+  };
+  /* Industry: where they work, from their company name (and what Zoho records about that company), with the domain
+     words in their title as a second signal. A company name alone is a guess, so the page says so. */
+  const INDUSTRIES = [
+    ['tech', 'Technology and IT services'], ['prof', 'Consulting, staffing and professional services'],
+    ['fin', 'Banking, insurance and finance'], ['health', 'Healthcare and life sciences'],
+    ['mfg', 'Manufacturing and industrial'], ['logi', 'Logistics and transportation'],
+    ['re', 'Real estate and construction'], ['retail', 'Retail, hospitality and consumer'],
+    ['media', 'Media and entertainment'], ['edu', 'Education'], ['gov', 'Government and defense'],
+    ['np', 'Nonprofit and community'], ['energy', 'Energy and utilities'],
+  ];
+  const IND_RE = {
+    tech: /\b(software|technolog\w*|tech|systems|digital|cloud|data|ai|labs?|infotech|cyber\w*|computing|networks?|saas|apps?|analytics|automation|semiconductors?|telecom\w*|microsoft|google|amazon|oracle|salesforce|cisco|ibm|intel|dell|hp|meta|apple|nvidia|adobe|sap|servicenow|workday|cognizant|infosys|tcs|tata consultancy|wipro|hcl\w*|capgemini|tech mahindra|mphasis|ltimindtree|epam|globant|it services|infotech|i?t solutions)\b/i,
+    prof: /\b(consult\w*|advisors?|advisory|associates|llp|cpa|cpas|accounting|staffing|recruit\w*|executive search|talent|law|legal|attorneys?|deloitte|accenture|kpmg|pwc|ernst|ey|mckinsey|bain|bcg|grant thornton|bdo|rsm|outsourcing|bpo)\b/i,
+    fin: /\b(bank\w*|capital|financial|finance|insurance|wealth|invest\w*|fidelity|chase|jpmorgan|morgan stanley|goldman|wells fargo|citi\w*|credit union|lending|mortgage|asset management|equity|fund|funds|trust|payments?|fintech|securities|brokerage|actuarial)\b/i,
+    health: /\b(health\w*|medical|hospitals?|clinic\w*|pharma\w*|bio\w*|dental|therapy|wellness|ganey|healthstream|care|nursing|diagnostics|life sciences)\b/i,
+    mfg: /\b(manufactur\w*|industries|industrial|steel|plastics|chemicals?|automotive|motors|aerospace|machining|fabrication|packaging)\b/i,
+    logi: /\b(logistics|freight|transport\w*|trucking|shipping|courier|supply chain|3pl|fleet|airlines?|aviation)\b/i,
+    re: /\b(realty|real estate|properties|property|construction|builders|homes|contractors|architects|engineering group)\b/i,
+    retail: /\b(retail|stores|restaurants?|hospitality|hotels?|foods?|beverages?|brands|apparel|fashion|beauty|franchis\w*|travel|resorts?|coffee|cafe|grocery|e-?commerce)\b/i,
+    media: /\b(media|films?|pictures|productions|studios?|entertainment|music|press|publishing|news|broadcast\w*|festival|records|games|gaming)\b/i,
+    edu: /\b(university|college|school|academy|institute|education\w*|learning|edtech|universidad)\b/i,
+    gov: /\b(government|department|city of|county|state of|federal|army|navy|air force|defen[cs]e|ministry|commission|public sector)\b/i,
+    np: /\b(foundation|association|council|society|church|ministries|nonprofit|non-profit|charity|chamber)\b/i,
+    energy: /\b(energy|oil|gas|petroleum|solar|power|utilities|renewables?|electric)\b/i,
+  };
+  const IND_OF_SKILL = { health: 'health', fs: 'fin', investor: 'fin', mfg: 'mfg', logistics: 'logi', realestate: 're', civileng: 're', energy: 'energy', gov: 'gov', nonprofit: 'np', education: 'edu', media: 'media', video: 'media', retail: 'retail', hospitality: 'retail', ecommerce: 'retail', legal: 'prof', mgmtconsult: 'prof', recruit: 'prof', itstaff: 'prof', accounting: 'prof', msp: 'tech', itconsult: 'tech', software: 'tech', cloud: 'tech', cyber: 'tech', ai: 'tech', erp: 'tech', salesforce: 'tech', dataeng: 'tech' };
+  const industriesOf = (p, skills) => {
+    const out = new Set();
+    const co = [p.company, p.coInd].filter(Boolean).join(' ');
+    INDUSTRIES.forEach(([k]) => { if (IND_RE[k].test(co)) out.add(k); });
+    skills.forEach((k) => { if ((k.company || k.firm) && IND_OF_SKILL[k.key]) out.add(IND_OF_SKILL[k.key]); });
+    if (!out.size) skills.forEach((k) => { if (k.title && IND_OF_SKILL[k.key] && !['legal', 'mgmtconsult', 'recruit', 'itstaff', 'accounting', 'software', 'cloud', 'cyber', 'ai', 'erp', 'salesforce', 'dataeng', 'msp', 'itconsult'].includes(k.key)) out.add(IND_OF_SKILL[k.key]); });
+    return [...out];
+  };
+
   const TYPE_SKILL = { IT_SERVICES: 'msp', MGMT_CONSULT: 'strategy', COACH: 'coach', ADVISOR_FIN: 'finance', ERP_CRM: 'erp', STAFFING: 'recruit', FRACTIONAL: 'fractional', AGENCY: 'marketing', SALES_BD: 'sales' };
 
   /* One person -> their skills. `p` carries position, company, and optionally curated text (`detail`, `caps` from
@@ -314,6 +482,8 @@
     scanText(pos, 'title', found);
     scanText(String(p.company || ''), 'company', found);
     scanText([p.detail, p.gwhy, p.grefer].filter(Boolean).join(' . '), 'curated', found);
+    /* What their firm offers, from the capability fields on their company's Zoho Account (the page passes it in). */
+    scanText(String(p.firm || ''), 'firm', found);
     /* Curated capability-map tags carry weight on their own: map each tag to the skills under that capability that
        the person's text already hints at, or to the capability's first skill when nothing narrower is known. */
     /* The hand grade of Mack's and Shruti's networks names a kind of partner for each connection; for an owner whose
@@ -333,9 +503,13 @@
         found.set(s.key, prev);
       });
     });
+    const specific = [...found.values()].some((f) => f.srcs.title && [...f.terms].some((t) => !SOLO.has(t)));
+    if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
     const skills = [...found.values()].filter((f) => f.strong || f.srcs.map || f.srcs.title)
-      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!f.srcs.curated, map: !!f.srcs.map, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
-    return { skills, caps: capTags, sen: seniorityOf(pos), recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos) };
+      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!f.srcs.curated, map: !!f.srcs.map, firm: !!f.srcs.firm, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
+    const fcaps = String(p.fcaps || '').split(';').map((x) => x.trim()).filter(Boolean);
+    const sen = seniorityOf(pos);
+    return { skills, caps: capTags, fcaps, sen, recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos), func: functionsOf(skills, sen), ind: industriesOf(p, skills) };
   };
 
   /* ---------- query ---------- */
@@ -345,7 +519,34 @@
   /* The query becomes skills plus leftover words. A phrase in the query that is a skill's term picks that skill
      (longest phrase first, so "network security" is Cybersecurity, not Networking). Role words ("engineer") and
      seniority words ("senior") are kept apart as preferences. Whatever is left must appear in the person's text. */
-  const parseQuery = (q) => {
+  /* Forgiving input: common shorthand is expanded, a plural is read as its singular, and a word one letter off a
+     known term (5+ letters, only one such term) is read as that term, so "netwrok engineers" still finds network
+     engineers. Nothing is guessed beyond that. */
+  const ABBR = { dev: 'developer', devs: 'developer', eng: 'engineer', engg: 'engineer', engr: 'engineer', mgr: 'manager', sde: 'software engineer', swe: 'software engineer', pm: 'project manager', pgm: 'program manager', sr: 'senior', jr: 'junior', mktg: 'marketing', acct: 'accounting', biz: 'business', js: 'javascript', ts: 'typescript', k8s: 'kubernetes', infra: 'infrastructure', sec: 'security', secops: 'security operations', recruiters: 'recruiter', hrbp: 'hr business partner', vc: 'venture capital', pe: 'private equity', ai: 'ai', 'ui/ux': 'ux', fe: 'frontend', be: 'backend' };
+  const LEX = new Set();
+  SKILLS.forEach((sk) => [sk.label, sk.role || '', ...sk.terms].forEach((t) => String(t).toLowerCase().split(/[^a-z0-9#+.&/-]+/).forEach((w) => { if (w.length >= 3) LEX.add(w); })));
+  Object.keys(ROLE_WORDS).forEach((w) => LEX.add(w));
+  const LEX5 = [...LEX].filter((w) => w.length >= 5 && /^[a-z]+$/.test(w));
+  const lev1 = (a, b) => {
+    if (a === b) return true;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+    return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  };
+  const fixWord = (w) => {
+    if (ABBR[w]) return ABBR[w];
+    if (w.length < 4 || !/^[a-z]+$/.test(w)) return w;
+    for (const cut of [w.replace(/ies$/, 'y'), w.replace(/es$/, ''), w.replace(/s$/, '')]) if (cut !== w && cut.length >= 4 && LEX.has(cut) && !/ss$/.test(w)) return cut;
+    if (LEX.has(w)) return w;
+    if (w.length < 5) return w;
+    const near = LEX5.filter((t) => lev1(w, t));
+    return near.length === 1 ? near[0] : w;
+  };
+  const fixQuery = (q) => norm(q).split(' ').map(fixWord).join(' ');
+
+  const parseQuery = (q0) => {
+    const q = fixQuery(q0);
     let text = ' ' + norm(q).replace(/[^\p{L}\p{N}#+./& -]/gu, ' ') + ' ';
     const picked = new Map();
     const cands = [];
@@ -425,6 +626,7 @@
     }
     /* A company name alone says what the employer does, not what this person can deliver, so it makes them
        someone who works in the field; only an owner of a managed-services firm, or our own notes, make it the firm. */
+    if (sk.firm) return c.sen === 'owner' || c.sen === 'exec' ? 'firm' : 'knows';
     if (sk.curated || sk.map || (sk.company && sk.key === 'msp')) return c.sen === 'owner' || c.sen === 'exec' ? 'firm' : 'knows';
     return 'knows';
   };
@@ -435,9 +637,11 @@
     let best = null;
     let matched = 0;
     q.skills.forEach((k) => {
-      let sk = c.skills.find((x) => x.key === k);
+      let sk = c.skills.find((x) => x.key === k) || c.skills.find((x) => (SKILL.get(x.key) || {}).parent === k);
       const sDef = SKILL.get(k);
       if (!sk && sDef && sDef.cap && (c.caps || []).includes(sDef.cap)) sk = { key: k, map: true, capOnly: true, terms: [] };
+      /* Their firm's Zoho capability areas, for owners and executives, whose own title rarely says what the firm does. */
+      if (!sk && sDef && sDef.cap && (c.sen === 'owner' || c.sen === 'exec') && (c.fcaps || []).some((fc) => capKey(fc) === capKey(sDef.cap))) sk = { key: k, firm: true, capOnly: true, terms: [] };
       if (!sk) return;
       matched += 1;
       /* A capability-map tag is worth what its Confidence says: confirmed by us, found by web research on their
@@ -447,6 +651,7 @@
       if (sk.title) sc += sk.strong ? 50 : 25;
       if (sk.curated && !sk.map) sc += 20;
       if (sk.company) sc += 15;
+      if (sk.firm) sc += sk.capOnly ? 14 : 22;
       if (!best || sc > best.sc) best = { sk, sc };
     });
     /* Every skill asked for that the person has adds to the score, so "python data engineer" puts people with
@@ -509,13 +714,14 @@
       if (r.sk.map) out.push('Capability map lists ' + (s.cap || s.label) + (r.p.conf ? ' (' + r.p.conf.toLowerCase() + ')' : ''));
       if (r.sk.title) out.push('Title says ' + r.sk.terms.slice(0, 2).map((t) => '“' + t + '”').join(', '));
       else if (r.sk.company) out.push('Company name points to ' + s.label.toLowerCase());
+      if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + ' (Zoho Account)');
       if (r.sk.curated && !r.sk.map) out.push('Our notes on them mention ' + s.label.toLowerCase());
     }
     if (r.fit === 'sources') out.push('Recruiter' + (r.p.c.skills.some((x) => x.key === 'itstaff') ? ' in IT staffing' : ''));
     return out.concat(r.reasons);
   };
 
-  const api = { SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
+  const api = { fixQuery, FUNCTIONS, INDUSTRIES, FUNC_OF, capKey, SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CC_RES = api;
 })(typeof window !== 'undefined' ? window : this);

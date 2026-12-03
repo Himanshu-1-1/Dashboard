@@ -85,7 +85,42 @@ test('suggestions while typing start with the closest skill', () => {
 });
 
 test('every skill belongs to a capability area of the map or is a named domain', () => {
-  const caps = new Set(['IT Infrastructure & Network', 'Security & Compliance', 'Cloud & DevOps', 'Custom Software', 'QA & Test Automation', 'Data & Analytics', 'Enterprise AI', 'ERP & CRM Platforms', 'Integration & Automation', 'Tech Strategy & Advisory', 'Program & Project Management', 'Lean, Process & Fractional Leadership', 'Design & UX', 'Marketing & Content', 'Sales & Business Development', 'Recruiting & Staffing', 'Accounting, Tax & Finance', 'Healthcare Domain', 'Insurance & Financial Services Domain', 'Manufacturing Domain', 'Logistics Domain', 'Legal']);
+  const caps = new Set(['IT Infrastructure & Network', 'Security & Compliance', 'Cloud & DevOps', 'Custom Software', 'QA & Test Automation', 'Data & Analytics', 'Enterprise AI', 'ERP & CRM Platforms', 'Integration & Automation', 'Tech Strategy & Advisory', 'Program & Project Management', 'Lean, Process & Fractional Leadership', 'Design & UX', 'Marketing & Content', 'Sales & Business Development', 'Recruiting & Staffing', 'Accounting, Tax & Finance', 'Healthcare Domain', 'Insurance & Financial Services Domain', 'Manufacturing Domain', 'Logistics Domain', 'Legal', 'Business & Management Consulting', 'Board, Investors & M&A', 'Engineering (non-software)', 'Research & Science', 'Procurement & Vendor Management', 'Education', 'Nonprofit & Community', 'Media & Entertainment', 'Retail, Hospitality & Consumer', 'Energy & Sustainability', 'Government & Public Sector', 'Admin & Support']);
   E.SKILLS.forEach((s) => assert.ok(s.cap === null || caps.has(s.cap), s.key + ' ' + s.cap));
   assert.equal(new Set(E.SKILLS.map((s) => s.key)).size, E.SKILLS.length);
+});
+
+test('generic title words give way to a specific skill', () => {
+  const k = (t) => E.classify({ position: t }).skills.map((x) => x.key).sort().join(',');
+  assert.equal(k('SAP Consultant'), 'sap');
+  assert.equal(k('Network Administrator'), 'networking');
+  assert.equal(k('Business Consultant'), 'mgmtconsult');
+  assert.ok(k('Project Coordinator').includes('pm'));
+});
+
+test('a parent skill finds its narrower skills', () => {
+  const p = { position: 'AWS Engineer' };
+  p.c = E.classify(p);
+  assert.equal(E.search([p], 'cloud engineer').rows.length, 1);
+});
+
+test('functions and industries come from title, seniority and company', () => {
+  const a = E.classify({ position: 'Founder', company: 'Acme Logistics LLC' });
+  assert.deepEqual(a.func, ['exec']);
+  assert.ok(a.ind.includes('logi'));
+  const b = E.classify({ position: 'Senior Data Engineer', company: 'Fidelity Investments' });
+  assert.ok(b.func.includes('data'));
+  assert.ok(b.ind.includes('fin'));
+  assert.deepEqual(E.classify({ position: 'Founder', company: 'Foo LLC' }).ind, []);
+});
+
+test("an owner is found through their firm's Zoho capability areas", () => {
+  const p = { position: 'CEO', company: 'Foo', fcaps: 'IT Infrastructure/Network' };
+  p.c = E.classify(p);
+  const r = E.search([p], 'network engineer').rows;
+  assert.equal(r.length, 1);
+  assert.equal(r[0].fit, 'firm');
+  const q = { position: 'Account Manager', company: 'Foo', fcaps: 'IT Infrastructure/Network' };
+  q.c = E.classify(q);
+  assert.equal(E.search([q], 'network engineer').rows.length, 0);
 });
