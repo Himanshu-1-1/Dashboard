@@ -1,0 +1,9 @@
+/* LinkedIn and Zoho icons beside a person's name (rowlinks.js). Small, muted until hovered, never wrapping apart
+   from each other; the amber "No LinkedIn" uses the page's own warning token so it reads the same in both schemes. */
+.cc-rl { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; vertical-align: -2px; white-space: nowrap; }
+.cc-rl-ico { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--color-fg-muted); text-decoration: none; }
+.cc-rl-ico svg { width: 14px; height: 14px; display: block; }
+.cc-rl-ico:hover { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 8%, transparent); }
+.cc-rl-ico:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; color: var(--color-fg); }
+.cc-rl-none { color: var(--color-warn); font-size: 12px; font-weight: 500; vertical-align: 1px; }
+@media (forced-colors: active) { .cc-rl-ico { color: LinkText; } .cc-rl-none { color: CanvasText; } }

@@ -280,12 +280,15 @@
   };
 
 
+  /* Marks a person's name with their Zoho contact id, so rowlinks.js can put the LinkedIn and Zoho icons beside it
+     (Mack, Dec 3, 2026). A Lead has no Contacts record, so it is left unmarked. */
+  const cidOf = (node, id, mod) => { if (id && (!mod || mod === 'Contacts') && node && node.dataset) node.dataset.cid = String(id); return node; };
   /* A person's name opens their brief where there is one, else their Zoho record, else it is plain text. */
   const nameNode = (n) => {
     if (typeof window.CC_BRIEF === 'function' && n.z) {
       const b = btn('cc-spk-name', n.name, () => window.CC_BRIEF(n.contactId));
       b.title = 'Open ' + n.name + '’s brief';
-      return b;
+      return cidOf(b, n.contactId, n.mod);
     }
     return n.z || n.mod ? zLink(n.name, n.mod || 'Contacts', n.contactId) : el('span', null, n.name);
   };
@@ -461,7 +464,7 @@
       d.open = OPEN.has(it.key);
       d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
-      sm.append(el('span', 'cc-spk-fu-name', it.name));
+      sm.append(cidOf(el('span', 'cc-spk-fu-name', it.name), it.contactId, it.mod));
       /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
       const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
@@ -617,7 +620,7 @@
     p.append(el('b', null, 'Start a conversation today: '));
     picks.forEach((z, i) => {
       if (i) p.append(document.createTextNode(' · '));
-      const open = typeof window.CC_BRIEF === 'function' ? btn('cc-spk-name', z.name, () => window.CC_BRIEF(z.id)) : zLink(z.name, 'Contacts', z.id);
+      const open = cidOf(typeof window.CC_BRIEF === 'function' ? btn('cc-spk-name', z.name, () => window.CC_BRIEF(z.id)) : zLink(z.name, 'Contacts', z.id), z.id);
       p.append(open, document.createTextNode([z.title, z.account].filter(Boolean).length ? ', ' + [z.title, z.account].filter(Boolean).join(' at ') : ''),
         el('span', 'cc-spk-first', ' (P' + z.priority + ', ' + (z.li === 'Connected' ? 'connected on LinkedIn' : z.li === 'Requested' ? 'LinkedIn request pending' : z.li ? 'LinkedIn: ' + z.li : 'send a LinkedIn request first') + ')'));
     });
@@ -812,7 +815,7 @@
       d.open = OPEN.has(it.key);
       d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
-      sm.append(el('span', 'cc-spk-fu-name', it.name));
+      sm.append(cidOf(el('span', 'cc-spk-fu-name', it.name), it.contactId, it.mod));
       const ffs = it.cal.filter((c) => c.ff && (c.ff.summary || c.ff.actions)).map((c) => c.ff);
       const ffLine = ffs.map((r) => (r.summary || '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
       const story = it.notes.map((n) => (n.exact ? n.logLine : (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0])).find(Boolean);
