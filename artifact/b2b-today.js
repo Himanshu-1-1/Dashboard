@@ -2418,14 +2418,20 @@
      `li_dm` still shows them. Neither number opens a list: the people behind them are 6,880 and 992 rows, which belongs
      on Mack's Network, and the line says so rather than offering a drill nobody can read. */
   const drawLiTargets = () => {
+    /* li_invites carries each account's connection count from the newest export (Dec 3, 2026: Mack's network file was
+       still Oct 15 while a Nov 30 export sat unused). Its count wins when it is newer; the people list stays put. */
+    const exRow = (net) => (state(['li_invites']) === 'ok' ? rows('li_invites') : []).find((r) => r.kind === 'export' && r.who === net && r.connections);
     const have = LI_CONN_TARGETS.map((t) => (state([t.ds]) === 'ok' && rows(t.ds).length ? Object.assign({}, t, { list: rows(t.ds) }) : null)).filter(Boolean);
     liOutHead.hidden = !(have.length || state(['li_outreach']) === 'ok');
     liTargets.hidden = !have.length;
     if (!have.length) { liTargets.replaceChildren(); return; }
     liTargets.replaceChildren(...have.map((t) => {
-      const n = t.list.length;
+      const listAsOf = t.list.reduce((m, r) => (String(r.export_date || '') > m ? String(r.export_date) : m), '');
+      const ex = exRow(t.net);
+      const fresh = ex && String(ex.as_of) > listAsOf;
+      const n = fresh ? ex.connections : t.list.length;
       const met = n >= t.target;
-      const asOfEx = t.list.reduce((m, r) => (String(r.export_date || '') > m ? String(r.export_date) : m), '');
+      const asOfEx = fresh ? String(ex.as_of) : listAsOf;
       const row = el('div', 'cc-b2-litgrow');
       const big = el('p', 'cc-b2-litgbig' + (met ? ' cc-b2-scoremet' : ''));
       big.append(el('b', null, intF(n)), el('span', null, 'of ' + intF(t.target)));
@@ -2434,8 +2440,9 @@
       const age = asOfEx ? Math.round((dayMs(todayCT()) - dayMs(asOfEx)) / 864e5) : null;
       const old = age != null && age > LI_STALE_DAYS;
       const note = el('small', null, (met ? 'Target met. ' : intF(t.target - n) + ' to go. ')
-        + 'One row per connection in ' + t.net + '’s export' + (asOfEx ? ' of ' + dayF(asOfEx) : '')
-        + ', so it moves only when a new export is downloaded. The people are on Mack’s Network.');
+        + (fresh ? 'Connections in ' + t.net + '’s export of ' + dayF(asOfEx) + ', so it moves only when a new export is downloaded. The people on Mack’s Network are still from the export of ' + dayF(listAsOf) + '.'
+          : 'One row per connection in ' + t.net + '’s export' + (asOfEx ? ' of ' + dayF(asOfEx) : '')
+          + ', so it moves only when a new export is downloaded. The people are on Mack’s Network.'));
       row.append(el('p', 'cc-b2-litglabel', t.net + '’s LinkedIn connections'), big, bar, note);
       /* A count this far behind must not read as current: it is the same hand-made-export problem the two-way card
          flags, and a number stated with a bare date looks live. Amber, with the age in words beside it. */
