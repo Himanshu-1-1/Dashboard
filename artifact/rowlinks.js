@@ -23,7 +23,10 @@
 
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_RE = /\/tab\/Contacts\/(\d+)(?:[/?#]|$)/;
-  const PROFILE_RE = /^https?:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[^/?#\s]+/i;
+  /* Zoho holds 81 profiles typed without the scheme ("www.linkedin.com/in/…"), which a browser would read as a
+     relative link, so the scheme is optional here and added back on the href (found Dec 3, 2026). */
+  const PROFILE_RE = /^(https?:\/\/)?([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[^/?#\s]+/i;
+  const withScheme = (u) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const LI_PATH = 'M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3zM10 9h3.8v1.7h.05c.53-1 1.83-2.05 3.76-2.05C21.3 8.65 22 11 22 14.1V21h-4v-6.1c0-1.45-.03-3.32-2.03-3.32-2.03 0-2.34 1.58-2.34 3.21V21h-4z';
   /* A CRM record card: a rounded sheet with a heading bar and two lines, so it reads as "the record", not as Zoho's logo. */
@@ -44,7 +47,7 @@
       d.data.forEach((r) => {
         if (!r || !r.id) return;
         const u = String(r.linkedin || '').trim();
-        byId.set(String(r.id), PROFILE_RE.test(u) ? u : null);
+        byId.set(String(r.id), PROFILE_RE.test(u) ? withScheme(u) : null);
       });
     }
     return byId;
