@@ -7,8 +7,8 @@
    Sources, each labelled on the page so a reader can tell what the company said from what we worked out:
      They told us   - `acct_intel` rows of kind "told" (points read out of their calls and emails; sealed),
                       Fireflies' own summaries of recorded calls with their people (`ff_summaries`; sealed),
-                      email summaries from the team mailboxes (`acct_mail`; sealed), the Chief of Staff bot's
-                      conversation notes on their people (`contact_notes`).
+                      their email, Telegram and WhatsApp messages from the Chief of Staff feed (`cos_feed`, fetched
+                      once through window.CC_LAZY), and the bot's conversation notes on their people (`contact_notes`).
      In Zoho        - the capability fields on the Account (Dec 3, 2026), Description, Account Type, contacts,
                       deals, Zoho Sign agreements and meetings.
      We inferred    - `acct_intel` rows of kind "inferred", the Capability Confidence of the Zoho fields, and the
@@ -82,7 +82,7 @@
   const KIND = new Map(KINDS.map((k) => [k.key, k]));
 
   /* ---------- the model, rebuilt when a source changes ---------- */
-  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel', 'acct_mail'];
+  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel'];
   let model = null;
   let built = null;
   const sig = () => SOURCES.map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
@@ -106,7 +106,7 @@
         capNotes: blank(r.Capability_Notes) ? null : r.Capability_Notes, conf: blank(r.Capability_Confidence) ? null : r.Capability_Confidence,
         sourcing: blank(r.Sourcing_Model) ? null : r.Sourcing_Model, avail: blank(r.Availability) ? null : r.Availability, quality: blank(r.Quality_Rating) ? null : r.Quality_Rating,
         modified: r.Modified_Time || null,
-        people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], mail: [], told: [], inferred: [],
+        people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], told: [], inferred: [],
       };
       a.kinds = KINDS.filter((k) => k.test(a)).map((k) => k.key);
       if (!a.kinds.length) a.kinds = ['other'];
@@ -164,7 +164,6 @@
       const a = (p.zid && contactAcc.get(String(p.zid))) || (p.org && byName.get(normCo(p.org))) || null;
       if (a && !a.mapRows.some((x) => x.n === p.n)) a.mapRows.push({ n: p.n, caps: list(p.caps), detail: p.detail || null, conf: p.conf || null, src: p.src || null, grp: p.grp || null, agr: Boolean(p.agr) });
     });
-    rowsOf('acct_mail').forEach((m) => { const a = acc.get(String(m.aid)); if (a) a.mail.push(m); });
     rowsOf('acct_intel').forEach((r) => { const a = acc.get(String(r.aid)); if (!a) return; (r.kind === 'inferred' ? a.inferred : a.told).push(r); });
     const all = [...acc.values()];
     all.forEach((a) => {
@@ -172,12 +171,11 @@
       a.meetings.sort((x, y) => y.t - x.t);
       a.calls.sort((x, y) => y.t - x.t);
       a.notes.sort((x, y) => String(y.on).localeCompare(String(x.on)));
-      a.mail.sort((x, y) => tOf(y.at) - tOf(x.at));
       a.told.sort((x, y) => tOf(y.at) - tOf(x.at));
-      const last = Math.max(0, ...a.meetings.filter((m) => !m.future).map((m) => m.t), ...a.calls.map((c) => c.t), ...a.mail.map((m) => tOf(m.at)), ...a.notes.map((n) => tOf(n.on)));
+      const last = Math.max(0, ...a.meetings.filter((m) => !m.future).map((m) => m.t), ...a.calls.map((c) => c.t), ...a.notes.map((n) => tOf(n.on)));
       a.last = last || null;
       a.signed = a.agreements.some((g) => g.kind === 'Referral agreement' && g.state === 'Signed');
-      a.heard = a.told.length + a.calls.length + a.mail.length + a.notes.length;
+      a.heard = a.told.length + a.calls.length + a.notes.length;
       a.depth = a.heard * 4 + a.people.length + a.deals.length * 2 + (a.caps.length ? 2 : 0) + (a.skills ? 2 : 0) + a.mapRows.length;
       a.gaps = gapsOf(a);
     });
@@ -283,7 +281,7 @@
       if (!a.caps.length && !a.skills) td2.append(el('span', 'cc-pt-muted', 'Nothing recorded'));
       if (a.conf) td2.append(el('small', 'cc-pt-conf', a.conf));
       const td3 = el('td', 'cc-pt-heard');
-      const bits = [[a.told.length, 'points'], [a.calls.length, 'calls'], [a.mail.length, 'emails'], [a.notes.length, 'notes']].filter(([n]) => n).map(([n, w]) => `${intF(n)} ${n === 1 ? w.replace(/s$/, '') : w}`);
+      const bits = [[a.told.length, 'points'], [a.calls.length, 'calls'], [a.notes.length, 'notes']].filter(([n]) => n).map(([n, w]) => `${intF(n)} ${n === 1 ? w.replace(/s$/, '') : w}`);
       td3.textContent = bits.length ? bits.join(', ') : '—';
       const td4 = el('td');
       const ag = a.agreements.find((g) => g.kind === 'Referral agreement');
@@ -318,7 +316,7 @@
     pairs.forEach(([k, v, cls]) => { dl.append(el('dt', null, k)); const dd = el('dd', cls || null); if (v instanceof Node) dd.append(v); else dd.textContent = v; dl.append(dd); });
     return dl;
   };
-  const SRC = { call: 'From a call', email: 'From an email', note: 'From a conversation note', web: 'Web research', map: 'Capability map', zoho: 'Zoho record', linkedin: 'LinkedIn' };
+  const SRC = { site: 'Their website', call: 'From a call', email: 'From an email', note: 'From a conversation note', web: 'Web research', map: 'Capability map', zoho: 'Zoho record', linkedin: 'LinkedIn' };
   const pointList = (rows) => {
     const ul = el('ul', 'cc-pt-points');
     rows.forEach((r) => {
@@ -331,6 +329,61 @@
       ul.append(li);
     });
     return ul;
+  };
+
+  /* ---------- their messages from the Chief of Staff feed ---------- */
+  const FEED_SRC = { m365_mail: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp', fireflies: 'Call' };
+  const FEED_SHOW = 25;
+  const clip = (t, n) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
+  const safeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? u : null);
+  const drawFeed = (a, box) => {
+    if (typeof window.CC_LAZY !== 'function') { box.replaceChildren(el('p', 'cc-pt-note', 'Messages are on the passcode-locked site only.')); return; }
+    window.CC_LAZY('cos_feed').then((F) => {
+      if (!box.isConnected) return;
+      box.replaceChildren();
+      if (!F || !Array.isArray(F.items)) { box.append(el('p', 'cc-pt-note', 'The Chief of Staff feed is not in this build, so their email and chats can’t be shown.')); return; }
+      const ids = new Set(a.people.map((p) => String(p.id)));
+      const pids = new Map();
+      (F.people || []).forEach((p) => { if (String(p.zoho_account || '') === a.id || (p.zoho_id && ids.has(String(p.zoho_id)))) pids.set(p.id, p.name); });
+      if (!pids.size) { box.append(el('p', 'cc-pt-muted', 'The Chief of Staff bot has no one from this company.')); return; }
+      const items = F.items.filter((it) => FEED_SRC[it.src] && (it.p || []).some(([pid]) => pids.has(pid)) && !(it.src === 'fireflies' && a.calls.length))
+        .sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      if (!items.length) { box.append(el('p', 'cc-pt-muted', 'No email or chat with their people in the feed.')); return; }
+      const nameOf = new Map((F.people || []).map((p) => [p.id, p.name]));
+      const ul = el('ul', 'cc-pt-points');
+      const add = (from, to) => items.slice(from, to).forEach((it) => {
+        const li = el('li');
+        const sender = it.from || ((it.p || []).find(([, r]) => r === 'from' || r === 'sender') || [])[0];
+        const theirs = sender && pids.has(sender);
+        if (it.title) li.append(el('b', 'cc-pt-ptext', it.title));
+        const body = it.sum || it.text || '';
+        if (body) {
+          const full = String(body).trim();
+          const p = el('span', 'cc-pt-ptext', clip(full, 320));
+          li.append(p);
+          if (full.length > 320) {
+            const more = el('button', 'cc-pt-more', 'Show all');
+            more.type = 'button';
+            more.addEventListener('click', () => { const open = more.textContent === 'Show all'; p.textContent = open ? full : clip(full, 320); p.classList.toggle('cc-pt-pre', open); more.textContent = open ? 'Show less' : 'Show all'; });
+            li.append(more);
+          }
+        }
+        const meta = el('small', 'cc-pt-meta', [FEED_SRC[it.src], sender ? (theirs ? 'from ' : 'from our side, ') + (nameOf.get(sender) || '') : null, it.chat || null, dayF(it.at)].filter(Boolean).join(' · '));
+        const url = safeUrl(it.link);
+        if (url) { meta.append(' · '); meta.append(link(it.src === 'm365_mail' ? 'Open in Outlook' : 'Open', url)); }
+        li.append(meta);
+        ul.append(li);
+      });
+      add(0, FEED_SHOW);
+      box.append(el('p', 'cc-pt-note', `${intF(items.length)} ${items.length === 1 ? 'message' : 'messages'} with ${[...pids.values()].join(', ')}.`), ul);
+      if (items.length > FEED_SHOW) {
+        let shown = FEED_SHOW;
+        const more = el('button', 'cc-chip', 'Show more');
+        more.type = 'button';
+        more.addEventListener('click', () => { add(shown, shown + FEED_SHOW); shown += FEED_SHOW; if (shown >= items.length) more.remove(); });
+        box.append(more);
+      }
+    }).catch((err) => { if (box.isConnected) box.replaceChildren(el('p', 'cc-pt-note', 'Their messages didn’t load: ' + (err && err.message ? err.message : err))); });
   };
 
   const drawProfile = () => {
@@ -364,7 +417,7 @@
     profileBox.append(head);
 
     /* 1. In their own words */
-    const told = section('What they told us', 'Points they made about themselves on calls and in email, each with where and when. Read before a call.');
+    const told = section('What they told us', 'What they say about themselves on calls, in email and on their own website, each with where and when. Read before a call.');
     if (a.told.length) told.append(pointList(a.told));
     else told.append(el('p', 'cc-pt-muted', has('acct_intel') ? 'Nothing read out of their calls or emails yet.' : 'The points read out of calls and emails are not in this build yet.'));
     profileBox.append(told);
@@ -420,20 +473,14 @@
       profileBox.append(cs);
     }
 
-    /* 5. Email */
-    if (a.mail.length) {
-      const ms = section('Email', 'Short summaries of what was said, from the team mailboxes. No addresses or message text are kept.');
-      const ul = el('ul', 'cc-pt-points');
-      a.mail.slice(0, 20).forEach((x) => {
-        const li = el('li');
-        li.append(el('span', 'cc-pt-ptext', x.summary));
-        li.append(el('small', 'cc-pt-meta', [x.dir === 'in' ? 'From them' : x.dir === 'out' ? 'From us' : 'Thread', x.box ? x.box + ' mailbox' : null, dayF(x.at)].filter(Boolean).join(' · ')));
-        ul.append(li);
-      });
-      ms.append(ul);
-      if (a.mail.length > 20) ms.append(el('p', 'cc-pt-note', `${intF(a.mail.length - 20)} older threads not shown.`));
-      profileBox.append(ms);
-    }
+    /* 5. Their own messages, from the Chief of Staff feed (team email from all four mailboxes, Telegram, WhatsApp,
+       and calls the bot read), fetched once and shared with the contact brief. */
+    const fs = section('Email and chats', 'Every message the Chief of Staff bot holds from or to their people, newest first: team email from all four mailboxes, Telegram and WhatsApp.');
+    const box = el('div', 'cc-pt-feed');
+    box.append(el('p', 'cc-pt-note', 'Loading their messages…'));
+    fs.append(box);
+    profileBox.append(fs);
+    drawFeed(a, box);
 
     /* 6. Conversation notes */
     if (a.notes.length) {
@@ -486,7 +533,7 @@
       profileBox.append(ds);
     }
 
-    const missing = [['acct_intel', 'points read from calls and email'], ['ff_summaries', 'Fireflies summaries'], ['acct_mail', 'email summaries'], ['contact_notes', 'conversation notes'], ['res_people', 'the capability map']].filter(([id]) => !has(id)).map(([, w]) => w);
+    const missing = [['acct_intel', 'points read from calls and email'], ['ff_summaries', 'Fireflies summaries'], ['contact_notes', 'conversation notes'], ['res_people', 'the capability map']].filter(([id]) => !has(id)).map(([, w]) => w);
     profileBox.append(el('p', 'cc-pt-note', `Zoho record last changed ${dayF(a.modified) || 'on an unknown date'}.` + (missing.length ? ` Not in this build: ${missing.join(', ')}.` : '')));
     window.scrollTo({ top: Math.max(0, root.getBoundingClientRect().top + window.scrollY - 12) });
   };

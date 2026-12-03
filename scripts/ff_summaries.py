@@ -42,6 +42,7 @@ TEAM_HASHES = {
     "1017cc6c36170dc6",
     "57e1f71ffe4470dd",
     "f4898623069707b0",
+    "94ff97ef7462d1e4",  # Mack's personal address (Dec 4, 2026): without it every call he joined from it read as a family call
 }
 
 
@@ -113,7 +114,7 @@ def build(d):
         if any(domain(e) in EXCLUDED_DOMAINS for e in emails):
             stats["excluded_domain"] += 1
             continue
-        if any(FAMILY.search(e.split("@")[0]) for e in emails if domain(e) not in OUR_DOMAINS):
+        if any(FAMILY.search(e.split("@")[0]) for e in emails if domain(e) not in OUR_DOMAINS and not is_team(e)):
             stats["personal"] += 1
             continue
         if INTERVIEW.search(str(m.get("title") or "")):

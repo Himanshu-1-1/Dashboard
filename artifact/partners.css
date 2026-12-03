@@ -53,3 +53,6 @@
 .cc-pt-actions { font-size: var(--cds-font-size-caption); }
 @media (max-width: 600px) { .cc-pt-facts { grid-template-columns: 1fr; } .cc-pt-facts dd { margin-bottom: 6px; } }
 @media (forced-colors: active) { .cc-pt-pill, .cc-pt-call { border-color: CanvasText; } }
+.cc-pt-feed { display: grid; gap: 6px; }
+.cc-pt-more { font: inherit; font-size: var(--cds-font-size-caption); background: none; border: 0; padding: 0; color: var(--color-fg); text-decoration: underline; cursor: pointer; justify-self: start; }
+.cc-pt-pre { white-space: pre-line; }
