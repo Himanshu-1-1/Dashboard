@@ -5,7 +5,11 @@
    Node standard library only. Inputs stay in a scratch folder; only the sealed output leaves it.
 
    node scripts/resources_build.mjs --mack <Mack's Connections.csv> --shruti <Shruti's Connections.csv> \
-        --map <Capability Map exported as text> --out <scratch>/res_people.json
+        --map <Capability Map exported as text> [--coind <scratch>/co_ind.json] --out <scratch>/res_people.json
+
+   --coind is a reviewed employer -> industry key map ({"verizon": "tech", ...}, lowercase names; keys as in
+   resource-engine.js INDUSTRIES). It places people whose company name carries no industry word. It holds
+   company names only, so it is kept in the scratch folder with the exports and travels only inside the seal.
 
    The map is the sheet as the Drive connector exports it: blocks headed "## Sheet name: <tab>" followed by CSV.
    Email addresses and phone numbers in the exports and the map are never read into the output. */
@@ -97,6 +101,8 @@ dir.forEach((r) => {
 /* The suppliers the map lists who are neither connections nor our team, by name only, so the page can say who
    it left out rather than hiding them. */
 const out = [...people.values()];
+const coind = arg('coind') ? JSON.parse(readFileSync(arg('coind'), 'utf8')) : {};
+out.forEach((p) => { const k = coind[(p.c || '').trim().toLowerCase()]; if (k) p.ci = k; });
 const notConnected = dir.filter((r) => SUPPLY.has(r.Group) && r.Group !== 'Internal team' && !out.some((p) => p.grp === r.Group && (p.n === r.Name || (slugOf(r.LinkedIn) && p.s === slugOf(r.LinkedIn)))))
   .map((r) => ({ kind: 'unconnected', n: r.Name, org: r.Organization || null, grp: r.Group, caps: r['Capability areas'] || null }));
 const lastDay = (list) => list.reduce((a, c) => (c.on && c.on > a ? c.on : a), '');

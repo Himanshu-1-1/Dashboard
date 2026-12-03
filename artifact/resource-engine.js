@@ -446,6 +446,7 @@
     ['re', 'Real estate and construction'], ['retail', 'Retail, hospitality and consumer'],
     ['media', 'Media and entertainment'], ['edu', 'Education'], ['gov', 'Government and defense'],
     ['np', 'Nonprofit and community'], ['energy', 'Energy and utilities'],
+    ['indep', 'Self-employed, between roles or not stated'],
   ];
   const IND_RE = {
     tech: /\b(software|technolog\w*|tech|systems|digital|cloud|data|ai|labs?|infotech|cyber\w*|computing|networks?|saas|apps?|analytics|automation|semiconductors?|telecom\w*|microsoft|google|amazon|oracle|salesforce|cisco|ibm|intel|dell|hp|meta|apple|nvidia|adobe|sap|servicenow|workday|cognizant|infosys|tcs|tata consultancy|wipro|hcl\w*|capgemini|tech mahindra|mphasis|ltimindtree|epam|globant|it services|infotech|i?t solutions)\b/i,
@@ -461,13 +462,17 @@
     gov: /\b(government|department|city of|county|state of|federal|army|navy|air force|defen[cs]e|ministry|commission|public sector)\b/i,
     np: /\b(foundation|association|council|society|church|ministries|nonprofit|non-profit|charity|chamber)\b/i,
     energy: /\b(energy|oil|gas|petroleum|solar|power|utilities|renewables?|electric)\b/i,
+    indep: /^\s*(|self|self[- .]?employed\.?|myself|freelanc\w*|freelance\W+self[- ]?employed|confidential( company)?|retired|semi[- ]?retired|temporarily retired|none( at this time)?|n\/?a( \(at this time\))?|not specified|other|personal|private company|various( companies| contracts| organisations)?|several|independent( consultant| contractor)?|stealth( mode| startup| portfolio company)?|unemployed|open to work|between roles|career break|sabbatical|(actively )?seeking (a )?new opportunit\w*|seeking opportunities|selbstständig|фриланс)\s*$/i,
   };
   const IND_OF_SKILL = { health: 'health', fs: 'fin', investor: 'fin', mfg: 'mfg', logistics: 'logi', realestate: 're', civileng: 're', energy: 'energy', gov: 'gov', nonprofit: 'np', education: 'edu', media: 'media', video: 'media', retail: 'retail', hospitality: 'retail', ecommerce: 'retail', legal: 'prof', mgmtconsult: 'prof', recruit: 'prof', itstaff: 'prof', accounting: 'prof', msp: 'tech', itconsult: 'tech', software: 'tech', cloud: 'tech', cyber: 'tech', ai: 'tech', erp: 'tech', salesforce: 'tech', dataeng: 'tech' };
   const industriesOf = (p, skills) => {
     const out = new Set();
+    if (p.ci && IND_RE[p.ci]) out.add(p.ci);
     const co = [p.company, p.coInd].filter(Boolean).join(' ');
-    INDUSTRIES.forEach(([k]) => { if (IND_RE[k].test(co)) out.add(k); });
+    INDUSTRIES.forEach(([k]) => { if (k !== 'indep' && IND_RE[k].test(co)) out.add(k); });
     skills.forEach((k) => { if ((k.company || k.firm) && IND_OF_SKILL[k.key]) out.add(IND_OF_SKILL[k.key]); });
+    if (out.size > 1) out.delete('indep');
+    if (!out.size && !p.coInd && IND_RE.indep.test(p.company || '')) out.add('indep');
     if (!out.size) skills.forEach((k) => { if (k.title && IND_OF_SKILL[k.key] && !['legal', 'mgmtconsult', 'recruit', 'itstaff', 'accounting', 'software', 'cloud', 'cyber', 'ai', 'erp', 'salesforce', 'dataeng', 'msp', 'itconsult'].includes(k.key)) out.add(IND_OF_SKILL[k.key]); });
     return [...out];
   };

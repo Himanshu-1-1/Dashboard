@@ -33,7 +33,8 @@
   const LEGAL = new Set(['inc', 'llc', 'ltd', 'limited', 'corp', 'corporation', 'co', 'company', 'pvt', 'private', 'plc', 'gmbh', 'llp', 'pllc', 'the']);
   const normCo = (v) => String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&amp;|&/g, ' and ').split(/[^a-z0-9]+/).filter((w) => w && !LEGAL.has(w)).join(' ');
   /* Nobody is left out: a person the vocabulary cannot place is counted and listable as not categorized yet. */
-  const uncategorized = (p) => !p.c.skills.length && !(p.c.caps || []).length && !p.c.func.length && !p.c.ind.length;
+  const placed = (p) => p.c.ind.filter((k) => k !== 'indep');
+  const uncategorized = (p) => !p.c.skills.length && !(p.c.caps || []).length && !p.c.func.length && !placed(p).length;
   const FUNC_LABEL = new Map([...E.FUNCTIONS, ['none', 'Not categorized yet']]);
   const IND_LABEL = new Map([...E.INDUSTRIES, ['none', 'Industry not known']]);
   const SEN_ORDER = ['owner', 'exec', 'director', 'manager', 'ic', 'junior', 'retired', 'unknown'];
@@ -86,7 +87,7 @@
       if (buyer) buyers[buyer] += 1;
       const g = (r.s && grade.get(String(r.s).toLowerCase())) || null;
       const p = {
-        name: r.n, slug: r.s || null, position: r.p || '', company: r.c || '', mack: r.m || null, shruti: r.h || null,
+        name: r.n, slug: r.s || null, position: r.p || '', company: r.c || '', ci: r.ci || null, mack: r.m || null, shruti: r.h || null,
         grp: r.grp || null, conf: r.conf || null, caps: r.caps || null, detail: r.detail || null, src: r.src || null, agr: Boolean(r.agr), org: r.org || null,
         zid: z ? String(z.id) : (r.zid || null), priority: z ? z.priority : null, owner: z ? z.assigned : null, dnc: z ? z.dnc : false,
         buyer, partner: isPartnerish(z) || (r.grp && /partner|vendor|advisor/i.test(r.grp)),

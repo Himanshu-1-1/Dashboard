@@ -124,3 +124,12 @@ test("an owner is found through their firm's Zoho capability areas", () => {
   q.c = E.classify(q);
   assert.equal(E.search([q], 'network engineer').rows.length, 0);
 });
+
+test('industry: reviewed employer map, and self-employed or unstated', () => {
+  const ci = E.classify({ position: 'Senior Manager', company: 'Verizon', ci: 'tech' });
+  assert.deepEqual(ci.ind, ['tech']);
+  assert.deepEqual(E.classify({ position: 'Consultant', company: 'Self-employed' }).ind, ['indep']);
+  assert.deepEqual(E.classify({ position: 'Advisor', company: '' }).ind, ['indep']);
+  assert.ok(!E.classify({ position: 'Analyst', company: 'Confidential', ci: 'fin' }).ind.includes('indep'));
+  assert.deepEqual(E.classify({ position: 'Manager', company: 'Averon, LLC' }).ind, []);
+});
