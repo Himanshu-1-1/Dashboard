@@ -374,10 +374,11 @@
       facetBox.append(clr);
     }
   };
-  const browse = (f) => { Object.assign(st, { func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all' }, f); st.shown = PAGE; if (st.q) { st.q = ''; input.value = ''; } drawResults(); root.scrollIntoView({ block: 'start' }); };
+  const browse = (f) => { st.like = null; Object.assign(st, { func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all' }, f); st.shown = PAGE; if (st.q) { st.q = ''; input.value = ''; } drawResults(); root.scrollIntoView({ block: 'start' }); };
 
   const runSearch = (q) => {
     st.q = q;
+    st.like = null;
     st.logged = false;
     st.shown = PAGE;
     st.fit = 'all';
@@ -517,13 +518,18 @@
     if (st.q) loadFeed();
     const m = build();
     resultsBox.replaceChildren();
-    const browsing = !st.q && facetOn();
-    overview.hidden = Boolean(st.q) || browsing;
+    const liking = Boolean(st.like) && !st.q;
+    const browsing = !st.q && !liking && facetOn();
+    overview.hidden = Boolean(st.q) || browsing || liking;
     if (!m.ready) { if (st.q || browsing) resultsBox.append(el('p', 'cc-res-note', 'The people list is not in this build yet.')); return; }
-    if (!st.q && !browsing) { drawFacets(m.people); return; }
+    if (!st.q && !browsing && !liking) { drawFacets(m.people); return; }
     let res;
     let req = null;
-    if (browsing) {
+    let likeP = null;
+    if (liking) {
+      likeP = m.people.find((p) => slKey(p) === st.like) || null;
+      res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows: likeP ? E.similar(m.people, likeP, { limit: 200 }) : [] };
+    } else if (browsing) {
       /* No search typed, only filters: everyone they leave, ours and partners first, then those we know best. */
       const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + Math.round((p.warm ? p.warm.score : 0) * 0.4) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
       const rows = m.people.map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: rank(p), sk: null, reasons: [], browse: true }));
@@ -552,13 +558,18 @@
     const matched = res.rows.filter((r) => facetOk(r.p)).length;
     const head = el('div', 'cc-res-head');
     const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null, st.country !== 'all' ? (st.country === NO_LOC ? 'Country not known' : st.country) : null, st.region !== 'all' ? (st.region === NO_LOC ? 'State not known' : st.region) : null].filter(Boolean).join(' · ');
-    const title = el('h3', null, browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
+    const title = el('h3', null, liking ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'} like ${likeP ? likeP.name : 'that person'}` : browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
     if (!browsing && req && !req.core && req.place) head.append(el('p', 'cc-res-note', 'Everyone whose address, or whose company, is in ' + req.place + ', people we know best first.'));
     else if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
       ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.' + (E.fixQuery(st.q) !== st.q.trim().toLowerCase().replace(/\s+/g, ' ') ? ' (Read “' + st.q + '” as “' + E.fixQuery(st.q) + '”.)' : '')
       : 'No skill in the vocabulary matched, so this is a plain search of titles, companies, names and our notes.'));
     else if (st.func === 'none') head.append(el('p', 'cc-res-note', 'Nothing in their title, company name, our notes or their firm’s Zoho record names a function. Most are founders and owners whose title is only “Founder” or “CEO”; recording what their firm does on its Zoho Account places them.'));
+    if (liking) {
+      const back = el('button', 'cc-chip', 'Close'); back.type = 'button';
+      back.addEventListener('click', () => { st.like = null; drawResults(); });
+      head.append(el('p', 'cc-res-note', likeP ? 'Sharing their skills first, then function, industry and level; among equals, people we know best first.' + (likeP.c.skills.length ? ' Their skills: ' + likeP.c.skills.map((k) => E.SKILL.get(k.key).label).join(', ') + '.' : ' Their title names no skill, so this goes by function and industry.') : 'That person is no longer in the list.'), back);
+    }
     if (req && !req.plain) {
       const parts = [req.core ? '“' + req.core + '”' : null, req.place ? 'in ' + req.place + ' (their address or their company’s)' : null, req.flags.warm ? 'only people we already have contact with' : null, req.flags.proven ? 'only people proven with us' : null, req.flags.zoho ? 'only people in Zoho' : null, req.flags.avail ? 'availability recorded first (recorded for few firms so far)' : null, req.placeDropped ? 'nobody matching it is known to be in ' + req.placeDropped + ', so the place was not applied' : null].filter(Boolean);
       head.append(el('p', 'cc-res-note cc-res-req', 'Your request, read as: ' + parts.join(' · ') + '.'));
@@ -626,8 +637,11 @@
       const sb = el('button', 'cc-res-slbtn', inShort(p) ? '✓ On shortlist' : '+ Shortlist');
       sb.type = 'button';
       sb.setAttribute('aria-pressed', String(inShort(p)));
-      sb.addEventListener('click', () => { toggleShort(p, (req && req.core) || st.q || null, r.fit); sb.textContent = inShort(p) ? '✓ On shortlist' : '+ Shortlist'; sb.setAttribute('aria-pressed', String(inShort(p))); });
+      sb.addEventListener('click', () => { toggleShort(p, (req && req.core) || st.q || (likeP && likeP.c.skills[0] ? (E.SKILL.get(likeP.c.skills[0].key).role || E.SKILL.get(likeP.c.skills[0].key).label).toLowerCase() : null), r.fit); sb.textContent = inShort(p) ? '✓ On shortlist' : '+ Shortlist'; sb.setAttribute('aria-pressed', String(inShort(p))); });
       who.append(sb);
+      const lk = el('button', 'cc-res-slbtn', 'People like them'); lk.type = 'button';
+      lk.addEventListener('click', () => { st.like = slKey(p); st.q = ''; input.value = ''; st.shown = PAGE; st.fit = 'all'; drawResults(); resultsBox.scrollIntoView({ block: 'start' }); });
+      who.append(lk);
       if (p.buyer) who.append(el('span', 'cc-res-buyer', p.buyer === 'icp' ? 'ICP prospect' : 'Client'));
       if (p.grp === 'Client') { /* the Client label above already says it */ } else if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
       else if (p.grp) who.append(el('small', null, p.grp));
@@ -778,9 +792,12 @@
     const open = x.track && x.track.won ? 'Thank you again for the client you sent our way.'
       : w.band === 'warm' && lastFact ? 'It was good to connect with you recently.'
         : w.band === 'known' ? 'Hope you have been well since we last spoke.' : 'Hope all is well with you.';
-    const need = x.need ? x.need.replace(/\s+/g, ' ').trim() : 'a project';
+    const ACR = /^(cfo|cto|cio|ciso|vciso|coo|cmo|cro|chro|ceo|it|qa|ai|ml|sap|erp|crm|bi|ux|ui|hr|pmo|msp|soc|seo|aws|gcp|iot|rpa|sql|api|hipaa|vp)$/i;
+    const pretty = (x.need || '').replace(/\s+/g, ' ').trim().split(' ').map((w) => (ACR.test(w) ? w.toUpperCase() : w)).join(' ');
+    const roleEnd = /(engineer|developer|consultant|manager|architect|analyst|designer|recruiter|accountant|bookkeeper|coach|cfo|cto|cio|ciso|vciso|coo|cmo|administrator|specialist|lead|expert|writer|tester|advisor|partner|director|officer|technician|scientist|trainer|attorney|lawyer|auditor)$/i;
+    const need = !pretty ? 'help with a project' : roleEnd.test(pretty) ? (/^[aeiou]/i.test(pretty) && !/^(u[a-z])/i.test(pretty) ? 'an ' : 'a ') + pretty : 'help with ' + pretty;
     const why = x.fit === 'firm' && x.company ? ` and thought of ${x.company}` : x.fit === 'does' && x.position ? ` and thought of you, given your work as ${x.position}` : x.fit === 'partner' ? ' and thought of you first' : ' and thought of you';
-    const body = `Hi ${firstName(x.name)},\n\n${open} We are looking for help with ${need} for one of our clients${why}.\n\nWould you be open to a short call this week to see if it is a fit?\n\n${x.asker ? 'Best,\n' + x.asker : 'Best regards'}`;
+    const body = `Hi ${firstName(x.name)},\n\n${open} We are looking for ${need} for one of our clients${why}.\n\nWould you be open to a short call this week to see if it is a fit?\n\n${x.asker ? 'Best,\n' + x.asker : 'Best regards'}`;
     return body;
   };
   const toggleShort = (p, need, fit) => {

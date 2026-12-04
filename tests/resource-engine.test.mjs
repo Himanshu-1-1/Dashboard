@@ -159,3 +159,13 @@ test('a proven track record ranks first; a bad rating pushes down', () => {
   const r = E.search([a, b, c], 'network engineer').rows.map((x) => x.p.name);
   assert.deepEqual(r, ['B', 'A', 'C']);
 });
+
+test('people like this one share a skill, or a function and an industry', () => {
+  const mk = (n, t, co) => { const p = { name: n, position: t, company: co }; p.c = E.classify(p); return p; };
+  const a = mk('A', 'Network Engineer', 'Acme');
+  const b = mk('B', 'Senior Network Engineer', 'Beta');
+  const c = mk('C', 'Pastry Chef', 'Cafe');
+  const r = E.similar([a, b, c], a);
+  assert.deepEqual(r.map((x) => x.p.name), ['B']);
+  assert.ok(r[0].reasons[0].startsWith('Shares '));
+});

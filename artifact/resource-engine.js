@@ -749,7 +749,35 @@
     return out.concat(r.reasons);
   };
 
-  const api = { fixQuery, FUNCTIONS, INDUSTRIES, FUNC_OF, capKey, SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
+  /* People like this one (Hemang, Dec 4, 2026): shared skills count most, then function, then industry, then the same
+     seniority. Someone must share a skill, or both a function and an industry, to be listed; every row says what it
+     shares. Pure, so the tests can pin it. */
+  const similar = (people, target, opts) => {
+    const tc = target.c;
+    const tSk = new Set(tc.skills.map((k) => k.key));
+    const tF = new Set(tc.func); const tI = new Set(tc.ind.filter((k) => k !== 'indep'));
+    const rows = [];
+    people.forEach((p) => {
+      if (p === target) return;
+      const c = p.c;
+      const sk = c.skills.map((k) => k.key).filter((k) => tSk.has(k));
+      const fn = c.func.filter((k) => tF.has(k));
+      const ind = c.ind.filter((k) => tI.has(k));
+      if (!sk.length && !(fn.length && ind.length)) return;
+      const sen = c.sen === tc.sen && c.sen !== 'unknown';
+      const sc = sk.length * 3 + fn.length * 2 + ind.length + (sen ? 1 : 0);
+      const reasons = [];
+      if (sk.length) reasons.push('Shares ' + sk.map((k) => SKILL.get(k).label).join(', '));
+      if (ind.length) reasons.push('Same industry');
+      if (sen) reasons.push('Same level: ' + (SEN_LABEL[c.sen] || c.sen));
+      rows.push({ p, sc, sim: sc, fit: p.grp === 'Internal team' ? 'team' : SUPPLIER_GROUPS.has(p.grp) ? 'partner' : 'knows', sk: null, reasons });
+    });
+    rows.sort((a, b) => b.sim - a.sim || ((b.p.warm ? b.p.warm.score : 0) - (a.p.warm ? a.p.warm.score : 0)) || String(a.p.name).localeCompare(String(b.p.name)));
+    const limit = opts && opts.limit;
+    return limit ? rows.slice(0, limit) : rows;
+  };
+
+  const api = { similar, fixQuery, FUNCTIONS, INDUSTRIES, FUNC_OF, capKey, SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CC_RES = api;
 })(typeof window !== 'undefined' ? window : this);
