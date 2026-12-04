@@ -1115,7 +1115,7 @@
     fn: (deals, deals_tagged, sign_docs, mtg_people) => {
       const raw = new Map(deals.map((d) => [String(d.id), d]));
       const mtg = new Map(mtg_people.map((m) => [String(m.id), m]));
-      const docs = sign_docs.filter((d) => /referral partner/i.test(d.Name || '') && !/recalled|draft/i.test(String(d.zohosign__Document_Status || '')) && !RW_OWN.test(d.zohosign__Account || ''));
+      const docs = sign_docs.filter((d) => /referral/i.test(d.Name || '') && !/recalled|draft/i.test(String(d.zohosign__Document_Status || '')) && !RW_OWN.test(d.zohosign__Account || ''));
       const isSigned = (d) => /signed|completed/i.test(String(d.zohosign__Document_Status || ''));
       const agreementFor = (contactId, accountId, nameHint) => {
         const mine = docs.filter((d) => (contactId && String(d.zohosign__Contact_id) === contactId) || (!contactId && accountId && String(d.zohosign__Account_id) === accountId));
@@ -1127,7 +1127,10 @@
         const signed = mine.filter(isSigned).sort((a, b) => doneOn(a).localeCompare(doneOn(b)));
         if (signed.length) return { state: 'Signed', on: doneOn(signed[0]) || null, doc_id: String(signed[0].id), sent: signed[0].zohosign__Date_Sent || null, contact: signed[0].zohosign__Contact || null };
         const newest = mine.slice().sort((a, b) => String(b.zohosign__Date_Sent || '').localeCompare(String(a.zohosign__Date_Sent || '')))[0];
-        return newest ? { state: String(newest.zohosign__Document_Status || 'Not signed'), on: null, doc_id: String(newest.id), sent: newest.zohosign__Date_Sent || null, contact: newest.zohosign__Contact || null } : { state: 'None in Zoho Sign', on: null, doc_id: null, sent: null, contact: null };
+        /* Any other signed document on their record (a copy attached under a name with no "referral" in it), named in
+           the fix so a misfiled agreement is found rather than chased (Hemang, Dec 4, 2026). */
+        const other = contactId ? sign_docs.filter((d) => String(d.zohosign__Contact_id) === contactId && isSigned(d) && !/referral/i.test(d.Name || '') && !/^akhani/i.test(d.Name || '')).map((d) => String(d.Name || 'Untitled')) : [];
+        return newest ? { other, state: String(newest.zohosign__Document_Status || 'Not signed'), on: null, doc_id: String(newest.id), sent: newest.zohosign__Date_Sent || null, contact: newest.zohosign__Contact || null } : { other, state: 'None in Zoho Sign', on: null, doc_id: null, sent: null, contact: null };
       };
       const byPartner = new Map();
       deals_tagged.filter((d) => d.kind === 'Partnership' && d.stage === 'Closed').forEach((d) => {
@@ -1151,7 +1154,7 @@
           contact_id: cid, name: d.contact || ag.contact || d.account || d.deal || 'No contact', fn: cid ? CC_RULES.isFN(r['Contact_Name.Relationship_Type']) : null,
           account: m && m.account && !RW_OWN.test(m.account) ? m.account : aid ? d.account : null,
           account_id: m && m.account_id && !RW_OWN.test(m.account || '') ? String(m.account_id) : aid,
-          signed, agreement: ag.state, signed_on: ag.on, doc_id: ag.doc_id, sent: ag.sent,
+          signed, agreement: ag.state, other_signed: ag.other || [], signed_on: ag.on, doc_id: ag.doc_id, sent: ag.sent,
           meetings: before.length, meeting_days: before, gaps,
         };
         const prev = byPartner.get(row.key);
@@ -4018,7 +4021,7 @@
       ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account || 'Account') : p.account || 'No Account')],
       ['Source', (p) => rwSrc(p)],
       [kind === 'unsigned' ? 'Agreement in Zoho Sign' : 'Meetings before signing', (p) => (kind === 'unsigned' ? (p.doc_id ? link('CustomModule1', p.doc_id, p.agreement + (p.sent ? ', sent ' + fullDayF(p.sent) : '')) : p.agreement) : (p.meetings ? daysBtn(p.meetings, `${p.name}: ${p.meetings} meetings before signing. Show the dates under this row.`, rwDaysInfo(p)) : '0'))],
-      ['What to fix', (p) => (kind === 'unsigned' ? (p.agreement === 'None in Zoho Sign' ? 'Deal is Closed but Zoho Sign has no Referral Partner Agreement for them: send it, or attach the signed copy' : 'Deal is Closed but the agreement isn’t signed: chase the signature, or move the deal back from Closed') + (p.contact_id ? '' : '; the deal also has no Contact Name') : p.gaps.join('; '))],
+      ['What to fix', (p) => (kind === 'unsigned' ? (p.agreement === 'None in Zoho Sign' ? 'Deal is Closed but Zoho Sign has no Referral Partner Agreement for them: send it, or attach the signed copy' : 'Deal is Closed but the agreement isn’t signed: chase the signature, or move the deal back from Closed') + (p.other_signed && p.other_signed.length ? '. Zoho Sign also holds a signed “' + p.other_signed.join('”, “') + '” on their record: if that is the referral agreement, rename it to include “Referral Partner”' : '') + (p.contact_id ? '' : '; the deal also has no Contact Name') : p.gaps.join('; '))],
       ['Deal', (p) => link('Potentials', p.deal_id, p.deal)],
     ], list, kind === 'unsigned' ? 'Not counted above until the agreement is signed in Zoho Sign.' : 'Counted above with the meetings found; the count may be low until these are fixed.');
   };

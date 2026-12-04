@@ -2804,7 +2804,8 @@ dash.calc('agreements', {
       if (/recalled|draft/i.test(status) || internal.test(d.zohosign__Account || '')) continue;
       const party = d.zohosign__Contact_id || d.zohosign__Account_id;
       if (!party) continue;
-      const kind = /referral partner/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
+      const kind = /referral/i.test(d.Name || '') ? 'Referral agreement' : /^akhani/i.test(d.Name || '') ? 'MNDA' : null;
+      if (!kind) continue;
       const k = kind + '|' + party;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(d);

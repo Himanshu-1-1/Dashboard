@@ -48,7 +48,8 @@
       const st = String(d.zohosign__Document_Status || '');
       if (/recalled|draft/i.test(st) || /tech transpire|true lean solutions/i.test(d.zohosign__Account || '')) continue;
       const party = d.zohosign__Contact_id || d.zohosign__Account_id; if (!party) continue;
-      const kind = /referral partner/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
+      const kind = /referral/i.test(d.Name || '') ? 'Referral agreement' : /^akhani/i.test(d.Name || '') ? 'MNDA' : null;
+      if (!kind) continue;
       const k = kind + '|' + party; if (!g.has(k)) g.set(k, []); g.get(k).push(d);
     }
     return [...g.entries()].map(([k, l]) => {
