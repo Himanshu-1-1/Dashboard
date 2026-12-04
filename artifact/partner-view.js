@@ -297,6 +297,94 @@
     sec.append(el('p', 'cc-pv-note', 'Commission is the deal’s Commission Details in Zoho applied to its Amount. Lost deals earn none.'));
     return sec;
   };
+  /* Last conversation and next meeting for each introduced person (Hemang, Dec 4, 2026: everything we have, and the
+     next meeting from any source). Every source is optional: a build or a copy without one (the private dashboard has
+     no conversation notes and no Chief of Staff digest) simply has fewer candidates, never an error. */
+  const okData = (id) => { const d = dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const instant = (v) => { if (!v) return NaN; const s = String(v); return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T17:00:00Z' : s); };
+  const clipTo = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+  const DIGEST_SRC = { m365_mail: 'Email', fireflies: 'Call', telegram: 'Telegram', whatsapp: 'WhatsApp' };
+  const touchIndex = () => {
+    const now = Date.now();
+    const add = (m, id, v) => { if (!id) return; const k = String(id); if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    const last = new Map();
+    const next = new Map();
+    okData('meetings').forEach((m) => {
+      const t = instant(m.Start_DateTime);
+      if (!m.Who_Id_id || Number.isNaN(t)) return;
+      if (t > now) add(next, m.Who_Id_id, { t, src: 'Zoho' });
+      else add(last, m.Who_Id_id, { t, ch: 'Meeting', gist: m.Event_Title && !/no contact linked/i.test(m.Event_Title) ? m.Event_Title : 'Meeting in Zoho' });
+    });
+    okData('b2b_cal').forEach((m) => {
+      const t = instant(m.at);
+      if (!m.Zoho_Id || m.cancelled || Number.isNaN(t)) return;
+      if (t > now) add(next, m.Zoho_Id, { t, src: 'Outlook' });
+      else add(last, m.Zoho_Id, { t, ch: 'Meeting', gist: 'On the team calendar' });
+    });
+    okData('ff_summaries').forEach((f) => {
+      const t = instant(f.at);
+      if (f.zid && !Number.isNaN(t) && t <= now) add(last, f.zid, { t, ch: 'Call', gist: f.title || 'Recorded call' });
+    });
+    okData('b2b_mail_people').forEach((m) => {
+      [[m.last_in, 'from them'], [m.last_out, 'from us']].forEach(([at, who]) => {
+        const t = instant(at);
+        if (!Number.isNaN(t)) add(last, m.id, { t, ch: 'Email', gist: 'Last email ' + who });
+      });
+    });
+    okData('cos_digest').forEach((c) => {
+      const srcs = Object.entries(c.last || {}).filter(([k, v]) => DIGEST_SRC[k] && v && v.at);
+      srcs.forEach(([k, v]) => {
+        const t = instant(v.at);
+        if (Number.isNaN(t)) return;
+        /* The digest's one line describes its newest non-Zoho conversation, so it is the gist only for that source. */
+        const newest = srcs.every(([, w]) => instant(w.at) <= t);
+        add(last, c.zoho_id, { t, ch: DIGEST_SRC[k], gist: newest && c.line ? c.line.replace(/^\S+ \d{4}-\d{2}-\d{2},\s*/, '') : (v.dir === 'inbound' ? 'From them' : v.dir === 'outbound' ? 'From us' : '') });
+      });
+    });
+    const eng = window.CC_NOTES;
+    const notes = okData('contact_notes');
+    return {
+      last: (id) => {
+        const k = String(id);
+        const c = (last.get(k) || []).slice();
+        if (eng && notes.length) {
+          try {
+            const n = eng.timelineFor(notes, k)[0];
+            if (n && n.on) c.push({ t: instant(n.on), ch: n.channel === 'linkedin' ? 'LinkedIn' : n.channel === 'screenshot' ? 'Screenshot' : 'Note', gist: eng.previewOf(n), pending: notes.some((r) => String(r.id) === String(n.id) && r.Pending) });
+          } catch (err) { /* a malformed note leaves the other sources standing */ }
+        }
+        return c.filter((x) => !Number.isNaN(x.t)).sort((a, b) => b.t - a.t)[0] || null;
+      },
+      next: (id) => {
+        const seen = new Set();
+        const list = (next.get(String(id)) || []).sort((a, b) => a.t - b.t).filter((x) => {
+          const key = Math.round(x.t / 6e4);
+          if (seen.has(key)) { return false; }
+          seen.add(key);
+          return true;
+        });
+        return list.length ? { first: list[0], more: list.length - 1, srcs: [...new Set(list.filter((x) => x.t === list[0].t).map((x) => x.src))] } : null;
+      },
+    };
+  };
+  const ctDayF = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });
+  const ctAtF = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) + ' CT';
+  const lastCell = (x) => {
+    const td = el('td', 'cc-pv-convcell');
+    if (!x) { td.append(el('span', 'cc-pv-none', 'None on record')); return td; }
+    const top = el('span', 'cc-pv-convwhen');
+    top.append(el('strong', null, ctDayF(x.t)), document.createTextNode(' · ' + x.ch + (x.pending ? ' (awaiting approval)' : '')));
+    td.append(top);
+    if (x.gist) { const g = el('span', 'cc-pv-convgist', clipTo(x.gist, 90)); g.title = String(x.gist); td.append(g); }
+    return td;
+  };
+  const nextCell = (x) => {
+    const td = el('td', 'cc-pv-convcell');
+    if (!x) { td.append(el('span', 'cc-pv-none', 'None booked')); return td; }
+    td.append(el('strong', 'cc-pv-convwhen', ctAtF(x.first.t)));
+    td.append(el('span', 'cc-pv-convgist', x.srcs.join(' and ') + (x.more ? ` · +${x.more} more` : '')));
+    return td;
+  };
   /* The Introduced By section: who this partner put in front of us. Null when the dataset isn't in the build, so the
      rest of the view is unaffected. */
   const introCard = (p) => {
@@ -328,9 +416,10 @@
     /* On the public site rowlinks.js puts the LinkedIn and Zoho icons beside the name, and the column goes (Hemang,
        Dec 4, 2026: icons everywhere, no separate LinkedIn columns); the private copy has no rowlinks and keeps it. */
     const liCol = !window.CC_ROWLINKS;
-    ['Person', 'Company', 'Title', liCol ? 'LinkedIn' : null, 'Email', 'Phone', 'Relationship', 'Added to Zoho'].filter(Boolean).forEach((t) => { const th = el('th', null, t); th.scope = 'col'; hr.append(th); });
+    ['Person', 'Company', 'Title', liCol ? 'LinkedIn' : null, 'Last conversation', 'Next meeting', 'Email', 'Phone', 'Relationship', 'Added to Zoho'].filter(Boolean).forEach((t) => { const th = el('th', null, t); th.scope = 'col'; hr.append(th); });
     thead.append(hr);
     const tb = el('tbody');
+    const touch = touchIndex();
     people.forEach((x) => {
       const name = x.name;
       const tr = el('tr');
@@ -347,14 +436,14 @@
       if (x.email) { const a = el('a', 'cc-pv-mail', x.email); a.href = 'mailto:' + x.email; mail.append(a); } else mail.textContent = '—';
       const tel = el('td', 'cc-pv-contactcell');
       if (x.phone) { const a = el('a', 'cc-pv-mail', x.phone); a.href = 'tel:' + String(x.phone).replace(/[^+0-9]/g, ''); tel.append(a); } else tel.textContent = '—';
-      tr.append(...[who, co, el('td', null, capName(x.title) || '—'), liCol ? lin : null, mail].filter(Boolean), tel, el('td', null, x.rel || '—'), el('td', null, fmtDate(x.added)));
+      tr.append(...[who, co, el('td', null, capName(x.title) || '—'), liCol ? lin : null, lastCell(touch.last(x.id)), nextCell(touch.next(x.id)), mail].filter(Boolean), tel, el('td', null, x.rel || '—'), el('td', null, fmtDate(x.added)));
       tb.append(tr);
     });
     table.append(thead, tb);
     wrap.append(table);
     card.append(wrap);
     const noLi = people.filter((x) => !x.linkedin).length;
-    card.append(el('p', 'cc-pv-note', `From the Introduced By (Contact) field in Zoho; email and phone are theirs as Zoho holds them. Added to Zoho is the date the contact record was created, since Zoho records no date for the introduction itself.${hidden ? ` ${plural(hidden, 'person', 'people')} already on a deal above ${hidden === 1 ? 'is' : 'are'} left out, so this list is only what is still to act on.` : ''}`));
+    card.append(el('p', 'cc-pv-note', `From the Introduced By (Contact) field in Zoho; email and phone are theirs as Zoho holds them. Added to Zoho is the date the contact record was created, since Zoho records no date for the introduction itself. Last conversation is the newest of their conversation notes, meetings and recorded calls, email and chats the Chief of Staff bot saw; Next meeting is the earliest one booked in Zoho or on a team calendar, in Central time.${hidden ? ` ${plural(hidden, 'person', 'people')} already on a deal above ${hidden === 1 ? 'is' : 'are'} left out, so this list is only what is still to act on.` : ''}`));
     /* The gap as a number, so it can be worked through rather than spotted row by row (Hemang, Nov 9, 2026). */
     if (noLi) card.append(el('p', 'cc-pv-note cc-pv-ligap', `${noLi} of ${people.length} have no LinkedIn profile in Zoho. Find them on LinkedIn and put the profile on their contact record, and the icon appears here.`));
     return card;
