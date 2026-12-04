@@ -2804,7 +2804,7 @@ dash.calc('agreements', {
       if (/recalled|draft/i.test(status) || internal.test(d.zohosign__Account || '')) continue;
       const party = d.zohosign__Contact_id || d.zohosign__Account_id;
       if (!party) continue;
-      const kind = /referral partner agreement/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
+      const kind = /referral partner/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
       const k = kind + '|' + party;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(d);
@@ -2819,7 +2819,7 @@ dash.calc('agreements', {
       out.push({
         key, kind: key.split('|')[0], partner: doc.zohosign__Contact || doc.zohosign__Account, contact_id: doc.zohosign__Contact_id || null,
         account: doc.zohosign__Account || '—', account_id: doc.zohosign__Account_id || null, state,
-        sent: doc.zohosign__Date_Sent || null, deadline: doc.zohosign__Document_Deadline || null, completed: doc.zohosign__Date_Completed || null,
+        sent: doc.zohosign__Date_Sent || null, deadline: doc.zohosign__Document_Deadline || null, completed: doc.zohosign__Date_Completed || (signed && doc.Created_Time ? String(doc.Created_Time).slice(0, 10) : null),
         days_left: state === 'Out for signature' ? days(doc.zohosign__Document_Deadline) : null, copies: list.length,
       });
     }

@@ -48,14 +48,14 @@
       const st = String(d.zohosign__Document_Status || '');
       if (/recalled|draft/i.test(st) || /tech transpire|true lean solutions/i.test(d.zohosign__Account || '')) continue;
       const party = d.zohosign__Contact_id || d.zohosign__Account_id; if (!party) continue;
-      const kind = /referral partner agreement/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
+      const kind = /referral partner/i.test(d.Name || '') ? 'Referral agreement' : 'MNDA';
       const k = kind + '|' + party; if (!g.has(k)) g.set(k, []); g.get(k).push(d);
     }
     return [...g.entries()].map(([k, l]) => {
       l.sort((a, b) => String(b.zohosign__Date_Sent || '').localeCompare(String(a.zohosign__Date_Sent || '')));
       const signed = l.find((d) => /signed|completed/i.test(d.zohosign__Document_Status || '')); const doc = signed || l[0];
       const st = String(doc.zohosign__Document_Status || '');
-      return { kind: k.split('|')[0], contact_id: doc.zohosign__Contact_id || null, state: signed ? 'Signed' : /out for signature|in ?progress/i.test(st) ? 'Out for signature' : /expired|declined/i.test(st) ? 'Expired, not re-sent' : st, sent: doc.zohosign__Date_Sent || null, completed: doc.zohosign__Date_Completed || null, id: doc.id };
+      return { kind: k.split('|')[0], contact_id: doc.zohosign__Contact_id || null, state: signed ? 'Signed' : /out for signature|in ?progress/i.test(st) ? 'Out for signature' : /expired|declined/i.test(st) ? 'Expired, not re-sent' : st, sent: doc.zohosign__Date_Sent || null, completed: doc.zohosign__Date_Completed || (signed && doc.Created_Time ? String(doc.Created_Time).slice(0, 10) : null), id: doc.id };
     });
   };
   const buildSrc = (d, now) => {

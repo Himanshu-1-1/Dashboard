@@ -1115,14 +1115,17 @@
     fn: (deals, deals_tagged, sign_docs, mtg_people) => {
       const raw = new Map(deals.map((d) => [String(d.id), d]));
       const mtg = new Map(mtg_people.map((m) => [String(m.id), m]));
-      const docs = sign_docs.filter((d) => /referral partner agreement/i.test(d.Name || '') && !/recalled|draft/i.test(String(d.zohosign__Document_Status || '')) && !RW_OWN.test(d.zohosign__Account || ''));
+      const docs = sign_docs.filter((d) => /referral partner/i.test(d.Name || '') && !/recalled|draft/i.test(String(d.zohosign__Document_Status || '')) && !RW_OWN.test(d.zohosign__Account || ''));
       const isSigned = (d) => /signed|completed/i.test(String(d.zohosign__Document_Status || ''));
       const agreementFor = (contactId, accountId, nameHint) => {
         const mine = docs.filter((d) => (contactId && String(d.zohosign__Contact_id) === contactId) || (!contactId && accountId && String(d.zohosign__Account_id) === accountId));
         if (!mine.length && contactId && accountId) mine.push(...docs.filter((d) => !d.zohosign__Contact_id && String(d.zohosign__Account_id) === accountId));
         if (!mine.length && !contactId && nameHint) mine.push(...docs.filter((d) => d.zohosign__Contact && nameHint.includes(String(d.zohosign__Contact).toLowerCase())));
-        const signed = mine.filter(isSigned).sort((a, b) => String(a.zohosign__Date_Completed || '').localeCompare(String(b.zohosign__Date_Completed || '')));
-        if (signed.length) return { state: 'Signed', on: String(signed[0].zohosign__Date_Completed || '').slice(0, 10) || null, doc_id: String(signed[0].id), sent: signed[0].zohosign__Date_Sent || null, contact: signed[0].zohosign__Contact || null };
+        /* A signed copy attached by hand (Nov 30, 2026: Spur Q Labs, Wally Potts) has no Date Completed; the day it was
+           added to Zoho Sign stands in, so meetings before signing still count. */
+        const doneOn = (d) => String(d.zohosign__Date_Completed || d.Created_Time || '').slice(0, 10);
+        const signed = mine.filter(isSigned).sort((a, b) => doneOn(a).localeCompare(doneOn(b)));
+        if (signed.length) return { state: 'Signed', on: doneOn(signed[0]) || null, doc_id: String(signed[0].id), sent: signed[0].zohosign__Date_Sent || null, contact: signed[0].zohosign__Contact || null };
         const newest = mine.slice().sort((a, b) => String(b.zohosign__Date_Sent || '').localeCompare(String(a.zohosign__Date_Sent || '')))[0];
         return newest ? { state: String(newest.zohosign__Document_Status || 'Not signed'), on: null, doc_id: String(newest.id), sent: newest.zohosign__Date_Sent || null, contact: newest.zohosign__Contact || null } : { state: 'None in Zoho Sign', on: null, doc_id: null, sent: null, contact: null };
       };
