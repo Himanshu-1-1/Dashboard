@@ -5,7 +5,7 @@
    Node standard library only. Inputs stay in a scratch folder; only the sealed output leaves it.
 
    node scripts/resources_build.mjs --mack <Mack's Connections.csv> --shruti <Shruti's Connections.csv> \
-        --map <Capability Map exported as text> [--coind <scratch>/co_ind.json] --out <scratch>/res_people.json
+        --map <Capability Map exported as text> [--coind <scratch>/co_ind.json] [--loc <scratch>/loc.json] --out <scratch>/res_people.json
 
    --coind is a reviewed employer -> industry key map ({"verizon": "tech", ...}, lowercase names; keys as in
    resource-engine.js INDUSTRIES). It places people whose company name carries no industry word. It holds
@@ -103,6 +103,11 @@ dir.forEach((r) => {
 const out = [...people.values()];
 const coind = arg('coind') ? JSON.parse(readFileSync(arg('coind'), 'utf8')) : {};
 out.forEach((p) => { const k = coind[(p.c || '').trim().toLowerCase()]; if (k) p.ci = k; });
+/* --loc: profile slug -> [country, state or null, 'name' | 'hq'], built in the scratch folder from a place named in
+   their company or title (a gazetteer of countries, US states and major cities) or else a reviewed employer ->
+   headquarters map (Hemang, Dec 4, 2026). Written as lc / ls / lw on the person. */
+const locMap = arg('loc') ? JSON.parse(readFileSync(arg('loc'), 'utf8')) : {};
+out.forEach((p) => { const l = p.s && locMap[p.s]; if (l) { p.lc = l[0]; if (l[1]) p.ls = l[1]; p.lw = l[2]; } });
 const notConnected = dir.filter((r) => SUPPLY.has(r.Group) && r.Group !== 'Internal team' && !out.some((p) => p.grp === r.Group && (p.n === r.Name || (slugOf(r.LinkedIn) && p.s === slugOf(r.LinkedIn)))))
   .map((r) => ({ kind: 'unconnected', n: r.Name, org: r.Organization || null, grp: r.Group, caps: r['Capability areas'] || null }));
 const lastDay = (list) => list.reduce((a, c) => (c.on && c.on > a ? c.on : a), '');

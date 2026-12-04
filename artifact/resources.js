@@ -118,7 +118,13 @@
       /* Where they are (Hemang, Dec 4, 2026: from Zoho, filled going forward): the contact's Mailing address, else
          their company Account's Billing address. LinkedIn's export carries no location, so a person not in Zoho, or in
          Zoho with no address, reads Not recorded. */
-      const loc = (z && (z.country || z.state)) ? { country: z.country, state: z.state, src: 'contact' } : (acc && (acc.country || acc.state)) ? { country: acc.country, state: acc.state, src: 'account' } : null;
+      /* Best first: their Zoho contact's own address; a place named in their company or title ("Deloitte Mexico");
+         their company Account's address in Zoho; the company's headquarters from the reviewed employer map, which
+         says where the company is based, not necessarily where they sit. */
+      const loc = (z && (z.country || z.state)) ? { country: z.country, state: z.state, src: 'contact' }
+        : r.lw === 'name' ? { country: r.lc, state: r.ls || null, src: 'name' }
+          : (acc && (acc.country || acc.state)) ? { country: acc.country, state: acc.state, src: 'account' }
+            : r.lc ? { country: r.lc, state: r.ls || null, src: 'hq' } : null;
       p.country = loc ? normCountry(loc.country, loc.state) : null;
       p.state = loc && loc.state ? normState(loc.state, p.country) : null;
       p.locSrc = loc ? loc.src : null;
@@ -188,11 +194,11 @@
     const byCount = (vals) => { const n = {}; vals.forEach((v) => { if (v) n[v] = (n[v] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b)); };
     const located = m.people.filter((p) => p.country || p.state).length;
     if (located) {
-      mk('country', 'Country', [...byCount(m.people.map((p) => p.country)).map((k) => [k, k]), [NO_LOC, 'Not recorded in Zoho']], (p) => [p.country || NO_LOC]);
+      mk('country', 'Country', [...byCount(m.people.map((p) => p.country)).map((k) => [k, k]), [NO_LOC, 'Not known']], (p) => [p.country || NO_LOC]);
       const inCountry = m.people.filter((p) => st.country === 'all' || st.country === NO_LOC || p.country === st.country);
-      mk('region', 'State', [...byCount(inCountry.map((p) => p.state)).map((k) => [k, k]), [NO_LOC, 'Not recorded in Zoho']], (p) => [p.state || NO_LOC]);
+      mk('region', 'State', [...byCount(inCountry.map((p) => p.state)).map((k) => [k, k]), [NO_LOC, 'Not known']], (p) => [p.state || NO_LOC]);
     } else {
-      facetBox.append(el('span', 'cc-res-facet-note', 'Country and state: none recorded yet. They come from Zoho, the contact’s Mailing address or else their company’s Billing address.'));
+      facetBox.append(el('span', 'cc-res-facet-note', 'Country and state: none known yet.'));
     }
     if (facetOn()) {
       const clr = el('button', 'cc-chip', 'Clear filters');
@@ -292,7 +298,7 @@
     const wanted = q.skills.map((k) => E.SKILL.get(k)).filter(Boolean);
     const matched = res.rows.filter((r) => facetOk(r.p)).length;
     const head = el('div', 'cc-res-head');
-    const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null, st.country !== 'all' ? (st.country === NO_LOC ? 'Country not recorded' : st.country) : null, st.region !== 'all' ? (st.region === NO_LOC ? 'State not recorded' : st.region) : null].filter(Boolean).join(' · ');
+    const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null, st.country !== 'all' ? (st.country === NO_LOC ? 'Country not known' : st.country) : null, st.region !== 'all' ? (st.region === NO_LOC ? 'State not known' : st.region) : null].filter(Boolean).join(' · ');
     const title = el('h3', null, browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
     if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
@@ -345,7 +351,11 @@
       const role = el('td', 'cc-res-role');
       role.append(el('span', null, p.position || 'No title on LinkedIn'));
       if (p.company) role.append(el('small', null, p.company));
-      if (p.country || p.state) role.append(el('small', 'cc-res-loc', [p.state, p.country].filter(Boolean).join(', ')));
+      if (p.country || p.state) {
+        const lo = el('small', 'cc-res-loc', [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : ''));
+        lo.title = { contact: 'Their address in Zoho', name: 'Named in their company or title', account: 'Their company’s address in Zoho', hq: 'Where their company is headquartered; they may work elsewhere' }[p.locSrc] || '';
+        role.append(lo);
+      }
       const tags = [...p.c.func.slice(0, 2).map((k) => FUNC_LABEL.get(k)), ...p.c.ind.slice(0, 2).map((k) => IND_LABEL.get(k))].filter(Boolean);
       if (tags.length) role.append(el('small', 'cc-res-tags', tags.join(' · ')));
       const fit = el('td'); fit.append(el('span', 'cc-res-fit cc-res-fit-' + r.fit, r.browse && r.fit === 'knows' ? (E.SEN_LABEL[p.c.sen] || 'Connection') : E.FIT[r.fit].label));

@@ -674,9 +674,13 @@
       sc = itRec ? 22 : 12; fit = 'sources';
     } else if (best && recruiterFit && fit !== 'team' && fit !== 'partner') fit = 'sources';
     const hay = [p.position, p.company, p.detail, p.gwhy, p.grefer].filter(Boolean).join(' ').toLowerCase();
+    /* Where they are, or where their company is (Hemang, Dec 4, 2026: "if I search Mexico I get people from Mexico
+       or people working in Mexico"), matched as whole words so a search for Mexico does not take New Mexico. */
+    const place = [p.country, p.state].filter(Boolean).join(' | ').toLowerCase();
+    const inPlace = (w) => Boolean(place) && place.split(' | ').some((x) => x === w || x.split(/\s+/).includes(w) && !(w === 'mexico' && x === 'new mexico'));
     if (q.words.length) {
-      const all = q.words.every((w) => hay.includes(w) || (p.name || '').toLowerCase().includes(w));
-      if (!q.skills.length) { if (!all) return null; sc += 40; fit = fit || (c.recruiter ? 'sources' : 'knows'); reasons.push('Text match'); }
+      const all = q.words.every((w) => hay.includes(w) || (p.name || '').toLowerCase().includes(w) || inPlace(w) || (w.includes(' ') && place.includes(w)));
+      if (!q.skills.length) { if (!all) return null; sc += 40; fit = fit || (c.recruiter ? 'sources' : 'knows'); reasons.push(q.words.some((w) => !hay.includes(w) && inPlace(w)) ? 'Located in ' + [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : '') : 'Text match'); }
       else if (all) sc += 12;
     }
     if (!fit) return null;
