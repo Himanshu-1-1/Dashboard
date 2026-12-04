@@ -441,6 +441,35 @@
     return list;
   };
 
+
+  /* ---------- a whole request in one line (Hemang, Dec 4, 2026) ----------
+     "senior Salesforce developer in Texas we already know, available now" is read into its parts by plain rules: the
+     place (a country or state the people list holds, with its lead-in word), who to include (people we already talk
+     to, people proven with us, people in Zoho), availability, and filler that says nothing about the person. What is
+     left goes to the skill search as before. The results line says how the request was read. */
+  const PLACE_ALIAS = { usa: 'United States', 'u.s.': 'United States', 'u.s.a.': 'United States', america: 'United States', uk: 'United Kingdom', 'u.k.': 'United Kingdom', uae: 'United Arab Emirates', dubai: 'United Arab Emirates' };
+  const FLAG_RES = [
+    ['warm', /\b(we (already )?(know|talk to|work with|have met)|someone we know|people we know|known to us|warm(est)?|already talk(ing)? to)\b/i],
+    ['proven', /\b(proven|worked with us before|delivered (for|with) us|has worked with us|track record)\b/i],
+    ['zoho', /\b(in (the )?(zoho|crm))\b/i],
+    ['avail', /\b(available( now| immediately| asap)?|availability|asap|immediately|right away|can start (now|soon))\b/i],
+  ];
+  const FILLER = /\b(i need|we need|need|looking for|find( me)?|show( me)?|get( me)?|who can|who could|someone|somebody|anyone|a|an|the|to|for|with|and|or|please|good|great|best|experienced|expert|remote|on-?site|hybrid|part[- ]time|full[- ]time|freelance|for \d+ (weeks?|months?)|\d+ (weeks?|months?)|now|today|soon|urgently|urgent|who is|that is|that are|who are|based|located|living|working|from|in|near|around)\b/gi;
+  const parseRequest = (raw, m) => {
+    let t = ' ' + String(raw || '').toLowerCase().replace(/[,;!?]/g, ' ') + ' ';
+    const flags = {};
+    FLAG_RES.forEach(([k, re]) => { if (re.test(t)) { flags[k] = true; t = t.replace(re, ' '); } });
+    let place = null;
+    const names = placesOf(m).map((x) => x.name.toLowerCase()).concat(Object.keys(PLACE_ALIAS)).sort((a, b) => b.length - a.length);
+    for (const n of names) {
+      const re = new RegExp('(?:\\b(?:in|from|based in|located in|near|around)\\s+)?(?<![a-z])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])');
+      if (re.test(t) && !(n === 'mexico' && /new mexico/.test(t))) { place = PLACE_ALIAS[n] || placesOf(m).find((x) => x.name.toLowerCase() === n).name; t = t.replace(re, ' '); break; }
+    }
+    const before = t.replace(/\s+/g, ' ').trim();
+    const core = before.split(' ').length > 1 || flags.warm || flags.proven || place || flags.avail ? before.replace(FILLER, ' ').replace(/\s+/g, ' ').trim() : before;
+    return { core, place, flags, plain: !place && !Object.keys(flags).length && core === String(raw || '').toLowerCase().trim() };
+  };
+  const inPlaceOf = (p, place) => Boolean(place) && (p.country === place || p.state === place);
   /* ---------- results ---------- */
   const SUPPLIERS = new Set(['Delivery partner', 'Platform provider / vendor', 'Advisor']);
   const FIT_ORDER = ['team', 'partner', 'does', 'leads', 'firm', 'sources', 'knows'];
@@ -492,13 +521,29 @@
     if (!m.ready) { if (st.q || browsing) resultsBox.append(el('p', 'cc-res-note', 'The people list is not in this build yet.')); return; }
     if (!st.q && !browsing) { drawFacets(m.people); return; }
     let res;
+    let req = null;
     if (browsing) {
       /* No search typed, only filters: everyone they leave, ours and partners first, then those we know best. */
       const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + Math.round((p.warm ? p.warm.score : 0) * 0.4) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
       const rows = m.people.map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: rank(p), sk: null, reasons: [], browse: true }));
       rows.sort((a, b) => b.sc - a.sc || String(a.p.name).localeCompare(String(b.p.name)));
       res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows };
-    } else res = E.search(m.people, st.q);
+    } else {
+      req = parseRequest(st.q, m);
+      if (!req.core && req.place) {
+        res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows: m.people.filter((p) => inPlaceOf(p, req.place)).map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: (p.warm ? p.warm.score : 0) + (p.track ? p.track.score : 0), sk: null, reasons: ['Located in ' + [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : '')] })).sort((a, b) => b.sc - a.sc) };
+      } else {
+        res = E.search(m.people, req.core || st.q);
+        /* A place word that is also part of a name or title ("Michael Jordan") must not empty the list: when nobody
+           matching the rest is in that place, the place is left out and the results line says so. */
+        if (req.place && !res.rows.some((r) => inPlaceOf(r.p, req.place))) { req.placeDropped = req.place; req.place = null; res = E.search(m.people, st.q); }
+        if (req.place) res.rows = res.rows.filter((r) => inPlaceOf(r.p, req.place)).map((r) => ({ ...r, reasons: r.reasons.concat('Located in ' + [r.p.state, r.p.country].filter(Boolean).join(', ') + (r.p.locSrc === 'hq' ? ' (company HQ)' : '')) }));
+      }
+      if (req.flags.warm) res.rows = res.rows.filter((r) => r.p.warm && r.p.warm.band !== 'cold');
+      if (req.flags.proven) res.rows = res.rows.filter((r) => r.p.track && r.p.track.proven);
+      if (req.flags.zoho) res.rows = res.rows.filter((r) => r.p.zid);
+      if (req.flags.avail) res.rows.sort((a, b) => ((b.p.track && b.p.track.avail && !/unknown/i.test(b.p.track.avail)) ? 1 : 0) - ((a.p.track && a.p.track.avail && !/unknown/i.test(a.p.track.avail)) ? 1 : 0));
+    }
     drawFacets(res.rows.map((r) => r.p));
     const q = res.q;
     const wanted = q.skills.map((k) => E.SKILL.get(k)).filter(Boolean);
@@ -511,6 +556,10 @@
       ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.' + (E.fixQuery(st.q) !== st.q.trim().toLowerCase().replace(/\s+/g, ' ') ? ' (Read “' + st.q + '” as “' + E.fixQuery(st.q) + '”.)' : '')
       : 'No skill in the vocabulary matched, so this is a plain search of titles, companies, names and our notes.'));
     else if (st.func === 'none') head.append(el('p', 'cc-res-note', 'Nothing in their title, company name, our notes or their firm’s Zoho record names a function. Most are founders and owners whose title is only “Founder” or “CEO”; recording what their firm does on its Zoho Account places them.'));
+    if (req && !req.plain) {
+      const parts = [req.core ? '“' + req.core + '”' : null, req.place ? 'in ' + req.place + ' (their address or their company’s)' : null, req.flags.warm ? 'only people we already have contact with' : null, req.flags.proven ? 'only people proven with us' : null, req.flags.zoho ? 'only people in Zoho' : null, req.flags.avail ? 'availability recorded first (recorded for few firms so far)' : null, req.placeDropped ? 'nobody matching it is known to be in ' + req.placeDropped + ', so the place was not applied' : null].filter(Boolean);
+      head.append(el('p', 'cc-res-note cc-res-req', 'Your request, read as: ' + parts.join(' · ') + '.'));
+    }
     resultsBox.append(head);
     if (!res.rows.length || !matched) {
       resultsBox.append(el('p', 'cc-res-note', res.rows.length ? 'Nobody matches the filters as well as the search. Clear a filter above.' : 'Nobody matched. Try a broader word (security instead of SOC 2 auditor), a tool (Salesforce, Power BI), or a company name.'));
