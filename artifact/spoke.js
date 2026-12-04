@@ -153,6 +153,10 @@
         return {
           ...n,
           z,
+          /* Awaiting approval in the Chief of Staff bot (dataset cos_pending; Hemang, Dec 4, 2026: count them, marked
+             pending). `fresh` is a person the bot has proposed as a new Contact: no Zoho record yet. */
+          pending: Boolean(r.Pending),
+          fresh: Boolean(r.Pending_New),
           /* The bot titles a handful of notes with the person's email address where it had no name for them. The
              whole point of filtering this dataset to `Conversation note:%` in the COQL is to keep raw addresses
              out of the published bundle, so one is never printed on screen: the local part stands in for the name
@@ -394,7 +398,10 @@
       }
       box.append(nx);
     }
-    const foot = el('p', 'cc-spk-fu-src', 'From the Chief of Staff bot’s note, filed ' + (stampF(n.filed) || 'at an unknown time')
+    const foot = el('p', 'cc-spk-fu-src', n.pending ? (n.fresh
+      ? 'Awaiting approval: the Chief of Staff bot has proposed this person as a new Zoho contact and logged their latest LinkedIn message, '
+      : 'Awaiting approval in the Chief of Staff bot, so not in Zoho yet; proposed ') + (stampF(n.filed) || 'at an unknown time') + '. Counted from a snapshot of the approval queue taken Dec 4, 2026. '
+      : 'From the Chief of Staff bot’s note, filed ' + (stampF(n.filed) || 'at an unknown time')
       + (n.onSrc === 'filed' ? '; the note names no date, so it is dated by its filing' : '') + '. ');
     if (n.z && typeof window.CC_BRIEF === 'function') foot.append(btn('cc-spk-name', 'Open their brief', () => window.CC_BRIEF(n.contactId)), document.createTextNode(' · '));
     if (n.z) foot.append(zLink('Open in Zoho', 'Contacts', n.contactId));
@@ -497,7 +504,11 @@
       add(on, key, { name: (z && z.name) || r.name, contactId: r.cid, z, mod: r.mod, owner: (z && z.assigned) || 'Not assigned' }).sheet.push(r);
     });
     all.forEach((n) => { if (!n.out) { const it = items.get(n.on + '|' + personKey(n)); if (it) it.notes.push(n); } });
-    items.forEach((it) => { const o = it.notes.find((n) => n.out); it.fu = o ? o.fu : 'followup'; });
+    items.forEach((it) => {
+      const o = it.notes.find((n) => n.out); it.fu = o ? o.fu : 'followup';
+      /* Counted, but said plainly: every note behind the entry is still waiting in the bot's approval queue. */
+      if (it.notes.length && it.notes.every((n) => n.pending)) it.tail = it.notes.some((n) => n.fresh) ? 'not in Zoho yet, awaiting approval' : 'awaiting approval';
+    });
     return items;
   };
   const daysOf = (items) => {

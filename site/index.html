@@ -275,7 +275,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     showGate(lock);
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], account_caps: [], acct_intel: [], ff_summaries: [] };
+  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -297,6 +297,22 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         from[id] = name + (n == null ? '' : ' (' + n + ')');
       });
     });
+    /* The Chief of Staff bot's conversation notes still awaiting approval in its Telegram bot, snapshotted once from
+       its database (dataset cos_pending, Hemang, Dec 4, 2026: count them, marked pending). They join the Zoho notes
+       as rows of the same shape, flagged Pending, so every view that reads contact_notes counts them; a note already
+       in Zoho with the same contact and text is not added twice, so an approval since the snapshot is not counted twice. Rows flagged Pending_New are people the bot has
+       proposed as new Contacts: no Zoho record yet, shown by name only. */
+    const pend = Array.isArray(out.cos_pending) ? out.cos_pending : [];
+    const cn = out.contact_notes;
+    if (pend.length && cn && cn.data && Array.isArray(cn.data.data)) {
+      /* Compared without links, addresses and phone numbers, which the snapshot scrubs and Zoho may not. */
+      const sig = (r) => String((r.Parent_Id && r.Parent_Id.id) || '') + '|' + String(r.Note_Content || '')
+        .replace(/https?:\/\/\S+|\[(?:link|email|phone)\]|[\w.+-]+@[\w-]+\.[\w.-]+/gi, '').replace(/\d/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      const have = new Set(cn.data.data.map(sig));
+      const add = pend.filter((r) => !have.has(sig(r)));
+      out.contact_notes = { ...cn, data: { ...cn.data, data: cn.data.data.concat(add) } };
+      from.contact_notes += '; ' + add.length + ' awaiting approval added';
+    }
     window.__DASH_SOURCES__ = from;
     return out;
   };
