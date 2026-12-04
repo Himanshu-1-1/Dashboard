@@ -623,6 +623,11 @@
       const p = r.p;
       const tr = el('tr');
       const who = el('td', 'cc-res-who'); who.append(nameNode(p));
+      const sb = el('button', 'cc-res-slbtn', inShort(p) ? '✓ On shortlist' : '+ Shortlist');
+      sb.type = 'button';
+      sb.setAttribute('aria-pressed', String(inShort(p)));
+      sb.addEventListener('click', () => { toggleShort(p, (req && req.core) || st.q || null, r.fit); sb.textContent = inShort(p) ? '✓ On shortlist' : '+ Shortlist'; sb.setAttribute('aria-pressed', String(inShort(p))); });
+      who.append(sb);
       if (p.buyer) who.append(el('span', 'cc-res-buyer', p.buyer === 'icp' ? 'ICP prospect' : 'Client'));
       if (p.grp === 'Client') { /* the Client label above already says it */ } else if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
       else if (p.grp) who.append(el('small', null, p.grp));
@@ -704,9 +709,13 @@
       localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(0, 40)));
     } catch (err) { /* storage off */ }
   };
+  /* Supply for a deal is hands-on: our team, a partner who delivers it, or someone whose title says they do it, and
+     of those the ones we actually talk to (the We talk to them band), since a two-year-old LinkedIn exchange does
+     not staff a project. */
+  const HANDS = new Set(['team', 'partner', 'does']);
   const supplyOf = (m, query) => {
-    const rows = E.search(m.people, query).rows.filter((r) => STRONG_FITS.has(r.fit));
-    return { strong: rows.length, warm: rows.filter((r) => r.p.warm && r.p.warm.band !== 'cold').length };
+    const rows = E.search(m.people, query).rows.filter((r) => HANDS.has(r.fit));
+    return { strong: rows.length, warm: rows.filter((r) => r.p.warm && r.p.warm.band === 'warm').length };
   };
   const demandOf = (m) => {
     const open = rowsOf('deals_tagged').filter((d) => d.kind === 'Client' && !/^closed/i.test(String(d.stage || '')));
@@ -725,7 +734,7 @@
     if (dem.length) {
       const tbl = el('table', 'cc-tbl cc-res-tbl');
       const hr = el('tr');
-      ['Skill', 'Open client deals asking for it', 'People who can do it', 'Of them, we have contact with', ''].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+      ['Skill', 'Open client deals that name it', 'Hands-on people (our team, partners, title says they do it)', 'Of them, we talk to', ''].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
       const th = el('thead'); th.append(hr); tbl.append(th);
       const tb = el('tbody');
       dem.forEach((r) => {
@@ -734,7 +743,7 @@
         const b = el('button', 'cc-res-skill', r.s.label); b.type = 'button'; b.addEventListener('click', () => runSearch(r.s.role || r.s.label));
         const tdS = el('td'); tdS.append(b);
         const tdD = el('td', 'cc-res-why'); r.deals.slice(0, 3).forEach((d) => tdD.append(el('span', null, d.deal + (d.stage ? ' (' + d.stage + ')' : '')))); if (r.deals.length > 3) tdD.append(el('span', 'cc-res-muted', '+' + (r.deals.length - 3) + ' more'));
-        tr.append(tdS, tdD, el('td', null, intF(r.strong)), el('td', null, intF(r.warm)), el('td', gap ? 'cc-res-gap' : 'cc-res-proven', gap ? 'Gap: fewer than two we know' : 'Covered'));
+        tr.append(tdS, tdD, el('td', null, intF(r.strong)), el('td', null, intF(r.warm)), el('td', gap ? 'cc-res-gap' : 'cc-res-proven', gap ? 'Gap: fewer than two we talk to' : 'Covered'));
         tb.append(tr);
       });
       tbl.append(tb);
@@ -749,8 +758,78 @@
       p.append(row);
       box.append(p);
     }
-    box.append(el('p', 'cc-res-note', 'A gap means recruiting or researching for that skill: ask a recruiter in the network, or record what a partner firm delivers on its Zoho Account so they are found here.'));
+    box.append(el('p', 'cc-res-note', 'Read from each open client deal’s name, Deal Type and Next Step in Zoho, so a deal named for what it builds (an AI sales tool) can read as needing that field. A gap means recruiting or researching for that skill: ask a recruiter in the network, or record what a partner firm delivers on its Zoho Account so they are found here.'));
     return box;
+  };
+
+  /* ---------- shortlist and drafts (Hemang, Dec 4, 2026) ----------
+     Pick people from any search into a shortlist; each gets a LinkedIn message draft written for whoever should ask
+     (warmthOf's asker), opening on what we already share with them and never naming a client. The shortlist lives in
+     this browser only (localStorage), nothing is sent from the page, and the draft is editable before it is copied. */
+  const SL_KEY = 'cc-res-shortlist-v1';
+  const slRead = () => { try { const v = JSON.parse(localStorage.getItem(SL_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (err) { return []; } };
+  const slWrite = (v) => { try { localStorage.setItem(SL_KEY, JSON.stringify(v.slice(0, 30))); } catch (err) { /* storage off */ } };
+  const slKey = (p) => p.zid ? 'z:' + p.zid : p.slug ? 's:' + p.slug : 'n:' + p.name;
+  const inShort = (p) => slRead().some((x) => x.k === slKey(p));
+  const firstName = (n) => { const w = String(n || '').replace(/^(dr|mr|mrs|ms)\.?\s+/i, '').split(/[\s,]+/)[0] || ''; return w ? w.charAt(0).toUpperCase() + w.slice(1) : ''; };
+  const draftFor = (x) => {
+    const w = x.warm || {};
+    const lastFact = (w.facts || [])[0];
+    const open = x.track && x.track.won ? 'Thank you again for the client you sent our way.'
+      : w.band === 'warm' && lastFact ? 'It was good to connect with you recently.'
+        : w.band === 'known' ? 'Hope you have been well since we last spoke.' : 'Hope all is well with you.';
+    const need = x.need ? x.need.replace(/\s+/g, ' ').trim() : 'a project';
+    const why = x.fit === 'firm' && x.company ? ` and thought of ${x.company}` : x.fit === 'does' && x.position ? ` and thought of you, given your work as ${x.position}` : x.fit === 'partner' ? ' and thought of you first' : ' and thought of you';
+    const body = `Hi ${firstName(x.name)},\n\n${open} We are looking for help with ${need} for one of our clients${why}.\n\nWould you be open to a short call this week to see if it is a fit?\n\n${x.asker ? 'Best,\n' + x.asker : 'Best regards'}`;
+    return body;
+  };
+  const toggleShort = (p, need, fit) => {
+    const v = slRead();
+    const k = slKey(p);
+    const i = v.findIndex((x) => x.k === k);
+    if (i >= 0) v.splice(i, 1);
+    else v.unshift({ k, name: p.name, zid: p.zid, slug: p.slug, position: p.position, company: p.company, need, fit, asker: p.warm && p.warm.asker, warm: p.warm ? { band: p.warm.band, facts: p.warm.facts.slice(0, 2) } : null, track: p.track ? { won: p.track.won } : null, at: new Date().toISOString() });
+    slWrite(v);
+    drawShort();
+  };
+  let shortBox = null;
+  const drawShort = () => {
+    if (!shortBox) return;
+    shortBox.replaceChildren();
+    const v = slRead();
+    shortBox.hidden = !v.length;
+    if (!v.length) return;
+    const det = el('details', 'cc-res-short');
+    det.open = Boolean(shortBox.dataset.open);
+    det.addEventListener('toggle', () => { if (det.open) shortBox.dataset.open = '1'; else delete shortBox.dataset.open; });
+    det.append(el('summary', null, `Shortlist: ${v.length} ${v.length === 1 ? 'person' : 'people'}, with a message draft for each`));
+    const list = el('div', 'cc-res-shortlist');
+    v.forEach((x) => {
+      const item = el('div', 'cc-res-shortitem');
+      const top = el('div', 'cc-res-shorttop');
+      const nm = el('button', 'cc-res-name', x.name); nm.type = 'button';
+      if (x.zid) nm.dataset.cid = x.zid; else if (x.slug) nm.dataset.liUrl = 'https://www.linkedin.com/in/' + x.slug;
+      nm.addEventListener('click', () => { if (x.zid && typeof window.CC_BRIEF === 'function') window.CC_BRIEF(x.zid); else if (x.slug) window.open('https://www.linkedin.com/in/' + x.slug, '_blank', 'noopener'); });
+      top.append(nm, el('small', null, [x.position, x.company].filter(Boolean).join(' · ')), el('small', null, 'For: ' + (x.need || '—') + (x.asker ? ' · Ask: ' + x.asker : '')));
+      const ta = el('textarea', 'cc-res-draft');
+      ta.value = draftFor(x);
+      ta.rows = 9;
+      ta.setAttribute('aria-label', 'Message draft for ' + x.name);
+      const acts = el('div', 'cc-res-shortacts');
+      const cp = el('button', 'cc-chip', 'Copy message'); cp.type = 'button';
+      cp.addEventListener('click', () => { const done = () => { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy message'; }, 2000); }; if (navigator.clipboard) navigator.clipboard.writeText(ta.value).then(done, () => { ta.select(); document.execCommand('copy'); done(); }); else { ta.select(); document.execCommand('copy'); done(); } });
+      acts.append(cp);
+      if (x.slug) { const a = el('a', 'cc-chip', 'Open LinkedIn'); a.href = 'https://www.linkedin.com/in/' + x.slug; a.target = '_blank'; a.rel = 'noopener'; acts.append(a); }
+      const rm = el('button', 'cc-chip', 'Remove'); rm.type = 'button';
+      rm.addEventListener('click', () => { slWrite(slRead().filter((y) => y.k !== x.k)); drawShort(); if (st.q || facetOn()) drawResults(); });
+      acts.append(rm);
+      item.append(top, ta, acts);
+      list.append(item);
+    });
+    const clr = el('button', 'cc-chip', 'Clear shortlist'); clr.type = 'button';
+    clr.addEventListener('click', () => { slWrite([]); drawShort(); if (st.q || facetOn()) drawResults(); });
+    det.append(list, el('p', 'cc-res-note', 'Kept in this browser only. Nothing is sent from here: copy a message, edit it if needed, and send it from LinkedIn.'), clr);
+    shortBox.append(det);
   };
   /* ---------- the overview: what the network can cover ---------- */
   const drawOverview = () => {
@@ -872,7 +951,9 @@
     facetBox = el('div', 'cc-res-facets');
     facetBox.setAttribute('role', 'group');
     facetBox.setAttribute('aria-label', 'Narrow by function, seniority, industry and country');
-    card.append(headc, box, facetBox, resultsBox, overview);
+    shortBox = el('div', 'cc-res-shortbox');
+    card.append(headc, box, shortBox, facetBox, resultsBox, overview);
+    drawShort();
     root.append(card);
     sec.append(root);
     return true;
