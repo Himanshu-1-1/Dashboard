@@ -353,11 +353,22 @@
             if (n && n.on) c.push({ t: instant(n.on), ch: n.channel === 'linkedin' ? 'LinkedIn' : n.channel === 'screenshot' ? 'Screenshot' : 'Note', gist: eng.previewOf(n), pending: notes.some((r) => String(r.id) === String(n.id) && r.Pending) });
           } catch (err) { /* a malformed note leaves the other sources standing */ }
         }
+        const pid = pvFeed.state === 'ok' ? pvFeed.byZoho.get(k) : null;
+        if (pid) {
+          (pvFeed.meets.get(pid) || []).forEach((m) => { const t = instant(m.at); if (!m.cancelled && t <= now) c.push({ t, ch: 'Meeting', gist: m.title || 'On the team calendar' }); });
+          (pvFeed.items.get(pid) || []).forEach((it) => {
+            if (!FEED_SRC[it.src]) return;
+            const who = it.dir === 'inbound' ? 'From them: ' : it.dir === 'outbound' ? 'From us: ' : '';
+            c.push({ t: instant(it.at), ch: FEED_SRC[it.src], gist: who + String(it.sum || it.text || '').replace(/\s+/g, ' ').trim() });
+          });
+        }
         return c.filter((x) => !Number.isNaN(x.t)).sort((a, b) => b.t - a.t)[0] || null;
       },
       next: (id) => {
         const seen = new Set();
-        const list = (next.get(String(id)) || []).sort((a, b) => a.t - b.t).filter((x) => {
+        const pid = pvFeed.state === 'ok' ? pvFeed.byZoho.get(String(id)) : null;
+        const fut = pid ? (pvFeed.meets.get(pid) || []).filter((m) => !m.cancelled && instant(m.at) > now).map((m) => ({ t: instant(m.at), src: 'Outlook' })) : [];
+        const list = (next.get(String(id)) || []).concat(fut).sort((a, b) => a.t - b.t).filter((x) => {
           const key = Math.round(x.t / 6e4);
           if (seen.has(key)) { return false; }
           seen.add(key);
@@ -367,6 +378,27 @@
       },
     };
   };
+  /* The Chief of Staff feed holds the team Outlook calendars, Fireflies calls, email and chats for every person the bot
+     knows, not only B2B prospects (b2b_cal and ff_summaries cover B2B, and ff_summaries needs an email address on the
+     Zoho record, which most introduced people lack). It is the 10 MB lazy part, so it is fetched once, the first time
+     an Introduced By table is drawn, and the table is redrawn when it lands. Public site only. */
+  const pvFeed = { state: 'idle', byZoho: new Map(), meets: new Map(), items: new Map() };
+  const loadPvFeed = () => {
+    if (pvFeed.state !== 'idle' || typeof window.CC_LAZY !== 'function') return;
+    pvFeed.state = 'loading';
+    window.CC_LAZY('cos_feed').then((f) => {
+      const push = (map, k, v) => { if (!k) return; if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+      (f.people || []).forEach((x) => { if (x.zoho_id) pvFeed.byZoho.set(String(x.zoho_id), x.id); });
+      (f.meetings || []).forEach((m) => [...new Set(m.p || [])].forEach((pid) => push(pvFeed.meets, pid, m)));
+      (f.items || []).forEach((it) => {
+        const seen = new Set();
+        (it.p || []).forEach((e) => { const pid = Array.isArray(e) ? e[0] : e; if (!seen.has(pid)) { seen.add(pid); push(pvFeed.items, pid, it); } });
+        if (it.from && !seen.has(it.from)) push(pvFeed.items, it.from, it);
+      });
+      pvFeed.state = 'ok';
+    }).catch(() => { pvFeed.state = 'failed'; }).then(() => { if (st.open && ui) renderBody(ui); });
+  };
+  const FEED_SRC = { m365_mail: 'Email', fireflies: 'Call', telegram: 'Telegram', whatsapp: 'WhatsApp' };
   const ctDayF = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });
   const ctAtF = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) + ' CT';
   const lastCell = (x) => {
@@ -419,6 +451,7 @@
     ['Person', 'Company', 'Title', liCol ? 'LinkedIn' : null, 'Last conversation', 'Next meeting', 'Email', 'Phone', 'Relationship', 'Added to Zoho'].filter(Boolean).forEach((t) => { const th = el('th', null, t); th.scope = 'col'; hr.append(th); });
     thead.append(hr);
     const tb = el('tbody');
+    loadPvFeed();
     const touch = touchIndex();
     people.forEach((x) => {
       const name = x.name;
@@ -443,7 +476,8 @@
     wrap.append(table);
     card.append(wrap);
     const noLi = people.filter((x) => !x.linkedin).length;
-    card.append(el('p', 'cc-pv-note', `From the Introduced By (Contact) field in Zoho; email and phone are theirs as Zoho holds them. Added to Zoho is the date the contact record was created, since Zoho records no date for the introduction itself. Last conversation is the newest of their conversation notes, meetings and recorded calls, email and chats the Chief of Staff bot saw; Next meeting is the earliest one booked in Zoho or on a team calendar, in Central time.${hidden ? ` ${plural(hidden, 'person', 'people')} already on a deal above ${hidden === 1 ? 'is' : 'are'} left out, so this list is only what is still to act on.` : ''}`));
+    if (pvFeed.state === 'loading') card.append(el('p', 'cc-pv-note', 'Loading the team calendars, calls and chats for Last conversation and Next meeting…'));
+    card.append(el('p', 'cc-pv-note', `From the Introduced By (Contact) field in Zoho; email and phone are theirs as Zoho holds them. Added to Zoho is the date the contact record was created, since Zoho records no date for the introduction itself. Last conversation is the newest of their conversation notes, meetings and recorded calls, email and chats the Chief of Staff bot saw (team Outlook calendars and Fireflies calls for everyone it knows, not only B2B prospects); Next meeting is the earliest one booked in Zoho or on a team Outlook calendar, in Central time.${hidden ? ` ${plural(hidden, 'person', 'people')} already on a deal above ${hidden === 1 ? 'is' : 'are'} left out, so this list is only what is still to act on.` : ''}`));
     /* The gap as a number, so it can be worked through rather than spotted row by row (Hemang, Nov 9, 2026). */
     if (noLi) card.append(el('p', 'cc-pv-note cc-pv-ligap', `${noLi} of ${people.length} have no LinkedIn profile in Zoho. Find them on LinkedIn and put the profile on their contact record, and the icon appears here.`));
     return card;
