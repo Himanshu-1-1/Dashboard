@@ -134,10 +134,60 @@
     if (pts.mack || pts.shruti) { asker = pts.mack >= pts.shruti ? 'mack' : 'shruti'; }
     return { score: sc, band, facts: facts.sort((a, b) => (Date.parse(b.d) || 0) - (Date.parse(a.d) || 0)), asker: asker ? TEAM[asker] : null, askWhy: asker ? why[asker].join(', ') : '' };
   };
+
+  /* ---------- what they said themselves (Hemang, Dec 4, 2026) ----------
+     A skill counts as heard from them when it appears in their own words: a sentence of a Fireflies call summary that
+     names them or their company (and does not open on our side), a message they sent us by email, Telegram or
+     WhatsApp that speaks for themselves (we, our, I, my), or something their company told us on record (acct_intel,
+     kind told). Plain rules over the vocabulary; no AI reads anything here. The Chief of Staff feed is the 10 MB lazy
+     part, fetched once when a search first runs; until it lands the calls and the company record still count. */
+  const feedState = { state: 'idle', byZ: null };
+  const loadFeed = () => {
+    if (feedState.state !== 'idle' || typeof window.CC_LAZY !== 'function') return;
+    feedState.state = 'loading';
+    window.CC_LAZY('cos_feed').then((F) => {
+      const pz = new Map();
+      (F.people || []).forEach((x) => { if (x.zoho_id) pz.set(x.id, String(x.zoho_id)); });
+      const byZ = new Map();
+      (F.items || []).forEach((it) => {
+        if (!['m365_mail', 'telegram', 'whatsapp'].includes(it.src)) return;
+        const sender = it.from || ((it.p || []).find((e) => Array.isArray(e) && (e[1] === 'from' || e[1] === 'sender')) || [])[0];
+        const zid = sender && pz.get(sender);
+        if (!zid) return;
+        if (!byZ.has(zid)) byZ.set(zid, []);
+        byZ.get(zid).push({ at: it.at, src: it.src === 'm365_mail' ? 'email' : it.src === 'telegram' ? 'Telegram' : 'WhatsApp', text: String(it.text || '') });
+      });
+      feedState.byZ = byZ;
+      feedState.state = 'ok';
+    }).catch(() => { feedState.state = 'failed'; }).then(() => { if (st.q || facetOn()) drawResults(); });
+  };
+  const OURS_RE = /^\s*(tech ?transpire|true lean|tls\b|tt\b|akhani|mack|hemang|shruti|himanshu|our (side|team)|the team)/i;
+  /* A sentence about what they need is not something they can deliver. */
+  const NEED_RE = /\b(need|needs|needed|looking for|seeking|wants|want to find|requires|require|asked (us )?for|requested|hire|hiring|help with)\b/i;
+  const FIRST_PERSON = /\b(we|our|i|my|us|i'm|we're|we've)\b/i;
+  const GENERIC_CO = new Set(['solutions', 'solution', 'technologies', 'technology', 'tech', 'group', 'consulting', 'consultants', 'services', 'global', 'systems', 'partners', 'international', 'enterprises', 'digital', 'labs', 'software', 'network', 'networks', 'management', 'company', 'associates', 'holdings', 'ventures', 'capital', 'media', 'health', 'healthcare', 'financial', 'america', 'americas', 'usa']);
+  const sentences = (t) => String(t || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/).map((x) => x.trim()).filter((x) => x.length >= 20 && x.length <= 500);
+  const heardIndex = () => {
+    const ff = new Map();
+    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const k = String(f.zid); if (!ff.has(k)) ff.set(k, []); ff.get(k).push(f); });
+    const intel = new Map();
+    rowsOf('acct_intel').forEach((r) => { if (r.kind !== 'told' || !r.aid) return; const k = String(r.aid); if (!intel.has(k)) intel.set(k, []); intel.get(k).push(r); });
+    return { ff, intel, feed: feedState.byZ };
+  };
+  const heardOf = (p, z, H) => {
+    const ev = [];
+    const nameWords = String(p.name || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
+    const coWords = normCo(p.company).split(' ').filter((w) => w.length >= 4 && !GENERIC_CO.has(w));
+    const names = (t) => { const l = t.toLowerCase(); return [...nameWords, ...coWords].some((w) => new RegExp('(?<![a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])').test(l)); };
+    if (p.zid) (H.ff.get(String(p.zid)) || []).forEach((f) => sentences([f.summary, f.actions].filter(Boolean).join(' ')).forEach((t) => { if (names(t) && !OURS_RE.test(t) && !NEED_RE.test(t)) ev.push({ t, src: 'call', at: f.at, title: f.title || null }); }));
+    if (z && z.account_id) (H.intel.get(String(z.account_id)) || []).forEach((r) => sentences(r.text).concat(String(r.text || '').length < 20 ? [] : []).forEach((t) => ev.push({ t, src: r.src === 'site' ? 'their website' : r.src === 'call' ? 'call' : 'email', at: r.at || null, title: null })));
+    if (p.zid && H.feed) (H.feed.get(String(p.zid)) || []).forEach((m) => sentences(m.text).forEach((t) => { if (FIRST_PERSON.test(t) && !NEED_RE.test(t)) ev.push({ t, src: m.src, at: m.at, title: null }); }));
+    return ev.slice(0, 60);
+  };
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
+  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();
@@ -167,6 +217,7 @@
       if (k && !accByName.has(k)) accByName.set(k, r);
     });
     const W = warmIndex();
+    const H = heardIndex();
     const people = [];
     const buyers = { icp: 0, client: 0 };
     const exports = {};
@@ -203,6 +254,8 @@
       p.country = loc ? normCountry(loc.country, loc.state) : null;
       p.state = loc && loc.state ? normState(loc.state, p.country) : null;
       p.locSrc = loc ? loc.src : null;
+      p.heardEv = heardOf(p, z, H);
+      p.heard = p.heardEv.map((x) => x.t).join(' . ');
       p.c = E.classify(p);
       p.warm = warmthOf(p, W);
       people.push(p);
@@ -385,6 +438,7 @@
   };
 
   const drawResults = () => {
+    if (st.q) loadFeed();
     const m = build();
     resultsBox.replaceChildren();
     const browsing = !st.q && facetOn();
@@ -431,7 +485,7 @@
     zb.addEventListener('click', () => { st.zoho = !st.zoho; st.shown = PAGE; drawResults(); });
     chips2.append(zb);
     const nWarm = res.rows.filter((r) => r.p.warm && r.p.warm.band !== 'cold').length;
-    const wb = el('button', 'cc-chip', 'We already talk to them ' + intF(nWarm));
+    const wb = el('button', 'cc-chip', 'Contact on record ' + intF(nWarm));
     wb.type = 'button'; wb.setAttribute('aria-pressed', String(st.warm));
     wb.title = 'Only people with a meeting, call, two-way LinkedIn or email, chat, conversation note or signed agreement on record';
     wb.addEventListener('click', () => { st.warm = !st.warm; st.shown = PAGE; drawResults(); });

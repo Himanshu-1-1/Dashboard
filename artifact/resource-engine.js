@@ -361,6 +361,7 @@
      through these words is kept only when the title names nothing else. */
   const SOLO = new Set(['consultant', 'consulting', 'advisor', 'adviser', 'advisory', 'strategist', 'specialist', 'administrator', 'administrative', 'coordinator', 'governance', 'quality', 'research', 'growth', 'implementation', 'deployment', 'host', 'store', 'stores', 'sourcing', 'contracts', 'contracting', 'policy', 'expansion', 'scaling', 'professional services', 'it']);
 
+  const VENDOR_TERMS = new Set(['cisco', 'juniper', 'aruba', 'fortinet', 'palo alto', 'meraki', 'oracle', 'sap', 'salesforce', 'zoho', 'hubspot', 'odoo', 'workday', 'adp', 'servicenow', 'netsuite', 'agentforce', 'sage', 'infor', 'ifs', 'epic', 'entra', 'copilot', 'tableau crm', 'wordpress', 'shopify developer', 'sql', 'database', 'react', 'node', 'swift', 'scrum', 'agile', 'payroll', 'tax', 'accounting', 'cabling', 'voip', 'wireless', 'backup', 'dashboards', 'analytics', 'staffing', 'recruit', 'placement']);
   const scanText = (text, src, out) => {
     if (!text) return;
     COMPILED.forEach(({ s, parts, weak }) => {
@@ -368,7 +369,9 @@
       if (parts.cig) { const re = parts.cig; re.lastIndex = 0; let m; while ((m = re.exec(text))) hits.push(m[0]); }
       if (parts.csg) { const re = parts.csg; re.lastIndex = 0; let m; while ((m = re.exec(text))) hits.push(m[0]); }
       if (!hits.length) return;
-      const strong = hits.filter((h) => !weak.has(h.toLowerCase()));
+      /* In their own words a product or platform they name (Salesforce, SAP, Cisco) is a real claim, where in a company
+         name it only says who employs them; generic words (security, data, cloud) stay weak everywhere. */
+      const strong = hits.filter((h) => !weak.has(h.toLowerCase()) || (src === 'heard' && VENDOR_TERMS.has(h.toLowerCase())));
       const prev = out.get(s.key) || { key: s.key, srcs: {}, terms: new Set(), strong: false };
       hits.forEach((h) => prev.terms.add(h.toLowerCase()));
       prev.srcs[src] = true;
@@ -489,6 +492,8 @@
     scanText([p.detail, p.gwhy, p.grefer].filter(Boolean).join(' . '), 'curated', found);
     /* What their firm offers, from the capability fields on their company's Zoho Account (the page passes it in). */
     scanText(String(p.firm || ''), 'firm', found);
+    /* Their own words, from calls, their messages and what their company told us (resources.js heardOf). */
+    scanText(String(p.heard || ''), 'heard', found);
     /* Curated capability-map tags carry weight on their own: map each tag to the skills under that capability that
        the person's text already hints at, or to the capability's first skill when nothing narrower is known. */
     /* The hand grade of Mack's and Shruti's networks names a kind of partner for each connection; for an owner whose
@@ -511,7 +516,7 @@
     const specific = [...found.values()].some((f) => f.srcs.title && [...f.terms].some((t) => !SOLO.has(t)));
     if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
     const skills = [...found.values()].filter((f) => f.strong || f.srcs.map || f.srcs.title)
-      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!f.srcs.curated, map: !!f.srcs.map, firm: !!f.srcs.firm, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
+      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!f.srcs.curated, map: !!f.srcs.map, firm: !!f.srcs.firm, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
     const fcaps = String(p.fcaps || '').split(';').map((x) => x.trim()).filter(Boolean);
     const sen = seniorityOf(pos);
     return { skills, caps: capTags, fcaps, sen, recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos), func: functionsOf(skills, sen), ind: industriesOf(p, skills) };
@@ -631,6 +636,7 @@
     }
     /* A company name alone says what the employer does, not what this person can deliver, so it makes them
        someone who works in the field; only an owner of a managed-services firm, or our own notes, make it the firm. */
+    if (sk.heard) return c.sen === 'owner' || c.sen === 'exec' ? 'firm' : 'does';
     if (sk.firm) return c.sen === 'owner' || c.sen === 'exec' ? 'firm' : 'knows';
     if (sk.curated || sk.map || (sk.company && sk.key === 'msp')) return c.sen === 'owner' || c.sen === 'exec' ? 'firm' : 'knows';
     return 'knows';
@@ -657,6 +663,8 @@
       if (sk.curated && !sk.map) sc += 20;
       if (sk.company) sc += 15;
       if (sk.firm) sc += sk.capOnly ? 14 : 22;
+      /* Said in their own words: stronger than a company name or our notes, short of a title that names it. */
+      if (sk.heard) sc += sk.title ? 10 : 40;
       if (!best || sc > best.sc) best = { sk, sc };
     });
     /* Every skill asked for that the person has adds to the score, so "python data engineer" puts people with
@@ -728,6 +736,11 @@
       else if (r.sk.company) out.push('Company name points to ' + s.label.toLowerCase());
       if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + ' (Zoho Account)');
       if (r.sk.curated && !r.sk.map) out.push('Our notes on them mention ' + s.label.toLowerCase());
+      if (r.sk.heard) {
+        const terms = r.sk.terms || [];
+        const ev = (r.p.heardEv || []).find((x) => terms.some((t) => x.t.toLowerCase().includes(t)));
+        if (ev) out.push('Heard from them' + (ev.src ? ' (' + ev.src + (ev.at ? ', ' + String(ev.at).slice(0, 10) : '') + ')' : '') + ': “' + (ev.t.length > 220 ? ev.t.slice(0, 219) + '…' : ev.t) + '”');
+      }
     }
     if (r.fit === 'sources') out.push('Recruiter' + (r.p.c.skills.some((x) => x.key === 'itstaff') ? ' in IT staffing' : ''));
     return out.concat(r.reasons);

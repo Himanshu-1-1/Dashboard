@@ -133,3 +133,22 @@ test('industry: reviewed employer map, and self-employed or unstated', () => {
   assert.ok(!E.classify({ position: 'Analyst', company: 'Confidential', ci: 'fin' }).ind.includes('indep'));
   assert.deepEqual(E.classify({ position: 'Manager', company: 'Averon, LLC' }).ind, []);
 });
+
+test('a skill heard in their own words ranks them and says so', () => {
+  const p = { name: 'Pat Doe', position: 'Founder', company: 'Doe Works', heard: 'Pat said Doe Works delivers Salesforce implementations for mid-size firms.', heardEv: [{ t: 'Pat said Doe Works delivers Salesforce implementations for mid-size firms.', src: 'call', at: '2026-11-30' }] };
+  p.c = E.classify(p);
+  const q = { name: 'Lee Roe', position: 'Founder', company: 'Roe Co' };
+  q.c = E.classify(q);
+  const r = E.search([p, q], 'salesforce').rows;
+  assert.equal(r.length, 1);
+  assert.equal(r[0].fit, 'firm');
+  assert.ok(E.whyOf(r[0]).some((w) => w.startsWith('Heard from them (call, 2026-11-30)')));
+});
+
+test('warmth lifts an equal fit but never a weak fit over a strong one', () => {
+  const mk = (title, warm) => { const p = { name: title, position: title, company: 'X', warm: { score: warm } }; p.c = E.classify(p); return p; };
+  const cold = mk('Network Engineer', 0);
+  const warm = mk('Network Engineer', 100);
+  const r = E.search([cold, warm], 'network engineer').rows;
+  assert.equal(r[0].p, warm);
+});
