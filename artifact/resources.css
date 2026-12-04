@@ -75,3 +75,5 @@
 .cc-res-warm-known { border-color: var(--color-warn); }
 .cc-res-warm-cold { color: var(--color-fg-muted); }
 .cc-res-ask { margin-top: 2px; }
+.cc-res-proven { color: var(--color-ok); font-weight: 600; }
+.cc-res-record { display: block; font-size: var(--cds-font-size-caption); margin-top: 2px; }

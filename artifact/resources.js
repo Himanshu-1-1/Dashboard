@@ -25,6 +25,7 @@
   const dataOf = (id) => { try { return (window.dash && window.dash.data(id)) || { status: 'loading' }; } catch (err) { return { status: 'error' }; } };
   const rowsOf = (id) => { const d = dataOf(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
+  const fmtUsd = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n || 0);
   const dayF = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && s !== '0000-00-00' ? new Date(String(s).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : null);
   const slugOf = (u) => { const m = String(u || '').match(/linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i); if (!m) return null; try { return decodeURIComponent(m[1]).toLowerCase(); } catch (err) { return m[1].toLowerCase(); } };
   const blank = (v) => v == null || v === '' || v === 'None' || v === 'null';
@@ -189,10 +190,41 @@
     if (p.zid && H.feed) (H.feed.get(String(p.zid)) || []).forEach((m) => sentences(m.text).forEach((t) => { if (FIRST_PERSON.test(t) && !NEED_RE.test(t)) ev.push({ t, src: m.src, at: m.at, title: null }); }));
     return ev.slice(0, 60);
   };
+
+  /* ---------- track record with us (Hemang, Dec 4, 2026) ----------
+     What they have actually done with us, ranked first: client deals they referred that we won (Referred By on the
+     deal, them or their company), a signed referral or platform agreement, and the firm's own Zoho Account fields the
+     team fills in after working with them (Jobs Delivered With Us, Quality Rating, Availability, Rate). Those Account
+     fields were empty on Dec 4, 2026; each result links to the record where they are kept, so the record builds up. */
+  const trackIndex = () => {
+    const byC = new Map(); const byA = new Map();
+    rowsOf('rb_rows').forEach((d) => {
+      if (d.status !== 'won') return;
+      if (d.by_id) { const k = String(d.by_id); byC.set(k, (byC.get(k) || []).concat(d)); }
+      else if (d.by_account_id) { const k = String(d.by_account_id); byA.set(k, (byA.get(k) || []).concat(d)); }
+    });
+    const platform = new Set();
+    rowsOf('deals_tagged').forEach((d) => { if (/platform/i.test(d.kind || '') && d.stage === 'Closed' && d.account_id) platform.add(String(d.account_id)); });
+    return { byC, byA, platform };
+  };
+  const BAD_RATING = /poor|bad|avoid|do not|don't|unreliable|low/i;
+  const GOOD_RATING = /excellent|great|good|strong|reliable|high|5|4/i;
+  const trackOf = (p, z, acc, T) => {
+    const won = [...(p.zid ? T.byC.get(String(p.zid)) || [] : []), ...(acc ? T.byA.get(acc.id) || [] : [])];
+    const out = { won: won.length, wonAmt: won.reduce((t, d) => t + (Number(d.amount) || 0), 0), platform: Boolean(acc && T.platform.has(acc.id)), jobs: acc ? acc.jobs : null, rating: acc ? acc.rating : null, avail: acc ? acc.avail : null, rate: acc ? acc.rate : null };
+    let sc = 0;
+    if (out.won) sc += Math.min(30, 15 * out.won);
+    if (out.platform) sc += 10;
+    if (out.jobs) sc += 20;
+    if (out.rating) sc += BAD_RATING.test(out.rating) ? -40 : GOOD_RATING.test(out.rating) ? 20 : 0;
+    out.score = sc;
+    out.proven = out.won > 0 || Boolean(out.jobs) || out.platform || (out.rating && !BAD_RATING.test(out.rating));
+    return out;
+  };
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
+  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();
@@ -216,13 +248,14 @@
     rowsOf('account_caps').forEach((a) => {
       const caps = (Array.isArray(a.Capability_Areas) ? a.Capability_Areas : String(a.Capability_Areas || '').split(';')).map((x) => String(x).trim()).filter(Boolean);
       const inferred = /inferred/i.test(a.Capability_Confidence || '');
-      const r = { country: blank(a.Billing_Country) ? null : a.Billing_Country, state: blank(a.Billing_State) ? null : a.Billing_State, name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
+      const r = { id: String(a.id), jobs: blank(a.Jobs_Delivered_With_Us) ? null : String(a.Jobs_Delivered_With_Us), rating: blank(a.Quality_Rating) ? null : String(a.Quality_Rating), avail: blank(a.Availability) ? null : String(a.Availability), rate: blank(a.Rate_Commercial_Terms) ? null : String(a.Rate_Commercial_Terms), country: blank(a.Billing_Country) ? null : a.Billing_Country, state: blank(a.Billing_State) ? null : a.Billing_State, name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
       accById.set(String(a.id), r);
       const k = normCo(a.Account_Name);
       if (k && !accByName.has(k)) accByName.set(k, r);
     });
     const W = warmIndex();
     const H = heardIndex();
+    const T = trackIndex();
     const people = [];
     const buyers = { icp: 0, client: 0 };
     const exports = {};
@@ -245,7 +278,8 @@
         gfit: g && g.fit, gtype: g && g.type, gwhy: g && g.why, grefer: g && g.refer, calls: g ? g.calls : 0, talked: g ? g.talked : false,
       };
       const acc = (z && z.account_id && accById.get(String(z.account_id))) || (r.c && accByName.get(normCo(r.c))) || null;
-      if (acc) { p.acct = acc.name; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
+      if (acc) { p.acct = acc.name; p.acctId = acc.id; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
+      p.track = trackOf(p, z, acc, T);
       /* Where they are (Hemang, Dec 4, 2026: from Zoho, filled going forward): the contact's Mailing address, else
          their company Account's Billing address. LinkedIn's export carries no location, so a person not in Zoho, or in
          Zoho with no address, reads Not recorded. */
@@ -439,6 +473,13 @@
     if (!p.zid) { td.append(el('span', 'cc-res-muted', 'Not in Zoho')); return td; }
     td.append(el('span', null, [p.priority ? 'P' + p.priority : 'No Priority', p.owner ? 'owner ' + p.owner : 'no owner'].join(', ')));
     if (p.dnc) td.append(el('span', 'cc-res-dnc', 'Do Not Contact'));
+    if (p.acctId) {
+      const a = el('a', 'cc-res-record', 'Record how it went');
+      a.href = 'https://crm.zoho.com/crm/org899412015/tab/Accounts/' + encodeURIComponent(p.acctId);
+      a.target = '_blank'; a.rel = 'noopener';
+      a.title = 'Open ' + (p.acct || 'their firm') + ' in Zoho to fill Jobs Delivered With Us, Quality Rating, Availability and Rate; they rank proven people first here';
+      td.append(a);
+    }
     return td;
   };
 
@@ -495,6 +536,14 @@
     wb.title = 'Only people with a meeting, call, two-way LinkedIn or email, chat, conversation note or signed agreement on record';
     wb.addEventListener('click', () => { st.warm = !st.warm; st.shown = PAGE; drawResults(); });
     chips2.append(wb);
+    const nProven = res.rows.filter((r) => r.p.track && r.p.track.proven).length;
+    if (nProven || st.proven) {
+      const pb = el('button', 'cc-chip', 'Proven with us ' + intF(nProven));
+      pb.type = 'button'; pb.setAttribute('aria-pressed', String(Boolean(st.proven)));
+      pb.title = 'Referred a deal we won, delivered with us, or rated well in Zoho';
+      pb.addEventListener('click', () => { st.proven = !st.proven; st.shown = PAGE; drawResults(); });
+      chips2.append(pb);
+    }
     const ob = el('button', 'cc-chip', st.order === 'warm' ? 'Order: warmest first' : 'Order: best match');
     ob.type = 'button';
     ob.title = 'Switch between best match (fit first, warmth breaks ties) and warmest first';
@@ -510,7 +559,7 @@
     resultsBox.append(chips, chips2);
     if (byBuyer.icp || byBuyer.client) resultsBox.append(chips3);
 
-    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)) && facetOk(r.p) && (!st.warm || (r.p.warm && r.p.warm.band !== 'cold')));
+    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)) && facetOk(r.p) && (!st.warm || (r.p.warm && r.p.warm.band !== 'cold')) && (!st.proven || (r.p.track && r.p.track.proven)));
     if (st.order === 'warm') rows.sort((a, b) => (b.p.warm ? b.p.warm.score : 0) - (a.p.warm ? a.p.warm.score : 0) || b.sc - a.sc);
     const wrap = el('div', 'cc-res-tblwrap');
     const tbl = el('table', 'cc-tbl cc-res-tbl');
@@ -546,6 +595,13 @@
         fb.addEventListener('click', () => { if (typeof window.CC_PARTNER === 'function') window.CC_PARTNER(p.acct); });
         why.append(fb);
       }
+      const t = p.track || {};
+      if (t.won) why.append(el('span', 'cc-res-proven', `Referred ${t.won} client deal${t.won === 1 ? '' : 's'} we won${t.wonAmt ? ' (' + fmtUsd(t.wonAmt) + ')' : ''}`));
+      if (t.platform) why.append(el('span', 'cc-res-proven', 'Their firm has a signed platform agreement with us'));
+      if (t.jobs) why.append(el('span', 'cc-res-proven', 'Delivered with us: ' + t.jobs));
+      if (t.rating) why.append(el('span', BAD_RATING.test(t.rating) ? 'cc-res-dnc' : 'cc-res-proven', 'Our rating: ' + t.rating));
+      if (t.avail && !/unknown/i.test(t.avail)) why.append(el('span', 'cc-res-muted', 'Availability: ' + t.avail));
+      if (t.rate) why.append(el('span', 'cc-res-muted', 'Rate: ' + t.rate));
       if (p.gwhy) why.append(el('span', 'cc-res-muted', 'Our grade: ' + p.gwhy));
       if (p.agr) why.append(el('span', 'cc-res-muted', 'Agreement on record in the capability map'));
       tr.append(who, role, fit, why, warmCell(p), zohoCell(p));

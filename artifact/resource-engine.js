@@ -706,6 +706,9 @@
        them (resources.js warmthOf), so among people who fit equally the one we already talk to comes first, while a
        weak fit is never lifted above a strong one by warmth alone (a title match alone is worth 50). */
     if (p.warm) sc += Math.round(p.warm.score * 0.3); else if (p.calls || p.talked) sc += 6;
+    /* Track record with us (resources.js trackOf): a deal they brought that we won, work delivered, a rating. A bad
+       rating pushes them down rather than out, so the evidence stays visible. */
+    if (p.track) sc += p.track.score;
     if (p.gfit === 'A') sc += 5; else if (p.gfit === 'B') sc += 2;
     return { sc, fit, sk: best ? best.sk : null, reasons };
   };

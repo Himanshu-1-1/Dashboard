@@ -152,3 +152,10 @@ test('warmth lifts an equal fit but never a weak fit over a strong one', () => {
   const r = E.search([cold, warm], 'network engineer').rows;
   assert.equal(r[0].p, warm);
 });
+
+test('a proven track record ranks first; a bad rating pushes down', () => {
+  const mk = (n, track) => { const p = { name: n, position: 'Network Engineer', company: 'X', track }; p.c = E.classify(p); return p; };
+  const a = mk('A', { score: 0 }); const b = mk('B', { score: 30 }); const c = mk('C', { score: -40 });
+  const r = E.search([a, b, c], 'network engineer').rows.map((x) => x.p.name);
+  assert.deepEqual(r, ['B', 'A', 'C']);
+});
