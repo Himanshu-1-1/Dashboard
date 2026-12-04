@@ -60,10 +60,84 @@
   };
   const NO_LOC = 'none';
 
+
+  /* ---------- warmth: how easily we can reach someone (Hemang, Dec 4, 2026) ----------
+     From what the team has actually done with them, never from a title: meetings held (Zoho, team Outlook calendars,
+     Fireflies), two-way LinkedIn (Mack's and Shruti's exports), two-way email (team mailboxes), Telegram or WhatsApp
+     (Chief of Staff), the bot's conversation notes, a meeting booked and a signed agreement. Each source counts only
+     when the build carries it. Who should ask is whoever the evidence ties to them: their own LinkedIn conversation,
+     the mailbox our last email came from, the CRM owner, or the one of Mack and Shruti who is connected. */
+  const WARM_DAYS = 90;
+  const ago = (iso) => { const t = Date.parse(iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + 'T12:00:00Z' : iso); return Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 864e5); };
+  const newest = (...xs) => xs.filter(Boolean).sort((a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0))[0] || null;
+  const TEAM = { mack: 'Mack', shruti: 'Shruti' };
+  const warmIndex = () => {
+    const byZ = new Map();
+    const z = (id) => { const k = String(id); if (!byZ.has(k)) byZ.set(k, { held: new Set(), lastHeld: null, next: null, calls: 0, lastCall: null, mailIn: 0, mailOut: 0, lastMail: null, mailBy: null, chat: null, chatSrc: null, notes: 0, lastNote: null, signed: null }); return byZ.get(k); };
+    const ctDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); };
+    const now = Date.now();
+    rowsOf('mtg_people').forEach((m) => {
+      const w = z(m.id);
+      (m.sources || []).forEach((x) => { if (x.day) { w.held.add(x.day); w.lastHeld = newest(w.lastHeld, x.day); } });
+      if (m.next) w.next = m.next;
+    });
+    rowsOf('meetings').forEach((m) => {
+      if (!m.Who_Id_id || !m.Start_DateTime) return;
+      const t = Date.parse(m.Start_DateTime);
+      const w = z(m.Who_Id_id);
+      if (t > now) { if (!w.next || t < Date.parse(w.next)) w.next = m.Start_DateTime; } else { const d = ctDay(m.Start_DateTime); w.held.add(d); w.lastHeld = newest(w.lastHeld, d); }
+    });
+    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const w = z(f.zid); w.calls += 1; w.lastCall = newest(w.lastCall, f.at); const d = ctDay(f.at); if (d) { w.held.add(d); w.lastHeld = newest(w.lastHeld, d); } });
+    rowsOf('b2b_mail_people').forEach((m) => { const w = z(m.id); w.mailIn = Number(m.n_in) || 0; w.mailOut = Number(m.n_out) || 0; w.lastMail = newest(m.last_in, m.last_out); w.mailBy = m.last_out_by || null; });
+    rowsOf('cos_digest').forEach((c) => {
+      const w = z(c.zoho_id); const l = c.last || {};
+      if (l.m365_mail && l.m365_mail.at) { w.lastMail = newest(w.lastMail, l.m365_mail.at); if (l.m365_mail.dir === 'inbound') w.mailIn = Math.max(w.mailIn, 1); }
+      ['telegram', 'whatsapp'].forEach((k) => { if (l[k] && l[k].at && (!w.chat || Date.parse(l[k].at) > Date.parse(w.chat))) { w.chat = l[k].at; w.chatSrc = k === 'telegram' ? 'Telegram' : 'WhatsApp'; } });
+      if (l.fireflies && l.fireflies.at) { w.calls = Math.max(w.calls, 1); w.lastCall = newest(w.lastCall, l.fireflies.at); }
+    });
+    rowsOf('contact_notes').forEach((n) => { if (!n.Parent_Id_id || !/^conversation note:/i.test(n.Note_Title || '')) return; const w = z(n.Parent_Id_id); w.notes += 1; w.lastNote = newest(w.lastNote, n.Created_Time); });
+    rowsOf('agreements').forEach((a) => { if (a.contact_id && a.state === 'Signed' && /referral/i.test(a.kind || '')) z(a.contact_id).signed = a.completed || true; });
+    const li = new Map();
+    rowsOf('li_twoway').forEach((t) => { if (t.kind !== 'twoway' || !t.slug) return; const k = String(t.slug).toLowerCase(); const prev = li.get(k) || {}; prev[t.who] = { last: newest(t.last_in, t.last_out), n: (Number(t.n_in) || 0) + (Number(t.n_out) || 0) }; li.set(k, prev); });
+    return { byZ, li };
+  };
+  const warmthOf = (p, W) => {
+    const w = (p.zid && W.byZ.get(String(p.zid))) || null;
+    const l = (p.slug && W.li.get(String(p.slug).toLowerCase())) || {};
+    const facts = [];
+    let sc = 0;
+    const fresh = (d) => { const a = ago(d); return a != null && a <= WARM_DAYS; };
+    if (w && w.held.size) { sc += 30 + (fresh(w.lastHeld) ? 10 : 0); facts.push({ t: `Met ${w.held.size} time${w.held.size === 1 ? '' : 's'}, last ${dayF(w.lastHeld)}`, d: w.lastHeld }); }
+    else if (p.calls) { sc += 25; facts.push({ t: `On ${p.calls} recorded call${p.calls === 1 ? '' : 's'} with us`, d: null }); }
+    if (w && w.next) { sc += 10; facts.push({ t: 'Meeting booked ' + dayF(String(w.next).slice(0, 10)), d: w.next }); }
+    const liWho = Object.keys(l);
+    if (liWho.length) { const last = newest(...liWho.map((k) => l[k].last)); sc += 15 + (fresh(last) ? 5 : 0); facts.push({ t: `Two-way LinkedIn with ${liWho.map((k) => TEAM[k] || k).join(' and ')}, last ${dayF(last)}`, d: last }); }
+    else if (p.talked) { sc += 15; facts.push({ t: 'Two-way LinkedIn with Shruti', d: null }); }
+    if (w && w.mailIn && (w.mailOut || w.lastMail)) { sc += 15 + (fresh(w.lastMail) ? 5 : 0); facts.push({ t: 'Email both ways, last ' + dayF(String(w.lastMail).slice(0, 10)), d: w.lastMail }); }
+    if (w && w.chat) { sc += 15; facts.push({ t: `${w.chatSrc}, last ${dayF(String(w.chat).slice(0, 10))}`, d: w.chat }); }
+    if (w && w.notes) { sc += 10; facts.push({ t: `${w.notes} conversation note${w.notes === 1 ? '' : 's'}, last ${dayF(String(w.lastNote).slice(0, 10))}`, d: w.lastNote }); }
+    if (w && w.signed) { sc += 15; facts.push({ t: 'Signed our referral agreement', d: typeof w.signed === 'string' ? w.signed : null }); }
+    sc = Math.min(100, sc);
+    const band = sc >= 40 ? 'warm' : sc >= 15 ? 'known' : 'cold';
+    /* Who should ask. */
+    const pts = { mack: 0, shruti: 0 };
+    const why = { mack: [], shruti: [] };
+    const give = (k, n, t) => { if (!pts.hasOwnProperty(k)) return; pts[k] += n; why[k].push(t); };
+    liWho.forEach((k) => give(k, 4, 'talks with them on LinkedIn'));
+    if (p.talked && !liWho.length) give('shruti', 4, 'talks with them on LinkedIn');
+    if (w && w.mailBy) give(String(w.mailBy).toLowerCase().replace(/@.*/, ''), 3, 'sent our last email');
+    const own = String(p.owner || '').toLowerCase();
+    if (own.startsWith('mack')) give('mack', 2, 'owns them in Zoho'); else if (own.startsWith('shruti')) give('shruti', 2, 'owns them in Zoho');
+    if (p.mack && !p.shruti) give('mack', 1, 'is connected'); else if (p.shruti && !p.mack) give('shruti', 1, 'is connected');
+    else if (p.mack && p.shruti) { const older = String(p.mack) <= String(p.shruti) ? 'mack' : 'shruti'; give(older, 0.5, 'has known them longer'); }
+    let asker = null;
+    if (pts.mack || pts.shruti) { asker = pts.mack >= pts.shruti ? 'mack' : 'shruti'; }
+    return { score: sc, band, facts: facts.sort((a, b) => (Date.parse(b.d) || 0) - (Date.parse(a.d) || 0)), asker: asker ? TEAM[asker] : null, askWhy: asker ? why[asker].join(', ') : '' };
+  };
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
+  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
 
   const build = () => {
     const s = sig();
@@ -92,6 +166,7 @@
       const k = normCo(a.Account_Name);
       if (k && !accByName.has(k)) accByName.set(k, r);
     });
+    const W = warmIndex();
     const people = [];
     const buyers = { icp: 0, client: 0 };
     const exports = {};
@@ -129,6 +204,7 @@
       p.state = loc && loc.state ? normState(loc.state, p.country) : null;
       p.locSrc = loc ? loc.src : null;
       p.c = E.classify(p);
+      p.warm = warmthOf(p, W);
       people.push(p);
     });
     const counts = {};
@@ -147,7 +223,7 @@
   };
 
   /* ---------- state ---------- */
-  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all', shown: PAGE, sel: -1, sugg: [] };
+  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all', warm: false, order: 'match', shown: PAGE, sel: -1, sugg: [] };
   let root = null;
   let input = null;
   let sugBox = null;
@@ -288,6 +364,18 @@
     return n;
   };
   const via = (p) => [p.mack ? 'Mack' + (dayF(p.mack) ? ' since ' + dayF(p.mack) : '') : null, p.shruti ? 'Shruti' + (dayF(p.shruti) ? ' since ' + dayF(p.shruti) : '') : null].filter(Boolean).join('; ') || (p.grp === 'Internal team' ? 'Our team' : '—');
+  const WARM_LABEL = { warm: 'We talk to them', known: 'Some contact', cold: 'Connected only' };
+  const warmCell = (p) => {
+    const td = el('td', 'cc-res-warm');
+    const w = p.warm || { band: 'cold', facts: [], score: 0 };
+    const pill = el('span', 'cc-res-warmpill cc-res-warm-' + w.band, WARM_LABEL[w.band]);
+    pill.title = 'Warmth ' + w.score + ' of 100, from meetings, calls, LinkedIn, email, chats, notes and agreements on record';
+    td.append(pill);
+    w.facts.slice(0, 3).forEach((f) => td.append(el('small', null, f.t)));
+    if (w.asker) { const a = el('small', 'cc-res-ask'); a.append(el('b', null, 'Ask: ' + w.asker), document.createTextNode(' (' + w.askWhy + ')')); td.append(a); }
+    td.append(el('small', 'cc-res-muted', via(p)));
+    return td;
+  };
   const zohoCell = (p) => {
     const td = el('td', 'cc-res-zoho');
     if (!p.zid) { td.append(el('span', 'cc-res-muted', 'Not in Zoho')); return td; }
@@ -306,7 +394,7 @@
     let res;
     if (browsing) {
       /* No search typed, only filters: everyone they leave, ours and partners first, then those we know best. */
-      const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + (p.calls || p.talked ? 6 : 0) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
+      const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + Math.round((p.warm ? p.warm.score : 0) * 0.4) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
       const rows = m.people.map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: rank(p), sk: null, reasons: [], browse: true }));
       rows.sort((a, b) => b.sc - a.sc || String(a.p.name).localeCompare(String(b.p.name)));
       res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows };
@@ -342,6 +430,17 @@
     zb.type = 'button'; zb.setAttribute('aria-pressed', String(st.zoho));
     zb.addEventListener('click', () => { st.zoho = !st.zoho; st.shown = PAGE; drawResults(); });
     chips2.append(zb);
+    const nWarm = res.rows.filter((r) => r.p.warm && r.p.warm.band !== 'cold').length;
+    const wb = el('button', 'cc-chip', 'We already talk to them ' + intF(nWarm));
+    wb.type = 'button'; wb.setAttribute('aria-pressed', String(st.warm));
+    wb.title = 'Only people with a meeting, call, two-way LinkedIn or email, chat, conversation note or signed agreement on record';
+    wb.addEventListener('click', () => { st.warm = !st.warm; st.shown = PAGE; drawResults(); });
+    chips2.append(wb);
+    const ob = el('button', 'cc-chip', st.order === 'warm' ? 'Order: warmest first' : 'Order: best match');
+    ob.type = 'button';
+    ob.title = 'Switch between best match (fit first, warmth breaks ties) and warmest first';
+    ob.addEventListener('click', () => { st.order = st.order === 'warm' ? 'match' : 'warm'; st.shown = PAGE; drawResults(); });
+    chips2.append(ob);
     const byBuyer = { icp: 0, client: 0 };
     res.rows.forEach((r) => { if (r.p.buyer) byBuyer[r.p.buyer] += 1; });
     const chips3 = el('div', 'cc-res-chips');
@@ -352,11 +451,12 @@
     resultsBox.append(chips, chips2);
     if (byBuyer.icp || byBuyer.client) resultsBox.append(chips3);
 
-    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)) && facetOk(r.p));
+    const rows = res.rows.filter((r) => (st.fit === 'all' || r.fit === st.fit) && (st.who === 'all' || (st.who === 'mack' ? r.p.mack : r.p.shruti)) && (!st.zoho || r.p.zid) && (st.buyer === 'all' || (st.buyer === 'none' ? !r.p.buyer : r.p.buyer === st.buyer)) && facetOk(r.p) && (!st.warm || (r.p.warm && r.p.warm.band !== 'cold')));
+    if (st.order === 'warm') rows.sort((a, b) => (b.p.warm ? b.p.warm.score : 0) - (a.p.warm ? a.p.warm.score : 0) || b.sc - a.sc);
     const wrap = el('div', 'cc-res-tblwrap');
     const tbl = el('table', 'cc-tbl cc-res-tbl');
     const th = el('thead'); const hr = el('tr');
-    ['Person', 'Title and company', 'How they fit', 'Why they are listed', 'Connected with', 'In Zoho'].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+    ['Person', 'Title and company', 'How they fit', 'Why they are listed', 'How well we know them', 'In Zoho'].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
     th.append(hr); tbl.append(th);
     const tb = el('tbody');
     rows.slice(0, st.shown).forEach((r) => {
@@ -388,10 +488,8 @@
         why.append(fb);
       }
       if (p.gwhy) why.append(el('span', 'cc-res-muted', 'Our grade: ' + p.gwhy));
-      if (p.calls) why.append(el('span', 'cc-res-muted', `On ${intF(p.calls)} recorded call${p.calls === 1 ? '' : 's'} with us`));
-      if (p.talked) why.append(el('span', 'cc-res-muted', 'Two-way LinkedIn conversation'));
       if (p.agr) why.append(el('span', 'cc-res-muted', 'Agreement on record in the capability map'));
-      tr.append(who, role, fit, why, el('td', 'cc-res-via', via(p)), zohoCell(p));
+      tr.append(who, role, fit, why, warmCell(p), zohoCell(p));
       tb.append(tr);
     });
     tbl.append(tb);

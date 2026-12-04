@@ -694,7 +694,10 @@
     if (p.zid) sc += 4;
     if (p.partner) sc += 8;
     if (p.mack && p.shruti) sc += 4;
-    if (p.calls || p.talked) sc += 6;
+    /* How easily we can reach them (Hemang, Dec 4, 2026): up to 30 points from what the team has actually done with
+       them (resources.js warmthOf), so among people who fit equally the one we already talk to comes first, while a
+       weak fit is never lifted above a strong one by warmth alone (a title match alone is worth 50). */
+    if (p.warm) sc += Math.round(p.warm.score * 0.3); else if (p.calls || p.talked) sc += 6;
     if (p.gfit === 'A') sc += 5; else if (p.gfit === 'B') sc += 2;
     return { sc, fit, sk: best ? best.sk : null, reasons };
   };
