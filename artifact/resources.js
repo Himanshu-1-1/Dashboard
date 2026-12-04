@@ -378,6 +378,7 @@
 
   const runSearch = (q) => {
     st.q = q;
+    st.logged = false;
     st.shown = PAGE;
     st.fit = 'all';
     st.who = 'all';
@@ -449,8 +450,8 @@
      left goes to the skill search as before. The results line says how the request was read. */
   const PLACE_ALIAS = { usa: 'United States', 'u.s.': 'United States', 'u.s.a.': 'United States', america: 'United States', uk: 'United Kingdom', 'u.k.': 'United Kingdom', uae: 'United Arab Emirates', dubai: 'United Arab Emirates' };
   const FLAG_RES = [
-    ['warm', /\b(we (already )?(know|talk to|work with|have met)|someone we know|people we know|known to us|warm(est)?|already talk(ing)? to)\b/i],
-    ['proven', /\b(proven|worked with us before|delivered (for|with) us|has worked with us|track record)\b/i],
+    ['warm', /\b(we (already )?(know|talk to|work with|have met)( them)?|someone we know|people we know|known to us|warm(est)?|already talk(ing)? to)\b/i],
+    ['proven', /\b(proven( with us)?|worked with us before|delivered (for|with) us|has worked with us|track record)\b/i],
     ['zoho', /\b(in (the )?(zoho|crm))\b/i],
     ['avail', /\b(available( now| immediately| asap)?|availability|asap|immediately|right away|can start (now|soon))\b/i],
   ];
@@ -545,6 +546,7 @@
       if (req.flags.avail) res.rows.sort((a, b) => ((b.p.track && b.p.track.avail && !/unknown/i.test(b.p.track.avail)) ? 1 : 0) - ((a.p.track && a.p.track.avail && !/unknown/i.test(a.p.track.avail)) ? 1 : 0));
     }
     drawFacets(res.rows.map((r) => r.p));
+    if (!browsing && st.q && !st.logged) { st.logged = true; logSearch(st.q, res.rows.filter((r) => STRONG_FITS.has(r.fit)).length, res.rows.filter((r) => STRONG_FITS.has(r.fit) && r.p.warm && r.p.warm.band !== 'cold').length); }
     const q = res.q;
     const wanted = q.skills.map((k) => E.SKILL.get(k)).filter(Boolean);
     const matched = res.rows.filter((r) => facetOk(r.p)).length;
@@ -552,7 +554,8 @@
     const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null, st.country !== 'all' ? (st.country === NO_LOC ? 'Country not known' : st.country) : null, st.region !== 'all' ? (st.region === NO_LOC ? 'State not known' : st.region) : null].filter(Boolean).join(' · ');
     const title = el('h3', null, browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
-    if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
+    if (!browsing && req && !req.core && req.place) head.append(el('p', 'cc-res-note', 'Everyone whose address, or whose company, is in ' + req.place + ', people we know best first.'));
+    else if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
       ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.' + (E.fixQuery(st.q) !== st.q.trim().toLowerCase().replace(/\s+/g, ' ') ? ' (Read “' + st.q + '” as “' + E.fixQuery(st.q) + '”.)' : '')
       : 'No skill in the vocabulary matched, so this is a plain search of titles, companies, names and our notes.'));
     else if (st.func === 'none') head.append(el('p', 'cc-res-note', 'Nothing in their title, company name, our notes or their firm’s Zoho record names a function. Most are founders and owners whose title is only “Founder” or “CEO”; recording what their firm does on its Zoho Account places them.'));
@@ -682,6 +685,73 @@
     resultsBox.append(el('p', 'cc-res-note cc-res-unconn', 'In the capability map for this but not connected with Mack or Shruti on LinkedIn, so not listed above: ' + list.map((u) => u.n + (u.org && u.org !== u.n ? ' (' + u.org + ')' : '')).join(', ') + '.'));
   };
 
+
+  /* ---------- demand and gaps (Hemang, Dec 4, 2026) ----------
+     What we are being asked for, set against who we can put on it. Demand is read from our open client deals in Zoho
+     (deal name, Deal Type and Next Step, through the same skill vocabulary) and from this browser's own recent searches
+     that found few strong matches. Supply for a skill is the people who are our team, a partner, do the work or whose
+     firm offers it, and how many of those we already have contact with. A skill is a gap when fewer than two such
+     people are warm. Searches are kept in this browser only (localStorage), never in Zoho and never shared. */
+  const LOG_KEY = 'cc-res-searches-v1';
+  const STRONG_FITS = new Set(['team', 'partner', 'does', 'leads', 'firm']);
+  const readLog = () => { try { const v = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (err) { return []; } };
+  const logSearch = (q, strong, warm) => {
+    try {
+      const k = String(q).trim().toLowerCase();
+      if (!k) return;
+      const log = readLog().filter((x) => x.k !== k);
+      log.unshift({ k, q, at: new Date().toISOString(), strong, warm });
+      localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(0, 40)));
+    } catch (err) { /* storage off */ }
+  };
+  const supplyOf = (m, query) => {
+    const rows = E.search(m.people, query).rows.filter((r) => STRONG_FITS.has(r.fit));
+    return { strong: rows.length, warm: rows.filter((r) => r.p.warm && r.p.warm.band !== 'cold').length };
+  };
+  const demandOf = (m) => {
+    const open = rowsOf('deals_tagged').filter((d) => d.kind === 'Client' && !/^closed/i.test(String(d.stage || '')));
+    const by = new Map();
+    open.forEach((d) => {
+      const c = E.classify({ position: [d.deal, d.deal_type, d.next_step].filter(Boolean).join(' . ') });
+      c.skills.filter((k) => k.strong).forEach((k) => { const r = by.get(k.key) || { key: k.key, deals: [] }; r.deals.push(d); by.set(k.key, r); });
+    });
+    return [...by.values()].map((r) => { const s = E.SKILL.get(r.key); return { ...r, s, ...supplyOf(m, s.role || s.label) }; })
+      .sort((a, b) => (a.warm >= 2) - (b.warm >= 2) || b.deals.length - a.deals.length);
+  };
+  const drawDemand = (m) => {
+    const box = el('div', 'cc-res-demand');
+    box.append(el('h3', null, 'What we are asked for, and who we can put on it'));
+    const dem = demandOf(m);
+    if (dem.length) {
+      const tbl = el('table', 'cc-tbl cc-res-tbl');
+      const hr = el('tr');
+      ['Skill', 'Open client deals asking for it', 'People who can do it', 'Of them, we have contact with', ''].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+      const th = el('thead'); th.append(hr); tbl.append(th);
+      const tb = el('tbody');
+      dem.forEach((r) => {
+        const tr = el('tr');
+        const gap = r.warm < 2;
+        const b = el('button', 'cc-res-skill', r.s.label); b.type = 'button'; b.addEventListener('click', () => runSearch(r.s.role || r.s.label));
+        const tdS = el('td'); tdS.append(b);
+        const tdD = el('td', 'cc-res-why'); r.deals.slice(0, 3).forEach((d) => tdD.append(el('span', null, d.deal + (d.stage ? ' (' + d.stage + ')' : '')))); if (r.deals.length > 3) tdD.append(el('span', 'cc-res-muted', '+' + (r.deals.length - 3) + ' more'));
+        tr.append(tdS, tdD, el('td', null, intF(r.strong)), el('td', null, intF(r.warm)), el('td', gap ? 'cc-res-gap' : 'cc-res-proven', gap ? 'Gap: fewer than two we know' : 'Covered'));
+        tb.append(tr);
+      });
+      tbl.append(tb);
+      const w = el('div', 'cc-res-tblwrap'); w.append(tbl); box.append(w);
+    } else box.append(el('p', 'cc-res-note', 'No open client deal in Zoho names a skill from the vocabulary in its name, Deal Type or Next Step.'));
+    const weak = readLog().filter((x) => x.strong < 3 || x.warm < 1).slice(0, 10);
+    if (weak.length) {
+      const p = el('div', 'cc-res-weak');
+      p.append(el('p', 'cc-res-note', 'Your recent searches that found few strong matches (fewer than three who can do it, or nobody we have contact with). Kept in this browser only:'));
+      const row = el('div', 'cc-res-capchips');
+      weak.forEach((x) => { const b = el('button', 'cc-res-skill', x.q + ' · ' + x.strong + ' strong, ' + x.warm + ' known'); b.type = 'button'; b.addEventListener('click', () => runSearch(x.q)); row.append(b); });
+      p.append(row);
+      box.append(p);
+    }
+    box.append(el('p', 'cc-res-note', 'A gap means recruiting or researching for that skill: ask a recruiter in the network, or record what a partner firm delivers on its Zoho Account so they are found here.'));
+    return box;
+  };
   /* ---------- the overview: what the network can cover ---------- */
   const drawOverview = () => {
     const m = build();
@@ -723,6 +793,7 @@
       b.append(row);
       return b;
     };
+    try { overview.append(drawDemand(m)); } catch (err) { /* demand is a bonus; never stop the overview */ }
     const bw = el('div', 'cc-res-browsegrid');
     bw.append(browseBlock('By function', E.FUNCTIONS, m.facet.func, 'func'), browseBlock('By industry', E.INDUSTRIES, m.facet.ind, 'ind'));
     overview.append(bw);
