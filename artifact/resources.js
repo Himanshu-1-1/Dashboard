@@ -561,7 +561,7 @@
     const title = el('h3', null, liking ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'} like ${likeP ? likeP.name : 'that person'}` : browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
     if (!browsing && req && !req.core && req.place) head.append(el('p', 'cc-res-note', 'Everyone whose address, or whose company, is in ' + req.place + ', people we know best first.'));
-    else if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
+    else if (!browsing && !liking) head.append(el('p', 'cc-res-note', wanted.length
       ? 'Read as ' + wanted.map((s) => s.label + (s.cap ? ' (' + s.cap + ')' : '')).join(' and ') + (q.roles.length ? '; titles with “' + q.roles.join('”, “') + '” first' : '') + (q.words.length ? '; also looking for “' + q.words.join(' ') + '”' : '') + '.' + (E.fixQuery(st.q) !== st.q.trim().toLowerCase().replace(/\s+/g, ' ') ? ' (Read “' + st.q + '” as “' + E.fixQuery(st.q) + '”.)' : '')
       : 'No skill in the vocabulary matched, so this is a plain search of titles, companies, names and our notes.'));
     else if (st.func === 'none') head.append(el('p', 'cc-res-note', 'Nothing in their title, company name, our notes or their firm’s Zoho record names a function. Most are founders and owners whose title is only “Founder” or “CEO”; recording what their firm does on its Zoho Account places them.'));
