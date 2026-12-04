@@ -117,7 +117,7 @@
           id, name: full || '—', first: r.First_Name || null, last: r.Last_Name || null, nname: normName(bare), ntitle: words(r.Title).join(' '),
           email: e1, email2: e2, raw_email: r.Email || null, phone: digits(r.Phone), raw_phone: r.Phone || null, title: r.Title || null,
           account: r.Account_Name || null, account_id: r.Account_Name_id ? String(r.Account_Name_id) : null,
-          linkedin: r.LinkedIn || null, li_slug: liSlug(r.LinkedIn), tags: r.Tag || '', rel: r.Relationship_Type || '',
+          linkedin: r.LinkedIn || null, li_slug: liSlug(r.LinkedIn), country: r.Mailing_Country || null, state: r.Mailing_State || null, tags: r.Tag || '', rel: r.Relationship_Type || '',
           priority: r.Priority != null && r.Priority !== '' ? String(r.Priority) : null, li: r.LI_Connect || null, type: r.Contact_Types || null,
           assigned: r.Assigned || null, dnc: r.DO_NOT_CONTACT === true || r.DO_NOT_CONTACT === 'true', meetings: Number(r.Total_Meetings_Created || 0),
           created: r.Created_Time || null, modified: r.Modified_Time || null,

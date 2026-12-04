@@ -66,3 +66,5 @@
 .cc-res-browse h4 { font-size: 1rem; font-weight: var(--cds-font-weight-medium); }
 .cc-res-uncat { border-left: 3px solid var(--color-warn); padding-left: 8px; }
 .cc-res-uncat .cc-res-skill { margin-right: 6px; border-color: var(--color-warn); }
+.cc-res-facet-note { align-self: end; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); max-width: 34rem; }
+.cc-res-loc { color: var(--color-fg-muted); }

@@ -41,6 +41,25 @@
   const PARTNERISH = /partner|vendor|employee|advisor|contractor|consultant/i;
   const isPartnerish = (z) => z && (z.camps.includes('rp') || z.camps.includes('fn') || PARTNERISH.test(z.type || '') || PARTNERISH.test(z.rel || ''));
 
+  /* ---------- location ---------- */
+  const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico' };
+  const US_NAMES = new Set(Object.values(US_STATES).map((v) => v.toLowerCase()));
+  const COUNTRY_ALIAS = { us: 'United States', usa: 'United States', 'u.s.': 'United States', 'u.s.a.': 'United States', 'united states of america': 'United States', america: 'United States', uk: 'United Kingdom', 'u.k.': 'United Kingdom', 'great britain': 'United Kingdom', england: 'United Kingdom', uae: 'United Arab Emirates', 'u.a.e.': 'United Arab Emirates', bharat: 'India', ind: 'India' };
+  const titleCase = (s) => String(s).toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+  const normCountry = (c, s) => {
+    const t = String(c || '').trim().replace(/\s+/g, ' ');
+    if (t) return COUNTRY_ALIAS[t.toLowerCase()] || (t.length <= 3 ? t.toUpperCase() : titleCase(t));
+    const st = String(s || '').trim();
+    return st && (US_STATES[st.toUpperCase()] || US_NAMES.has(st.toLowerCase())) ? 'United States' : null;
+  };
+  const normState = (s, country) => {
+    const t = String(s || '').trim().replace(/\s+/g, ' ');
+    if (!t) return null;
+    if (country === 'United States' && US_STATES[t.toUpperCase()]) return US_STATES[t.toUpperCase()];
+    return t.length <= 3 ? t.toUpperCase() : titleCase(t);
+  };
+  const NO_LOC = 'none';
+
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
@@ -68,7 +87,7 @@
     rowsOf('account_caps').forEach((a) => {
       const caps = (Array.isArray(a.Capability_Areas) ? a.Capability_Areas : String(a.Capability_Areas || '').split(';')).map((x) => String(x).trim()).filter(Boolean);
       const inferred = /inferred/i.test(a.Capability_Confidence || '');
-      const r = { name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
+      const r = { country: blank(a.Billing_Country) ? null : a.Billing_Country, state: blank(a.Billing_State) ? null : a.Billing_State, name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
       accById.set(String(a.id), r);
       const k = normCo(a.Account_Name);
       if (k && !accByName.has(k)) accByName.set(k, r);
@@ -96,6 +115,13 @@
       };
       const acc = (z && z.account_id && accById.get(String(z.account_id))) || (r.c && accByName.get(normCo(r.c))) || null;
       if (acc) { p.acct = acc.name; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
+      /* Where they are (Hemang, Dec 4, 2026: from Zoho, filled going forward): the contact's Mailing address, else
+         their company Account's Billing address. LinkedIn's export carries no location, so a person not in Zoho, or in
+         Zoho with no address, reads Not recorded. */
+      const loc = (z && (z.country || z.state)) ? { country: z.country, state: z.state, src: 'contact' } : (acc && (acc.country || acc.state)) ? { country: acc.country, state: acc.state, src: 'account' } : null;
+      p.country = loc ? normCountry(loc.country, loc.state) : null;
+      p.state = loc && loc.state ? normState(loc.state, p.country) : null;
+      p.locSrc = loc ? loc.src : null;
       p.c = E.classify(p);
       people.push(p);
     });
@@ -115,17 +141,19 @@
   };
 
   /* ---------- state ---------- */
-  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', func: 'all', sen: 'all', ind: 'all', shown: PAGE, sel: -1, sugg: [] };
+  const st = { q: '', fit: 'all', who: 'all', zoho: false, buyer: 'all', func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all', shown: PAGE, sel: -1, sugg: [] };
   let root = null;
   let input = null;
   let sugBox = null;
   let resultsBox = null;
   let overview = null;
   let facetBox = null;
-  const facetOn = () => st.func !== 'all' || st.sen !== 'all' || st.ind !== 'all';
+  const facetOn = () => st.func !== 'all' || st.sen !== 'all' || st.ind !== 'all' || st.country !== 'all' || st.region !== 'all';
   const facetOk = (p) => (st.func === 'all' || (st.func === 'none' ? !p.c.func.length : p.c.func.includes(st.func)))
     && (st.ind === 'all' || (st.ind === 'none' ? !p.c.ind.length : p.c.ind.includes(st.ind)))
-    && (st.sen === 'all' || p.c.sen === st.sen);
+    && (st.sen === 'all' || p.c.sen === st.sen)
+    && (st.country === 'all' || (st.country === NO_LOC ? !p.country : p.country === st.country))
+    && (st.region === 'all' || (st.region === NO_LOC ? !p.state : p.state === st.region));
   /* Function, seniority and industry: three dropdowns under the search box, each counting what the other two and the
      typed search leave, so a choice never leads to an empty list without saying so. */
   const drawFacets = (base) => {
@@ -155,14 +183,25 @@
     mk('func', 'Function', [...E.FUNCTIONS, ['none', 'Not categorized yet']], (p) => (p.c.func.length ? p.c.func : ['none']));
     mk('sen', 'Seniority', SEN_ORDER.map((k) => [k, E.SEN_LABEL[k] || k]), (p) => [p.c.sen]);
     mk('ind', 'Industry', [...E.INDUSTRIES, ['none', 'Industry not known']], (p) => (p.c.ind.length ? p.c.ind : ['none']));
+    /* Country and state: listed from what Zoho holds, most people first, Not recorded last. State follows the chosen
+       country, so a list of states never mixes countries. */
+    const byCount = (vals) => { const n = {}; vals.forEach((v) => { if (v) n[v] = (n[v] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b)); };
+    const located = m.people.filter((p) => p.country || p.state).length;
+    if (located) {
+      mk('country', 'Country', [...byCount(m.people.map((p) => p.country)).map((k) => [k, k]), [NO_LOC, 'Not recorded in Zoho']], (p) => [p.country || NO_LOC]);
+      const inCountry = m.people.filter((p) => st.country === 'all' || st.country === NO_LOC || p.country === st.country);
+      mk('region', 'State', [...byCount(inCountry.map((p) => p.state)).map((k) => [k, k]), [NO_LOC, 'Not recorded in Zoho']], (p) => [p.state || NO_LOC]);
+    } else {
+      facetBox.append(el('span', 'cc-res-facet-note', 'Country and state: none recorded yet. They come from Zoho, the contact’s Mailing address or else their company’s Billing address.'));
+    }
     if (facetOn()) {
       const clr = el('button', 'cc-chip', 'Clear filters');
       clr.type = 'button';
-      clr.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; st.shown = PAGE; drawResults(); });
+      clr.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; st.country = 'all'; st.region = 'all'; st.shown = PAGE; drawResults(); });
       facetBox.append(clr);
     }
   };
-  const browse = (f) => { Object.assign(st, { func: 'all', sen: 'all', ind: 'all' }, f); st.shown = PAGE; if (st.q) { st.q = ''; input.value = ''; } drawResults(); root.scrollIntoView({ block: 'start' }); };
+  const browse = (f) => { Object.assign(st, { func: 'all', sen: 'all', ind: 'all', country: 'all', region: 'all' }, f); st.shown = PAGE; if (st.q) { st.q = ''; input.value = ''; } drawResults(); root.scrollIntoView({ block: 'start' }); };
 
   const runSearch = (q) => {
     st.q = q;
@@ -253,7 +292,7 @@
     const wanted = q.skills.map((k) => E.SKILL.get(k)).filter(Boolean);
     const matched = res.rows.filter((r) => facetOk(r.p)).length;
     const head = el('div', 'cc-res-head');
-    const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null].filter(Boolean).join(' · ');
+    const fdesc = [st.func !== 'all' ? FUNC_LABEL.get(st.func) : null, st.sen !== 'all' ? E.SEN_LABEL[st.sen] : null, st.ind !== 'all' ? IND_LABEL.get(st.ind) : null, st.country !== 'all' ? (st.country === NO_LOC ? 'Country not recorded' : st.country) : null, st.region !== 'all' ? (st.region === NO_LOC ? 'State not recorded' : st.region) : null].filter(Boolean).join(' · ');
     const title = el('h3', null, browsing ? `${intF(matched)} ${matched === 1 ? 'person' : 'people'}: ${fdesc}` : `${intF(matched)} ${matched === 1 ? 'person' : 'people'} for “${st.q}”${fdesc ? ' · ' + fdesc : ''}`);
     head.append(title);
     if (!browsing) head.append(el('p', 'cc-res-note', wanted.length
@@ -306,6 +345,7 @@
       const role = el('td', 'cc-res-role');
       role.append(el('span', null, p.position || 'No title on LinkedIn'));
       if (p.company) role.append(el('small', null, p.company));
+      if (p.country || p.state) role.append(el('small', 'cc-res-loc', [p.state, p.country].filter(Boolean).join(', ')));
       const tags = [...p.c.func.slice(0, 2).map((k) => FUNC_LABEL.get(k)), ...p.c.ind.slice(0, 2).map((k) => IND_LABEL.get(k))].filter(Boolean);
       if (tags.length) role.append(el('small', 'cc-res-tags', tags.join(' · ')));
       const fit = el('td'); fit.append(el('span', 'cc-res-fit cc-res-fit-' + r.fit, r.browse && r.fit === 'knows' ? (E.SEN_LABEL[p.c.sen] || 'Connection') : E.FIT[r.fit].label));
@@ -454,7 +494,7 @@
     go.addEventListener('click', () => runSearch(input.value.trim()));
     const clear = el('button', 'cc-chip', 'Clear');
     clear.type = 'button';
-    clear.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; runSearch(''); input.focus(); });
+    clear.addEventListener('click', () => { st.func = 'all'; st.sen = 'all'; st.ind = 'all'; st.country = 'all'; st.region = 'all'; runSearch(''); input.focus(); });
     input.addEventListener('input', () => { st.sel = -1; drawSug(); });
     input.addEventListener('focus', drawSug);
     input.addEventListener('blur', () => setTimeout(closeSug, 120));
@@ -470,7 +510,7 @@
     overview = el('div', 'cc-res-overview');
     facetBox = el('div', 'cc-res-facets');
     facetBox.setAttribute('role', 'group');
-    facetBox.setAttribute('aria-label', 'Narrow by function, seniority and industry');
+    facetBox.setAttribute('aria-label', 'Narrow by function, seniority, industry, country and state');
     card.append(headc, box, facetBox, resultsBox, overview);
     root.append(card);
     sec.append(root);
