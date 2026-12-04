@@ -195,8 +195,7 @@
     const located = m.people.filter((p) => p.country || p.state).length;
     if (located) {
       mk('country', 'Country', [...byCount(m.people.map((p) => p.country)).map((k) => [k, k]), [NO_LOC, 'Not known']], (p) => [p.country || NO_LOC]);
-      const inCountry = m.people.filter((p) => st.country === 'all' || st.country === NO_LOC || p.country === st.country);
-      mk('region', 'State', [...byCount(inCountry.map((p) => p.state)).map((k) => [k, k]), [NO_LOC, 'Not known']], (p) => [p.state || NO_LOC]);
+      /* No State dropdown (Hemang, Dec 4, 2026): a state is typed in the search bar, where it is suggested. */
     } else {
       facetBox.append(el('span', 'cc-res-facet-note', 'Country and state: none known yet.'));
     }
@@ -227,17 +226,24 @@
   const drawSug = () => {
     const m = build();
     const t = input.value.trim();
-    st.sugg = m.ready ? E.suggest(t, m.counts, SUGGEST) : [];
     sugBox.replaceChildren();
     if (!t || t.length < 2) { closeSug(); return; }
-    const items = st.sugg.map((s) => ({ kind: 'skill', s }));
+    /* Countries and states are suggested beside skills (Hemang, Dec 4, 2026), matched on the start of any word of
+       the place name, most people first; picking one searches that place. */
+    const places = placesOf(m).filter((x) => x.words.some((w) => w.startsWith(t.toLowerCase()))).slice(0, 4);
+    const skills = m.ready ? E.suggest(t, m.counts, SUGGEST) : [];
+    const items = [...places.map((x) => ({ kind: 'place', x, q: x.name })), ...skills.map((s) => ({ kind: 'skill', s, q: s.role || s.label }))];
+    st.sugg = items.slice();
     items.push({ kind: 'text', t });
     items.forEach((it, i) => {
       const li = el('li', 'cc-res-sug');
       li.id = 'cc-res-sug-' + i;
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === st.sel));
-      if (it.kind === 'skill') {
+      if (it.kind === 'place') {
+        li.append(el('b', null, it.x.name), el('span', 'cc-res-sug-cap', it.x.country ? 'State · ' + it.x.country : 'Country'), el('span', 'cc-res-sug-n', intF(it.x.n) + (it.x.n === 1 ? ' person' : ' people')));
+        li.addEventListener('mousedown', (e) => { e.preventDefault(); runSearch(it.q); });
+      } else if (it.kind === 'skill') {
         li.append(el('b', null, it.s.label), el('span', 'cc-res-sug-cap', it.s.cap || 'Domain'), el('span', 'cc-res-sug-n', intF(it.s.n) + (it.s.n === 1 ? ' person' : ' people')));
         li.addEventListener('mousedown', (e) => { e.preventDefault(); runSearch(it.s.role || it.s.label); });
       } else {
@@ -252,7 +258,19 @@
   };
   const pickSug = (i) => {
     const s = st.sugg[i];
-    if (s) runSearch(s.role || s.label); else runSearch(input.value.trim());
+    runSearch(s ? s.q : input.value.trim());
+  };
+  let placeCache = null;
+  const placesOf = (m) => {
+    if (placeCache && placeCache.m === m) return placeCache.list;
+    const n = new Map();
+    (m.people || []).forEach((p) => {
+      if (p.country) { const k = 'c|' + p.country; n.set(k, n.get(k) || { name: p.country, country: null, n: 0 }); n.get(k).n += 1; }
+      if (p.state) { const k = 's|' + p.state; n.set(k, n.get(k) || { name: p.state, country: p.country || null, n: 0 }); n.get(k).n += 1; }
+    });
+    const list = [...n.values()].map((x) => ({ ...x, words: x.name.toLowerCase().split(/[\s,.-]+/).filter(Boolean) })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    placeCache = { m, list };
+    return list;
   };
 
   /* ---------- results ---------- */
@@ -488,8 +506,8 @@
     const box = el('div', 'cc-res-box');
     input = el('input', 'cc-res-input');
     input.type = 'search';
-    input.placeholder = 'Network engineer, Salesforce developer, vCISO…';
-    input.setAttribute('aria-label', 'Find a resource by role or skill');
+    input.placeholder = 'A role or skill, or a country or state: network engineer, vCISO, Texas, India…';
+    input.setAttribute('aria-label', 'Find a resource by role, skill, country or state');
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-controls', 'cc-res-sugs');
@@ -520,7 +538,7 @@
     overview = el('div', 'cc-res-overview');
     facetBox = el('div', 'cc-res-facets');
     facetBox.setAttribute('role', 'group');
-    facetBox.setAttribute('aria-label', 'Narrow by function, seniority, industry, country and state');
+    facetBox.setAttribute('aria-label', 'Narrow by function, seniority, industry and country');
     card.append(headc, box, facetBox, resultsBox, overview);
     root.append(card);
     sec.append(root);
