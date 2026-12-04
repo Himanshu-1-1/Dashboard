@@ -178,8 +178,13 @@
     const ev = [];
     const nameWords = String(p.name || '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
     const coWords = normCo(p.company).split(' ').filter((w) => w.length >= 4 && !GENERIC_CO.has(w));
-    const names = (t) => { const l = t.toLowerCase(); return [...nameWords, ...coWords].some((w) => new RegExp('(?<![a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])').test(l)); };
-    if (p.zid) (H.ff.get(String(p.zid)) || []).forEach((f) => sentences([f.summary, f.actions].filter(Boolean).join(' ')).forEach((t) => { if (names(t) && !OURS_RE.test(t) && !NEED_RE.test(t)) ev.push({ t, src: 'call', at: f.at, title: f.title || null }); }));
+    /* The person or their company has to be the one speaking or acting: named within the sentence's first eight
+       words and followed by a verb of offering or doing. "Greg received dashboard access" is work we did for a
+       client, not a skill of his, and a client's calls are about our work for them, so they are not read at all. */
+    const who = [...nameWords, ...coWords].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const subjRe = who.length ? new RegExp('^(?:\\S+\\s+){0,7}?(?:[a-z]+\\s+)?(?:' + who.join('|') + ')\\b[^.]{0,80}?\\b(offers?|offering|provides?|providing|delivers?|delivering|does|do|did|builds?|built|runs?|ran|specializ\\w*|focus\\w*|presented|described|shared|explained|outlined|works?|worked|leads?|led|manages?|managed|has|have|brings?|supports?|serves?|serving|handles?|implements?|implemented|develops?|developed|sells?|resells?|partners? with|is an?|are an?)\\b', 'i') : null;
+    const names = (t) => Boolean(subjRe) && subjRe.test(t);
+    if (p.zid && p.buyer !== 'client') (H.ff.get(String(p.zid)) || []).forEach((f) => sentences([f.summary, f.actions].filter(Boolean).join(' ')).forEach((t) => { if (names(t) && !OURS_RE.test(t) && !NEED_RE.test(t)) ev.push({ t, src: 'call', at: f.at, title: f.title || null }); }));
     if (z && z.account_id) (H.intel.get(String(z.account_id)) || []).forEach((r) => sentences(r.text).concat(String(r.text || '').length < 20 ? [] : []).forEach((t) => ev.push({ t, src: r.src === 'site' ? 'their website' : r.src === 'call' ? 'call' : 'email', at: r.at || null, title: null })));
     if (p.zid && H.feed) (H.feed.get(String(p.zid)) || []).forEach((m) => sentences(m.text).forEach((t) => { if (FIRST_PERSON.test(t) && !NEED_RE.test(t)) ev.push({ t, src: m.src, at: m.at, title: null }); }));
     return ev.slice(0, 60);
