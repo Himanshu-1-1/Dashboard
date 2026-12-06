@@ -1288,7 +1288,7 @@
     const gWk = lastFull ? MEAS.map(([label, key, goal]) => ({ label: label.toLowerCase(), v: lastFull[key] || 0, goal })) : [];
     const short = gWk.filter((x) => x.v < x.goal);
     const gHead = !lastFull ? '' : !short.length ? `${ciWord} met the goal on all three.` : `${ciWord} was short of the goal on ${join(short.map((x) => `${x.label} (${x.v} of ${x.goal})`))}.`;
-    const vsGoal = el('p', 'cc-ft-rhead' + (short.length ? ' cc-ft-warn' : ''), gHead + (lastFull ? ' Against our own usual: ' + rHead.replace(/^(This|Last) week:? ?(was )?/, '').replace(/^./, (c) => c.toLowerCase()) : ''));
+    const vsGoal = el('p', 'cc-ft-rhead' + (short.length ? ' cc-ft-warn' : ''), gHead + (lastFull ? ' Compared with an average of the weeks before, it was ' + (ups.length && downs.length ? `higher on ${join(ups)} and lower on ${join(downs)}.` : ups.length ? `higher on ${join(ups)}.` : downs.length ? `lower on ${join(downs)}.` : 'about the same on all three.') : ''));
     const grid = el('div', 'cc-ft-rgrid');
     grid.style.setProperty('--ft-weeks', W.history.length);
     grid.append(el('span', 'cc-ft-rcorner', 'Week of'));
