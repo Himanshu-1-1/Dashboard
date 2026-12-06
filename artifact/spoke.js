@@ -117,14 +117,14 @@
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
-  /* Shruti's and Mack's own log, column P of the 90-day sheet's DAILY TRACKING tab, imported once through Nov 30, 2026
+  /* Shruti's and Mack's own log, column P of the 90-day sheet's DAILY TRACKING tab, imported through Nov 30, 2026, then extended through Dec 4, 2026 (Hemang, Dec 6, 2026)
      (Hemang, Dec 1, 2026: "till nov 30 add the names … as it is verified from our team members mack or shruti; if
      there is no text mention that no screen shot shared"). Dataset `sheet_followups`, sealed on the orphan
      `sheet-snapshot` branch: a `{date, day: true}` row for every dated sheet row, so a day the sheet records as None
      reads as zero rather than as not written up, and one row per person named in an entry — `entry` as typed, the
      Zoho `cid` and `mod` where the name resolves (by hand, with the Chief of Staff agent resolving the first names),
      `why` where the bot said what happened to that day's screenshot, and `note` on how the name was matched. A sheet
-     entry counts as a follow-up on its own: the team logged it. From Dec 1 the notes are the only source. */
+     entry counts as a follow-up on its own: the team logged it. After the import's last day the notes are the only source. */
   const sheetOf = () => {
     const rows = dataOf('sheet_followups');
     if (!rows || !rows.length) return null;
