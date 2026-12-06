@@ -200,6 +200,8 @@ test('step in on a B2B handoff: unanswered two weeks, or a month of silence afte
   assert.equal(T.stepInOf(r('2026-12-01', '2026-11-30'), TODAY).length, 0);
   assert.equal(T.stepInOf(r(null, '2026-10-01'), TODAY).length, 1);
   assert.equal(T.stepInOf(r(null, null), TODAY).length, 0);
+  /* silence older than 120 days is a dormant relationship, not a handoff going cold */
+  assert.equal(T.stepInOf(r('2026-06-01', '2026-05-01'), TODAY).length, 0);
 });
 
 test('possible deals: buying talk in a recent conversation note with no open client deal; a client role with no deal', () => {

@@ -45,7 +45,7 @@
        referral partner because the business needs revenue now, an advisor low. Role weights are in ROLES below. */
     weights: { owed: 0.28, stage: 0.22, fit: 0.17, overdue: 0.13, timing: 0.10, angles: 0.10 },
     /* When Mack should step back in on someone he handed to Shruti for B2B: silence only, since nobody says they are unhappy */
-    stepIn: { unanswered: 14, noTwoWay: 30 },
+    stepIn: { unanswered: 14, noTwoWay: 30, window: 120 }, /* past `window` days it is a dormant relationship, not a handoff going cold */
     dealSignalDays: 90, /* a recorded call or note that talks about buying counts as a possible deal this long */
     /* Starting goals for the lead measures, derived from the scorecard (150 meetings over 18 weeks is about 8 a week).
        Assumptions to recalibrate on real ratios after a month, not benchmarks. */
@@ -536,13 +536,14 @@
 
   /* ---------- Mack stepping back in on a B2B handoff ---------- */
   /* Someone Mack vouches for who is also in the B2B campaign is worked by Shruti. Mack steps back in on silence only:
-     our last message unanswered for two weeks, or nothing from them for a month after they had been talking. A no-show
+     our last message unanswered for two weeks, or nothing from them for a month after they had been talking, either
+     within the last 120 days; older silence is a dormant relationship, counted apart (`dormantHandoff`). A no-show
      can't be read yet, because Zoho meetings have no no-show status. */
   function stepInOf(r, today) {
     const S = SET.stepIn; const out = [];
     const lo = r.lastOut; const li = r.lastIn;
-    if (lo && (!li || lo.day > li.day)) { const n = daysBetween(lo.day, today); if (n >= S.unanswered) out.push(`Our last message (${lo.ch}, ${fmtDay(lo.day)}) unanswered for ${n} days`); }
-    if (li) { const n = daysBetween(li.day, today); if (n > S.noTwoWay) out.push(`Nothing from them for ${n} days (last ${li.ch}, ${fmtDay(li.day)})`); }
+    if (lo && (!li || lo.day > li.day)) { const n = daysBetween(lo.day, today); if (n >= S.unanswered && n <= S.window) out.push(`Our last message (${lo.ch}, ${fmtDay(lo.day)}) unanswered for ${n} days`); }
+    if (li) { const n = daysBetween(li.day, today); if (n > S.noTwoWay && n <= S.window) out.push(`Nothing from them for ${n} days (last ${li.ch}, ${fmtDay(li.day)})`); }
     return out;
   }
 
@@ -714,6 +715,7 @@
       .map((f) => { const r = readFounder(f, X, E, today); r.ownerKey = ownerKeyOf(r.owner); r.handoff = true; r.stepIn = stepInOf(r, today); return r; });
     const showHandoff = (owner === '' || owner == null || owner === 'Mack') && (!role || role === 'b2b');
     const handoff = showHandoff ? handoffAll : [];
+    for (const r of handoffAll) { const last = r.lastTouch ? daysBetween(r.lastTouch.day, today) : null; r.handoffDormant = !r.stepIn.length && (last == null || last > SET.stepIn.window); }
     const actions = rows.flatMap((r) => actionsOf(r, E, today));
     for (const r of handoff) {
       if (!r.stepIn.length) continue;
@@ -1353,10 +1355,12 @@
 
     /* the B2B handoff: Founder Network people Shruti works for B2B, in Mack's bucket */
     if (m.handoff.length) {
-      const hc0 = card('ft-handoff', 'With Shruti for B2B', 'People Mack vouches for who are also in the B2B campaign. Shruti works them on B2B Today; they are here so Mack knows when to step back in. He steps in on silence: our last message unanswered for 14 days, or nothing from them for 30 days after they had been talking. A missed meeting can’t be read yet, because Zoho meetings have no no-show status.');
-      const need = m.handoff.filter((r) => r.stepIn.length);
-      const ok = m.handoff.filter((r) => !r.stepIn.length);
-      const hp = el('p', 'cc-ft-sub'); hp.append(num(need.length, () => hc0, 'With Shruti: Mack to step in', need.map((r) => ({ r, detail: r.stepIn.join('; ') }))), document.createTextNode(' need Mack to step in, of '), num(m.handoff.length, () => hc0, 'With Shruti for B2B', m.handoff.map((r) => ({ r, detail: r.stepIn.join('; ') || 'Moving' }))), document.createTextNode(' with Shruti. '), num(ok.length, () => hc0, 'With Shruti: moving', ok), document.createTextNode(' are moving.'));
+      const hc0 = card('ft-handoff', 'With Shruti for B2B', 'People Mack vouches for who are also in the B2B campaign. Shruti works them on B2B Today; they are here so Mack knows when to step back in. He steps in on silence within the last 120 days: our last message unanswered for 14 days, or nothing from them for 30 days after they had been talking. A missed meeting can’t be read yet, because Zoho meetings have no no-show status.');
+      const newest = (r) => [r.lastOut && r.lastOut.day, r.lastIn && r.lastIn.day].filter(Boolean).sort().pop() || '';
+      const need = m.handoff.filter((r) => r.stepIn.length).sort((a, b) => newest(b).localeCompare(newest(a)));
+      const dorm = m.handoff.filter((r) => r.handoffDormant);
+      const ok = m.handoff.filter((r) => !r.stepIn.length && !r.handoffDormant);
+      const hp = el('p', 'cc-ft-sub'); hp.append(num(need.length, () => hc0, 'With Shruti: Mack to step in', need.map((r) => ({ r, detail: r.stepIn.join('; ') }))), document.createTextNode(' need Mack to step in, of '), num(m.handoff.length, () => hc0, 'With Shruti for B2B', m.handoff.map((r) => ({ r, detail: r.stepIn.join('; ') || 'Moving' }))), document.createTextNode(' with Shruti, most recently quiet first. '), num(ok.length, () => hc0, 'With Shruti: moving', ok), document.createTextNode(' are moving; '), num(dorm.length, () => hc0, 'With Shruti: no contact in 120+ days', dorm), document.createTextNode(' have had no contact for over 120 days, which reads as dormant rather than a handoff going cold.'));
       hc0.append(hp);
       const ul = el('ul', 'cc-ft-plain');
       need.slice(0, 10).forEach((r) => { const li = el('li'); li.append(nameBtn(r), el('span', null, ' — ' + r.stepIn.join('; '))); ul.append(li); });
