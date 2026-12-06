@@ -551,7 +551,8 @@
      deal. Recorded calls are not read for this: a call summary covers everyone on the call, and on Dec 7, 2026 most of
      its matches were a partner's deal or our own pipeline review, not the person buying. Buying talk is matched on
      words, so each one quotes the line it came from to be checked. */
-  const BUY_RE = /\b(proposals?|quotes?|quotation|estimates?|pricing|price|sow|statement of work|scope of work|budget|rfp|retainer|engagement letter|need(?:s|ed)? help with|looking for (?:a|an|someone)|hire (?:us|you|someone))\b/i;
+  /* phrases about buying work, not the bare words: "proposal" alone matched meeting-time proposals and task proposals */
+  const BUY_RE = /\b(proposals? (?:for|on|to)|send (?:\w+ )?(?:a |the |our )?(?:proposal|quote|quotation|estimate|sow)|(?:quote|quotation|estimate|pricing) (?:for|on)|budget (?:for|of)|statement of work|sow|rfp|retainer|engagement letter|need(?:s|ed)? help with|looking for (?:a|an) (?:partner|vendor|developer|consultant|team|firm|agency))\b/i;
   const OPEN_STAGE = /^(identify|discovery|engagement brief|proposals?|hold|warm up)$/i;
   const snippet = (text, m) => { const t = str(text).replace(/\s+/g, ' '); const i = Math.max(0, m.index - 70); return (i ? '…' : '') + t.slice(i, i + 170).trim() + (i + 170 < t.length ? '…' : ''); };
   function dealSignalsOf(r, X, today) {
