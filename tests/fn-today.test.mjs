@@ -84,3 +84,77 @@ test('the queue keeps room for next moves however many commitments there are', (
   assert.equal(q.shown.length, T.SET.minMoves);
   assert.ok(q.shown.filter((a) => a.r.dormant).length >= 2);
 });
+
+const FEED = () => ({
+  people: [
+    { id: 'us', name: 'Mack Akhani', rel: 'internal' },
+    { id: 'pat', name: 'Pat Doe', rel: 'partner', zoho_id: '1' },
+    { id: 'x', name: 'Someone Else', rel: 'prospect' },
+  ],
+  items: [
+    { id: 'm1', src: 'm365_mail', at: '2026-12-01T15:00:00Z', p: [['us', 'sender'], ['pat', 'to']], text: '' },
+    { id: 'm2', src: 'm365_mail', at: '2026-12-03T15:00:00Z', p: [['pat', 'sender'], ['us', 'to']], text: '' },
+    { id: 'm3', src: 'm365_mail', at: '2026-12-02T15:00:00Z', p: [['x', 'sender'], ['pat', 'cc']], text: '' },
+    { id: 't1', src: 'telegram', at: '2026-12-04T15:00:00Z', p: [['us', 'sender']], text: 'Spoke about Pat Doe today, wants an intro' },
+    { id: 't2', src: 'telegram', at: '2026-12-04T16:00:00Z', p: [['us', 'sender']], text: 'Pat called, Doe Industries is a client' },
+  ],
+  commitments: [
+    { id: 'c1', iid: 'm2', owner: 'us', who: 'pat', status: 'open', text: 'Send Pat the capability deck', quote: 'I will send the deck', at: '2026-12-03T16:00:00Z' },
+    { id: 'c2', iid: 'm2', owner: 'pat', who: 'us', status: 'open', text: 'Pat sends a list', at: '2026-12-03T16:00:00Z' },
+    { id: 'c3', iid: 'm2', owner: 'us', who: 'pat', status: 'done', text: 'Old', at: '2026-11-03T16:00:00Z' },
+  ],
+});
+
+test('the full Chief of Staff history: direction per email, a reply owed, a third party is not us', () => {
+  const fx = T.feedIndex(FEED(), [{ zid: '1', keys: ['pat doe'] }]);
+  const t = fx.touches.get('1');
+  assert.deepEqual(t.map((x) => x.dir).sort(), ['in', 'out']);
+  const r = T.readFounder(founder(), X({ feed: fx }), E, TODAY);
+  assert.equal(r.owed.who, 'ours');
+  assert.equal(r.owed.ch, 'Email');
+});
+
+test('Telegram: a full name is a mention, never contact; a first name alone is not', () => {
+  const fx = T.feedIndex(FEED(), [{ zid: '1', keys: ['pat doe'] }]);
+  assert.equal(fx.mentions.get('1').length, 1);
+  const r = T.readFounder(founder(), X({ feed: fx }), E, TODAY);
+  assert.ok(!r.touches.some((x) => x.ch === 'Telegram'));
+  assert.match(r.timingWhy || '', /Team discussed on Telegram/);
+});
+
+test('a name two founders share is never guessed between', () => {
+  const fx = T.feedIndex(FEED(), [{ zid: '1', keys: ['pat doe'] }, { zid: '2', keys: ['pat doe'] }]);
+  assert.equal(fx.mentions.size, 0);
+});
+
+test('open commitments we made become We promised; theirs and closed ones do not', () => {
+  const fx = T.feedIndex(FEED(), [{ zid: '1', keys: ['pat doe'] }]);
+  const r = T.readFounder(founder(), X({ feed: fx }), E, TODAY);
+  const acts = T.actionsOf(r, E, TODAY).filter((a) => a.type === 'We promised');
+  assert.equal(acts.length, 1);
+  assert.equal(acts[0].text, 'Send Pat the capability deck');
+});
+
+test('Fireflies action items: only the lines under our side, timestamps dropped', () => {
+  const lines = T.ourCallActions('**Mack Akhani**\nSend proposal (03:40)\nBook follow-up (12:00)\n\n**Pat Doe**\nSign NDA (05:00)');
+  assert.deepEqual(lines, ['Send proposal', 'Book follow-up']);
+  /* inside the follow-up window the call's items say how to follow up */
+  const recent = new Map([['1', [{ at: '2026-11-30T15:00:00Z', title: 'Intro', actions: '**Mack Akhani**\nSend proposal (03:40)' }]]]);
+  const fu = T.actionsOf(T.readFounder(founder(), X({ ff: recent }), E, TODAY), E, TODAY).find((x) => x.type === 'Follow up');
+  assert.match(fu.next, /Send proposal/);
+  /* past it, with nothing sent since, they become the founder's next move */
+  const older = new Map([['1', [{ at: '2026-11-10T15:00:00Z', title: 'Intro', actions: '**Mack Akhani**\nSend proposal (03:40)' }]]]);
+  const a = T.actionsOf(T.readFounder(founder(), X({ ff: older }), E, TODAY), E, TODAY).find((x) => x.type === 'From the call');
+  assert.equal(a.text, 'Send proposal');
+});
+
+test('founders to bring in: talking first, strong fits next, Founder Network and B2B left out', () => {
+  const row = (o) => Object.assign({ url: 'https://www.linkedin.com/in/' + o.s, name: o.s, position: 'Founder & CEO', company: 'Co', crm: null, fit: 'B', calls: 0 }, o);
+  const P = T.prospects({
+    networks: [['Mack', [row({ s: 'a', fit: 'C' }), row({ s: 'b', fit: 'A' }), row({ s: 'c', crm: 'fn' }), row({ s: 'd', crm: 'b2b' }), row({ s: 'e', position: 'Vice President, Sales' }), row({ s: 'f', fit: 'C' })]]],
+    twoway: new Map([['a', [{ who: 'mack', n_in: 2, n_out: 1, last_in: '2026-11-20' }]]]),
+    today: TODAY,
+  });
+  assert.deepEqual(P.talking.map((x) => x.slug), ['a']);
+  assert.deepEqual(P.fits.map((x) => x.slug), ['b']);
+});
