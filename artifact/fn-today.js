@@ -511,6 +511,15 @@
   /* ---------- charts: plain HTML boxes on the page's own tokens, so light and dark both follow ---------- */
   /* Columns with an optional dashed goal line. A column at or over the goal is green, under it neutral; a period still
      to come is an outline. Every column carries its value as text, so nothing is read from color alone. */
+  /* any node that holds a count opens the records behind it (Hemang, Dec 6, 2026: everything that shows data is clickable) */
+  const clickable = (node, fn, label) => {
+    if (!fn) return node;
+    node.classList.add('cc-ft-click'); node.tabIndex = 0; node.setAttribute('role', 'button');
+    if (label) node.setAttribute('aria-label', label + '. List them.');
+    node.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+    node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); fn(); } });
+    return node;
+  };
   const columns = (vals, labels, goal, opts = {}) => {
     const w = el('div', 'cc-ft-cols' + (opts.small ? ' cc-ft-cols-s' : ''));
     const top = Math.max(1, goal ? goal * 1.25 : 0, ...vals.filter((v) => v != null));
@@ -522,6 +531,7 @@
       bar.style.height = v == null ? '100%' : Math.max(v ? 3 : 0, (100 * v) / top) + '%';
       bar.title = `${labels[i]}: ${v == null ? 'still to come' : v}${goal ? ' (goal ' + (Math.round(goal * 10) / 10) + ')' : ''}`;
       col.append(el('b', null, v == null ? '' : String(v)), bar);
+      if (opts.pick && v != null) clickable(col, () => opts.pick(i), bar.title);
       plot.append(col);
     });
     const axis = el('div', 'cc-ft-axis'); labels.forEach((l) => axis.append(el('span', null, l)));
@@ -532,7 +542,7 @@
   const stack = (parts, total) => {
     const b = el('div', 'cc-ft-stack');
     const sum = total || parts.reduce((n, p) => n + p[0], 0) || 1;
-    parts.forEach(([v, cls, label]) => { if (!v) return; const s = el('span', cls); s.style.width = (100 * v) / sum + '%'; s.title = `${label}: ${v}`; b.append(s); });
+    parts.forEach(([v, cls, label, fn]) => { if (!v) return; const s = el('span', cls); s.style.width = (100 * v) / sum + '%'; s.title = `${label}: ${v}`; clickable(s, fn, `${label}: ${v}`); b.append(s); });
     return b;
   };
   const card = (id, title, sub) => { const c = el('section', 'cc-card cc-ft-card'); c.id = id; const h = el('h3', null, title); c.append(h); if (sub) c.append(el('p', 'cc-ft-sub', sub)); return c; };
@@ -553,24 +563,27 @@
 
   /* the shared list a number opens, placed right under the section that opened it */
   const drill = el('div', 'cc-ft-drill'); drill.hidden = true;
-  const openList = (from, title, rows, note) => {
+  const openList = (from, title, items, note) => {
+    const rows = items.map((x) => (x && x.r && !x.name ? Object.assign({}, x.r, { detail: x.detail }) : x));
+    const hasD = rows.some((r) => r.detail);
     drill.replaceChildren();
     const h = el('div', 'cc-ft-drillhead'); h.append(el('h4', null, `${title} (${rows.length})`), btn('cc-chip', 'Close', () => { drill.hidden = true; }));
     drill.append(h);
     if (note) drill.append(el('p', 'cc-ft-sub', note));
     const wrap = el('div', 'cc-ft-tablewrap'); const t = el('table', 'cc-ft-tbl');
-    const hr = el('tr'); ['Founder', 'Stage', 'Warmth', 'Last contact', 'Next meeting'].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; hr.append(th); });
+    const hr = el('tr'); ['Founder', ...(hasD ? ['Detail'] : []), 'Stage', 'Warmth', 'Last contact', 'Next meeting'].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; hr.append(th); });
     const thead = el('thead'); thead.append(hr); const tb = el('tbody');
     for (const r of rows.slice(0, 300)) {
       const tr = el('tr');
-      const a = el('td'); a.append(person(r));
+      const a = el('td'); if (r.zid && !r.light) a.append(person(r)); else if (r.zid) { const pw = el('div', 'cc-ft-person'); const ln = el('span', 'cc-ft-nameline'); ln.append(nameBtn(r)); pw.append(ln, el('small', null, r.company || '')); a.append(pw); } else { const pw = el('div', 'cc-ft-person'); pw.append(el('span', null, r.name || '—'), el('small', null, r.company || '')); a.append(pw); }
       const lt = r.lastTouch ? `${dayF(r.lastTouch.day)} · ${r.lastTouch.ch} ${r.lastTouch.dir === 'in' ? '(them)' : r.lastTouch.dir === 'out' ? '(us)' : ''}` : 'No contact on record';
       const ltd = el('td', null, lt); if (r.sinceTouch != null) ltd.append(el('small', null, ago(r.sinceTouch)));
-      const w = el('td'); w.append(warmPill(r.warmth));
-      tr.append(a, el('td', null, r.stage), w, ltd, el('td', null, r.upcoming ? dayF(r.upcoming) : '—'));
+      const w = el('td'); if (r.warmth) w.append(warmPill(r.warmth)); else w.textContent = '—';
+      tr.append(a); if (hasD) tr.append(el('td', null, r.detail || ''));
+      tr.append(el('td', null, r.stage || '—'), w, ltd, el('td', null, r.upcoming ? dayF(r.upcoming) : '—'));
       tb.append(tr);
     }
-    if (!rows.length) { const tr = el('tr'); const td = el('td', 'cc-ft-empty', 'Nobody here.'); td.colSpan = 5; tr.append(td); tb.append(tr); }
+    if (!rows.length) { const tr = el('tr'); const td = el('td', 'cc-ft-empty', 'Nobody here.'); td.colSpan = hasD ? 6 : 5; tr.append(td); tb.append(tr); }
     t.append(thead, tb); wrap.append(t); drill.append(wrap);
     if (rows.length > 300) drill.append(el('p', 'cc-ft-sub', `First 300 of ${rows.length}.`));
     from.after(drill); drill.hidden = false;
@@ -625,6 +638,21 @@
     const m = T.build({ model: base.model, d: base.d, today, E, notesApi: NOTES(), owner });
     ticks = Object.fromEntries(Object.entries(ticks).filter(([k, v]) => v === today || m.actions.some((a) => a.key === k)));
     writeTicks(ticks);
+    /* every count opens its records: founders behind a scorecard row, a day, a week or a segment */
+    const byF = new Map(m.all.map((r) => [r.f, r]));
+    const rowOfF = (f) => byF.get(f) || { f, zid: f.zoho ? String(f.zoho.id) : null, name: f.name, company: f.company, owner: f.owner || null, priority: f.priority, stage: E.isB2BTagged(f.zoho) ? 'In the B2B campaign' : '—', light: true };
+    const W0 = m.week;
+    const inR = (from, to) => (d) => d && d >= from && d <= to;
+    const listFor = (key, from, to) => {
+      const ok = inR(from, to);
+      if (key === 'touched') return m.rows.filter((r) => r.touches.some((x) => x.dir !== 'in' && ok(x.day))).map((r) => ({ r, detail: r.touches.filter((x) => x.dir !== 'in' && ok(x.day)).map((x) => `${dayF(x.day)} ${x.ch}`).join('; ') }));
+      if (key === 'twoWay') return m.rows.filter((r) => r.touches.some((x) => x.dir !== 'out' && ok(x.day))).map((r) => ({ r, detail: r.touches.filter((x) => x.dir !== 'out' && ok(x.day)).map((x) => `${dayF(x.day)} ${x.ch}`).join('; ') }));
+      if (key === 'meetings') return m.rows.filter((r) => r.meetDays.some(ok)).map((r) => ({ r, detail: r.meetDays.filter(ok).map(dayF).join(', ') }));
+      return m.rows.flatMap((r) => r.intros.filter((i) => ok(i.day)).map((i) => ({ r, detail: `${i.kind}: ${i.who || i.company} (${dayF(i.day)})` })));
+    };
+    const introRows = (r) => r.intros.map((i) => (i.kind === 'Introduced'
+      ? { name: i.who, company: i.company, zid: i.id, light: true, stage: 'Introduced by ' + r.name, detail: dayF(i.day) }
+      : { name: i.who, company: i.company, light: true, stage: 'Deal referred by ' + r.name, detail: dayF(i.day) }));
 
     /* header: title, owner filter, freshness */
     const head = el('header', 'cc-ft-head');
@@ -646,8 +674,10 @@
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
     const v = el('p', 'cc-ft-verdict');
     const vb = (t) => el('b', null, t);
-    v.append(vb(`${intF(q.commits.length)} things we owe`), document.createTextNode(` (${replies} ${replies === 1 ? 'reply' : 'replies'}), then `), vb(`${intF(q.moves.length)} founders`), document.createTextNode(' with a next move (the best are in the queue). '));
-    if (mt && mt.actual != null) v.append(document.createTextNode(`Meetings ${intF(mt.actual)} of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`));
+    const aRows = (list) => list.map((a) => ({ r: a.r, detail: `${a.type}: ${a.text}` }));
+    const repl = q.commits.filter((a) => a.type === 'Reply owed');
+    v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} founders`), () => openList(v, 'Founders with a next move', aRows(q.moves)), 'Founders with a next move'), document.createTextNode(' with a next move (the best are in the queue). '));
+    if (mt && mt.actual != null) { v.append(document.createTextNode('Meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`)); }
     body.append(v);
 
     /* this week: lead measures */
@@ -655,7 +685,7 @@
     const W = m.week; const G = T.SET.weekGoals;
     const tiles = el('div', 'cc-ft-tiles');
     const DAYN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    const tile = (label, list, goal, lastList, daily, title, people) => {
+    const tile = (label, list, goal, lastList, daily, title, people, key) => {
       const c = el('article', 'cc-ft-tile');
       const n = list.length; const tone = n >= goal ? 'ok' : 'bad';
       c.classList.add('cc-ft-t-' + tone);
@@ -663,26 +693,28 @@
       const nb = num(n, () => wk, title + ' this week', people(list));
       big.append(nb, el('span', null, ` / ${goal}`));
       c.append(el('h4', null, label), big);
-      c.append(columns(daily, DAYN, goal / 5, { small: true }), el('small', null, `Last week ${lastList.length} · goal ${Math.round((goal / 5) * 10) / 10} a weekday`));
+      const lw = el('small'); lw.append(document.createTextNode('Last week '), clickable(el('span', null, String(lastList.length)), () => openList(wk, title + ' last week', listFor(key, W0.lastWeek.from, W0.lastWeek.to)), title + ' last week'), document.createTextNode(` · goal ${Math.round((goal / 5) * 10) / 10} a weekday`));
+      c.append(columns(daily, DAYN, goal / 5, { small: true, pick: (i) => openList(wk, `${title}, ${DAYN[i]} ${dayF(W0.days[i])}`, listFor(key, W0.days[i], W0.days[i])) }), lw);
       return c;
     };
     const uniq = (rs) => [...new Set(rs)];
     tiles.append(
-      tile('Founders we wrote to', W.thisWeek.touched, G.touched, W.lastWeek.touched, W.daily.touched, 'Founders we wrote to', (l) => l),
-      tile('Two-way conversations', W.thisWeek.twoWay, G.twoWay, W.lastWeek.twoWay, W.daily.twoWay, 'Founders who wrote back or spoke with us', (l) => l),
-      tile('Meetings held', W.thisWeek.meetings, G.meetings, W.lastWeek.meetings, W.daily.meetings, 'Founders met', (l) => uniq(l.map((x) => x.r))),
-      tile('Introductions received', W.thisWeek.intros, G.intros, W.lastWeek.intros, W.daily.intros, 'Founders who introduced someone', (l) => uniq(l.map((x) => x.r))),
+      tile('Founders we wrote to', W.thisWeek.touched, G.touched, W.lastWeek.touched, W.daily.touched, 'Founders we wrote to', (l) => l, 'touched'),
+      tile('Two-way conversations', W.thisWeek.twoWay, G.twoWay, W.lastWeek.twoWay, W.daily.twoWay, 'Founders who wrote back or spoke with us', (l) => l, 'twoWay'),
+      tile('Meetings held', W.thisWeek.meetings, G.meetings, W.lastWeek.meetings, W.daily.meetings, 'Founders met', (l) => uniq(l.map((x) => x.r)), 'meetings'),
+      tile('Introductions received', W.thisWeek.intros, G.intros, W.lastWeek.intros, W.daily.intros, 'Founders who introduced someone', (l) => uniq(l.map((x) => x.r)), 'intros'),
     );
     const bk = el('article', 'cc-ft-tile cc-ft-t-neutral');
     const bkb = el('p', 'cc-ft-big'); bkb.append(num(W.booked.length, () => wk, 'Meetings booked in the next 14 days', W.booked));
-    bk.append(el('h4', null, 'Booked, next 14 days'), bkb, el('small', null, W.booked.slice(0, 3).map((r) => `${r.name.split(' ')[0]} ${dayF(r.upcoming)}`).join(' · ') || 'Nothing booked'));
+    const bks = el('small'); W.booked.slice(0, 3).forEach((r, i) => { if (i) bks.append(document.createTextNode(' · ')); bks.append(nameBtn(Object.assign({}, r, { name: `${r.name.split(' ')[0]} ${dayF(r.upcoming)}` }))); }); if (!W.booked.length) bks.textContent = 'Nothing booked';
+    bk.append(el('h4', null, 'Booked, next 14 days'), bkb, bks);
     tiles.append(bk);
     wk.append(tiles);
     /* the last eight weeks, so this week reads against a trend rather than on its own */
     const tr = el('div', 'cc-ft-trend');
     const wl = W.history.map((h) => dayF(h.from));
     const cur = W.history.length - 1;
-    const trendBox = (label, key, goal) => { const b = el('div', 'cc-ft-trendbox'); b.append(el('h4', null, label + ', last 8 weeks'), columns(W.history.map((h) => h[key]), wl, goal, { current: cur })); return b; };
+    const trendBox = (label, key, goal) => { const b = el('div', 'cc-ft-trendbox'); b.append(el('h4', null, label + ', last 8 weeks'), columns(W.history.map((h) => h[key]), wl, goal, { current: cur, pick: (i) => { const h = W.history[i]; const to = h.current ? today : T.addDays(h.from, 6); openList(wk, `${label}, week of ${dayF(h.from)}`, listFor(key, h.from, to)); } })); return b; };
     tr.append(trendBox('Founders we wrote to', 'touched', G.touched), trendBox('Two-way conversations', 'twoWay', G.twoWay), trendBox('Meetings held', 'meetings', G.meetings));
     wk.append(tr);
     wk.append(el('p', 'cc-ft-sub', 'Writing counts a message, email or note from our side; two-way counts a message from them or a meeting or call. The Chief of Staff feed keeps only the newest message each way per channel, so a busy week reads low, never high. Introductions given are not recorded anywhere yet.'));
@@ -711,7 +743,8 @@
     /* today's queue */
     const qc = card('ft-queue', 'Today’s queue', 'Everything we owe comes first, oldest first. Then the best next moves, one per founder, scored on whose move it is, how far along they are, their fit, how overdue the contact is and anything timely. Ticks stay in this browser and last the day.');
     const doneN = q.top.filter((a) => ticks[a.key] === today).length;
-    qc.append(el('p', 'cc-ft-count', `Done today ${doneN} of ${q.top.length}`));
+    const dc = el('p', 'cc-ft-count'); dc.append(document.createTextNode('Done today '), clickable(el('span', null, String(doneN)), () => openList(qc, 'Done today', aRows(q.top.filter((a) => ticks[a.key] === today))), 'Done today'), document.createTextNode(' of '), clickable(el('span', null, String(q.top.length)), () => openList(qc, 'In today’s queue', aRows(q.top)), 'In today’s queue'));
+    qc.append(dc);
     const ol = el('ol', 'cc-ft-list');
     const listed = st.showAll ? [...q.commits, ...q.moves] : q.top;
     const open = listed.filter((a) => ticks[a.key] !== today); const doneL = listed.filter((a) => ticks[a.key] === today);
@@ -745,7 +778,12 @@
       const fill = el('span', 'cc-ft-bfill cc-ft-f-' + tone); fill.style.width = Math.min(100, p.actual != null ? (100 * p.actual) / p.target : 0) + '%';
       const tick = el('i', 'cc-ft-btick'); tick.style.left = Math.min(100, p.expectedR != null ? (100 * p.expectedR) / p.target : 0) + '%'; tick.title = 'Expected by today: ' + intF(p.expectedR);
       track.append(fill, tick);
-      chart.append(track, el('span', 'cc-ft-bval', `${intF(p.actual)} · expected ${intF(p.expectedR)}`));
+      const pRows = p.id === 'meetings' && p.classicActual != null ? m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))
+        : (p.rows || []).map((x) => ({ r: rowOfF(x.f), detail: x.day ? dayF(x.day) : x.a ? `${x.a.name || 'Agreement'} · ${x.a.state}` : x.d ? (x.d.Deal_Name || x.d.name || '') : '' }));
+      const openP = () => openList(pc, `${p.label}: ${intF(p.actual)} of ${intF(p.target)}`, pRows);
+      clickable(track, openP, `${p.label}: ${intF(p.actual)}`);
+      const bv = el('span', 'cc-ft-bval'); bv.append(clickable(el('span', null, intF(p.actual)), openP, p.label), document.createTextNode(` · expected ${intF(p.expectedR)}`));
+      chart.append(track, bv);
       const st2 = el('div'); st2.append(pill(p.status || '—', tone));
       row.append(lab, chart, el('span', 'cc-ft-bn', intF(p.gap)), el('span', 'cc-ft-bn', p.perDay == null ? '—' : p.perDay.toFixed(1)), st2);
       bl.append(row);
@@ -767,6 +805,8 @@
       const n = s2.list.length; const qn = s2.quiet.length;
       const bar = el('div', 'cc-ft-fbar'); bar.style.width = (n ? Math.max(1.5, (100 * n) / maxN) : 0) + '%';
       if (qn) { const qs = el('span', 'cc-ft-fquiet'); qs.style.width = (100 * qn) / n + '%'; qs.title = `${qn} gone quiet ${s2.limit}+ days`; bar.append(qs); }
+      if (qn) clickable(bar.lastChild, () => openList(sg, `${s2.stage}, gone quiet (${s2.limit}+ days)`, s2.quiet), `${s2.stage}, gone quiet: ${qn}`);
+      if (n) clickable(bar, () => openList(sg, s2.stage, s2.list, s2.rule), `${s2.stage}: ${n}`);
       track.append(bar);
       const val = el('span', 'cc-ft-fval'); val.append(num(n, () => sg, s2.stage, s2.list, s2.rule));
       if (qn) { val.append(document.createTextNode(' · ')); const q = num(qn, () => sg, `${s2.stage}, gone quiet (${s2.limit}+ days)`, s2.quiet); q.classList.add('cc-ft-warn'); val.append(q, el('span', 'cc-ft-warn', ` quiet ${s2.limit}+ days`)); }
@@ -781,7 +821,7 @@
     const ac = card('ft-activation', 'Agreements and activation', 'A signed agreement is where a partner starts, not where they finish: the work after signing is the first introduction.');
     const two = el('div', 'cc-ft-two');
     const listBox = (title, rows, line) => {
-      const b = el('div', 'cc-ft-box'); b.append(el('h4', null, `${title} (${rows.length})`));
+      const b = el('div', 'cc-ft-box'); const h4 = el('h4', null, `${title} `); h4.append(clickable(el('span', null, `(${rows.length})`), () => openList(ac, title, rows.map((x) => ({ r: x.r, detail: line(x).replace(/^— /, '') }))), title)); b.append(h4);
       const ul = el('ul', 'cc-ft-plain');
       rows.slice(0, 10).forEach((x) => { const lis = el('li'); lis.append(nameBtn(x.r), el('span', null, ' ' + line(x))); ul.append(lis); });
       if (!rows.length) ul.append(el('li', 'cc-ft-empty', 'None.'));
@@ -795,15 +835,21 @@
     ac.append(two);
     const signedAll = m.rows.filter((r) => r.signed);
     const act = signedAll.filter((r) => r.intros.length);
-    ac.append(el('p', 'cc-ft-sub', `Activation: ${act.length} of ${signedAll.length} signed founders here have made an introduction on record.${m.b2bSigned.length ? ` ${m.b2bSigned.length} more Founder Network partners have signed but carry the B2B tag, so they are worked on B2B Today (Referral Partner Deals, Closed Won).` : ''}`));
+    const actP = el('p', 'cc-ft-sub');
+    actP.append(document.createTextNode('Activation: '), num(act.length, () => ac, 'Signed founders who have made an introduction', act), document.createTextNode(' of '), num(signedAll.length, () => ac, 'Signed founders', signedAll), document.createTextNode(' signed founders here have made an introduction on record.'));
+    if (m.b2bSigned.length) actP.append(document.createTextNode(' '), num(m.b2bSigned.length, () => ac, 'Signed Founder Network partners in the B2B campaign', m.b2bSigned.map(rowOfF)), document.createTextNode(' more Founder Network partners have signed but carry the B2B tag, so they are worked on B2B Today (Referral Partner Deals, Closed Won).'));
+    ac.append(actP);
     body.append(ac);
 
     /* introductions */
     const ic = card('ft-intros', 'Introductions received', 'From Introduced By on a Zoho contact, and from client deals whose Referred By is the founder. Introductions we give are not recorded yet; logging them in Zoho would let the page show give and take.');
     const iul = el('ul', 'cc-ft-plain');
-    m.introducers.slice(0, 12).forEach((r) => { const lis = el('li'); lis.append(nameBtn(r), el('span', null, ` — ${r.intros.length}: ${r.intros.slice(0, 3).map((i) => `${i.who || i.company}${i.day ? ' (' + dayF(i.day) + ')' : ''}`).join('; ')}${r.intros.length > 3 ? '…' : ''}`)); iul.append(lis); });
+    const allIntros = m.introducers.flatMap((r) => introRows(r));
+    const ich = ic.querySelector('h3'); ich.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${allIntros.length} from ${m.introducers.length})`), () => openList(ic, 'Everyone introduced or referred to us', allIntros), 'Introductions received'));
+    m.introducers.slice(0, 12).forEach((r) => { const lis = el('li'); lis.append(nameBtn(r), document.createTextNode(' — '), num(r.intros.length, () => ic, `Introduced or referred by ${r.name}`, introRows(r)), el('span', null, `: ${r.intros.slice(0, 3).map((i) => `${i.who || i.company}${i.day ? ' (' + dayF(i.day) + ')' : ''}`).join('; ')}${r.intros.length > 3 ? '…' : ''}`)); iul.append(lis); });
     if (!m.introducers.length) iul.append(el('li', 'cc-ft-empty', 'None on record for this owner.'));
     ic.append(iul);
+    if (m.introducers.length > 12) ic.append(btn('cc-chip', `All ${m.introducers.length} introducers`, () => openList(ic, 'Founders who introduced someone', m.introducers.map((r) => ({ r, detail: r.intros.length + ' introduction' + (r.intros.length === 1 ? '' : 's') })))));
     body.append(ic);
 
     /* health */
@@ -813,15 +859,17 @@
       const row = el('div', 'cc-ft-hrow');
       const pct = t.n ? Math.round((100 * t.within.length) / t.n) : 0;
       const lab = el('div'); lab.append(el('b', null, t.label), el('small', null, `every ${t.cadence} days`));
-      const v = el('div', 'cc-ft-hval'); v.append(el('b', null, pct + '%'), el('span', null, ' within · '), num(t.due.length, () => hc, `${t.label}: due for contact (every ${t.cadence} days)`, t.due), el('span', null, ` of ${t.n} due`));
-      row.append(lab, stack([[t.within.length, 'cc-ft-s-ok', 'Within cadence'], [t.due.length, 'cc-ft-s-bad', 'Due for contact']], t.n), v);
+      const openW = () => openList(hc, `${t.label}: within cadence (every ${t.cadence} days)`, t.within);
+      const openD = () => openList(hc, `${t.label}: due for contact (every ${t.cadence} days)`, t.due);
+      const v = el('div', 'cc-ft-hval'); v.append(clickable(el('b', null, pct + '%'), openW, `${t.label} within cadence`), el('span', null, ' within · '), num(t.due.length, () => hc, `${t.label}: due for contact (every ${t.cadence} days)`, t.due), el('span', null, ' of '), num(t.n, () => hc, t.label, [...t.within, ...t.due]), el('span', null, ' due'));
+      row.append(lab, stack([[t.within.length, 'cc-ft-s-ok', 'Within cadence', openW], [t.due.length, 'cc-ft-s-bad', 'Due for contact', openD]], t.n), v);
       hg.append(row);
     }
     const wrow = el('div', 'cc-ft-hrow');
     const wlab = el('div'); wlab.append(el('b', null, 'Warmth'), el('small', null, 'warm 60+, cooling 40–59'));
     const wv = el('div', 'cc-ft-hval');
     m.health.bands.forEach((b2, i) => { if (i) wv.append(el('span', null, ' · ')); wv.append(num(b2.list.length, () => hc, `${b2.band} relationships`, b2.list), el('span', null, ' ' + b2.band.toLowerCase())); });
-    wrow.append(wlab, stack(m.health.bands.map((b2) => [b2.list.length, b2.band === 'Warm' ? 'cc-ft-s-ok' : b2.band === 'Cooling' ? 'cc-ft-s-warn' : 'cc-ft-s-cold', b2.band])), wv);
+    wrow.append(wlab, stack(m.health.bands.map((b2) => [b2.list.length, b2.band === 'Warm' ? 'cc-ft-s-ok' : b2.band === 'Cooling' ? 'cc-ft-s-warn' : 'cc-ft-s-cold', b2.band, () => openList(hc, `${b2.band} relationships`, b2.list)])), wv);
     hg.append(wrow);
     const dn = el('p', 'cc-ft-sub'); dn.append(num(m.health.dormant.length, () => hc, 'Dormant strong fits: graded A or B, or Priority 1, no contact in 180+ days', m.health.dormant), document.createTextNode(' strong fits (LinkedIn grade A or B, or Priority 1) have had no contact in 180+ days. The queue always keeps room for two of them.'));
     hc.append(hg, dn);

@@ -168,3 +168,11 @@
 .cc-ft-s-warn { background: var(--color-warn); } .cc-ft-s-cold { background: color-mix(in oklab, var(--color-fg) 28%, var(--color-panel)); }
 @media (max-width: 700px) { .cc-ft-hrow { grid-template-columns: 1fr; } }
 .cc-ft-frow.cc-ft-stage-out { border: 0; opacity: 0.75; }
+/* every count opens its records (Hemang, Dec 6, 2026) */
+.cc-ft-click { cursor: pointer; }
+span.cc-ft-click, b.cc-ft-click { border-bottom: 1px dotted currentColor; }
+.cc-ft-stack > span.cc-ft-click, .cc-ft-fbar.cc-ft-click, .cc-ft-fquiet.cc-ft-click, .cc-ft-btrack.cc-ft-click { border-bottom: 0; }
+span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
+.cc-ft-col.cc-ft-click:hover .cc-ft-colbar, .cc-ft-stack > span.cc-ft-click:hover, .cc-ft-fbar.cc-ft-click:hover, .cc-ft-btrack.cc-ft-click:hover { filter: brightness(1.15); }
+.cc-ft-click:focus-visible { outline: 2px solid var(--ft-accent); outline-offset: 2px; }
+.cc-ft-hcount { font-weight: 400; }
