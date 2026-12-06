@@ -837,3 +837,12 @@ tr.cc-days-row > td { padding: 0 12px 12px; background: color-mix(in oklab, var(
   line-height: 1.35;
   color: var(--color-warn);
 }
+
+/* Training playbook link at the top of B2B Today (Hemang, Dec 6, 2026). */
+.cc-b2-train { display: flex; align-items: center; gap: 10px; }
+.cc-b2-traintxt { color: var(--color-fg); font-size: 14px; font-weight: var(--cds-font-weight-medium); text-decoration: none; }
+.cc-b2-traintxt:hover { text-decoration: underline; }
+.cc-b2-train:hover .cc-sop-btn { background: color-mix(in oklab, var(--sop-accent) 14%, var(--color-panel)); border-color: var(--sop-accent); }
+.cc-b2-train:hover .cc-sop-page { transform: rotate(-9deg) translateY(-2px); }
+.cc-b2-train:hover .cc-sop-line { animation: cc-sop-write .5s ease-out both; }
+.cc-b2-train:hover .cc-sop-stamp { animation: cc-sop-stamp .55s .2s cubic-bezier(.34, 1.56, .64, 1) both; }

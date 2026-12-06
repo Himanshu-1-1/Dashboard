@@ -643,6 +643,7 @@
      {contact_id, field: 'Priority' | 'LI_Connect', from, to, at}), never inferred from current values. */
   const PF_SOP_URL = 'https://docs.google.com/spreadsheets/d/1QFWrhHd5ZnbNn-UmdNVZ3KfqUGp4Ru9R84ztd5Mtx-0/edit?usp=drive_link';
   const PM_DEALS_URL = 'https://crm.zoho.com/crm/org899412015/tab/Potentials/custom-view/6988700000001932032/kanban?layout_id=6988700000000091023&kvId=6988700000000581518';
+  const TRAIN_URL = 'https://docs.google.com/document/d/1LIhy6ALONovhuzRjo_FL5Z_yj7p2ExSJ4GJ0CCi7KrY/edit?tab=t.0#heading=h.bjadyyniap08';
   const PM_SOP_URL = 'https://docs.google.com/document/d/1fGux7OzBHHh6BB-zqMPMyeMG7fQ0oCA_oQEE3rxqHHc/edit?tab=t.0#heading=h.4iets7th6uj';
   const P3_SOP_URL = 'https://docs.google.com/document/d/1ocLD2VXVnVrZAVz91FaocBRpqU8Tm8w8-9qUKvMztu8/edit?tab=t.0#heading=h.2n9bebp463et';
   const liOf = (v) => (v == null || v === '' || v === '-None-' ? null : String(v));
@@ -1627,6 +1628,15 @@
     + '<path class="cc-sop-line cc-sop-l1" d="M8.5 14.5h11"/><path class="cc-sop-line cc-sop-l2" d="M8.5 19h13"/><path class="cc-sop-line cc-sop-l3" d="M8.5 23.5h7"/>'
     + '<g class="cc-sop-stamp"><circle cx="22.5" cy="26" r="5.2"/><path d="M20.2 26.1l1.6 1.6 3-3.3"/></g>'
     + '</g></svg>';
+  /* New employee training playbook, first thing on the tab (Hemang, Dec 6, 2026). */
+  const trainBar = el('div', 'cc-b2-train');
+  const trainIco = el('a', 'cc-sop-btn');
+  const trainTxt = el('a', 'cc-b2-traintxt', 'B2B Sales Engine: new employee training playbook');
+  [trainIco, trainTxt].forEach((a) => { a.href = TRAIN_URL; a.target = '_blank'; a.rel = 'noopener'; });
+  trainIco.innerHTML = SOP_ICON; trainIco.title = 'Open the training playbook'; trainIco.setAttribute('aria-label', 'Open the B2B Sales Engine training playbook');
+  trainTxt.tabIndex = -1;
+  trainBar.append(trainIco, trainTxt);
+  root.prepend(trainBar);
   root.querySelectorAll('a.cc-b2-soplink').forEach((a) => {
     a.classList.add('cc-sop-btn');
     a.innerHTML = SOP_ICON + '<span class="cc-b2-sr">SOP</span>';
