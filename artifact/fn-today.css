@@ -167,3 +167,4 @@
 .cc-ft-s-ok { background: var(--color-ok); } .cc-ft-s-bad { background: var(--color-bad); }
 .cc-ft-s-warn { background: var(--color-warn); } .cc-ft-s-cold { background: color-mix(in oklab, var(--color-fg) 28%, var(--color-panel)); }
 @media (max-width: 700px) { .cc-ft-hrow { grid-template-columns: 1fr; } }
+.cc-ft-frow.cc-ft-stage-out { border: 0; opacity: 0.75; }
