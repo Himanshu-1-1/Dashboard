@@ -759,7 +759,7 @@
       grid.append(d);
     });
     rh.append(grid);
-    rh.append(el('p', 'cc-ft-rkey', 'Darker means more that week, compared with that row\'s own best week. This week is outlined because it is still running; on a weekend it counts as complete. Usual is the average of the weeks before it. Nov 23 was the holiday week, so it reads low. Click any number for the founders behind it.'));
+    rh.append(el('p', 'cc-ft-rkey', 'Darker means more that week, compared with that row\'s own best week. This week is outlined because it is still running; on a weekend it counts as complete. Usual is the average of the weeks before it.' + (W.history.some((h) => h.from === '2026-11-23') ? ' Nov 23 was the holiday week, so it reads low.' : '') + ' Click any number for the founders behind it.'));
     wk.append(rh);
     wk.append(el('p', 'cc-ft-sub', 'Writing counts a message, email or note from our side; two-way counts a message from them or a meeting or call. The Chief of Staff feed keeps only the newest message each way per channel, so a busy week reads low, never high. Introductions given are not recorded anywhere yet.'));
     body.append(wk);
