@@ -252,8 +252,8 @@
       }
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;
-        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Message', 'out', 'msg', 'Conversation note');
-        else if (n.kind === 'theirs') add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Message', 'in', 'msg', 'Conversation note');
+        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot', 'out', 'msg', 'Conversation note');
+        else if (n.kind === 'theirs') add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot', 'in', 'msg', 'Conversation note');
       }
     }
     const dms = [f.liDm ? [f.liDm, 'Mack'] : null, f.linkedinConn && f.linkedinConn.dm ? [f.linkedinConn.dm, f.linkedinConn.net || 'Shruti'] : null].filter(Boolean);
@@ -468,7 +468,7 @@
     /* commitments: something we owe, oldest first */
     if (r.owed && r.owed.who === 'ours' && !r.owed.note) {
       const n = daysBetween(r.owed.day, today);
-      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Message' ? 'Reply to their message' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src] });
+      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src] });
     } else if (r.liOwed) {
       add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'] });
     }
@@ -764,7 +764,7 @@
     const combos = new Map();
     for (const r of scoped) { const ks = (r.roles || []).filter((x) => x.key !== 'personal').map((x) => ROLES[x.key].label); if (ks.length < 2) continue; const k = ks.join(' + '); if (!combos.has(k)) combos.set(k, []); combos.get(k).push(r); }
     const needsRole = scoped.filter((r) => r.needsRole);
-    /* who a suggestion must never be: a teammate (the bot's own team list) or a client (a client deal on them or their
+    /* who a suggestion must never be: a teammate (the bot's own team list, or a Zoho record on our own company) or a client (a client deal on them or their
        company, or Client in Contact Type or Relationship Type), since a client is a role, not someone to vouch for */
     const contacts = new Map(); for (const id of CONTACT_SETS) for (const z of d[id] || []) if (z && z.id && !contacts.has(str(z.id))) contacts.set(str(z.id), z);
     const isClient = (zid) => {
@@ -776,7 +776,9 @@
     const team = X.feed.team || { zids: new Set(), keys: new Set() };
     const suggestExclude = (x) => {
       const w = normName(x.name).split(' ').filter(Boolean); const k = w.length >= 2 ? nameKeyOf(w[0], w[w.length - 1]) : null;
-      if ((x.zid && team.zids.has(x.zid)) || (k && team.keys.has(k))) return 'team';
+      const z = x.zid ? contacts.get(x.zid) : null;
+      const zAcc = z ? str(z.Account_Name && typeof z.Account_Name === 'object' ? z.Account_Name.name : z.Account_Name) : '';
+      if ((x.zid && team.zids.has(x.zid)) || (k && team.keys.has(k)) || OWN_CO.test(zAcc)) return 'team';
       if (x.zid && isClient(x.zid)) return 'client';
       return null;
     };
@@ -1216,7 +1218,7 @@
     /* role filter: one role at a time, or the people with no role set; counts are for the chosen owner */
     const rl = el('div', 'cc-ft-owners cc-ft-rolechips'); rl.setAttribute('role', 'group'); rl.setAttribute('aria-label', 'Role');
     const roleChip = (val, label, n) => { const b = btn('cc-chip', `${label} (${n})`, () => { role = val; try { localStorage.setItem(ROLE_KEY, val); } catch (e) { /* ignore */ } draw(); }); b.setAttribute('aria-pressed', String(role === val)); return b; };
-    rl.append(el('span', 'cc-ft-lbl', 'Role'), roleChip('', 'Every role', m.scoped.length), ...m.roleSummary.filter((x) => x.list.length).map((x) => roleChip(x.key, x.label, x.list.length)), roleChip('none', 'No role set', m.needsRole.length));
+    rl.append(el('span', 'cc-ft-lbl', 'Role'), roleChip('', 'Every role', m.scoped.length), ...m.roleSummary.map((x) => [x, x.list.filter((r) => !r.handoff).length]).filter(([, n]) => n).map(([x, n]) => roleChip(x.key, x.label, n)), roleChip('none', 'No role set', m.needsRole.length));
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
     const fnN = m.all.filter((r) => r.f.inFN).length; const otherN = allN - fnN;
     const fresh = el('p', 'cc-ft-fresh', `People the team vouches for: ${intF(fnN)} with Founder Network in Relationship Type${otherN ? ` and ${intF(otherN)} more in Zoho the team tagged Founder_Network or named on Telegram` : ''}; not those in the B2B campaign (worked on B2B Today), Priority 9 or 11, or Do Not Contact. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
@@ -1577,7 +1579,7 @@
     const iul = el('ul', 'cc-ft-plain');
     const allIntros = m.introducers.flatMap((r) => introRows(r));
     const ich = ic.querySelector('h3'); ich.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${allIntros.length} from ${m.introducers.length})`), () => openList(ic, 'Everyone introduced or referred to us', allIntros), 'Introductions received'));
-    m.introducers.slice(0, 12).forEach((r) => { const lis = el('li'); lis.append(nameBtn(r), document.createTextNode(' — '), num(r.intros.length, () => ic, `Introduced or referred by ${r.name}`, introRows(r)), el('span', null, `: ${r.intros.slice(0, 3).map((i) => `${i.kind === 'Referred a deal' ? `deal ${i.company || i.who}${i.company && i.who ? ' (' + i.who + ')' : ''}` : i.who || i.company}${i.day ? ', ' + dayF(i.day) : ''}`).join('; ')}${r.intros.length > 3 ? '…' : ''}`)); iul.append(lis); });
+    m.introducers.slice(0, 12).forEach((r) => { const lis = el('li'); lis.append(nameBtn(r), document.createTextNode(' — '), num(r.intros.length, () => ic, `Introduced or referred by ${r.name}`, introRows(r)), el('span', null, `: ${r.intros.slice(0, 3).map((i) => `${i.kind === 'Referred a deal' ? `deal ${i.company || i.who}` : i.who || i.company}${i.day ? ', ' + dayF(i.day) : ''}`).join('; ')}${r.intros.length > 3 ? '…' : ''}`)); iul.append(lis); });
     if (!m.introducers.length) iul.append(el('li', 'cc-ft-empty', 'None on record for this owner.'));
     ic.append(iul);
     if (m.introducers.length > 12) ic.append(btn('cc-chip', `All ${m.introducers.length} introducers`, () => openList(ic, 'People who introduced someone', m.introducers.map((r) => ({ r, detail: r.intros.length + ' introduction' + (r.intros.length === 1 ? '' : 's') })))));
