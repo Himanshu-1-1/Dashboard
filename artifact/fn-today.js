@@ -396,7 +396,14 @@
     const signedNoIntro = rows.filter((r) => r.stage === 'Signed').map((r) => ({ r, on: ctDay(r.signed.completed || r.signed.sent), days: daysBetween(ctDay(r.signed.completed || r.signed.sent), today) }))
       .sort((a, b) => (b.days || 0) - (a.days || 0));
     const introducers = rows.filter((r) => r.intros.length).sort((a, b) => b.intros.length - a.intros.length || str(b.intros[0].day).localeCompare(str(a.intros[0].day)));
-    return { today, rows, all, owners, actions, queue: q, stages, agreementsOut, signedNoIntro, introducers,
+    /* Meetings held by Founder Network contacts since the scorecard began, from every source this page reads (the
+       classic scorecard counts Zoho, the Outlook hand check and the imported Fireflies list only). */
+    const start = E.DEFAULTS.campaign.start;
+    const meetingsAll = all.filter((r) => r.f.inFN).flatMap((r) => r.meetDays.filter((x) => x >= start && x <= today).map((day) => ({ r, day })));
+    /* Signed Founder Network partners who carry the B2B tag are worked on B2B Today by Mack's rule; counted so an
+       empty activation board isn't read as nobody having signed. */
+    const b2bSigned = (model.all || []).filter((f) => f.inFN && E.isB2BTagged(f.zoho) && ((f.facts && f.facts.agreements) || []).some((a) => a.state === 'Signed'));
+    return { today, rows, all, owners, actions, queue: q, meetingsAll, b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
       week: weekMeasures(rows, today, X), health: healthOf(rows), liExports: X.liExports,
       digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
@@ -594,7 +601,8 @@
     body.append(head);
 
     /* verdict */
-    const pace = T.paceOf(base.model.targets, today, E.DEFAULTS.campaign.end);
+    const pace = T.paceOf(base.model.targets.map((t) => (t.id === 'meetings' && m.meetingsAll.length > (t.actual || 0)
+      ? Object.assign({}, t, { actual: m.meetingsAll.length, classicActual: t.actual, status: E.metricStatus({ actual: m.meetingsAll.length, target: t.target, today }).status || t.status }) : t)), today, E.DEFAULTS.campaign.end);
     const mt = pace.find((p) => p.id === 'meetings');
     const q = m.queue;
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
@@ -686,7 +694,7 @@
     const pth = el('thead'); pth.append(ph); const ptb = el('tbody');
     for (const p of pace) {
       const tr = el('tr');
-      const lab = el('td'); lab.append(el('b', null, p.label), el('small', null, `of ${intF(p.target)}`));
+      const lab = el('td'); lab.append(el('b', null, p.label), el('small', null, `of ${intF(p.target)}${p.classicActual != null ? ` · ${intF(p.classicActual)} on the classic count, which reads fewer sources` : ''}`));
       const tone = /On track|Completed/.test(p.status) ? 'ok' : /At risk/.test(p.status) ? 'warn' : /Below|Critical/.test(p.status) ? 'bad' : 'muted';
       const act = el('td'); act.append(el('b', null, intF(p.actual)));
       const bar2 = el('span', 'cc-ft-meter'); const fill = el('span'); fill.style.width = Math.min(100, p.actual != null ? (100 * p.actual) / p.target : 0) + '%'; bar2.append(fill);
@@ -732,7 +740,7 @@
     ac.append(two);
     const signedAll = m.rows.filter((r) => r.signed);
     const act = signedAll.filter((r) => r.intros.length);
-    ac.append(el('p', 'cc-ft-sub', `Activation: ${act.length} of ${signedAll.length} signed founders have made an introduction on record.`));
+    ac.append(el('p', 'cc-ft-sub', `Activation: ${act.length} of ${signedAll.length} signed founders here have made an introduction on record.${m.b2bSigned.length ? ` ${m.b2bSigned.length} more Founder Network partners have signed but carry the B2B tag, so they are worked on B2B Today (Referral Partner Deals, Closed Won).` : ''}`));
     body.append(ac);
 
     /* introductions */
