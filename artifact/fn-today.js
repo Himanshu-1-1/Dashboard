@@ -22,7 +22,7 @@
     tz: 'America/Chicago',
     /* Days between real touches before a founder is due, by Zoho Priority. P1 and P3 keep the tab's existing rule;
        P5 and unset extend it down the ladder (quarterly, then a little longer). */
-    cadence: { 1: 30, 3: 60, 5: 90, '': 120 },
+    cadence: { 1: 30, 3: 60, 5: 90, 99: 30, '': 120 }, /* P99 signed partners: monthly, the activation work */
     halfLife: 90, /* days; warmth halves every 90 days without contact. A design choice, not an industry figure */
     touchWeight: { meeting: 30, call: 25, email_in: 15, msg_in: 10, out: 3 },
     warmBands: { warm: 60, cooling: 40 }, /* 60+ warm, 40-59 cooling, under 40 cold */
@@ -364,10 +364,10 @@
 
   /* ---------- network health ---------- */
   function healthOf(rows) {
-    const tiers = ['1', '3', '5', ''].map((p) => {
+    const tiers = ['1', '3', '5', '99', ''].map((p) => {
       const mine = rows.filter((r) => r.priority === p);
       const within = mine.filter((r) => !r.due);
-      return { p, label: p ? 'Priority ' + p : 'No priority', cadence: SET.cadence[p] || SET.cadence[''], n: mine.length, within, due: mine.filter((r) => r.due) };
+      return { p, label: p === '99' ? 'Signed partners (P99)' : p ? 'Priority ' + p : 'No priority', cadence: SET.cadence[p] || SET.cadence[''], n: mine.length, within, due: mine.filter((r) => r.due) };
     }).filter((t) => t.n);
     const bands = ['Warm', 'Cooling', 'Cold'].map((b) => ({ band: b, list: rows.filter((r) => r.warmth.band === b) }));
     const dormant = rows.filter((r) => r.dormant).sort((a, b) => (b.sinceTouch == null ? 1e9 : b.sinceTouch) - (a.sinceTouch == null ? 1e9 : a.sinceTouch));
@@ -377,7 +377,9 @@
   /* ---------- one call builds the page's model ---------- */
   function build({ model, d, today, E, notesApi, owner }) {
     const X = indexes(d, notesApi);
-    const people = model.founders.filter((f) => f.zoho && !f.dnc);
+    /* Signed partners (Priority 99) are hidden on the classic views but are exactly who the activation work is about,
+       so they are in scope here; B2B-tagged people stay out by Mack's rule, and Priority 9 and 11 stay out. */
+    const people = (model.all || model.founders).filter((f) => f.zoho && !f.dnc && !E.isB2BTagged(f.zoho) && !['9', '11'].includes(String(f.priority || '')));
     const all = people.map((f) => readFounder(f, X, E, today));
     const owners = [...new Set(all.map((r) => r.owner).filter(Boolean))].sort();
     const ownerOf = (r) => (owner === '' || owner == null ? true : owner === '(none)' ? !r.owner : r.owner === owner);
@@ -587,7 +589,7 @@
     const ownChip = (val, label, n) => { const b = btn('cc-chip', `${label} (${n})`, () => { owner = val; try { localStorage.setItem(OWNER_KEY, val); } catch (e) { /* ignore */ } draw(); }); b.setAttribute('aria-pressed', String(owner === val)); return b; };
     ow.append(el('span', 'cc-ft-lbl', 'CRM owner'), ownChip('', 'Everyone', allN), ...m.owners.map((o) => ownChip(o, o, m.all.filter((r) => r.owner === o).length)), ownChip('(none)', 'Not assigned', m.all.filter((r) => !r.owner).length));
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
-    const fresh = el('p', 'cc-ft-fresh', `Founders in Zoho, not in the B2B campaign, not Priority 9, 11 or 99, not Do Not Contact. As of ${dayF(today)} CT. Chief of Staff feed newest ${dayF(m.digestNewest)}; LinkedIn exports ${li || 'not in this build'}; Outlook history is the hand check.`);
+    const fresh = el('p', 'cc-ft-fresh', `Founders in Zoho, not in the B2B campaign, not Priority 9 or 11, not Do Not Contact; signed partners (Priority 99) included, since activating them is the work. As of ${dayF(today)} CT. Chief of Staff feed newest ${dayF(m.digestNewest)}; LinkedIn exports ${li || 'not in this build'}; Outlook history is the hand check.`);
     head.append(ow, fresh);
     body.append(head);
 
