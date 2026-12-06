@@ -33,6 +33,8 @@
     chaseWeekdays: 5, /* an agreement out this many weekdays gets chased */
     dormantDays: 180,
     queueCap: 12,
+    minMoves: 4,
+    trendWeeks: 8,
     keepDormant: 2, /* at least this many dormant strong fits in the shown queue, when there are any */
     weights: { owed: 0.30, stage: 0.25, fit: 0.20, overdue: 0.15, timing: 0.10 },
     /* Starting goals for the lead measures, derived from the scorecard (150 meetings over 18 weeks is about 8 a week).
@@ -315,7 +317,9 @@
     const fixes = actions.filter((a) => a.group === 'fix');
     /* Commitments first. Then the strongest moves, keeping room for dormant strong fits the team would not pick on its
        own: reconnecting a dormant strong tie is among the best-supported moves in the research. */
-    const room = Math.max(0, SET.queueCap - commits.length);
+    /* At least `minMoves` places always go to next moves, so a long list of replies never hides the founders worth
+       reaching out to; the commitments are all still listed. */
+    const room = Math.max(SET.minMoves, SET.queueCap - commits.length);
     let shown = moves.slice(0, room);
     const dormant = moves.filter((a) => a.r.dormant && !shown.includes(a)).slice(0, Math.max(0, SET.keepDormant - shown.filter((a) => a.r.dormant).length));
     if (dormant.length && room >= SET.keepDormant) shown = [...shown.slice(0, room - dormant.length), ...dormant];
@@ -337,7 +341,14 @@
     };
     const days = [0, 1, 2, 3, 4].map((i) => addDays(mon, i));
     const per = (fn) => days.map((d) => (d > today ? null : fn(d)));
+    const history = [];
+    for (let i = SET.trendWeeks - 1; i >= 0; i -= 1) {
+      const from = addDays(mon, -7 * i); const to = i ? addDays(from, 6) : today;
+      const w = wk(from, to);
+      history.push({ from, current: i === 0, touched: w.touched.length, twoWay: w.twoWay.length, meetings: w.meetings.length, intros: w.intros.length });
+    }
     return {
+      history,
       thisWeek: wk(mon, today),
       lastWeek: wk(addDays(mon, -7), addDays(mon, -1)),
       days,
@@ -494,9 +505,36 @@
     if (r.zid) b.dataset.cid = r.zid;
     return b;
   };
-  const person = (r) => { const w = el('div', 'cc-ft-person'); w.append(nameBtn(r)); const sub = [r.company, r.owner ? 'Owner ' + r.owner : 'No owner', r.priority ? 'P' + r.priority : null].filter(Boolean).join(' · '); w.append(el('small', null, sub)); return w; };
+  const person = (r) => { const w = el('div', 'cc-ft-person'); const line = el('span', 'cc-ft-nameline'); line.append(nameBtn(r)); w.append(line); const sub = [r.company, r.owner ? 'Owner ' + r.owner : 'No owner', r.priority ? 'P' + r.priority : null].filter(Boolean).join(' · '); w.append(el('small', null, sub)); return w; };
   const pill = (text, tone) => el('span', 'cc-ft-pill cc-ft-' + (tone || 'muted'), text);
   const warmPill = (w) => pill(`${w.band} ${w.score}`, w.band === 'Warm' ? 'ok' : w.band === 'Cooling' ? 'warn' : 'muted');
+  /* ---------- charts: plain HTML boxes on the page's own tokens, so light and dark both follow ---------- */
+  /* Columns with an optional dashed goal line. A column at or over the goal is green, under it neutral; a period still
+     to come is an outline. Every column carries its value as text, so nothing is read from color alone. */
+  const columns = (vals, labels, goal, opts = {}) => {
+    const w = el('div', 'cc-ft-cols' + (opts.small ? ' cc-ft-cols-s' : ''));
+    const top = Math.max(1, goal ? goal * 1.25 : 0, ...vals.filter((v) => v != null));
+    const plot = el('div', 'cc-ft-plot');
+    if (goal) { const g = el('i', 'cc-ft-goal'); g.style.bottom = (100 * goal) / top + '%'; g.title = 'Goal ' + (Math.round(goal * 10) / 10); plot.append(g); }
+    vals.forEach((v, i) => {
+      const col = el('div', 'cc-ft-col');
+      const bar = el('span', 'cc-ft-colbar' + (v == null ? ' cc-ft-colnone' : goal && v >= goal ? ' cc-ft-colok' : '') + (opts.current === i ? ' cc-ft-colcur' : ''));
+      bar.style.height = v == null ? '100%' : Math.max(v ? 3 : 0, (100 * v) / top) + '%';
+      bar.title = `${labels[i]}: ${v == null ? 'still to come' : v}${goal ? ' (goal ' + (Math.round(goal * 10) / 10) + ')' : ''}`;
+      col.append(el('b', null, v == null ? '' : String(v)), bar);
+      plot.append(col);
+    });
+    const axis = el('div', 'cc-ft-axis'); labels.forEach((l) => axis.append(el('span', null, l)));
+    w.append(plot, axis);
+    return w;
+  };
+  /* one horizontal bar split into parts; each part is [value, class, label] */
+  const stack = (parts, total) => {
+    const b = el('div', 'cc-ft-stack');
+    const sum = total || parts.reduce((n, p) => n + p[0], 0) || 1;
+    parts.forEach(([v, cls, label]) => { if (!v) return; const s = el('span', cls); s.style.width = (100 * v) / sum + '%'; s.title = `${label}: ${v}`; b.append(s); });
+    return b;
+  };
   const card = (id, title, sub) => { const c = el('section', 'cc-card cc-ft-card'); c.id = id; const h = el('h3', null, title); c.append(h); if (sub) c.append(el('p', 'cc-ft-sub', sub)); return c; };
 
   /* ---------- mount ---------- */
@@ -612,6 +650,44 @@
     if (mt && mt.actual != null) v.append(document.createTextNode(`Meetings ${intF(mt.actual)} of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`));
     body.append(v);
 
+    /* this week: lead measures */
+    const wk = card('ft-week', 'This week', 'What the team controls day to day. Goals are starting points worked out from the scorecard (150 meetings over 18 weeks is about 8 a week), to be recalibrated after a month of real numbers.');
+    const W = m.week; const G = T.SET.weekGoals;
+    const tiles = el('div', 'cc-ft-tiles');
+    const DAYN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    const tile = (label, list, goal, lastList, daily, title, people) => {
+      const c = el('article', 'cc-ft-tile');
+      const n = list.length; const tone = n >= goal ? 'ok' : 'bad';
+      c.classList.add('cc-ft-t-' + tone);
+      const big = el('p', 'cc-ft-big');
+      const nb = num(n, () => wk, title + ' this week', people(list));
+      big.append(nb, el('span', null, ` / ${goal}`));
+      c.append(el('h4', null, label), big);
+      c.append(columns(daily, DAYN, goal / 5, { small: true }), el('small', null, `Last week ${lastList.length} · goal ${Math.round((goal / 5) * 10) / 10} a weekday`));
+      return c;
+    };
+    const uniq = (rs) => [...new Set(rs)];
+    tiles.append(
+      tile('Founders we wrote to', W.thisWeek.touched, G.touched, W.lastWeek.touched, W.daily.touched, 'Founders we wrote to', (l) => l),
+      tile('Two-way conversations', W.thisWeek.twoWay, G.twoWay, W.lastWeek.twoWay, W.daily.twoWay, 'Founders who wrote back or spoke with us', (l) => l),
+      tile('Meetings held', W.thisWeek.meetings, G.meetings, W.lastWeek.meetings, W.daily.meetings, 'Founders met', (l) => uniq(l.map((x) => x.r))),
+      tile('Introductions received', W.thisWeek.intros, G.intros, W.lastWeek.intros, W.daily.intros, 'Founders who introduced someone', (l) => uniq(l.map((x) => x.r))),
+    );
+    const bk = el('article', 'cc-ft-tile cc-ft-t-neutral');
+    const bkb = el('p', 'cc-ft-big'); bkb.append(num(W.booked.length, () => wk, 'Meetings booked in the next 14 days', W.booked));
+    bk.append(el('h4', null, 'Booked, next 14 days'), bkb, el('small', null, W.booked.slice(0, 3).map((r) => `${r.name.split(' ')[0]} ${dayF(r.upcoming)}`).join(' · ') || 'Nothing booked'));
+    tiles.append(bk);
+    wk.append(tiles);
+    /* the last eight weeks, so this week reads against a trend rather than on its own */
+    const tr = el('div', 'cc-ft-trend');
+    const wl = W.history.map((h) => dayF(h.from));
+    const cur = W.history.length - 1;
+    const trendBox = (label, key, goal) => { const b = el('div', 'cc-ft-trendbox'); b.append(el('h4', null, label + ', last 8 weeks'), columns(W.history.map((h) => h[key]), wl, goal, { current: cur })); return b; };
+    tr.append(trendBox('Founders we wrote to', 'touched', G.touched), trendBox('Two-way conversations', 'twoWay', G.twoWay), trendBox('Meetings held', 'meetings', G.meetings));
+    wk.append(tr);
+    wk.append(el('p', 'cc-ft-sub', 'Writing counts a message, email or note from our side; two-way counts a message from them or a meeting or call. The Chief of Staff feed keeps only the newest message each way per channel, so a busy week reads low, never high. Introductions given are not recorded anywhere yet.'));
+    body.append(wk);
+
     /* do this next */
     const first = q.top.find((a) => ticks[a.key] !== today);
     const next = card('ft-next', 'Do this next');
@@ -654,72 +730,51 @@
     }
     body.append(qc);
 
-    /* this week: lead measures */
-    const wk = card('ft-week', 'This week', 'What the team controls day to day. Goals are starting points worked out from the scorecard (150 meetings over 18 weeks is about 8 a week), to be recalibrated after a month of real numbers.');
-    const W = m.week; const G = T.SET.weekGoals;
-    const tiles = el('div', 'cc-ft-tiles');
-    const DAYN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    const tile = (label, list, goal, lastList, daily, title, people) => {
-      const c = el('article', 'cc-ft-tile');
-      const n = list.length; const tone = n >= goal ? 'ok' : 'bad';
-      c.classList.add('cc-ft-t-' + tone);
-      const big = el('p', 'cc-ft-big');
-      const nb = num(n, () => wk, title + ' this week', people(list));
-      big.append(nb, el('span', null, ` / ${goal}`));
-      c.append(el('h4', null, label), big);
-      const strip = el('div', 'cc-ft-strip');
-      daily.forEach((x, i) => { const s = el('span', 'cc-ft-day' + (x == null ? ' cc-ft-future' : ''), `${DAYN[i]} ${x == null ? '·' : x}`); strip.append(s); });
-      c.append(strip, el('small', null, `Last week ${lastList.length}`));
-      return c;
-    };
-    const uniq = (rs) => [...new Set(rs)];
-    tiles.append(
-      tile('Founders we wrote to', W.thisWeek.touched, G.touched, W.lastWeek.touched, W.daily.touched, 'Founders we wrote to', (l) => l),
-      tile('Two-way conversations', W.thisWeek.twoWay, G.twoWay, W.lastWeek.twoWay, W.daily.twoWay, 'Founders who wrote back or spoke with us', (l) => l),
-      tile('Meetings held', W.thisWeek.meetings, G.meetings, W.lastWeek.meetings, W.daily.meetings, 'Founders met', (l) => uniq(l.map((x) => x.r))),
-      tile('Introductions received', W.thisWeek.intros, G.intros, W.lastWeek.intros, W.daily.intros, 'Founders who introduced someone', (l) => uniq(l.map((x) => x.r))),
-    );
-    const bk = el('article', 'cc-ft-tile cc-ft-t-neutral');
-    const bkb = el('p', 'cc-ft-big'); bkb.append(num(W.booked.length, () => wk, 'Meetings booked in the next 14 days', W.booked));
-    bk.append(el('h4', null, 'Booked, next 14 days'), bkb, el('small', null, W.booked.slice(0, 3).map((r) => `${r.name.split(' ')[0]} ${dayF(r.upcoming)}`).join(' · ') || 'Nothing booked'));
-    tiles.append(bk);
-    wk.append(tiles);
-    wk.append(el('p', 'cc-ft-sub', 'Writing counts a message, email or note from our side; two-way counts a message from them or a meeting or call. The Chief of Staff feed keeps only the newest message each way per channel, so a busy week reads low, never high. Introductions given are not recorded anywhere yet.'));
-    body.append(wk);
 
     /* pace */
     const pc = card('ft-pace', 'Pace against Mack’s scorecard', `Aug 17 to Dec 18, 2026, counted for the whole network (the owner filter does not split targets). Expected is where an even pace would be today.`);
-    const tw = el('div', 'cc-ft-tablewrap'); const pt = el('table', 'cc-ft-tbl cc-ft-pace');
-    const ph = el('tr'); ['Target', 'Actual', 'Expected by today', 'Still to go', 'Needed a weekday', 'Status'].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; ph.append(th); });
-    const pth = el('thead'); pth.append(ph); const ptb = el('tbody');
+    const bl = el('div', 'cc-ft-bullets');
+    const hd = el('div', 'cc-ft-brow cc-ft-bhead'); ['Target', 'Actual against target (tick = expected by today)', 'Still to go', 'Needed a weekday', 'Status'].forEach((x) => hd.append(el('span', null, x)));
+    bl.append(hd);
     for (const p of pace) {
-      const tr = el('tr');
-      const lab = el('td'); lab.append(el('b', null, p.label), el('small', null, `of ${intF(p.target)}${p.classicActual != null ? ` · ${intF(p.classicActual)} on the classic count, which reads fewer sources` : ''}`));
+      const row = el('div', 'cc-ft-brow');
+      const lab = el('div'); lab.append(el('b', null, p.label), el('small', null, `of ${intF(p.target)}${p.classicActual != null ? ` · ${intF(p.classicActual)} on the classic count, which reads fewer sources` : ''}`));
       const tone = /On track|Completed/.test(p.status) ? 'ok' : /At risk/.test(p.status) ? 'warn' : /Below|Critical/.test(p.status) ? 'bad' : 'muted';
-      const act = el('td'); act.append(el('b', null, intF(p.actual)));
-      const bar2 = el('span', 'cc-ft-meter'); const fill = el('span'); fill.style.width = Math.min(100, p.actual != null ? (100 * p.actual) / p.target : 0) + '%'; bar2.append(fill);
-      const tick = el('i'); tick.style.left = Math.min(100, p.expectedR != null ? (100 * p.expectedR) / p.target : 0) + '%'; bar2.append(tick); act.append(bar2);
-      const s = el('td'); s.append(pill(p.status || '—', tone));
-      tr.append(lab, act, el('td', null, intF(p.expectedR)), el('td', null, intF(p.gap)), el('td', null, p.perDay == null ? '—' : p.perDay.toFixed(1)), s);
-      ptb.append(tr);
+      const chart = el('div', 'cc-ft-bullet');
+      const track = el('div', 'cc-ft-btrack');
+      const fill = el('span', 'cc-ft-bfill cc-ft-f-' + tone); fill.style.width = Math.min(100, p.actual != null ? (100 * p.actual) / p.target : 0) + '%';
+      const tick = el('i', 'cc-ft-btick'); tick.style.left = Math.min(100, p.expectedR != null ? (100 * p.expectedR) / p.target : 0) + '%'; tick.title = 'Expected by today: ' + intF(p.expectedR);
+      track.append(fill, tick);
+      chart.append(track, el('span', 'cc-ft-bval', `${intF(p.actual)} · expected ${intF(p.expectedR)}`));
+      const st2 = el('div'); st2.append(pill(p.status || '—', tone));
+      row.append(lab, chart, el('span', 'cc-ft-bn', intF(p.gap)), el('span', 'cc-ft-bn', p.perDay == null ? '—' : p.perDay.toFixed(1)), st2);
+      bl.append(row);
     }
-    pt.append(pth, ptb); tw.append(pt); pc.append(tw);
+    pc.append(bl);
     const left = pace[0] ? pace[0].left : 0;
     pc.append(el('p', 'cc-ft-sub', `${left} weekday${left === 1 ? '' : 's'} left. The period closes Dec 18; the next scorecard period and its targets need setting before then, or this panel will have nothing to measure from Dec 21.`));
     body.append(pc);
 
     /* stages */
     const sg = card('ft-stages', 'Where each founder stands', 'Worked out from the records every time, never typed in, so the counts can be trusted. A founder sits in their furthest stage. Gone quiet means no contact for longer than that stage should wait.');
-    const flow = el('div', 'cc-ft-flow');
-    for (const s of m.stages) {
-      const c = el('article', 'cc-ft-stage' + (s.stage === 'Not a fit' ? ' cc-ft-stage-out' : ''));
-      c.title = s.rule;
-      c.append(el('h4', null, s.stage));
-      const b = el('p', 'cc-ft-big'); b.append(num(s.list.length, () => sg, s.stage, s.list, s.rule)); c.append(b);
-      if (s.limit) { const qn = el('small'); if (s.quiet.length) { qn.append(num(s.quiet.length, () => sg, `${s.stage}, gone quiet (${s.limit}+ days)`, s.quiet), document.createTextNode(` quiet ${s.limit}+ days`)); qn.classList.add('cc-ft-warn'); } else qn.textContent = 'none quiet'; c.append(qn); }
-      flow.append(c);
+    const flow = el('div', 'cc-ft-funnel');
+    const maxN = Math.max(1, ...m.stages.map((x) => x.list.length));
+    for (const s2 of m.stages) {
+      const row = el('div', 'cc-ft-frow' + (s2.stage === 'Not a fit' ? ' cc-ft-stage-out' : ''));
+      row.title = s2.rule;
+      const name = el('span', 'cc-ft-fname', s2.stage);
+      const track = el('div', 'cc-ft-ftrack');
+      const n = s2.list.length; const qn = s2.quiet.length;
+      const bar = el('div', 'cc-ft-fbar'); bar.style.width = (n ? Math.max(1.5, (100 * n) / maxN) : 0) + '%';
+      if (qn) { const qs = el('span', 'cc-ft-fquiet'); qs.style.width = (100 * qn) / n + '%'; qs.title = `${qn} gone quiet ${s2.limit}+ days`; bar.append(qs); }
+      track.append(bar);
+      const val = el('span', 'cc-ft-fval'); val.append(num(n, () => sg, s2.stage, s2.list, s2.rule));
+      if (qn) { val.append(document.createTextNode(' · ')); const q = num(qn, () => sg, `${s2.stage}, gone quiet (${s2.limit}+ days)`, s2.quiet); q.classList.add('cc-ft-warn'); val.append(q, el('span', 'cc-ft-warn', ` quiet ${s2.limit}+ days`)); }
+      row.append(name, track, val);
+      flow.append(row);
     }
-    sg.append(flow);
+    const key = el('p', 'cc-ft-key'); key.append(el('i', 'cc-ft-kbar'), document.createTextNode(' founders in the stage '), el('i', 'cc-ft-kquiet'), document.createTextNode(' of them gone quiet longer than the stage should wait'));
+    sg.append(flow, key);
     body.append(sg);
 
     /* agreements and activation */
@@ -753,25 +808,23 @@
 
     /* health */
     const hc = card('ft-health', 'Network health', 'Within cadence means a real contact inside the window for that Priority. Warmth decays by half every 90 days without contact; meetings and calls weigh most, a message from them more than one from us.');
-    const hg = el('div', 'cc-ft-tiles');
+    const hg = el('div', 'cc-ft-health');
     for (const t of m.health.tiers) {
-      const c = el('article', 'cc-ft-tile');
+      const row = el('div', 'cc-ft-hrow');
       const pct = t.n ? Math.round((100 * t.within.length) / t.n) : 0;
-      c.classList.add('cc-ft-t-' + (pct >= 70 ? 'ok' : pct >= 40 ? 'warn' : 'bad'));
-      const b = el('p', 'cc-ft-big'); b.append(el('span', null, pct + '%'));
-      const sm = el('small'); sm.append(num(t.due.length, () => hc, `${t.label}: due for contact (every ${t.cadence} days)`, t.due), document.createTextNode(` of ${t.n} due · every ${t.cadence} days`));
-      c.append(el('h4', null, t.label + ' within cadence'), b, sm);
-      hg.append(c);
+      const lab = el('div'); lab.append(el('b', null, t.label), el('small', null, `every ${t.cadence} days`));
+      const v = el('div', 'cc-ft-hval'); v.append(el('b', null, pct + '%'), el('span', null, ' within · '), num(t.due.length, () => hc, `${t.label}: due for contact (every ${t.cadence} days)`, t.due), el('span', null, ` of ${t.n} due`));
+      row.append(lab, stack([[t.within.length, 'cc-ft-s-ok', 'Within cadence'], [t.due.length, 'cc-ft-s-bad', 'Due for contact']], t.n), v);
+      hg.append(row);
     }
-    const wc = el('article', 'cc-ft-tile cc-ft-t-neutral');
-    wc.append(el('h4', null, 'Warmth'));
-    const wl = el('p', 'cc-ft-wline');
-    m.health.bands.forEach((b, i) => { if (i) wl.append(document.createTextNode(' · ')); wl.append(num(b.list.length, () => hc, `${b.band} relationships`, b.list), document.createTextNode(' ' + b.band.toLowerCase())); });
-    wc.append(wl);
-    const dn = el('small'); dn.append(num(m.health.dormant.length, () => hc, 'Dormant strong fits: graded A or B, or Priority 1, no contact in 180+ days', m.health.dormant), document.createTextNode(' dormant strong fits (180+ days)'));
-    wc.append(dn);
-    hg.append(wc);
-    hc.append(hg);
+    const wrow = el('div', 'cc-ft-hrow');
+    const wlab = el('div'); wlab.append(el('b', null, 'Warmth'), el('small', null, 'warm 60+, cooling 40–59'));
+    const wv = el('div', 'cc-ft-hval');
+    m.health.bands.forEach((b2, i) => { if (i) wv.append(el('span', null, ' · ')); wv.append(num(b2.list.length, () => hc, `${b2.band} relationships`, b2.list), el('span', null, ' ' + b2.band.toLowerCase())); });
+    wrow.append(wlab, stack(m.health.bands.map((b2) => [b2.list.length, b2.band === 'Warm' ? 'cc-ft-s-ok' : b2.band === 'Cooling' ? 'cc-ft-s-warn' : 'cc-ft-s-cold', b2.band])), wv);
+    hg.append(wrow);
+    const dn = el('p', 'cc-ft-sub'); dn.append(num(m.health.dormant.length, () => hc, 'Dormant strong fits: graded A or B, or Priority 1, no contact in 180+ days', m.health.dormant), document.createTextNode(' strong fits (LinkedIn grade A or B, or Priority 1) have had no contact in 180+ days. The queue always keeps room for two of them.'));
+    hc.append(hg, dn);
     body.append(hc);
 
     body.append(el('p', 'cc-ft-foot', 'Preview built Dec 6, 2026. Read-only: every change is made in Zoho. The classic views stay one click away while this is reviewed.'));
