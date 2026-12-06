@@ -57,7 +57,7 @@
   const LEVERAGE = { Signed: 1, 'Agreement sent': 0.95, 'Partner-qualified': 0.9, Met: 0.7, 'Two-way': 0.6, Activated: 0.5, 'Repeat referrer': 0.5, Reconnected: 0.4, Known: 0.3, 'Not a fit': 0.1 };
 
   const str = (v) => (v == null ? '' : String(v));
-  const dayNum = (d) => Math.round(Date.parse(d + 'T12:00:00Z') / 864e5);
+  const dayNum = (d) => Math.round(Date.parse(d + 'T00:00:00Z') / 864e5);
   const daysBetween = (a, b) => (a && b ? dayNum(b) - dayNum(a) : null);
   const addDays = (d, n) => new Date((dayNum(d) + n) * 864e5).toISOString().slice(0, 10);
   const weekday = (d) => new Date(d + 'T12:00:00Z').getUTCDay(); /* 0 Sun .. 6 Sat */
@@ -307,7 +307,9 @@
 
   /* ---------- the queue: one engine, one order ---------- */
   function queueOf(actions) {
-    const commits = actions.filter((a) => a.group === 'commit').sort((a, b) => (b.age || 0) - (a.age || 0));
+    /* by kind first (a reply or a meeting about to happen outranks a stale task), then oldest first */
+    const RANK = { 'Reply owed': 0, Prepare: 1, 'We owe a step': 2, 'Follow up': 3, 'Chase signature': 4, 'Zoho task': 5 };
+    const commits = actions.filter((a) => a.group === 'commit').sort((a, b) => (RANK[a.type] ?? 9) - (RANK[b.type] ?? 9) || (b.age || 0) - (a.age || 0));
     const moves = actions.filter((a) => a.group === 'advance' || a.group === 'warm')
       .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.group === 'advance' ? -1 : 1) - (b.group === 'advance' ? -1 : 1) || str(a.r.name).localeCompare(str(b.r.name)));
     const fixes = actions.filter((a) => a.group === 'fix');
@@ -394,7 +396,7 @@
     const introducers = rows.filter((r) => r.intros.length).sort((a, b) => b.intros.length - a.intros.length || str(b.intros[0].day).localeCompare(str(a.intros[0].day)));
     return { today, rows, all, owners, actions, queue: q, stages, agreementsOut, signedNoIntro, introducers,
       week: weekMeasures(rows, today, X), health: healthOf(rows), liExports: X.liExports,
-      digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => v && v.at ? ctDay(v.at) : null))) };
+      digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
 
   const api = { SET, STAGES, STAGE_RULE, LEVERAGE, build, readFounder, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
@@ -596,7 +598,7 @@
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
     const v = el('p', 'cc-ft-verdict');
     const vb = (t) => el('b', null, t);
-    v.append(vb(`${intF(q.commits.length)} things we owe`), document.createTextNode(` (${replies} ${replies === 1 ? 'reply' : 'replies'}), then `), vb(`${intF(q.moves.length)} founders`), document.createTextNode(' ready for a next move. '));
+    v.append(vb(`${intF(q.commits.length)} things we owe`), document.createTextNode(` (${replies} ${replies === 1 ? 'reply' : 'replies'}), then `), vb(`${intF(q.moves.length)} founders`), document.createTextNode(' with a next move (the best are in the queue). '));
     if (mt && mt.actual != null) v.append(document.createTextNode(`Meetings ${intF(mt.actual)} of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`));
     body.append(v);
 
