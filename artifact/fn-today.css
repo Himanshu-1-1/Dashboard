@@ -198,3 +198,85 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-bring td:nth-child(2) { max-width: 420px; font-size: 12.5px; }
 #ft-bring .cc-ft-box { margin-top: 10px; }
 #ft-bring .cc-ft-box h4 { margin: 0 0 6px; }
+
+/* ================= visual pass (Hemang, Dec 6, 2026): section hues, hero, tinted tiles, filled pills, compact queue ================= */
+.cc-ft-root { --ft-indigo: #4657a5; --ft-violet: #7a4bb5; --ft-teal: #0d7680; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cc-ft-root { --ft-indigo: #9aa8f0; --ft-violet: #c4a5f2; --ft-teal: #5ccad2; } }
+:root[data-theme="dark"] .cc-ft-root { --ft-indigo: #9aa8f0; --ft-violet: #c4a5f2; --ft-teal: #5ccad2; }
+
+/* hero: title, verdict, then filter and sources */
+.cc-ft-head { gap: 12px; padding: 22px 24px 18px; border-radius: 12px;
+  border: 1px solid color-mix(in oklab, var(--ft-indigo) 28%, var(--ft-line));
+  background: linear-gradient(115deg, color-mix(in oklab, var(--ft-indigo) 15%, var(--color-panel)) 0%, color-mix(in oklab, var(--ft-violet) 10%, var(--color-panel)) 55%, color-mix(in oklab, var(--ft-teal) 11%, var(--color-panel)) 100%); }
+.cc-ft-head h2 { font-size: 26px; letter-spacing: -0.015em; }
+.cc-ft-head .cc-ft-verdict { font-size: 16.5px; line-height: 1.55; }
+.cc-ft-verdict b { font-size: 19px; font-weight: 650; color: var(--ft-indigo); }
+.cc-ft-hmeta { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid color-mix(in oklab, var(--color-fg) 12%, transparent); }
+
+/* cards: a hue per section, an icon mark, a soft wash at the top */
+.cc-ft-card { --ft-tone: var(--ft-indigo); border-top: 3px solid var(--ft-tone);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--ft-tone) 7%, var(--color-panel)) 0, var(--color-panel) 110px); }
+.cc-ft-tone-violet { --ft-tone: var(--ft-violet); }
+.cc-ft-tone-teal { --ft-tone: var(--ft-teal); }
+.cc-ft-cardhead { display: flex; align-items: center; gap: 10px; }
+.cc-ft-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--ft-tone); background: color-mix(in oklab, var(--ft-tone) 16%, var(--color-panel)); }
+.cc-ft-card h3 { font-size: 17px; }
+#ft-next { border-left: 1px solid var(--ft-line); border-top-width: 4px;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--ft-indigo) 12%, var(--color-panel)) 0, var(--color-panel) 60%); }
+#ft-next .cc-ft-nextname { font-size: 24px; }
+#ft-next .cc-ft-dl dt { color: var(--ft-tone); font-weight: 500; }
+
+/* pills: filled, the word still carries the meaning */
+.cc-ft-pill { border-color: transparent; background: color-mix(in oklab, currentColor 14%, transparent); font-weight: 500; padding: 1px 9px; }
+.cc-ft-chip { background: color-mix(in oklab, var(--ft-tone, var(--ft-indigo)) 10%, var(--color-panel)); color: var(--color-fg); }
+
+/* tiles: tinted by status, a bar on top; the number against its goal says the same thing in words */
+.cc-ft-tiles .cc-ft-tile { position: relative; overflow: hidden; border-radius: 10px; border-top: 1px solid var(--ft-line); padding-top: 16px; }
+.cc-ft-tiles .cc-ft-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--ft-tc, var(--ft-line)); }
+.cc-ft-tiles .cc-ft-t-ok { --ft-tc: var(--color-ok); background: color-mix(in oklab, var(--color-ok) 7%, var(--color-panel)); }
+.cc-ft-tiles .cc-ft-t-warn { --ft-tc: var(--color-warn); background: color-mix(in oklab, var(--color-warn) 8%, var(--color-panel)); }
+.cc-ft-tiles .cc-ft-t-bad { --ft-tc: var(--color-bad); background: color-mix(in oklab, var(--color-bad) 6%, var(--color-panel)); }
+.cc-ft-tiles .cc-ft-t-neutral { --ft-tc: var(--ft-indigo); background: color-mix(in oklab, var(--ft-indigo) 6%, var(--color-panel)); }
+.cc-ft-big { font-size: 30px; font-weight: 600; }
+.cc-ft-colbar { background: color-mix(in oklab, var(--ft-indigo) 55%, var(--color-panel)); }
+.cc-ft-colok { background: var(--color-ok); }
+
+/* queue: one line per founder, details on demand */
+.cc-ft-list { gap: 2px; }
+.cc-ft-grouphead { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--color-fg); }
+.cc-ft-grouphead::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ft-tone); }
+.cc-ft-gh-commit::before { background: var(--color-bad); }
+.cc-ft-gh-done::before { background: var(--color-ok); }
+.cc-ft-item { align-items: center; padding: 9px 10px; border-top: 0; border: 1px solid transparent; border-radius: 8px; background: color-mix(in oklab, var(--color-fg) 2.5%, var(--color-panel)); transition: background .15s ease, border-color .15s ease; }
+.cc-ft-item:hover { border-color: color-mix(in oklab, var(--ft-tone) 30%, var(--ft-line)); }
+.cc-ft-item.is-open { align-items: start; border-color: color-mix(in oklab, var(--ft-tone) 40%, var(--ft-line)); background: color-mix(in oklab, var(--ft-tone) 6%, var(--color-panel)); }
+.cc-ft-g-commit { box-shadow: inset 3px 0 0 var(--color-bad); }
+.cc-ft-g-advance, .cc-ft-g-warm { box-shadow: inset 3px 0 0 var(--ft-tone); }
+.cc-ft-g-fix { box-shadow: inset 3px 0 0 var(--color-warn); }
+.cc-ft-main { grid-template-columns: minmax(220px, auto) 1fr; column-gap: 14px; row-gap: 4px; align-items: center; }
+.cc-ft-main > .cc-ft-top { flex-wrap: nowrap; align-items: center; }
+.cc-ft-main > .cc-ft-what, .cc-ft-main > .cc-ft-why { min-width: 0; }
+.cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-ft-main > .cc-ft-why, .cc-ft-more { grid-column: 1 / -1; }
+.cc-ft-more { display: grid; gap: 6px; padding: 8px 0 2px; border-top: 1px dashed color-mix(in oklab, var(--ft-tone) 30%, var(--ft-line)); margin-top: 4px; }
+.cc-ft-more[hidden] { display: none; }
+.cc-ft-right { display: flex; align-items: center; gap: 8px; }
+.cc-ft-score { min-width: 26px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ft-tone); background: color-mix(in oklab, var(--ft-tone) 14%, var(--color-panel)); }
+.cc-ft-exp { all: unset; cursor: pointer; font-size: 12px; line-height: 1.5; color: var(--ft-tone); padding: 2px 9px; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--ft-tone) 40%, transparent); }
+.cc-ft-exp:hover { background: color-mix(in oklab, var(--ft-tone) 10%, transparent); }
+.cc-ft-exp:focus-visible { outline: 2px solid var(--ft-tone); outline-offset: 2px; }
+.cc-ft-moreall { margin-top: 8px; justify-self: start; }
+.cc-ft-done { background: color-mix(in oklab, var(--color-ok) 8%, var(--color-panel)); }
+@media (max-width: 760px) { .cc-ft-main { grid-template-columns: 1fr; } .cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: normal; } }
+@media (prefers-reduced-motion: reduce) { .cc-ft-item { transition: none; } }
+
+/* tables and the shared list pick up the section hue */
+.cc-ft-tbl th { background: color-mix(in oklab, var(--ft-tone, var(--ft-indigo)) 7%, var(--color-panel)); padding-left: 8px; }
+.cc-ft-tbl td { padding-left: 8px; }
+.cc-ft-drill { border-left: 3px solid var(--ft-tone, var(--ft-indigo)); background: color-mix(in oklab, var(--ft-tone, var(--ft-indigo)) 5%, var(--color-panel)); }
+#ft-bring .cc-ft-box { padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in oklab, var(--ft-tone) 25%, var(--ft-line)); background: var(--color-panel); }
+
+/* stages read left to right in the section's hues */
+#ft-stages .cc-ft-fbar { background: linear-gradient(90deg, var(--ft-teal), var(--ft-indigo)); }
+.cc-ft-kbar { background: linear-gradient(90deg, var(--ft-teal), var(--ft-indigo)); }
+.cc-ft-rcell { border-radius: 8px; }

@@ -705,7 +705,27 @@
     parts.forEach(([v, cls, label, fn]) => { if (!v) return; const s = el('span', cls); s.style.width = (100 * v) / sum + '%'; s.title = `${label}: ${v}`; clickable(s, fn, `${label}: ${v}`); b.append(s); });
     return b;
   };
-  const card = (id, title, sub) => { const c = el('section', 'cc-card cc-ft-card'); c.id = id; const h = el('h3', null, title); c.append(h); if (sub) c.append(el('p', 'cc-ft-sub', sub)); return c; };
+  /* each section carries a hue and a small mark so the page can be scanned by shape; status is always words, never these hues */
+  const ICON = {
+    'ft-week': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7 15h2M11 15h2M15 15h2"/>',
+    'ft-next': '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    'ft-queue': '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11"/><circle cx="5" cy="18" r="1.2"/>',
+    'ft-bring': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M19 7v6M16 10h6"/>',
+    'ft-pace': '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4.5-6"/><circle cx="12" cy="18" r="1.3"/>',
+    'ft-stages': '<path d="M3 5h18l-6.5 7.5V19l-5 2v-8.5z"/>',
+    'ft-activation': '<path d="M4 17c3-1 4.5-4 6-4s1.5 3 3.5 3 3-3.5 6.5-4"/><path d="M4 21h16"/><path d="M15 4l5 5-8 8H7v-5z"/>',
+    'ft-intros': '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.8l7.4-3.6M8.3 13.2l7.4 3.6"/>',
+    'ft-health': '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+  };
+  const TONE = { 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-bring': 'teal', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const card = (id, title, sub) => {
+    const c = el('section', 'cc-card cc-ft-card cc-ft-tone-' + (TONE[id] || 'indigo')); c.id = id;
+    const hd = el('div', 'cc-ft-cardhead');
+    if (ICON[id]) { const ic = el('span', 'cc-ft-ico'); ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[id]}</svg>`; hd.append(ic); }
+    hd.append(el('h3', null, title)); c.append(hd);
+    if (sub) c.append(el('p', 'cc-ft-sub', sub));
+    return c;
+  };
 
   /* ---------- mount ---------- */
   const fx = () => document.getElementById('fnx-root');
@@ -773,19 +793,30 @@
     const n = el('span', 'cc-ft-idx', String(i + 1));
     const main = el('div', 'cc-ft-main');
     const top = el('div', 'cc-ft-top'); top.append(pill(a.type, a.group === 'commit' ? 'bad' : a.group === 'advance' ? 'accent' : a.group === 'fix' ? 'warn' : 'muted'), person(a.r));
-    main.append(top, el('p', 'cc-ft-what', a.text), el('p', 'cc-ft-why', a.why));
-    if (a.next && a.next !== a.text) main.append(el('p', 'cc-ft-why', 'How: ' + a.next));
-    if (tickDay && tickDay !== today) main.append(el('p', 'cc-ft-why cc-ft-warn', `Ticked ${dayF(tickDay)}, but the data still shows it open.`));
+    main.append(top, el('p', 'cc-ft-what', a.text));
+    /* the reasons, the how and the draft fold under the row, so the list reads as one line per founder */
+    const more = el('div', 'cc-ft-more');
+    more.id = 'ft-more-' + String(key).replace(/[^\w-]/g, '_');
+    more.append(el('p', 'cc-ft-why', a.why));
+    if (a.next && a.next !== a.text) more.append(el('p', 'cc-ft-why', 'How: ' + a.next));
     const chips = el('div', 'cc-ft-chips'); (a.reasons || []).filter(Boolean).forEach((c) => chips.append(el('span', 'cc-ft-chip', c)));
-    main.append(chips);
-    if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(a.type)) main.append(draftBox(a.r));
+    if (chips.childNodes.length) more.append(chips);
+    if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(a.type)) more.append(draftBox(a.r));
+    const isOpen = st.rowsOpen.has(key);
+    more.hidden = !isOpen;
+    if (isOpen) li.classList.add('is-open');
+    if (tickDay && tickDay !== today) main.append(el('p', 'cc-ft-why cc-ft-warn', `Ticked ${dayF(tickDay)}, but the data still shows it open.`));
+    main.append(more);
     const right = el('div', 'cc-ft-right');
-    if (a.score != null) right.append(el('span', 'cc-ft-score', String(a.score)));
+    if (a.score != null) { const s = el('span', 'cc-ft-score', String(a.score)); s.title = 'Score out of 100'; right.append(s); }
+    const ex = btn('cc-ft-exp', isOpen ? 'Hide' : 'Details', () => { if (st.rowsOpen.has(key)) st.rowsOpen.delete(key); else st.rowsOpen.add(key); const o = st.rowsOpen.has(key); more.hidden = !o; li.classList.toggle('is-open', o); ex.textContent = o ? 'Hide' : 'Details'; ex.setAttribute('aria-expanded', String(o)); ex.setAttribute('aria-label', (o ? 'Hide details for ' : 'Show details for ') + a.r.name); });
+    ex.setAttribute('aria-expanded', String(isOpen)); ex.setAttribute('aria-controls', more.id); ex.setAttribute('aria-label', (isOpen ? 'Hide details for ' : 'Show details for ') + a.r.name);
+    right.append(ex);
     li.append(cb, n, main, right);
     return li;
   };
 
-  const st = { showAll: false, pickOpen: null };
+  const st = { showAll: false, pickOpen: null, rowsOpen: new Set() };
   /* the bot's full history is the 10 MB lazy part of the bundle: fetched once, then the page redraws with it */
   let feedObj = null; let feedState = 'idle';
   const loadFeed = () => {
@@ -831,7 +862,7 @@
     ow.append(el('span', 'cc-ft-lbl', 'CRM owner'), ownChip('', 'Everyone', allN), ...m.owners.map((o) => ownChip(o, o, m.all.filter((r) => r.owner === o).length)), ownChip('(none)', 'Not assigned', m.all.filter((r) => !r.owner).length));
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
     const fresh = el('p', 'cc-ft-fresh', `Founders in Zoho, not in the B2B campaign, not Priority 9 or 11, not Do Not Contact; signed partners (Priority 99) included, since activating them is the work. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
-    head.append(ow, fresh);
+    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(ow, fresh);
     body.append(head);
 
     /* verdict */
@@ -846,7 +877,7 @@
     const repl = q.commits.filter((a) => a.type === 'Reply owed');
     v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} founders`), () => openList(v, 'Founders with a next move', aRows(q.moves)), 'Founders with a next move'), document.createTextNode(' with a next move (the best are in the queue). '));
     if (mt && mt.actual != null) { v.append(document.createTextNode('Meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`)); }
-    body.append(v);
+    head.append(v, hmeta);
 
     /* this week: lead measures */
     const wk = card('ft-week', 'This week', 'What the team controls day to day. Goals are starting points worked out from the scorecard (150 meetings over 18 weeks is about 8 a week), to be recalibrated after a month of real numbers.');
@@ -958,17 +989,32 @@
     const dc = el('p', 'cc-ft-count'); dc.append(document.createTextNode('Done today '), clickable(el('span', null, String(doneN)), () => openList(qc, 'Done today', aRows(q.top.filter((a) => ticks[a.key] === today))), 'Done today'), document.createTextNode(' of '), clickable(el('span', null, String(q.top.length)), () => openList(qc, 'In today’s queue', aRows(q.top)), 'In today’s queue'));
     qc.append(dc);
     const ol = el('ol', 'cc-ft-list');
-    const listed = st.showAll ? [...q.commits, ...q.moves] : q.top;
-    const open = listed.filter((a) => ticks[a.key] !== today); const doneL = listed.filter((a) => ticks[a.key] === today);
-    let group = null;
-    [...open, ...doneL].forEach((a, i) => {
-      const gk = ticks[a.key] === today ? 'done' : a.group === 'commit' ? 'commit' : 'move';
-      if (gk !== group) { group = gk; const h = el('li', 'cc-ft-grouphead', gk === 'done' ? 'Done today' : gk === 'commit' ? `We owe (${q.commits.filter((x) => ticks[x.key] !== today).length})` : 'Best next moves'); ol.append(h); }
-      ol.append(actionRow(a, today, i));
-    });
-    if (!listed.length) ol.append(el('li', 'cc-ft-empty', 'Nothing in the queue.'));
+    /* eight rows by default: what we owe first, but at least four places for next moves so replies never hide them */
+    const SHOW = 8;
+    const openC = q.commits.filter((a) => ticks[a.key] !== today);
+    const allM = st.showAll ? q.moves : q.top.filter((a) => a.group !== 'commit');
+    const openM = allM.filter((a) => ticks[a.key] !== today);
+    const mSlots = Math.min(SHOW >> 1, openM.length);
+    const shownC = st.showAll ? openC : openC.slice(0, SHOW - mSlots);
+    const shownM = st.showAll ? openM : openM.slice(0, SHOW - shownC.length);
+    const doneL = [...q.commits, ...q.moves].filter((a) => ticks[a.key] === today);
+    const totalOpen = openC.length + q.moves.filter((a) => ticks[a.key] !== today).length;
+    const heads = { commit: `We owe: ${shownC.length} of ${openC.length}`, move: `Best next moves: ${shownM.length} of ${q.moves.filter((a) => ticks[a.key] !== today).length}`, done: `Done today (${doneL.length})` };
+    let group = null; let idx = 0;
+    for (const [gk, list] of [['commit', shownC], ['move', shownM], ['done', doneL]]) {
+      for (const a of list) {
+        if (gk !== group) { group = gk; ol.append(el('li', 'cc-ft-grouphead cc-ft-gh-' + gk, heads[gk])); }
+        ol.append(actionRow(a, today, idx++));
+      }
+    }
+    if (!idx) ol.append(el('li', 'cc-ft-empty', 'Nothing in the queue.'));
     qc.append(ol);
-    if (q.rest.length || st.showAll) qc.append(btn('cc-chip', st.showAll ? 'Show the top 12 only' : `Show all ${q.commits.length + q.moves.length}`, () => { st.showAll = !st.showAll; draw(); }));
+    const hiddenN = totalOpen - shownC.length - shownM.length;
+    if (hiddenN > 0 || st.showAll) {
+      const more = btn('cc-chip cc-ft-moreall', st.showAll ? `Show the top ${SHOW}` : `Show all ${totalOpen} (${hiddenN} more)`, () => { st.showAll = !st.showAll; draw(); });
+      more.setAttribute('aria-expanded', String(st.showAll));
+      qc.append(more);
+    }
     if (q.fixes.length) {
       const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Clean-up (${q.fixes.length}): meetings to mark or log in Zoho, data to correct, and old promises to close in the Chief of Staff`));
       const fl = el('ol', 'cc-ft-list'); q.fixes.forEach((a, i) => fl.append(actionRow(a, today, i))); fd.append(fl); qc.append(fd);
