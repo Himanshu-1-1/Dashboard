@@ -202,14 +202,19 @@ test('step in on a B2B handoff: unanswered two weeks, or a month of silence afte
   assert.equal(T.stepInOf(r(null, null), TODAY).length, 0);
 });
 
-test('possible deals: buying talk in a recent call with no open client deal; a client role with no deal', () => {
-  const ff = new Map([['1', [{ at: '2026-11-25T15:00:00Z', summary: 'They asked us to send a proposal for the ERP rollout.', actions: '' }]]]);
-  const r = T.readFounder(founder({ zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), X({ ff }), E, TODAY);
-  const s = T.dealSignalsOf(r, X({ ff }), TODAY);
+test('possible deals: buying talk in a recent conversation note with no open client deal; a client role with no deal', () => {
+  const notes = [{ on: '2026-11-25', story: 'Pat asked us to send a proposal for the ERP rollout.', next: 'We owe Pat the proposal.' }];
+  const XX = X({ notesFor: () => notes });
+  const r = T.readFounder(founder({ zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), XX, E, TODAY);
+  const s = T.dealSignalsOf(r, XX, TODAY);
   assert.equal(s.evidence.length, 2);
-  assert.match(s.evidence.find((e) => e.src === 'Recorded call').text, /proposal/);
-  const old = new Map([['1', [{ at: '2026-06-01T15:00:00Z', summary: 'pricing talk', actions: '' }]]]);
-  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ ff: old }), E, TODAY), X({ ff: old }), TODAY), null);
+  assert.match(s.evidence.find((e) => e.src === 'Conversation note').text, /proposal/);
+  assert.equal(s.next, 'We owe Pat the proposal.');
+  /* a recorded call is not read: its summary covers everyone on the call */
+  const ff = new Map([['1', [{ at: '2026-11-25T15:00:00Z', summary: 'pricing and a proposal', actions: '' }]]]);
+  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ ff }), E, TODAY), X({ ff }), TODAY), null);
+  const old = [{ on: '2026-06-01', story: 'pricing talk', next: null }];
+  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ notesFor: () => old }), E, TODAY), X({ notesFor: () => old }), TODAY), null);
 });
 
 test('a roster message naming four founders is not a mention; numbers and links are scrubbed from the snippet', () => {

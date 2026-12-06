@@ -547,8 +547,10 @@
   }
 
   /* ---------- possible deals not in Zoho ---------- */
-  /* A client role with no deal, or buying talk in a recorded call or a conversation note in the last 90 days with no
-     open client deal. Buying talk is matched on words, so each one quotes the line it came from to be checked. */
+  /* A client role with no deal, or buying talk in a conversation note about them in the last 90 days with no open client
+     deal. Recorded calls are not read for this: a call summary covers everyone on the call, and on Dec 7, 2026 most of
+     its matches were a partner's deal or our own pipeline review, not the person buying. Buying talk is matched on
+     words, so each one quotes the line it came from to be checked. */
   const BUY_RE = /\b(proposals?|quotes?|quotation|estimates?|pricing|price|sow|statement of work|scope of work|budget|rfp|retainer|engagement letter|need(?:s|ed)? help with|looking for (?:a|an|someone)|hire (?:us|you|someone))\b/i;
   const OPEN_STAGE = /^(identify|discovery|engagement brief|proposals?|hold|warm up)$/i;
   const snippet = (text, m) => { const t = str(text).replace(/\s+/g, ' '); const i = Math.max(0, m.index - 70); return (i ? '…' : '') + t.slice(i, i + 170).trim() + (i + 170 < t.length ? '…' : ''); };
@@ -558,11 +560,6 @@
     const ev = [];
     if ((r.roles || []).some((x) => x.key === 'client' && x.state === 'pursued')) ev.push({ day: null, src: 'Zoho', text: 'Client in Relationship Type, no deal on record' });
     if (!openClient.length) {
-      for (const c of X.ff.get(r.zid) || []) {
-        const day = ctDay(c.at); if (!day || day > today || daysBetween(day, today) > SET.dealSignalDays) continue;
-        const text = str(c.summary) + ' ' + str(c.actions); const m = BUY_RE.exec(text.replace(/\s+/g, ' '));
-        if (m) ev.push({ day, src: 'Recorded call', text: snippet(text, m) });
-      }
       for (const n of X.notesFor(r.zid)) {
         if (!n.on || daysBetween(n.on, today) > SET.dealSignalDays) continue;
         const text = str(n.story) + ' ' + str(n.next); const m = BUY_RE.exec(text.replace(/\s+/g, ' '));
@@ -611,7 +608,8 @@
       if (!why.length) continue;
       out.push(Object.assign(x, { why, zohoStep: x.zid ? 'In Zoho: add Founder Network to Relationship Type' : 'Not in Zoho: add them as Founder Network' }));
     }
-    out.sort((a, b) => b.why.length - a.why.length || (b.theirs + b.ours) - (a.theirs + a.ours) || str(b.lastDay).localeCompare(str(a.lastDay)));
+    /* the most reasons first, then whoever we heard from most recently, so live relationships lead old threads */
+    out.sort((a, b) => b.why.length - a.why.length || str(b.lastDay).localeCompare(str(a.lastDay)) || (b.theirs + b.ours) - (a.theirs + a.ours));
     return out;
   }
 
@@ -1035,9 +1033,9 @@
   let introducedBy = new Map();
   const dealPayload = (r, sig) => {
     const ev = sig && sig.evidence ? sig.evidence : [];
-    const call = ev.find((x) => x.src === 'Recorded call');
+    const note = ev.find((x) => x.src === 'Conversation note');
     return {
-      name: `${r.company || r.name}: ${call ? 'opportunity from the call of ' + dayF(call.day) : 'new opportunity'}`,
+      name: `${r.company || r.name}: ${note ? 'opportunity from the conversation of ' + dayF(note.day) : 'new opportunity'}`,
       contact: r.name, account: r.company || '',
       referredBy: (introducedBy.get(r.zid) || [])[0] || '',
       next: (sig && sig.next) || '',
@@ -1332,7 +1330,7 @@
     body.append(rc);
 
     /* possible deals not in Zoho */
-    const dc0 = card('ft-deals', 'Possible deals not in Zoho', 'People marked Client with no deal behind them, and buying talk (a proposal, a quote, pricing, a budget, a need) in a recorded call or a conversation note in the last 90 days with no open client deal. Buying talk is matched on words, so check the quoted line before creating anything.');
+    const dc0 = card('ft-deals', 'Possible deals not in Zoho', 'People marked Client with no deal behind them, and buying talk (a proposal, a quote, pricing, a budget, a need) in a Chief of Staff conversation note about them in the last 90 days with no open client deal. Buying talk is matched on words, so check the quoted line before creating anything.');
     if (m.dealsToCreate.length) {
       const dt = el('table', 'cc-ft-tbl'); const dh = el('tr'); ['Person', 'Why', '', ''].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; dh.append(th); });
       const dtb = el('tbody');
@@ -1349,7 +1347,7 @@
       dc0.append(dw);
       if (m.dealsToCreate.length > 8) dc0.append(btn('cc-chip', st.pickOpen === 'deals' ? 'Show 8' : `Show all ${m.dealsToCreate.length}`, () => { st.pickOpen = st.pickOpen === 'deals' ? null : 'deals'; draw(); }));
       dc0.append(bookmarkHelp());
-    } else dc0.append(el('p', 'cc-ft-sub', 'Nothing for this owner and role: every client has a deal, and no recent call or note talks about buying without one.'));
+    } else dc0.append(el('p', 'cc-ft-sub', 'Nothing for this owner and role: every client has a deal, and no recent conversation note talks about buying without one.'));
     body.append(dc0);
 
     /* the B2B handoff: Founder Network people Shruti works for B2B, in Mack's bucket */
