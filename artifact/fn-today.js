@@ -1029,7 +1029,7 @@
     const lines = [missed.length ? 'Filled, except: ' + missed.join(', ') + '. Enter those by hand.' : 'Filled the deal for ' + (d.contact || 'them') + '.'];
     lines.push('Contact Name: pick ' + d.contact + ' from the list; the Account follows from the contact' + (d.account ? ' (' + d.account + ')' : '') + '.');
     if (d.referredBy) lines.push('Referred By Contact: pick ' + d.referredBy + '.');
-    lines.push('Set Deal Type and Amount, then Save.');
+    lines.push('Zoho also requires Deal Type and Branding: set those and the Amount, then Save.');
     toast(lines.join('\n'), missed.length > 0);
   }
   const DEAL_BOOKMARK = 'javascript:' + encodeURIComponent('(' + ccZohoDealFill.toString() + ')();');
@@ -1058,7 +1058,7 @@
     const p = el('p', 'cc-ft-sub cc-ft-bm');
     const a = el('a', 'cc-ft-bmlink', 'Fill deal from dashboard'); a.href = DEAL_BOOKMARK; a.title = 'Drag this to your bookmarks bar';
     a.addEventListener('click', (e) => { e.preventDefault(); });
-    p.append(document.createTextNode('Create deal copies the details and opens Zoho’s New Deal page. Drag '), a, document.createTextNode(' to your bookmarks bar once, then click it on that page to fill the form. You pick the contact and set Deal Type and Amount; nothing is saved until you press Save in Zoho.'));
+    p.append(document.createTextNode('Create deal copies the details and opens Zoho’s New Deal page. Drag '), a, document.createTextNode(' to your bookmarks bar once, then click it on that page to fill the form. You pick the contact, set Deal Type, Branding and Amount; nothing is saved until you press Save in Zoho.'));
     return p;
   };
   const GROUP_LABEL = { commit: 'We owe', advance: 'Move forward', warm: 'Keep warm', fix: 'Fix in Zoho' };
@@ -1303,7 +1303,7 @@
       qc.append(more);
     }
     if (q.fixes.length) {
-      const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Clean-up (${q.fixes.length}): meetings to mark or log in Zoho, data to correct, and old promises to close in the Chief of Staff`));
+      const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Clean-up (${q.fixes.length}): roles to set in Relationship Type, deals to create, meetings to mark or log in Zoho, data to correct, and old promises to close in the Chief of Staff`));
       const fl = el('ol', 'cc-ft-list'); q.fixes.forEach((a, i) => fl.append(actionRow(a, today, i))); fd.append(fl); qc.append(fd);
     }
     body.append(qc);
