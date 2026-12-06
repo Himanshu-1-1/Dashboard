@@ -42,16 +42,44 @@ test('our reply after theirs clears it', () => {
   assert.ok(!T.actionsOf(r, E, TODAY).some((a) => a.type === 'Reply owed'));
 });
 
-test('stages: met, partner-qualified, activated, repeat referrer, not a fit', () => {
+test('stages are the relationship only: known, two-way, met, not a fit; introductions never move the stage', () => {
   const met = founder({ activities: [{ type: 'Meeting', held: true, day: '2026-11-01', source: 'Zoho CRM' }] });
   assert.equal(T.readFounder(met, X(), E, TODAY).stage, 'Met');
   const q = founder({ activities: met.activities, linkedinConn: { fit: 'A', ties: [] } });
-  assert.equal(T.readFounder(q, X(), E, TODAY).stage, 'Partner-qualified');
+  assert.equal(T.readFounder(q, X(), E, TODAY).stage, 'Met');
   const one = T.readFounder(founder(), X({ introsBy: new Map([['1', [{ Created_Time: '2026-11-20T10:00:00-06:00', Full_Name: 'A B' }]]]) }), E, TODAY);
-  assert.equal(one.stage, 'Activated');
-  const two = T.readFounder(founder(), X({ introsBy: new Map([['1', [{ Created_Time: '2026-11-20', Full_Name: 'A' }, { Created_Time: '2026-11-21', Full_Name: 'B' }]]]) }), E, TODAY);
-  assert.equal(two.stage, 'Repeat referrer');
+  assert.equal(one.stage, 'Known');
+  assert.equal(one.intros.length, 1);
   assert.equal(T.readFounder(founder({ linkedinConn: { fit: 'X', ties: [] } }), X(), E, TODAY).stage, 'Not a fit');
+  assert.ok(!T.STAGES.includes('Partner-qualified'));
+});
+
+test('after a meeting the move follows the role: no role asks to set one, a pursued referral partner gets the agreement', () => {
+  const acts = [{ type: 'Meeting', held: true, day: '2026-10-01', source: 'Zoho CRM' }];
+  const moveOf = (z) => T.actionsOf(T.readFounder(founder({ activities: acts, zoho: Object.assign({ id: '1' }, z) }), X(), E, TODAY), E, TODAY).find((a) => a.move);
+  const none = moveOf({ Relationship_Type: 'Founder Network' });
+  assert.equal(none.type, 'Set their role');
+  assert.match(none.why, /What the records suggest|Nothing on record/);
+  assert.equal(moveOf({ Relationship_Type: 'Founder Network, Referral Partner' }).type, 'Send agreement');
+  assert.equal(moveOf({ Relationship_Type: 'Founder Network, Employee/Contractor' }).type, 'Send the MNDA');
+  const adv = moveOf({ Relationship_Type: 'Founder Network, Private Advisor' });
+  assert.equal(adv.type, 'Book the next talk');
+  assert.match(adv.text, /advice/);
+  /* a client with no deal is under Possible deals, never a queue item or a clean-up row */
+  const cl = T.actionsOf(T.readFounder(founder({ activities: acts, zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), X(), E, TODAY), E, TODAY);
+  assert.ok(!cl.some((a) => a.type === 'Create the deal' || a.type === 'Add a role'));
+});
+
+test('suggestions leave out teammates and clients and count them', () => {
+  const rows = [
+    { url: 'https://www.linkedin.com/in/meera-t', name: 'Meera Thacker', calls: 3 },
+    { url: 'https://www.linkedin.com/in/greg-h', name: 'Greg Hackbart', zoho_id: '9', calls: 5 },
+    { url: 'https://www.linkedin.com/in/sam-k', name: 'Sam King', calls: 1 },
+  ];
+  const S = T.suggestions({ networks: [['Mack', rows]], twoway: new Map(), liDm: new Map(), today: TODAY,
+    exclude: (x) => (x.name === 'Meera Thacker' ? 'team' : x.zid === '9' ? 'client' : null) });
+  assert.deepEqual(S.map((x) => x.name), ['Sam King']);
+  assert.deepEqual(S.left, { team: 1, client: 1 });
 });
 
 test('known and never contacted: due, dormant when a strong fit, and gets a reconnect', () => {
