@@ -89,7 +89,10 @@ QUERIES = {
     # drag the LinkedIn DM threads and the Fireflies notes (whose Participants line carries raw addresses) into
     # data.js, which the lock step encrypts wholesale.
     'contact_notes': {"sql": "select Note_Title, Note_Content, Parent_Id, Created_Time from Notes where Note_Title like 'Conversation note:%' order by id asc", "paged": True},
-    'introductions': {"sql": "select Full_Name, Account_Name, Title, Email, Phone, LinkedIn, Relationship_Type, Tag, Priority, Introduced_By_Contact, Created_Time from Contacts where Introduced_By_Contact is not null order by Created_Time desc", "paged": True}
+    'introductions': {"sql": "select Full_Name, Account_Name, Title, Email, Phone, LinkedIn, Relationship_Type, Tag, Priority, Introduced_By_Contact, Created_Time from Contacts where Introduced_By_Contact is not null order by Created_Time desc", "paged": True},
+    # Introduced By People (multi-select, Hemang, Dec 7, 2026): one row per introduction in the linking module.
+    # Merged into `introductions` by merge_introductions, so every reader keeps the single-lookup row shape.
+    'intro_links': {"sql": "select People_Introduced.id, People_Introduced.Full_Name, People_Introduced.Account_Name, People_Introduced.Title, People_Introduced.Email, People_Introduced.Phone, People_Introduced.LinkedIn, People_Introduced.Relationship_Type, People_Introduced.Priority, People_Introduced.Created_Time, Introduced_By_People1 from Contacts_X_Contacts where id is not null order by id asc", "paged": True}
 }
 
 
@@ -214,6 +217,92 @@ def run_query(api_domain, token, sql, paged):
             return rows, True
 
 
+def merge_introductions(old_rows, link_rows):
+    """Return one row per (introduced person, introducer) from both Introduced By fields, in the old field's shape.
+
+    The single lookup `Introduced_By_Contact` is kept untouched in Zoho while the team moves to the multi-select
+    `Introduced_By_People` (linking module `Contacts_X_Contacts`), so a pair recorded in either field is published once.
+    """
+    out, seen = [], set()
+    for r in old_rows:
+        by = r.get("Introduced_By_Contact") or {}
+        key = (str(r.get("id")), str(by.get("id")) if isinstance(by, dict) else "")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(r)
+    for r in link_rows:
+        pid = r.get("People_Introduced.id")
+        by = r.get("Introduced_By_People1")
+        if not pid or not isinstance(by, dict) or not by.get("id"):
+            continue
+        key = (str(pid), str(by["id"]))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "id": str(pid),
+            "Full_Name": r.get("People_Introduced.Full_Name"),
+            "Account_Name": r.get("People_Introduced.Account_Name"),
+            "Title": r.get("People_Introduced.Title"),
+            "Email": r.get("People_Introduced.Email"),
+            "Phone": r.get("People_Introduced.Phone"),
+            "LinkedIn": r.get("People_Introduced.LinkedIn"),
+            "Relationship_Type": r.get("People_Introduced.Relationship_Type"),
+            "Priority": r.get("People_Introduced.Priority"),
+            "Introduced_By_Contact": {"name": by.get("name"), "id": str(by["id"])},
+            "Created_Time": r.get("People_Introduced.Created_Time"),
+        })
+    out.sort(key=lambda x: str(x.get("Created_Time") or ""), reverse=True)
+    return out
+
+
+# Advisors listed on the two websites (public repos), so the Founder Network page can tell an advisor we name
+# publicly from one we are still pursuing (Hemang, Dec 7, 2026). Names and LinkedIn URLs only.
+SITE_ADVISOR_SOURCES = (
+    ("Tech Transpire", "https://raw.githubusercontent.com/True-Lean-Solutions/Tech-Transpire/main/site/src/data/advisors.json", "json"),
+    ("True Lean Solutions", "https://raw.githubusercontent.com/True-Lean-Solutions/TLS-Website/main/src/data/team.ts", "team_ts"),
+    ("True Lean Solutions", "https://raw.githubusercontent.com/True-Lean-Solutions/TLS-Website/main/src/data/advisor.ts", "advisor_ts"),
+)
+
+
+def parse_site_advisors(site, text, kind):
+    rows = []
+    if kind == "json":
+        for a in (json.loads(text).get("advisors") or []):
+            if a.get("name"):
+                rows.append({"site": site, "name": a["name"], "linkedin": a.get("linkedin")})
+        return rows
+    if kind == "team_ts":
+        m = re.search(r"export const advisors[^=]*=\s*\[(.*?)\n\];", text, re.S)
+        block = m.group(1) if m else ""
+        for entry in re.split(r"\n  \{", block):
+            name = re.search(r"name:\s*'([^']+)'", entry)
+            link = re.search(r"linkedin:\s*'([^']+)'", entry)
+            if name:
+                rows.append({"site": site, "name": name.group(1), "linkedin": link.group(1) if link else None})
+        return rows
+    name = re.search(r"name:\s*'([^']+)'", text)
+    link = re.search(r"linkedin:\s*'([^']+)'", text)
+    if name:
+        rows.append({"site": site, "name": name.group(1), "linkedin": link.group(1) if link else None})
+    return rows
+
+
+def fetch_site_advisors():
+    rows, seen = [], set()
+    for site, url, kind in SITE_ADVISOR_SOURCES:
+        status, text = request(url)
+        if status != 200:
+            raise RuntimeError(f"{url} answered {status}")
+        for r in parse_site_advisors(site, text, kind):
+            key = (r["site"], r["name"].lower())
+            if key not in seen:
+                seen.add(key)
+                rows.append(r)
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="site/data.js", help="where to write the data file")
@@ -238,6 +327,22 @@ def main():
             classify_meeting_venue(rows)
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
+
+    links = datasets.pop("intro_links", None)
+    if links is not None and "introductions" in datasets:
+        merged = merge_introductions(datasets["introductions"]["data"]["data"], links["data"]["data"])
+        datasets["introductions"]["data"]["data"] = merged
+        datasets["introductions"]["data"]["info"]["count"] = len(merged)
+        print(f"introductions: {len(merged)} rows after merging both Introduced By fields")
+
+    # The advisors list is public website content; a failed fetch leaves the dataset out (the page then says the
+    # website check did not run) rather than failing the whole build.
+    try:
+        adv = fetch_site_advisors()
+        datasets["site_advisors"] = {"status": "success", "data": {"data": adv, "info": {"count": len(adv), "more_records": False}}}
+        print(f"site_advisors: {len(adv)} rows")
+    except (RuntimeError, ValueError) as err:
+        print(f"site_advisors: skipped ({err})")
 
     if failures:
         sys.exit("Some queries failed, so the site was not updated:\n  " + "\n  ".join(failures))

@@ -281,3 +281,15 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-kbar { background: linear-gradient(90deg, var(--ft-teal), var(--ft-indigo)); }
 .cc-ft-rcell { border-radius: 8px; }
 .cc-ft-main > .cc-ft-top { min-width: 0; overflow: hidden; }
+
+/* roles, possible deals, the B2B handoff and suggestions (Hemang, Dec 7, 2026) */
+.cc-ft-person small.cc-ft-roles { display: block; color: var(--ft-teal); font-weight: 500; }
+.cc-ft-person small.cc-ft-roles.cc-ft-warn { color: var(--color-warn); }
+.cc-ft-tag { margin-left: 6px; font-size: 11px; padding: 0 7px; border-radius: 999px; background: color-mix(in oklab, var(--ft-indigo) 16%, transparent); color: var(--ft-indigo); white-space: nowrap; }
+.cc-ft-rolechips { margin-top: 6px; }
+.cc-ft-rolet td:nth-child(2), .cc-ft-rolet td:nth-child(3) { white-space: nowrap; }
+.cc-ft-rolet td:last-child { color: var(--color-fg-muted); font-size: 12.5px; }
+.cc-ft-deal { white-space: nowrap; }
+.cc-ft-bm { margin-top: 10px; }
+.cc-ft-bmlink { display: inline-block; padding: 1px 10px; border: 1px dashed var(--ft-violet); border-radius: 999px; color: var(--ft-violet); text-decoration: none; cursor: grab; font-weight: 500; }
+#ft-deals .cc-ft-why { margin: 0 0 4px; }

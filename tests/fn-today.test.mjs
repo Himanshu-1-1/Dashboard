@@ -59,7 +59,7 @@ test('known and never contacted: due, dormant when a strong fit, and gets a reco
   assert.equal(r.stage, 'Known');
   assert.equal(r.due, true);
   assert.equal(r.dormant, true);
-  assert.equal(T.actionsOf(r, E, TODAY)[0].type, 'Reconnect');
+  assert.equal(T.actionsOf(r, E, TODAY).filter((a) => a.group !== 'fix')[0].type, 'Reconnect');
 });
 
 test('warmth decays by half every 90 days', () => {
@@ -148,15 +148,68 @@ test('Fireflies action items: only the lines under our side, timestamps dropped'
   assert.equal(a.text, 'Send proposal');
 });
 
-test('founders to bring in: talking first, strong fits next, Founder Network and B2B left out', () => {
-  const row = (o) => Object.assign({ url: 'https://www.linkedin.com/in/' + o.s, name: o.s, position: 'Founder & CEO', company: 'Co', crm: null, fit: 'B', calls: 0 }, o);
-  const P = T.prospects({
-    networks: [['Mack', [row({ s: 'a', fit: 'C' }), row({ s: 'b', fit: 'A' }), row({ s: 'c', crm: 'fn' }), row({ s: 'd', crm: 'b2b' }), row({ s: 'e', position: 'Vice President, Sales' }), row({ s: 'f', fit: 'C' })]]],
-    twoway: new Map([['a', [{ who: 'mack', n_in: 2, n_out: 1, last_in: '2026-11-20' }]]]),
-    today: TODAY,
+test('suggested for Founder Network: 5 from them and 3 from us, a call, or a recommendation; FN and B2B left out', () => {
+  const row = (o) => Object.assign({ url: 'https://www.linkedin.com/in/' + o.s, name: o.s, position: 'Owner', company: 'Co', crm: null, fit: 'B', calls: 0, ties: [] }, o);
+  const S = T.suggestions({
+    networks: [['Mack', [row({ s: 'a' }), row({ s: 'b' }), row({ s: 'c', calls: 2 }), row({ s: 'd', ties: ['They recommended Mack'] }), row({ s: 'e', crm: 'fn', calls: 3 }), row({ s: 'f', crm: 'b2b', calls: 3 }), row({ s: 'g', ties: ['They endorsed Mack'] })]],
+      ['Shruti', [row({ s: 'b', dm: JSON.stringify({ n_in: 6, n_out: 3, last: '2026-11-30' }) })]]],
+    twoway: new Map([['a', [{ who: 'mack', n_in: 4, n_out: 9, last_in: '2026-11-20' }]]]),
+    liDm: new Map(), today: TODAY,
   });
-  assert.deepEqual(P.talking.map((x) => x.slug), ['a']);
-  assert.deepEqual(P.fits.map((x) => x.slug), ['b']);
+  assert.deepEqual(S.map((x) => x.slug).sort(), ['b', 'c', 'd']);
+  assert.match(S.find((x) => x.slug === 'b').why[0], /6 messages from them, 3 replies from us/);
+});
+
+test('roles: agreed from the record, pursued until then, labels and fixes', () => {
+  const site = T.siteIndex([{ site: 'Tech Transpire', name: 'Dr. Ann Lee, Ed.D', linkedin: 'https://www.linkedin.com/in/annlee/' }]);
+  const R = (rt, ctx = {}) => T.rolesOf({ Relationship_Type: rt }, Object.assign({ deals: [], agreements: [], site, b2bTagged: false, linkedin: '', name: 'Pat Doe', inFN: true }, ctx));
+  const c = R('Founder Network, Client');
+  assert.equal(c.roles[0].state, 'pursued');
+  assert.equal(R('Client', { deals: [{ Deal_Name: 'X', Deal_Type: 'Fixed Bid', Stage: 'Identify' }] }).roles[0].state, 'agreed');
+  assert.equal(R('Referral Partner', { agreements: [{ kind: 'Referral agreement', state: 'Signed' }] }).roles[0].state, 'agreed');
+  assert.equal(R('Platform Provider', { deals: [{ Deal_Type: 'Platform Provider Agreement', Stage: 'Discovery' }] }).roles[0].state, 'pursued');
+  assert.equal(R('Platform Provider', { deals: [{ Deal_Type: 'Platform Provider Agreement', Stage: 'Closed' }] }).roles[0].state, 'agreed');
+  const emp = R('Employee/Contractor, Personal');
+  assert.equal(emp.roles[0].label, 'Future employee');
+  assert.equal(R('Employee/Contractor', { agreements: [{ kind: 'MNDA', state: 'Signed' }] }).roles[0].state, 'agreed');
+  assert.equal(R('Advisor', { name: 'Ann Lee' }).roles[0].state, 'agreed');
+  assert.equal(R('Advisor', { linkedin: 'https://linkedin.com/in/annlee' , name: 'A. Lee' }).roles[0].state, 'agreed');
+  assert.equal(R('Advisor').roles[0].state, 'pursued');
+  assert.equal(R('Advisor', { site: null }).roles[0].evidence, 'The website check did not run in this build');
+  const priv = R('Private Advisor');
+  assert.equal(priv.roles[0].state, 'agreed'); assert.equal(priv.roles[0].label, 'Advisor (private)');
+  assert.equal(R('Introducer').roles[0].state, 'label');
+  assert.equal(R('Founder Network').qa, true);
+  assert.equal(R('Founder Network', { b2bTagged: true }).roles[0].key, 'b2b');
+  assert.equal(R('Founder Network', { deals: [{ Deal_Type: 'SaaS', Stage: 'Identify', Deal_Name: 'Y' }] }).fixes[0].role, 'client');
+  assert.ok(R('Client, Referral Partner').angles > R('Referral Partner').angles);
+  assert.ok(R('Client').angles > R('Referral Partner').angles);
+  assert.ok(R('Referral Partner').angles > R('Advisor').angles);
+});
+
+test('more angles rank higher, client above partner', () => {
+  const mk = (rt) => T.readFounder(founder({ zoho: { id: '1', Relationship_Type: rt } }), X(), E, TODAY).score;
+  assert.ok(mk('Founder Network, Client, Referral Partner') > mk('Founder Network, Client'));
+  assert.ok(mk('Founder Network, Client') > mk('Founder Network, Referral Partner'));
+  assert.ok(mk('Founder Network, Referral Partner') > mk('Founder Network, Advisor'));
+});
+
+test('step in on a B2B handoff: unanswered two weeks, or a month of silence after talking', () => {
+  const r = (out, inn) => ({ lastOut: out ? { day: out, ch: 'LinkedIn' } : null, lastIn: inn ? { day: inn, ch: 'LinkedIn' } : null });
+  assert.equal(T.stepInOf(r('2026-11-20', '2026-11-18'), TODAY).length, 1);
+  assert.equal(T.stepInOf(r('2026-12-01', '2026-11-30'), TODAY).length, 0);
+  assert.equal(T.stepInOf(r(null, '2026-10-01'), TODAY).length, 1);
+  assert.equal(T.stepInOf(r(null, null), TODAY).length, 0);
+});
+
+test('possible deals: buying talk in a recent call with no open client deal; a client role with no deal', () => {
+  const ff = new Map([['1', [{ at: '2026-11-25T15:00:00Z', summary: 'They asked us to send a proposal for the ERP rollout.', actions: '' }]]]);
+  const r = T.readFounder(founder({ zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), X({ ff }), E, TODAY);
+  const s = T.dealSignalsOf(r, X({ ff }), TODAY);
+  assert.equal(s.evidence.length, 2);
+  assert.match(s.evidence.find((e) => e.src === 'Recorded call').text, /proposal/);
+  const old = new Map([['1', [{ at: '2026-06-01T15:00:00Z', summary: 'pricing talk', actions: '' }]]]);
+  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ ff: old }), E, TODAY), X({ ff: old }), TODAY), null);
 });
 
 test('a roster message naming four founders is not a mention; numbers and links are scrubbed from the snippet', () => {
