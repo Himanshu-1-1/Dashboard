@@ -158,3 +158,19 @@ test('founders to bring in: talking first, strong fits next, Founder Network and
   assert.deepEqual(P.talking.map((x) => x.slug), ['a']);
   assert.deepEqual(P.fits.map((x) => x.slug), ['b']);
 });
+
+test('a roster message naming four founders is not a mention; numbers and links are scrubbed from the snippet', () => {
+  const feed = FEED();
+  feed.items.push({ id: 't3', src: 'telegram', at: '2026-12-05T15:00:00Z', p: [['us', 'sender']], text: 'Ann Lee Bo Kim Cy Wu Pat Doe' });
+  feed.items.push({ id: 't4', src: 'telegram', at: '2026-12-05T16:00:00Z', p: [['us', 'sender']], text: 'Pat Doe 615 319 3709 https://linkedin.com/in/patdoe' });
+  const fx = T.feedIndex(feed, [{ zid: '1', keys: ['pat doe'] }, { zid: '2', keys: ['ann lee'] }, { zid: '3', keys: ['bo kim'] }, { zid: '4', keys: ['cy wu'] }]);
+  assert.equal(fx.mentions.get('2'), undefined);
+  assert.equal(fx.mentions.get('1')[0].text, 'Pat Doe [number] [link]');
+});
+
+test('a commitment over a month old asks to be closed, not chased', () => {
+  const feed = FEED(); feed.commitments[0].at = '2026-10-20T16:00:00Z';
+  const r = T.readFounder(founder(), X({ feed: T.feedIndex(feed, [{ zid: '1', keys: ['pat doe'] }]) }), E, TODAY);
+  const a = T.actionsOf(r, E, TODAY).find((x) => x.key === 'cos:c1');
+  assert.equal(a.group, 'fix');
+});

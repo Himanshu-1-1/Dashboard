@@ -36,7 +36,8 @@
     minMoves: 4,
     trendWeeks: 8,
     callActionDays: 60, /* a recorded call's action items on our side are proposed next steps this long */
-    mentionDays: 14, /* the team discussing a founder on Telegram or WhatsApp counts as timely this long */
+    mentionDays: 14,
+    staleCommitDays: 30, /* an open Chief of Staff commitment older than this asks to be closed or done */ /* the team discussing a founder on Telegram or WhatsApp counts as timely this long */
     keepDormant: 2, /* at least this many dormant strong fits in the shown queue, when there are any */
     weights: { owed: 0.30, stage: 0.25, fit: 0.20, overdue: 0.15, timing: 0.10 },
     /* Starting goals for the lead measures, derived from the scorecard (150 meetings over 18 weeks is about 8 a week).
@@ -139,7 +140,12 @@
         const seen = new Set();
         for (let i = 1; i < words.length; i += 1) {
           const c = byLast.get(words[i]); if (!c) continue;
-          for (const x of c) if (words[i - 1] === x.fi && !seen.has(x.zid)) { seen.add(x.zid); push(mentions, x.zid, { day, src: ch[0], text: str(it.text).replace(/\s+/g, ' ').slice(0, 160) }); }
+          for (const x of c) if (words[i - 1] === x.fi) seen.add(x.zid);
+        }
+        /* a message naming four or more founders is a list (a roster, an attendee dump), not a conversation about one */
+        if (seen.size && seen.size < 4) {
+          const text = str(it.text).replace(/https?:\/\/\S+|\S*linkedin\.com\S*/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim().slice(0, 160);
+          for (const z of seen) push(mentions, z, { day, src: ch[0], text });
         }
       }
     }
@@ -352,6 +358,8 @@
     }
     for (const c of r.commitments || []) {
       const n = c.day ? daysBetween(c.day, today) : 0;
+      /* an open promise more than a month old is usually done and never closed in the bot: ask, don't chase */
+      if (n > SET.staleCommitDays) { add({ group: 'fix', type: 'Close in Chief of Staff', key: 'cos:' + c.id, text: c.text, why: `Still open in the Chief of Staff since ${fmtDay(c.day)} (${n} days). If it is done, close it in the bot; if not, it is overdue`, age: n, reasons: ['Chief of Staff commitment'] }); continue; }
       add({ group: 'commit', type: 'We promised', key: 'cos:' + c.id, text: c.text, why: `${c.owner ? c.owner + ' promised' : 'Promised'} ${c.day ? fmtDay(c.day) + (n > 1 ? `, ${n} days ago` : '') : ''}${c.quote ? `: “${c.quote.slice(0, 140)}”` : ''}`, age: n || 0, reasons: ['Chief of Staff commitment, open'] });
     }
     if (r.agreement && r.agreement.state === 'Out for signature') {
@@ -962,7 +970,7 @@
     qc.append(ol);
     if (q.rest.length || st.showAll) qc.append(btn('cc-chip', st.showAll ? 'Show the top 12 only' : `Show all ${q.commits.length + q.moves.length}`, () => { st.showAll = !st.showAll; draw(); }));
     if (q.fixes.length) {
-      const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Fix in Zoho (${q.fixes.length}): meetings to mark or log, and data to correct`));
+      const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Clean-up (${q.fixes.length}): meetings to mark or log in Zoho, data to correct, and old promises to close in the Chief of Staff`));
       const fl = el('ol', 'cc-ft-list'); q.fixes.forEach((a, i) => fl.append(actionRow(a, today, i))); fd.append(fl); qc.append(fd);
     }
     body.append(qc);
