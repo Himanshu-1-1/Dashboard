@@ -124,8 +124,26 @@
 .cc-ft-axis { display: flex; gap: 6px; }
 .cc-ft-cols-s .cc-ft-axis { gap: 5px; }
 .cc-ft-axis span { flex: 1; text-align: center; font-size: 10.5px; color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; }
-.cc-ft-trend { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-top: 6px; }
-.cc-ft-trendbox { display: grid; gap: 6px; }
+.cc-ft-rhythm { display: grid; gap: 10px; margin-top: 6px; }
+.cc-ft-rhead { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-fg); }
+.cc-ft-rgrid { display: grid; grid-template-columns: minmax(150px, 190px) repeat(var(--ft-weeks, 8), minmax(44px, 1fr)) minmax(150px, auto); gap: 6px; align-items: center; overflow-x: auto; }
+.cc-ft-rcorner, .cc-ft-rweek { font-size: 11.5px; color: var(--color-fg-muted); text-align: center; }
+.cc-ft-rcorner { text-align: left; }
+.cc-ft-rright { padding-left: 8px; }
+.cc-ft-rweek.is-cur { color: var(--color-fg); font-weight: 600; }
+.cc-ft-rlabel { display: grid; line-height: 1.25; }
+.cc-ft-rlabel b { font-size: 13px; font-weight: 600; }
+.cc-ft-rlabel span { font-size: 11.5px; color: var(--color-fg-muted); }
+.cc-ft-rcell { display: grid; place-items: center; height: 38px; border-radius: 6px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-fg); background: color-mix(in oklab, var(--ft-accent) var(--ft-fill, 0%), var(--ft-soft)); border: 1px solid var(--ft-line); }
+.cc-ft-rcell.is-deep { color: #fff; }
+.cc-ft-rcell.is-zero { color: var(--color-fg-muted); font-weight: 400; }
+.cc-ft-rcell.is-cur { border: 2px dashed var(--ft-accent); }
+.cc-ft-rdelta { display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+.cc-ft-rdelta b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.cc-ft-rchip { font-size: 11.5px; padding: 2px 7px; border-radius: 6px; background: var(--ft-soft); color: var(--color-fg-muted); white-space: nowrap; }
+.cc-ft-rchip.is-up { background: color-mix(in oklab, var(--color-ok) 18%, transparent); color: var(--color-fg); }
+.cc-ft-rchip.is-down { background: color-mix(in oklab, var(--color-bad) 18%, transparent); color: var(--color-fg); }
+.cc-ft-rkey { margin: 0; font-size: 11.5px; color: var(--color-fg-muted); }
 
 /* ---------- bullet charts (pace) ---------- */
 .cc-ft-bullets { display: grid; }

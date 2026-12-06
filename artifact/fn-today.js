@@ -711,12 +711,53 @@
     tiles.append(bk);
     wk.append(tiles);
     /* the last eight weeks, so this week reads against a trend rather than on its own */
-    const tr = el('div', 'cc-ft-trend');
-    const wl = W.history.map((h) => dayF(h.from));
+    const rh = el('div', 'cc-ft-rhythm');
     const cur = W.history.length - 1;
-    const trendBox = (label, key, goal) => { const b = el('div', 'cc-ft-trendbox'); b.append(el('h4', null, label + ', last 8 weeks'), columns(W.history.map((h) => h[key]), wl, goal, { current: cur, pick: (i) => { const h = W.history[i]; const to = h.current ? today : T.addDays(h.from, 6); openList(wk, `${label}, week of ${dayF(h.from)}`, listFor(key, h.from, to)); } })); return b; };
-    tr.append(trendBox('Founders we wrote to', 'touched', G.touched), trendBox('Two-way conversations', 'twoWay', G.twoWay), trendBox('Meetings held', 'meetings', G.meetings));
-    wk.append(tr);
+    const MEAS = [['Founders we wrote to', 'touched', G.touched], ['Two-way conversations', 'twoWay', G.twoWay], ['Meetings held', 'meetings', G.meetings]];
+    const avgOf = (key) => { const past = W.history.slice(0, cur); return past.length ? past.reduce((a, h) => a + (h[key] || 0), 0) / past.length : 0; };
+    const lastFull = cur > 0 ? W.history[cur - 1] : null;
+    const said = MEAS.map(([label, key]) => { const a = avgOf(key); const v = lastFull ? (lastFull[key] || 0) : 0; return { label, v, a, up: v > a * 1.15, down: v < a * 0.85 }; });
+    const ups = said.filter((x) => x.up).map((x) => x.label.toLowerCase()), downs = said.filter((x) => x.down).map((x) => x.label.toLowerCase());
+    const join = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+    const rHead = !lastFull ? 'Not enough history yet to read a trend.' : ups.length && !downs.length ? `Last week was above our usual on ${join(ups)}.` : downs.length && !ups.length ? `Last week was below our usual on ${join(downs)}.` : ups.length ? `Last week: up on ${join(ups)}, down on ${join(downs)}.` : 'Last week was close to our usual on all three.';
+    rh.append(el('p', 'cc-ft-rhead', rHead));
+    const grid = el('div', 'cc-ft-rgrid');
+    grid.style.setProperty('--ft-weeks', W.history.length);
+    grid.append(el('span', 'cc-ft-rcorner', 'Week of'));
+    W.history.forEach((h, i) => grid.append(el('span', 'cc-ft-rweek' + (i === cur ? ' is-cur' : ''), i === cur ? 'This week' : dayF(h.from))));
+    grid.append(el('span', 'cc-ft-rcorner cc-ft-rright', 'Last week vs usual'));
+    MEAS.forEach(([label, key, goal], mi) => {
+      const lab = el('div', 'cc-ft-rlabel');
+      lab.append(el('b', null, label), el('span', null, `goal ${goal} a week`));
+      grid.append(lab);
+      const vals = W.history.map((h) => h[key] || 0);
+      const max = Math.max(1, ...vals);
+      W.history.forEach((h, i) => {
+        const v = vals[i];
+        const c = el('span', 'cc-ft-rcell' + (i === cur ? ' is-cur' : '') + (v === 0 ? ' is-zero' : ''), String(v));
+        const pct = v === 0 ? 0 : Math.round(12 + 78 * (v / max));
+        c.style.setProperty('--ft-fill', pct + '%');
+        if (pct >= 55) c.classList.add('is-deep');
+        const to = h.current ? today : T.addDays(h.from, 6);
+        c.title = `${label}, week of ${dayF(h.from)}${h.current ? ' (so far)' : ''}: ${v}`;
+        if (v > 0) clickable(c, () => openList(wk, `${label}, week of ${dayF(h.from)}${h.current ? ' (so far)' : ''}`, listFor(key, h.from, to)), c.title);
+        grid.append(c);
+      });
+      const x = said[mi];
+      const d = el('div', 'cc-ft-rdelta');
+      if (!lastFull) d.append(el('span', 'cc-ft-rchip', 'No history'));
+      else {
+        const diff = x.v - x.a;
+        const cls = x.up ? ' is-up' : x.down ? ' is-down' : '';
+        const word = x.up ? 'Above usual' : x.down ? 'Below usual' : 'About usual';
+        d.append(el('b', null, String(x.v)), el('span', 'cc-ft-rchip' + cls, `${word} (${diff >= 0 ? '+' : ''}${Math.round(diff * 10) / 10} vs avg ${Math.round(x.a * 10) / 10})`));
+        if (x.v > 0) clickable(d.querySelector('b'), () => openList(wk, `${label}, week of ${dayF(lastFull.from)}`, listFor(key, lastFull.from, T.addDays(lastFull.from, 6))), `${label}, last week: ${x.v}`);
+      }
+      grid.append(d);
+    });
+    rh.append(grid);
+    rh.append(el('p', 'cc-ft-rkey', 'Darker means more that week, compared with that row\'s own best week. This week is outlined because it is still running. Usual is the average of the weeks before last week. Click any number for the founders behind it.'));
+    wk.append(rh);
     wk.append(el('p', 'cc-ft-sub', 'Writing counts a message, email or note from our side; two-way counts a message from them or a meeting or call. The Chief of Staff feed keeps only the newest message each way per channel, so a busy week reads low, never high. Introductions given are not recorded anywhere yet.'));
     body.append(wk);
 
