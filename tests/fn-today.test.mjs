@@ -121,7 +121,7 @@ const FEED = () => ({
   ],
   items: [
     { id: 'm1', src: 'm365_mail', at: '2026-12-01T15:00:00Z', p: [['us', 'sender'], ['pat', 'to']], text: '' },
-    { id: 'm2', src: 'm365_mail', at: '2026-12-03T15:00:00Z', p: [['pat', 'sender'], ['us', 'to']], text: '' },
+    { id: 'm2', src: 'm365_mail', at: '2026-12-03T15:00:00Z', p: [['pat', 'sender'], ['us', 'to']], text: 'Can you send the deck?' },
     { id: 'm3', src: 'm365_mail', at: '2026-12-02T15:00:00Z', p: [['x', 'sender'], ['pat', 'cc']], text: '' },
     { id: 't1', src: 'telegram', at: '2026-12-04T15:00:00Z', p: [['us', 'sender']], text: 'Spoke about Pat Doe today, wants an intro' },
     { id: 't2', src: 'telegram', at: '2026-12-04T16:00:00Z', p: [['us', 'sender']], text: 'Pat called, Doe Industries is a client' },
@@ -319,4 +319,15 @@ test("Mack's view: scope split by B2B, follow-ups missed by Priority, Priority 5
   assert.deepEqual(m.tgMissing.map((x) => x.name), ['Ravi Kumar']);
   assert.equal(m.tgMissing[0].last, '2026-11-20');
   assert.ok(m.combos.some((c) => c.label === 'No role set' && c.list.length === 3));
+});
+
+test('an email from them with no text (a meeting response) is contact, never a reply owed', () => {
+  const f = FEED();
+  f.items = f.items.filter((it) => it.src !== 'm365_mail').concat([
+    { id: 'a1', src: 'm365_mail', at: '2026-12-01T15:00:00Z', p: [['us', 'sender'], ['pat', 'to']], text: 'Sending the invite.' },
+    { id: 'a2', src: 'm365_mail', at: '2026-12-03T15:00:00Z', p: [['pat', 'sender'], ['us', 'to']], text: '' },
+  ]);
+  const fx = T.feedIndex(f, [{ zid: '1', keys: ['pat doe'] }]);
+  const r = T.readFounder(founder(), X({ feed: fx }), E, TODAY);
+  assert.ok(!(r.owed && r.owed.who === 'ours' && r.owed.ch === 'Email'));
 });

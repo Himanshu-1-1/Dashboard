@@ -143,7 +143,7 @@
         const fromUs = sender ? ours(sender[0]) : false;
         for (const [zid, role] of mine) {
           if (it.src === 'fireflies') push(touches, zid, { day, ch: ch[0], dir: 'both', kind: 'call', src: 'Fireflies' });
-          else if (role === 'sender') push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'in', kind: ch[1], src: 'Chief of Staff' });
+          else if (role === 'sender') push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: (it.src === 'm365_mail' && !String(it.text || '').trim()) ? 'both' : 'in', kind: (it.src === 'm365_mail' && !String(it.text || '').trim()) ? 'response' : ch[1], src: 'Chief of Staff' });
           else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }
         continue;

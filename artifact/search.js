@@ -278,10 +278,13 @@
     const senderOf = (it) => it.from || ((it.p || []).find((x) => x[1] === 'sender') || [])[0] || null;
     b.fromThem = (it) => p && senderOf(it) === p.id;
     b.fromUs = (it) => ourIds.has(senderOf(it));
-    b.lastIn = b.items.find((it) => it.src !== 'zoho_activity' && b.fromThem(it)) || null;
+    /* An email with no text kept is a meeting response or an attachment-only send ("Accepted: TT & Aaron sync",
+       checked in Outlook Dec 7, 2026): contact, but nothing to answer. */
+    const says = (it) => !(it.src === 'm365_mail' && !String(it.text || '').trim());
+    b.lastIn = b.items.find((it) => it.src !== 'zoho_activity' && b.fromThem(it) && says(it)) || null;
     b.lastOut = b.items.find((it) => it.src !== 'zoho_activity' && it.src !== 'fireflies' && b.fromUs(it)) || null;
     const mails = b.items.filter((it) => it.src === 'm365_mail');
-    b.mailIn = mails.find(b.fromThem) || null;
+    b.mailIn = mails.find((it) => b.fromThem(it) && says(it)) || mails.find(b.fromThem) || null;
     b.mailOut = mails.find(b.fromUs) || null;
     b.lastAny = b.items[0] || null;
 
