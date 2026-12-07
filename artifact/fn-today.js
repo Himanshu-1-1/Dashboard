@@ -869,7 +869,11 @@
       .sort((a, b) => (a.move && a.move.group === 'commit' ? 0 : 1) - (b.move && b.move.group === 'commit' ? 0 : 1) || ((b.move && b.move.score) || 0) - ((a.move && a.move.score) || 0) || (b.r.warmth ? b.r.warmth.score : 0) - (a.r.warmth ? a.r.warmth.score : 0) || str(a.r.name).localeCompare(str(b.r.name)));
     const clients = scoped.filter((r) => r.f.inFN && (r.roles || []).some((x) => x.key === 'client'))
       .map((r) => ({ r, move: clientMove.get(r) || null }))
-      .sort((a, b) => (a.move && a.move.group === 'commit' ? 0 : 1) - (b.move && b.move.group === 'commit' ? 0 : 1) || ((b.move && b.move.score) || 0) - ((a.move && a.move.score) || 0) || (b.r.warmth ? b.r.warmth.score : 0) - (a.r.warmth ? a.r.warmth.score : 0) || str(a.r.name).localeCompare(str(b.r.name)));
+      /* latest contact first (Hemang, Dec 8, 2026); no contact on record last, warmest first among them */
+      .sort((a, b) => {
+        const ka = a.r.lastTouch ? a.r.lastTouch.day + (a.r.lastTouch.at || '') : ''; const kb = b.r.lastTouch ? b.r.lastTouch.day + (b.r.lastTouch.at || '') : '';
+        return (kb > ka ? 1 : kb < ka ? -1 : 0) || (b.r.warmth ? b.r.warmth.score : 0) - (a.r.warmth ? a.r.warmth.score : 0) || str(a.r.name).localeCompare(str(b.r.name));
+      });
     /* quality check (Mack, Dec 7, 2026): Referral Partner or Reseller in Relationship Type next to Founder Network, but no
        B2B tag, so the person never reached Shruti's campaign */
     const partnerNoB2B = everyoneR.filter((r) => r.f.inFN && !r.handoff && rtList(r.f.zoho && r.f.zoho.Relationship_Type).some((v) => /referral|reseller/i.test(v)))
@@ -1092,7 +1096,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, fn, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; if (fn) b.addEventListener('click', fn); return b; };
   const intF = (n) => (n == null ? '—' : Number(n).toLocaleString('en-US'));
-  const dayF = (d) => { if (!d) return '—'; const x = new Date(d + 'T12:00:00Z'); return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
+  const dayF = (d) => { if (!d) return '—'; const x = new Date(d + 'T12:00:00Z'); if (Number.isNaN(x.getTime())) return String(d); const yr = String(d).slice(0, 4) !== String(new Date().getFullYear()); return x.toLocaleDateString('en-US', yr ? { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' } : { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
   const ago = (n) => (n == null ? 'never' : n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
   const readTicks = () => { try { return JSON.parse(localStorage.getItem(TICK_KEY) || '{}') || {}; } catch (e) { return {}; } };
   const writeTicks = (t) => { try { localStorage.setItem(TICK_KEY, JSON.stringify(t)); } catch (e) { /* private mode: ticks last the visit */ } };
@@ -1618,7 +1622,7 @@
     if (!role) {
       const CL_GOAL = 200; const CL_FIRST = 10;
       const cl = card('ft-clients', 'Founder Network + Client', ['People who know Mack well and could buy from us directly: Client and Founder Network both in Relationship Type, the same as the Zoho view Relationship Type includes all Client, Founder Network with tag is not May 2026 - 100 B2B. The Founder Network chips decide whether people in the B2B campaign are in; Priority 9 and 11 and Do Not Contact are never here.',
-        'They come first among all founders: they are harder to reach than partners, so they are worked before anyone else. Nurture them first; anyone with a live project is activated right away. Within the list, what we owe them comes first, then the strongest next move, then the warmest.',
+        'They come first among all founders: they are harder to reach than partners, so they are worked before anyone else. Nurture them first; anyone with a live project is activated right away. Within the list, the most recent contact comes first; people with no contact on record come last, warmest first.',
         `Mack's goal is ${CL_GOAL}, drawn from the Founder Network itself (people who have worked with him or seen his work), not from ICP research. To add someone, add Client to their Relationship Type in Zoho; they appear here after the next hourly build.`]);
       const ch = cl.querySelector('h3'); ch.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${intF(m.clients.length)} of ${CL_GOAL})`), () => openList(cl, 'Founder Network + Client', m.clients.map((x) => ({ r: x.r, detail: x.move ? x.move.text : '' }))), 'Founder Network + Client'));
       const never = m.clients.filter((x) => !x.r.lastTouch); const fresh30 = m.clients.filter((x) => x.r.sinceTouch != null && x.r.sinceTouch <= 30);
