@@ -412,3 +412,11 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-ovleg.cc-ft-dim:hover, .cc-ft-ovbar.cc-ft-dim:hover { opacity: .8; }
 .cc-ft-fill { display: block; height: 100%; min-width: 3px; border-radius: 999px; position: relative; }
 .cc-ft-fillag { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+
+/* the list a slice or bar opens, as a drop-down under the overview (Hemang, Dec 8, 2026) */
+.cc-ft-ovlist { margin-top: 14px; padding: 12px 14px 10px; border: 1px solid var(--color-border-line); border-left: 3px solid var(--ft-accent, var(--color-fg)); border-radius: 8px; background: var(--color-panel); animation: cc-ft-drop .18s ease-out; }
+.cc-ft-ovlisthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cc-ft-ovlisthead h4 { margin: 0; font-size: 15px; }
+.cc-ft-ovlist .cc-ft-sub { margin: 4px 0 8px; }
+@keyframes cc-ft-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cc-ft-ovlist { animation: none; } }

@@ -1099,6 +1099,7 @@
   let ticks = readTicks();
   /* the CRM owner chips are gone (Hemang, Dec 8, 2026): everyone is always in view, and the owner is a sortable column in People in this view */
   const owner = '';
+  let listJump = false;
   let role = (() => { try { return localStorage.getItem(ROLE_KEY) || ''; } catch (e) { return ''; } })();
   let scope = (() => { try { const v = localStorage.getItem(SCOPE_KEY); return T.SCOPES.includes(v) ? v : 'fn'; } catch (e) { return 'fn'; } })();
 
@@ -1476,7 +1477,7 @@
     /* Overview (Hemang, Dec 8, 2026: the B2B Partner Funnel's look, and it is the filter): a ring with one slice per
        person by their main role, so the slices add up to everyone; bars for every role held, which overlap; and the
        Zoho fixes. Selecting any part filters the whole page, selecting it again or Reset view clears it. */
-    const setRole = (val) => { role = role === val ? '' : val; try { localStorage.setItem(ROLE_KEY, role); } catch (e) { /* ignore */ } draw(); };
+    const setRole = (val) => { role = role === val ? '' : val; listJump = Boolean(role); try { localStorage.setItem(ROLE_KEY, role); } catch (e) { /* ignore */ } draw(); };
     const RLABEL = (k) => (k === 'none' ? 'No role set' : k === 'notfn' ? 'Not marked Founder Network' : k === 'prio' ? 'Priority 5 or none' : (T.ROLES[k] || {}).label || k);
     const total = m.scoped.length;
     const pct = (n) => (total ? (100 * n) / total : 0);
@@ -1579,14 +1580,18 @@
       for (const x of list) { const tr = el('tr'); tr.append(...cells(x)); tb.append(tr); }
       t.append(thead, tb); wrap.append(t); return wrap;
     };
-    /* everyone the chips select, with their data (Mack, Dec 7, 2026): the count on the card is the count on the chip */
-    const filtered = !everyone || scope !== 'fn';
+    /* the people behind a slice or bar open under the overview, only once one is clicked (Hemang, Dec 8, 2026) */
     const drawListed = () => {
       const roleLab = !role ? '' : role.startsWith('main:') ? 'main role ' + ((T.ROLES[role.slice(5)] || {}).label || (role === 'main:none' ? 'No role set' : 'Not marked Founder Network')) : role === 'none' ? 'No role set' : role === 'notfn' ? 'Not marked Founder Network' : role === 'prio' ? 'Priority 5 or none' : ((m.roleCounts.find((x) => x.key === role) || {}).label || role);
       const scopeLab = scope === 'b2b' ? 'Also in B2B' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network only';
-      const lc = card('ft-list', 'People in this view', ['Everyone the Founder Network and Role chips above select, the same people the chip counts, all of them in one table. Click any column heading to sort by it (CRM owner, Priority, last contact, days quiet, warmth and so on); click it again to reverse. Last contact is the newest from every source this page reads; the next step puts something we owe first. Download CSV takes the whole list.']);
-      lc.querySelector('h3').append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${intF(m.listed.length)})`));
-      lc.append(el('p', 'cc-ft-sub', [scopeLab, roleLab && (roleLab.startsWith('main role') ? roleLab : 'role ' + roleLab)].filter(Boolean).join(' · ')));
+      if (!role) return;
+      const lc = el('div', 'cc-ft-ovlist'); lc.id = 'ft-list'; lc.setAttribute('role', 'region');
+      const lh = el('div', 'cc-ft-ovlisthead');
+      const lt0 = el('h4', null, (roleLab.startsWith('main role') ? roleLab.slice(10) : roleLab) + ' '); lt0.append(el('span', 'cc-ft-hcount', `(${intF(m.listed.length)})`));
+      lc.setAttribute('aria-label', lt0.textContent);
+      const closeB = btn('cc-chip', 'Close', () => setRole(role)); closeB.setAttribute('aria-label', 'Close this list and clear the selection');
+      lh.append(lt0, closeB); lc.append(lh);
+      lc.append(el('p', 'cc-ft-sub', [scopeLab, roleLab.startsWith('main role') ? 'main role, one slice per person' : 'anyone holding it'].join(' · ') + '. Click a column heading to sort.'));
       if (m.listed.length) {
         const fullDay = (d) => { const x = new Date(d + 'T12:00:00Z'); return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); };
         const wrap = peopleTable(['Person', 'Company', 'Priority', 'CRM owner', 'Roles', 'Relationship Type', 'Last contact', 'Days quiet', 'Warmth', 'Next step'], m.listed, (x) => {
@@ -1605,10 +1610,11 @@
         row.append(btn('cc-chip', 'Download CSV', () => csvOut([['Name', 'Company', 'Title', 'Priority', 'Owner', 'Relationship Type', 'Roles', 'In B2B campaign', 'Last contact', 'Channel', 'Days quiet', 'Warmth', 'Next step', 'Zoho']]
           .concat(m.listed.map((x) => [x.r.name, x.r.company || '', (x.r.f && x.r.f.title) || '', x.r.priority || '', x.r.owner || '', T.rtList(x.r.f.zoho && x.r.f.zoho.Relationship_Type).join('; '), T.rolesLine(x.r.roles || []), x.r.handoff ? 'Yes' : 'No', x.r.lastTouch ? x.r.lastTouch.day : '', x.r.lastTouch ? x.r.lastTouch.ch : '', x.r.sinceTouch != null ? x.r.sinceTouch : '', x.r.warmth ? x.r.warmth.score : '', x.move ? x.move.text : '', ZOHO + 'Contacts/' + x.r.zid])), `founder-network-view-${today}.csv`)));
         lc.append(row);
-      } else lc.append(el('p', 'cc-ft-sub', 'Nobody matches these chips.'));
-      body.append(lc);
+      } else lc.append(el('p', 'cc-ft-sub', 'Nobody in this selection.'));
+      ov.append(lc);
+      if (listJump) { listJump = false; requestAnimationFrame(() => lc.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
     };
-    if (filtered) drawListed();
+    drawListed();
     if (!role) {
       const CL_GOAL = 200; const CL_FIRST = 10;
       const cl = card('ft-clients', 'Founder Network + Client', ['People who know Mack well and could buy from us directly: Client and Founder Network both in Relationship Type, the same as the Zoho view Relationship Type includes all Client, Founder Network with tag is not May 2026 - 100 B2B. The Founder Network chips decide whether people in the B2B campaign are in; Priority 9 and 11 and Do Not Contact are never here.',
@@ -1650,7 +1656,6 @@
         body.append(pq);
       }
     }
-    if (!filtered) drawListed();
 
     /* 1. named on Telegram, not in Zoho */
     if (everyone && m.tgMissing.length) {
