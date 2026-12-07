@@ -1428,7 +1428,7 @@
   mtgBar.setAttribute('aria-label', 'Relationship stages, earliest first');
   const mtgCap = el('div', 'cc-mt-cap');
   mtgCap.append(el('span', null, 'Earlier in relationship'), el('span', null, 'Stronger relationship depth →'));
-  mtgPath.append(mtgBar, mtgCap);
+  mtgPath.append(mtgCap);
   const mtgGap = el('div', 'cc-mt-gap');
   mtgGap.hidden = true;
   const mtgGrid = el('div', 'cc-mt-grid');
@@ -1453,7 +1453,7 @@
   planGap.hidden = true;
   plan.append(planHead, planOwners, planTiles, planList, planGap);
   const mtgOwners = el('div', 'cc-pm-owners');
-  mtg.append(mtgHead, mtgOwners, mtgPath, mtgGap, mtgGrid, mtgNote);
+  mtg.append(mtgHead, mtgOwners, mtgGap, mtgGrid, mtgPath, mtgNote);
   const br = el('section', 'cc-card cc-br');
   br.id = 'b2-br';
   br.setAttribute('aria-labelledby', 'b2-br-title');
