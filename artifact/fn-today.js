@@ -1488,6 +1488,8 @@
     const MAIN = [...T.ROLE_ORDER, 'none', 'notfn'];
     const groups = MAIN.map((k) => ({ k, list: m.scoped.filter((r) => T.mainRoleOf(r) === k) })).filter((g) => g.list.length);
     const selKey = role.startsWith('main:') ? role.slice(5) : null;
+    /* the slice to light: a slice picked on the ring, or the bar picked on the right that has a slice of its own */
+    const ringKey = selKey || (groups.some((g) => g.k === role) ? role : null);
     const ov = el('section', 'cc-ft-ov' + (role ? ' cc-ft-ov-on' : '')); ov.setAttribute('aria-label', 'Founder Network overview');
     const ovh = el('div', 'cc-ft-ovhead');
     const ovt = el('div'); ovt.append(el('h3', null, 'Who is in the Founder Network'), el('p', 'cc-ft-sub', 'Select a slice or a bar to filter the whole page. Select it again, or Reset view, to see everyone.'));
@@ -1501,10 +1503,10 @@
       const len = (C * g.list.length) / (total || 1);
       const c = document.createElementNS(NS, 'circle');
       c.setAttribute('cx', '100'); c.setAttribute('cy', '100'); c.setAttribute('r', String(R0)); c.setAttribute('fill', 'none');
-      c.setAttribute('stroke', `var(--ft-r-${g.k})`); c.setAttribute('stroke-width', selKey === g.k ? '30' : '24');
+      c.setAttribute('stroke', `var(--ft-r-${g.k})`); c.setAttribute('stroke-width', ringKey === g.k ? '30' : '24');
       c.setAttribute('stroke-dasharray', `${Math.max(0.6, len - gap)} ${C}`); c.setAttribute('stroke-dashoffset', String(-at));
       c.setAttribute('transform', 'rotate(-90 100 100)'); c.setAttribute('tabindex', '0'); c.setAttribute('role', 'button');
-      c.setAttribute('class', 'cc-ft-slice' + (role && selKey !== g.k ? ' cc-ft-dim' : ''));
+      c.setAttribute('class', 'cc-ft-slice' + (role && ringKey !== g.k ? ' cc-ft-dim' : '') + (ringKey === g.k ? ' cc-ft-slice-on' : ''));
       const lab = `${RLABEL(g.k)}: ${intF(g.list.length)} (${pctF(g.list.length)})`; c.setAttribute('aria-label', lab);
       const t = document.createElementNS(NS, 'title'); t.textContent = lab + '. Select to filter the page.'; c.append(t);
       c.addEventListener('click', () => setRole('main:' + g.k)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRole('main:' + g.k); } });
@@ -1515,19 +1517,12 @@
     ctr.append(el('small', null, role ? RLABEL(selKey || role) : 'People'), el('b', null, intF(shown)), el('small', null, role ? `of ${intF(total)}` : 'in this view'));
     ctr.addEventListener('click', () => { if (role) setRole(role); });
     const ringWrap = el('div', 'cc-ft-ringwrap'); ringWrap.append(svg, ctr);
-    const leg = el('ul', 'cc-ft-ovlegend');
-    for (const g of groups) {
-      const li0 = el('li'); const b = btn('cc-ft-ovleg' + (role && selKey !== g.k ? ' cc-ft-dim' : ''), null, () => setRole('main:' + g.k), 'Filter the page to them');
-      b.setAttribute('aria-pressed', String(selKey === g.k));
-      const sw = el('span', 'cc-ft-sw'); sw.style.background = `var(--ft-r-${g.k})`;
-      b.append(sw, el('span', 'cc-ft-ovlab', RLABEL(g.k)), el('b', null, intF(g.list.length)), el('small', null, pctF(g.list.length)));
-      li0.append(b); leg.append(li0);
-    }
-    const c1 = el('div', 'cc-ft-ovcol cc-ft-ovring'); c1.append(el('h4', null, 'Main role'), ringWrap, leg, el('p', 'cc-ft-ovnote', 'Each person once, by the first role they hold: client, then partner, then the rest.'));
+    const c1 = el('div', 'cc-ft-ovcol cc-ft-ovring'); c1.append(el('h4', null, 'Main role'), ringWrap);
     /* bars */
     const barRow = (key, label, n, opts) => {
       const o2 = opts || {};
-      const b = btn('cc-ft-ovbar' + (role && role !== key ? ' cc-ft-dim' : ''), null, () => setRole(key), 'Filter the page to them');
+      const on = role === key || selKey === key; /* a slice picked on the ring lights its own bar too */
+      const b = btn('cc-ft-ovbar' + (role && !on ? ' cc-ft-dim' : '') + (selKey === key ? ' cc-ft-ovbar-mirror' : ''), null, () => setRole(key), 'Filter the page to them');
       b.setAttribute('aria-pressed', String(role === key));
       const top = el('span', 'cc-ft-ovbartop'); const sw = el('span', 'cc-ft-sw'); sw.style.background = o2.color;
       top.append(sw, el('span', 'cc-ft-ovlab', label), el('b', null, intF(n)), el('small', null, pctF(n)));
