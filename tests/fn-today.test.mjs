@@ -113,6 +113,12 @@ test('the queue keeps room for next moves however many commitments there are', (
   assert.ok(q.shown.filter((a) => a.r.dormant).length >= 2);
 });
 
+test('next moves: a client comes before a partner, a partner before the rest, whatever the score', () => {
+  const mk = (name, keys, score) => ({ group: 'advance', type: 'Reconnect', score, key: name, r: { name, dormant: false, roles: keys.map((key) => ({ key })) } });
+  const q = T.queueOf([mk('plain', [], 90), mk('partner', ['b2b'], 70), mk('client', ['client'], 20), mk('client2', ['client', 'b2b'], 40)]);
+  assert.deepEqual(q.moves.map((a) => a.r.name), ['client2', 'client', 'partner', 'plain']);
+});
+
 const FEED = () => ({
   people: [
     { id: 'us', name: 'Mack Akhani', rel: 'internal' },
