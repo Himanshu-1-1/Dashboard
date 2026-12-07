@@ -50,6 +50,7 @@
     urgencyDays: 30, impliedUrgency: 0.7,
     /* Founder Network is Priority 1, 3 or 9 (Mack, Dec 6, 2026): Priority 5 or none is a record to review */
     reviewPriorities: ['5', ''],
+    missedWithin: 365, /* a follow-up counts as missed for a year after the last contact; older silence is dormant, counted apart */
     /* When Mack should step back in on someone he handed to Shruti for B2B: silence only, since nobody says they are unhappy */
     stepIn: { unanswered: 14, noTwoWay: 30, window: 120 }, /* past `window` days it is a dormant relationship, not a handoff going cold */
     dealSignalDays: 90, /* a recorded call or note that talks about buying counts as a possible deal this long */
@@ -844,13 +845,16 @@
     /* Signed Founder Network partners who carry the B2B tag are worked on B2B Today by Mack's rule; counted so an
        empty activation board isn't read as nobody having signed. */
     const b2bSigned = (model.all || []).filter((f) => f.inFN && E.isB2BTagged(f.zoho) && ((f.facts && f.facts.agreements) || []).some((a) => a.state === 'Signed'));
-    /* Follow-ups we missed, by Priority (Mack, Dec 6, 2026): everyone we have spoken with at some point who is now past
-       the contact window for their Priority, longest quiet first */
+    /* Follow-ups we missed, by Priority (Mack, Dec 6, 2026): everyone we have spoken with in the last year who is now past
+       the contact window for their Priority, the most recent slip first (the easiest to pick back up). Silence longer than
+       a year is a dormant relationship, counted apart, or decade-old LinkedIn threads would lead the list. */
     const PR_ORDER = ['1', '3', '99', '5', ''];
     const missed = PR_ORDER.map((p) => {
-      const list = rows.filter((r) => r.priority === p && r.lastTouch && r.due && r.stage !== 'Not a fit').sort((a, b) => (b.sinceTouch || 0) - (a.sinceTouch || 0));
-      return { p, label: p === '99' ? 'Signed partners (P99)' : p ? 'Priority ' + p : 'No priority', cadence: SET.cadence[p] || SET.cadence[''], list, talked: rows.filter((r) => r.priority === p && r.lastTouch).length };
-    }).filter((x) => x.talked);
+      const mine = rows.filter((r) => r.priority === p && r.lastTouch && r.stage !== 'Not a fit');
+      const list = mine.filter((r) => r.due && r.sinceTouch <= SET.missedWithin).sort((a, b) => (a.sinceTouch || 0) - (b.sinceTouch || 0));
+      const dormant = mine.filter((r) => r.sinceTouch > SET.missedWithin).sort((a, b) => (a.sinceTouch || 0) - (b.sinceTouch || 0));
+      return { p, label: p === '99' ? 'Signed partners (P99)' : p ? 'Priority ' + p : 'No priority', cadence: SET.cadence[p] || SET.cadence[''], list, dormant, talked: mine.length - dormant.length };
+    }).filter((x) => x.talked || x.dormant.length);
     /* Priority 5 or none on a Founder Network record is a review item: they are 1, 3 or 9 */
     const priorityReview = scoped.filter((r) => r.f.inFN && SET.reviewPriorities.includes(r.priority));
     /* Platform providers: a company, not a person, so listed by the Founder Network people whose company has a Platform
@@ -1364,8 +1368,8 @@
     }
 
     /* 2. follow-ups we missed, by Priority */
-    const ms = card('ft-missed', 'Follow-ups we missed, by Priority', [`Everyone we have spoken with at some point who is now past the contact window for their Priority: every ${T.SET.cadence[1]} days for Priority 1, ${T.SET.cadence[3]} for 3, ${T.SET.cadence[99]} for signed partners, ${T.SET.cadence[5]} for 5 and ${T.SET.cadence['']} with none. Longest quiet first.`,
-      'Contact means a meeting, a recorded call, an email or message either way, or a conversation note. Telegram mentions by the team do not count as contact.',
+    const ms = card('ft-missed', 'Follow-ups we missed, by Priority', [`Everyone we have spoken with in the last year who is now past the contact window for their Priority: every ${T.SET.cadence[1]} days for Priority 1, ${T.SET.cadence[3]} for 3, ${T.SET.cadence[99]} for signed partners, ${T.SET.cadence[5]} for 5 and ${T.SET.cadence['']} with none. Longest quiet first.`,
+      'Contact means a meeting, a recorded call, an email or message either way, or a conversation note. Telegram mentions by the team do not count as contact. The most recent slip comes first, since it is the easiest to pick back up; anyone with no contact for over a year is counted apart as quiet over a year.',
       'Already followed up and it is not on record? Post it in the Founder Network Telegram group, by text or voice: “On Dec 4 I followed up with First Last. We talked about …”. No screenshot is needed. Once the Chief of Staff bot files the message as a conversation note on their record, they leave this list.']);
     const mt0 = m.missed.reduce((n, x) => n + x.list.length, 0); const tk0 = m.missed.reduce((n, x) => n + x.talked, 0);
     const mh = ms.querySelector('h3'); mh.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${mt0} of ${tk0})`), () => openList(ms, 'Follow-ups missed', m.missed.flatMap((x) => x.list.map((r) => ({ r, detail: `${x.label}: quiet ${r.sinceTouch} days (every ${x.cadence})` })))), 'Follow-ups missed'));
@@ -1374,7 +1378,8 @@
       const row = el('div', 'cc-ft-mrow' + (x.list.length ? '' : ' is-clear'));
       const lab = el('div'); lab.append(el('b', null, x.label), el('small', null, `every ${x.cadence} days`));
       const cnt = el('div', 'cc-ft-mcount');
-      cnt.append(num(x.list.length, () => ms, `${x.label}: follow-up missed (every ${x.cadence} days)`, x.list.map((r) => ({ r, detail: `Quiet ${r.sinceTouch} days, last ${r.lastTouch.ch} ${dayF(r.lastTouch.day)}` }))), el('span', null, ` of ${x.talked} we have spoken with`));
+      cnt.append(num(x.list.length, () => ms, `${x.label}: follow-up missed (every ${x.cadence} days)`, x.list.map((r) => ({ r, detail: `Quiet ${r.sinceTouch} days, last ${r.lastTouch.ch} ${dayF(r.lastTouch.day)}` }))), el('span', null, ` of ${x.talked} spoken with this year`));
+      if (x.dormant.length) { const dm = el('small'); dm.append(num(x.dormant.length, () => ms, `${x.label}: no contact for over a year`, x.dormant.map((r) => ({ r, detail: `Last ${r.lastTouch.ch} ${dayF(r.lastTouch.day)}` }))), document.createTextNode(' quiet over a year')); cnt.append(dm); }
       const names = el('div', 'cc-ft-mnames');
       x.list.slice(0, 5).forEach((r, i) => { if (i) names.append(document.createTextNode(' · ')); names.append(nameBtn(r), el('small', null, ` ${r.sinceTouch} days`)); });
       if (x.list.length > 5) names.append(document.createTextNode(` · ${x.list.length - 5} more`));

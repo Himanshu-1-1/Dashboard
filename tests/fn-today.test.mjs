@@ -314,6 +314,7 @@ test("Mack's view: scope split by B2B, follow-ups missed by Priority, Priority 5
   const p1 = m.missed.find((x) => x.p === '1');
   assert.deepEqual(p1.list.map((r) => r.zid), ['1']);
   assert.equal(p1.talked, 2);
+  assert.equal(p1.dormant.length, 0);
   assert.deepEqual(m.priorityReview.map((r) => r.zid), ['3']);
   assert.deepEqual(m.tgMissing.map((x) => x.name), ['Ravi Kumar']);
   assert.equal(m.tgMissing[0].last, '2026-11-20');
