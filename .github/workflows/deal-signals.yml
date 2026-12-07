@@ -84,6 +84,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}  # only for a key that is not scoped to a workspace
           MAIL_KEY: ${{ secrets.MAIL_KEY }}
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           DEAL_SIGNALS_MAX_CALLS: ${{ vars.DEAL_SIGNALS_MAX_CALLS }}

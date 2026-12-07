@@ -172,7 +172,7 @@ let calls = 0; let failed = 0;
 async function ask(system, user, maxTokens = 3000) {
   calls += 1;
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
       body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, temperature: 0, system, messages: [{ role: 'user', content: user }] }) }).catch((err) => ({ ok: false, status: 0, err }));
     if (res.ok) {
       const j = await res.json();
@@ -182,7 +182,10 @@ async function ask(system, user, maxTokens = 3000) {
       return JSON.parse(m[0]);
     }
     const retry = res.status === 0 || res.status === 429 || res.status >= 500;
-    if (!retry) throw new Error(`Anthropic API ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
+    const detail = (await res.text().catch(() => '')).slice(0, 400);
+    /* a key or account problem fails every call the same way: stop the run instead of spending the whole batch on it */
+    if (res.status === 401 || res.status === 403 || /api key|workspace|credit balance|permission/i.test(detail)) fail(`Anthropic API ${res.status}, stopping the run: ${detail}`);
+    if (!retry) throw new Error(`Anthropic API ${res.status}: ${detail}`);
     await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
   }
   throw new Error('Anthropic API kept failing');
