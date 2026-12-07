@@ -43,7 +43,13 @@
     keepDormant: 2, /* at least this many dormant strong fits in the shown queue, when there are any */
     /* `angles` is how many ways the person helps (Hemang, Dec 7, 2026): more roles rank higher, a client slightly above a
        referral partner because the business needs revenue now, an advisor low. Role weights are in ROLES below. */
-    weights: { owed: 0.28, stage: 0.22, fit: 0.17, overdue: 0.13, timing: 0.10, angles: 0.10 },
+    weights: { owed: 0.22, stage: 0.17, fit: 0.13, overdue: 0.10, timing: 0.08, urgency: 0.15, angles: 0.15 },
+    /* Highest value first (Mack, Dec 6, 2026 call): within Priority 1 the order is urgency, then how many ways they help.
+       Urgency is a need they voiced in the last `urgencyDays`, found by the daily review and not covered by an open deal;
+       asked outright counts in full, only implied counts `impliedUrgency`. */
+    urgencyDays: 30, impliedUrgency: 0.7,
+    /* Founder Network is Priority 1, 3 or 9 (Mack, Dec 6, 2026): Priority 5 or none is a record to review */
+    reviewPriorities: ['5', ''],
     /* When Mack should step back in on someone he handed to Shruti for B2B: silence only, since nobody says they are unhappy */
     stepIn: { unanswered: 14, noTwoWay: 30, window: 120 }, /* past `window` days it is a dormant relationship, not a handoff going cold */
     dealSignalDays: 90, /* a recorded call or note that talks about buying counts as a possible deal this long */
@@ -430,15 +436,19 @@
     const RO = rolesOf(f.zoho, { deals, agreements: (f.activities || []).filter((a) => a.agreement).map((a) => a.agreement), site: X.site || null,
       b2bTagged: Boolean(f.zoho && E.isB2BTagged && E.isB2BTagged(f.zoho)), linkedin: f.linkedin || (f.zoho && f.zoho.LinkedIn), name: f.name, inFN: Boolean(f.inFN) });
     const owedV = owed ? (owed.who === 'ours' ? 1 : 0) : 0.5;
+    const needs = (zid && X.signals && X.signals.byZid.get(zid)) || [];
+    const urgent = needs.filter((x) => !x.covered && x.last && daysBetween(ctDay(x.last), today) != null && daysBetween(ctDay(x.last), today) <= SET.urgencyDays)
+      .sort((a, b) => (a.implied ? 1 : 0) - (b.implied ? 1 : 0) || str(b.last).localeCompare(str(a.last)))[0] || null;
+    const urgencyV = urgent ? (urgent.implied ? SET.impliedUrgency : 1) : 0;
     const W = SET.weights;
     const roleToAgree = RO.roles.some((x) => x.state === 'pursued');
     const lev = stage === 'Met' && roleToAgree ? LEVERAGE['Met, role to agree'] : (LEVERAGE[stage] || 0.3);
-    const score = Math.round(100 * (W.owed * owedV + W.stage * lev + W.fit * fitAll + W.overdue * overdue + W.timing * (timingWhy ? 1 : 0) + W.angles * RO.angles));
+    const score = Math.round(100 * (W.owed * owedV + W.stage * lev + W.fit * fitAll + W.overdue * overdue + W.timing * (timingWhy ? 1 : 0) + W.urgency * urgencyV + W.angles * RO.angles));
     const dormant = (sinceTouch == null || sinceTouch >= SET.dormantDays) && (['A', 'B'].includes(L.fit) || pr === '1');
 
     return { f, zid, name: f.name, company: f.company, owner: f.owner || null, priority: pr, touches, lastTouch, lastIn, lastOut, meetDays, lastMeet,
       warmth, intros, agreement: ag, signed, stage, owed, liOwed, noteItem, cadence, sinceTouch, due, fit: L.fit || null, commercial: com,
-      score, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions,
+      score, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions, urgent,
       roles: RO.roles, roleFixes: RO.fixes, angles: RO.angles, needsRole: RO.qa, deals, clientDeals: RO.clientDeals };
   }
 
@@ -558,6 +568,7 @@
     else if (r.priority) c.push('P' + r.priority);
     if (r.dormant) c.push(r.sinceTouch == null ? 'Never contacted' : `Dormant ${r.sinceTouch} days`);
     else if (r.due) c.push('Due: every ' + r.cadence + ' days');
+    if (r.urgent) c.push(`${r.urgent.implied ? 'Implied' : 'Asked for'} ${str(r.urgent.need).slice(0, 60)}, ${fmtDay(ctDay(r.urgent.last))}`);
     if (r.timingWhy) c.push(r.timingWhy);
     if ((r.roles || []).length) c.push(rolesLine(r.roles));
     if (r.lastMention && r.timingWhy && !/^Team discussed/.test(r.timingWhy) && daysBetween(r.lastMention.day, r.lastTouch ? r.lastTouch.day : r.lastMention.day) >= 0) c.push(`Mentioned on ${r.lastMention.src} ${fmtDay(r.lastMention.day)}`);
@@ -737,15 +748,25 @@
 
   /* ---------- one call builds the page's model ---------- */
   const ownerKeyOf = (o) => { const t = str(o).trim().split(/\s+/)[0].toLowerCase(); return SET.owners.find((x) => x.toLowerCase() === t) || null; };
-  function build({ model, d, today, E, notesApi, owner, role }) {
+  /* scope (Mack, Dec 6, 2026 call): who is in the Founder Network, split by the B2B campaign. 'fn' is Founder Network only
+     (the default: the B2B people are worked by Shruti on B2B Today), 'b2b' the Founder Network people also in the B2B
+     campaign, 'all' both. */
+  const SCOPES = ['fn', 'b2b', 'all'];
+  function build({ model, d, today, E, notesApi, owner, role, scope }) {
     const X = indexes(d, notesApi);
+    X.signals = signalIndex(d.deal_signals);
+    const sc = SCOPES.includes(scope) ? scope : 'fn';
+    const live = (f) => f.zoho && !f.dnc && !['9', '11'].includes(String(f.priority || ''));
+    const pool = model.all || model.founders;
+    const fnOnlyAll = pool.filter((f) => live(f) && !E.isB2BTagged(f.zoho));
+    const b2bAll = pool.filter((f) => live(f) && f.inFN && E.isB2BTagged(f.zoho));
     /* Signed partners (Priority 99) are hidden on the classic views but are exactly who the activation work is about,
-       so they are in scope here; B2B-tagged people stay out by Mack's rule, and Priority 9 and 11 stay out. */
-    const people = (model.all || model.founders).filter((f) => f.zoho && !f.dnc && !E.isB2BTagged(f.zoho) && !['9', '11'].includes(String(f.priority || '')));
+       so they are in scope here; B2B-tagged people stay out unless the scope asks for them, and Priority 9 and 11 stay out. */
+    const people = sc === 'fn' ? fnOnlyAll : sc === 'b2b' ? b2bAll : [...fnOnlyAll, ...b2bAll];
     const roster = new Map();
     for (const t of d.fn_tg_people || []) if (t.zoho_id) { const p = normName(t.name).split(' '); if (p.length >= 2) { const k = nameKeyOf(p[0], p[p.length - 1]); if (k) { const z = str(t.zoho_id); if (!roster.has(z)) roster.set(z, []); roster.get(z).push(k); } } }
     X.feed = feedIndex(d.cos_feed, people.map((f) => { const zid = str(f.zoho.id); return { zid, keys: [nameKeyOf(f.zoho.First_Name || str(f.name).split(' ')[0], f.zoho.Last_Name || str(f.name).split(' ').slice(-1)[0]), ...(roster.get(zid) || [])].filter(Boolean) }; }));
-    const all = people.map((f) => readFounder(f, X, E, today));
+    const all = people.map((f) => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) { r.handoff = true; r.stepIn = stepInOf(r, today); } return r; });
     for (const r of all) r.ownerKey = ownerKeyOf(r.owner);
     const owners = SET.owners.slice();
     const ownerOf = (r) => (owner === '' || owner == null ? true : owner === '(none)' ? !r.ownerKey : r.ownerKey === owner);
@@ -753,9 +774,10 @@
     const roleOf = (r) => (!role ? true : role === 'none' ? r.needsRole : (r.roles || []).some((x) => x.key === role));
     const rows = scoped.filter(roleOf);
     /* Founder Network people in the B2B campaign: Shruti works them, Mack sees them in his bucket to know when to step in */
-    const handoffAll = (model.all || model.founders).filter((f) => f.zoho && f.inFN && !f.dnc && E.isB2BTagged(f.zoho) && !['9', '11'].includes(String(f.priority || '')))
-      .map((f) => { const r = readFounder(f, X, E, today); r.ownerKey = ownerKeyOf(r.owner); r.handoff = true; r.stepIn = stepInOf(r, today); return r; });
-    const showHandoff = (owner === '' || owner == null || owner === 'Mack') && (!role || role === 'b2b');
+    const readB2B = new Map(all.filter((r) => r.handoff).map((r) => [r.f, r]));
+    const handoffAll = b2bAll.map((f) => { if (readB2B.has(f)) return readB2B.get(f); const r = readFounder(f, X, E, today); r.ownerKey = ownerKeyOf(r.owner); r.handoff = true; r.stepIn = stepInOf(r, today); return r; });
+    /* the step-in list is Mack's view of the B2B handoff; once the B2B people are in scope they are read like anyone else */
+    const showHandoff = sc === 'fn' && (owner === '' || owner == null || owner === 'Mack') && (!role || role === 'b2b');
     const handoff = showHandoff ? handoffAll : [];
     for (const r of handoffAll) { const last = r.lastTouch ? daysBetween(r.lastTouch.day, today) : null; r.handoffDormant = !r.stepIn.length && (last == null || last > SET.stepIn.window); }
     const actions = rows.flatMap((r) => actionsOf(r, E, today));
@@ -769,12 +791,18 @@
        reads as if nobody is a partner */
     const handoffScoped = handoffAll.filter(ownerOf);
     const roleSummary = ROLE_ORDER.map((k) => {
-      const list = [...scoped, ...(k === 'b2b' ? handoffScoped : [])].filter((r) => (r.roles || []).some((x) => x.key === k));
+      const list = [...scoped, ...(k === 'b2b' && sc === 'fn' ? handoffScoped : [])].filter((r) => (r.roles || []).some((x) => x.key === k));
       const st = (s0) => list.filter((r) => r.roles.find((x) => x.key === k).state === s0);
       return { key: k, label: ROLES[k].label, rule: ROLES[k].agreed, list, agreed: st('agreed'), pursued: st('pursued'), viaB2B: k === 'b2b' ? list.filter((r) => r.handoff).length : 0 };
     });
+    /* Founder Network plus each combination of roles (Mack, Dec 6, 2026: founder plus B2B, plus client, plus advisor, plus
+       platform provider), one bucket per person, so the buckets add up to everyone in scope */
     const combos = new Map();
-    for (const r of scoped) { const ks = (r.roles || []).filter((x) => x.key !== 'personal').map((x) => ROLES[x.key].label); if (ks.length < 2) continue; const k = ks.join(' + '); if (!combos.has(k)) combos.set(k, []); combos.get(k).push(r); }
+    for (const r of scoped) {
+      const ks = (r.roles || []).filter((x) => x.key !== 'personal' || r.roles.length === 1).map((x) => ROLES[x.key].label);
+      const k = ks.length ? ks.join(' + ') : 'No role set';
+      if (!combos.has(k)) combos.set(k, []); combos.get(k).push(r);
+    }
     const needsRole = scoped.filter((r) => r.needsRole);
     /* who a suggestion must never be: a teammate (the bot's own team list, or a Zoho record on our own company) or a client (a client deal on them or their
        company, or Client in Contact Type or Relationship Type), since a client is a role, not someone to vouch for */
@@ -794,7 +822,7 @@
       if (x.zid && isClient(x.zid)) return 'client';
       return null;
     };
-    const S = signalIndex(d.deal_signals);
+    const S = X.signals;
     const sigs = rows.map((r) => dealSignalsOf(r, S, today));
     const dealsToCreate = sigs.flatMap((x) => x.open).sort((a, b) => (a.sig.conf === 'high' ? 0 : 1) - (b.sig.conf === 'high' ? 0 : 1) || str(b.sig.last).localeCompare(str(a.sig.last)));
     const dealsCovered = sigs.flatMap((x) => x.covered);
@@ -816,12 +844,37 @@
     /* Signed Founder Network partners who carry the B2B tag are worked on B2B Today by Mack's rule; counted so an
        empty activation board isn't read as nobody having signed. */
     const b2bSigned = (model.all || []).filter((f) => f.inFN && E.isB2BTagged(f.zoho) && ((f.facts && f.facts.agreements) || []).some((a) => a.state === 'Signed'));
-    return { today, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
+    /* Follow-ups we missed, by Priority (Mack, Dec 6, 2026): everyone we have spoken with at some point who is now past
+       the contact window for their Priority, longest quiet first */
+    const PR_ORDER = ['1', '3', '99', '5', ''];
+    const missed = PR_ORDER.map((p) => {
+      const list = rows.filter((r) => r.priority === p && r.lastTouch && r.due && r.stage !== 'Not a fit').sort((a, b) => (b.sinceTouch || 0) - (a.sinceTouch || 0));
+      return { p, label: p === '99' ? 'Signed partners (P99)' : p ? 'Priority ' + p : 'No priority', cadence: SET.cadence[p] || SET.cadence[''], list, talked: rows.filter((r) => r.priority === p && r.lastTouch).length };
+    }).filter((x) => x.talked);
+    /* Priority 5 or none on a Founder Network record is a review item: they are 1, 3 or 9 */
+    const priorityReview = scoped.filter((r) => r.f.inFN && SET.reviewPriorities.includes(r.priority));
+    /* Platform providers: a company, not a person, so listed by the Founder Network people whose company has a Platform
+       Provider Agreement deal at any stage */
+    const platform = [...scoped, ...(sc === 'fn' ? handoffScoped : [])].map((r) => ({ r, deals: (r.deals || []).filter((x) => dealKindOf(x.Deal_Type) === 'platform') })).filter((x) => x.deals.length)
+      .sort((a, b) => str(a.r.company).localeCompare(str(b.r.company)) || str(a.r.name).localeCompare(str(b.r.name)));
+    /* Named in the team's Telegram, not in Zoho (Mack, Dec 6, 2026): the reviewed Telegram roster's people the engine
+       found no Zoho contact for, newest mention first. Someone the review marked as not a person is left out. */
+    const tgMissing = pool.filter((f) => !f.zoho && (f.identities || []).some((i) => i.source === 'Telegram') && !(f.issues || []).some((x) => x.severity === 'low'))
+      .map((f) => {
+        const ms = (f.activities || []).filter((a) => a.source === 'Telegram' && a.day).sort((a, b) => str(b.day).localeCompare(str(a.day)));
+        const iss = (f.issues || []).find((x) => /Missing from Zoho|Needs a full name/.test(x.type));
+        return { f, name: f.name, company: f.company || '', title: f.title || '', linkedin: f.linkedin || '', last: ms[0] ? ctDay(ms[0].day) : null, n: ms.length, needsName: Boolean(iss && /full name/.test(iss.type)), fix: iss ? iss.fix : 'Add the contact in Zoho with Relationship Type Founder Network', telegramPriority: f.telegramPriority || null };
+      })
+      .sort((a, b) => str(b.last).localeCompare(str(a.last)) || str(a.name).localeCompare(str(b.name)));
+    /* the scope counts, for the chosen owner */
+    const scopeCounts = { fn: fnOnlyAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length, b2b: b2bAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length };
+    scopeCounts.all = scopeCounts.fn + scopeCounts.b2b;
+    return { today, scope: sc, scopeCounts, missed, priorityReview, platform, tgMissing, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
       week: weekMeasures(rows, today, X), health: healthOf(rows), liExports: X.liExports, feed: X.feed,
       digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
 
-  const api = { roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+  const api = { SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -840,6 +893,7 @@
   const TICK_KEY = 'cc-fn-today-ticks-v1';
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';
+  const SCOPE_KEY = 'cc-fn-today-scope-v1';
   /* the advisors named on the two websites, fetched by fetch_zoho.py from the public site repos (names and LinkedIn only) */
   dash.loader('site_advisors', {
     description: 'Advisors listed on the Tech Transpire and True Lean Solutions websites: site, name, LinkedIn URL.',
@@ -912,6 +966,7 @@
   let ticks = readTicks();
   let owner = (() => { try { const v = localStorage.getItem(OWNER_KEY); return v == null || (v && v !== '(none)' && !T.SET.owners.includes(v)) ? '' : v; } catch (e) { return ''; } })();
   let role = (() => { try { return localStorage.getItem(ROLE_KEY) || ''; } catch (e) { return ''; } })();
+  let scope = (() => { try { const v = localStorage.getItem(SCOPE_KEY); return T.SCOPES.includes(v) ? v : 'fn'; } catch (e) { return 'fn'; } })();
 
   const nameBtn = (r) => {
     const b = btn('cc-ft-name', r.name, () => { if (window.CC_BRIEF) window.CC_BRIEF(r.zid); else window.open(ZOHO + 'Contacts/' + r.zid, '_blank', 'noopener'); }, 'Open their brief');
@@ -982,8 +1037,11 @@
     'ft-deals': '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
     'ft-handoff': '<path d="M4 12h11M11 7l5 5-5 5"/><path d="M20 4v16"/>',
     'ft-suggest': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M19 7v6M16 10h6"/>',
+    'ft-tg': '<path d="M21 4L3 11l6 2 2 6 3-4 4 3z"/><path d="M9 13l8-6"/>',
+    'ft-missed': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+    'ft-log': '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   };
-  const TONE = { 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const TONE = { 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
   /* How a card is worked out sits behind a small info button beside its title (Hemang, Dec 7, 2026: fold, don't cut).
      `where` is the head the button joins; the explanation opens right under it. */
   let infoN = 0;
@@ -1194,7 +1252,7 @@
     return li;
   };
 
-  const st = { showAll: false, pickOpen: null, rowsOpen: new Set() };
+  const st = { showAll: false, pickOpen: null, rowsOpen: new Set(), logDay: null };
   /* the bot's full history is the 10 MB lazy part of the bundle: fetched once, then the page redraws with it */
   let feedObj = null; let feedState = 'idle';
   const loadFeed = () => {
@@ -1212,7 +1270,7 @@
     if (!base) { body.append(el('p', 'cc-ft-sub', 'Loading the Founder Network from Zoho and the imported sources…')); return; }
     const today = E.ctDay(new Date());
     loadFeed();
-    const m = T.build({ model: base.model, d: feedObj ? Object.assign({}, base.d, { cos_feed: feedObj }) : base.d, today, E, notesApi: NOTES(), owner, role });
+    const m = T.build({ model: base.model, d: feedObj ? Object.assign({}, base.d, { cos_feed: feedObj }) : base.d, today, E, notesApi: NOTES(), owner, role, scope });
     introducedBy = new Map();
     for (const x of base.d.introductions || []) { const k = String(x.id || ''); if (!k || !x.Introduced_By_Contact) continue; if (!introducedBy.has(k)) introducedBy.set(k, []); introducedBy.get(k).push(x.Introduced_By_Contact); }
     ticks = Object.fromEntries(Object.entries(ticks).filter(([k, v]) => v === today || m.actions.some((a) => a.key === k)));
@@ -1246,8 +1304,15 @@
     rl.append(el('span', 'cc-ft-lbl', 'Role'), roleChip('', 'Every role', m.scoped.length), ...m.roleSummary.map((x) => [x, x.list.filter((r) => !r.handoff).length]).filter(([, n]) => n).map(([x, n]) => roleChip(x.key, x.label, n)), roleChip('none', 'No role set', m.needsRole.length));
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
     const fnN = m.all.filter((r) => r.f.inFN).length; const otherN = allN - fnN;
-    const fresh = el('p', 'cc-ft-fresh', `People the team vouches for: ${intF(fnN)} with Founder Network in Relationship Type${otherN ? ` and ${intF(otherN)} more in Zoho the team tagged Founder_Network or named on Telegram` : ''}; not those in the B2B campaign (worked on B2B Today), Priority 9 or 11, or Do Not Contact. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
-    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(ow, rl, fresh);
+    const fresh = el('p', 'cc-ft-fresh', `${scope === 'b2b' ? 'Founder Network people also in the B2B campaign' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network people outside the B2B campaign'}: ${intF(fnN)} with Founder Network in Relationship Type${otherN ? ` and ${intF(otherN)} more in Zoho the team tagged Founder_Network or named on Telegram` : ''}; never Priority 9 or 11 or Do Not Contact. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
+    /* who is in the Founder Network, split by the B2B campaign (Mack, Dec 6, 2026: how many, and filter B2B and non-B2B) */
+    const sp = el('div', 'cc-ft-owners cc-ft-scope'); sp.setAttribute('role', 'group'); sp.setAttribute('aria-label', 'Who');
+    const SC = m.scopeCounts;
+    const scopeChip = (val, label, n, hint) => { const b = btn('cc-chip', `${label} (${intF(n)})`, () => { scope = val; role = ''; try { localStorage.setItem(SCOPE_KEY, val); localStorage.setItem(ROLE_KEY, ''); } catch (e) { /* ignore */ } draw(); }, hint); b.setAttribute('aria-pressed', String(scope === val)); return b; };
+    sp.append(el('span', 'cc-ft-lbl', 'Founder Network'), scopeChip('all', 'Everyone', SC.all, 'Founder Network, in the B2B campaign or not'),
+      scopeChip('fn', 'Founder Network only', SC.fn, 'Not in the B2B campaign: worked from this page'),
+      scopeChip('b2b', 'Also in B2B', SC.b2b, 'Founder Network people who also carry the B2B tag: Shruti works them on B2B Today'));
+    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(sp, ow, rl, fresh);
     body.append(head);
 
     /* verdict */
@@ -1262,8 +1327,87 @@
     const repl = q.commits.filter((a) => a.type === 'Reply owed');
     v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} people`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move, best first in the queue below. '));
     if (m.needsRole.length) { v.append(clickable(vb(`${intF(m.needsRole.length)} of ${intF(m.scoped.length)}`), () => openList(v, 'No role set: Founder Network is their only value', m.needsRole.map((r) => ({ r, detail: T.roleHint(r) }))), 'No role set'), document.createTextNode(' have no role set, so the page cannot tell what to ask them for. ')); }
+    if (m.priorityReview.length) { v.append(clickable(vb(`${intF(m.priorityReview.length)}`), () => openList(v, 'Founder Network at Priority 5 or none: review', m.priorityReview.map((r) => ({ r, detail: r.priority ? 'Priority ' + r.priority : 'No Priority set' }))), 'Priority to review'), document.createTextNode(' are at Priority 5 or have none; Founder Network is 1, 3 or 9, so each needs a review. ')); }
     if (mt && mt.actual != null) { v.append(document.createTextNode('Scorecard meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`)); }
     head.append(v, hmeta);
+
+    /* ---------- Mack's view, in the order he asked for it on the Dec 6, 2026 call ---------- */
+    const everyone = (owner === '' || owner == null) && !role;
+    /* 1. named on Telegram, not in Zoho */
+    if (everyone && m.tgMissing.length) {
+      const tg = card('ft-tg', 'Named on Telegram, not in Zoho', ['People the team named in the Founder Network Telegram chats with no Zoho contact found by LinkedIn profile, name or close spelling, newest mention first. Add each in Zoho with Relationship Type Founder Network, or search Zoho first if the name is spelled differently there.',
+        'Read from the reviewed Telegram roster taken at the last import, so someone named in the chats since then is not here yet. A name the review marked as not a person is left out; a first name alone says it needs the full name.']);
+      const th = tg.querySelector('h3'); th.append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${m.tgMissing.length})`));
+      const t = el('table', 'cc-ft-tbl'); const hr = el('tr'); ['Person', 'Last named', 'Times', 'What to do'].forEach((x) => { const h = el('th', null, x); h.scope = 'col'; hr.append(h); });
+      const tb = el('tbody');
+      for (const x of m.tgMissing.slice(0, st.pickOpen === 'tg' ? 400 : 10)) {
+        const tr = el('tr'); const a = el('td'); const pw = el('div', 'cc-ft-person');
+        if (x.linkedin) { const l = el('a', 'cc-ft-name', x.name); l.href = x.linkedin; l.target = '_blank'; l.rel = 'noopener'; l.dataset.liUrl = x.linkedin; pw.append(l); } else pw.append(el('b', null, x.name));
+        pw.append(el('small', null, [x.title, x.company, x.telegramPriority].filter(Boolean).join(' · ')));
+        a.append(pw);
+        tr.append(a, el('td', null, x.last ? dayF(x.last) : '—'), el('td', null, String(x.n)), el('td', x.needsName ? 'cc-ft-warn' : null, x.fix));
+        tb.append(tr);
+      }
+      const h0 = el('thead'); h0.append(hr); t.append(h0, tb);
+      const w = el('div', 'cc-ft-tablewrap'); w.append(t); tg.append(w);
+      const row = el('div', 'cc-ft-btnrow');
+      if (m.tgMissing.length > 10) row.append(btn('cc-chip', st.pickOpen === 'tg' ? 'Show 10' : `Show all ${m.tgMissing.length}`, () => { st.pickOpen = st.pickOpen === 'tg' ? null : 'tg'; draw(); }));
+      row.append(btn('cc-chip', 'Download CSV', () => {
+        const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const lines = [['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Telegram priority', 'What to do'].map(q).join(',')]
+          .concat(m.tgMissing.map((x) => [x.name, x.company, x.title, x.linkedin, x.last || '', x.n, x.telegramPriority || '', x.fix].map(q).join(',')));
+        const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `founder-network-telegram-not-in-zoho-${today}.csv`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      }, 'The whole list as a spreadsheet file'));
+      tg.append(row);
+      body.append(tg);
+    }
+
+    /* 2. follow-ups we missed, by Priority */
+    const ms = card('ft-missed', 'Follow-ups we missed, by Priority', [`Everyone we have spoken with at some point who is now past the contact window for their Priority: every ${T.SET.cadence[1]} days for Priority 1, ${T.SET.cadence[3]} for 3, ${T.SET.cadence[99]} for signed partners, ${T.SET.cadence[5]} for 5 and ${T.SET.cadence['']} with none. Longest quiet first.`,
+      'Contact means a meeting, a recorded call, an email or message either way, or a conversation note. Telegram mentions by the team do not count as contact.',
+      'Already followed up and it is not on record? Post it in the Founder Network Telegram group, by text or voice: “On Dec 4 I followed up with First Last. We talked about …”. No screenshot is needed. Once the Chief of Staff bot files the message as a conversation note on their record, they leave this list.']);
+    const mt0 = m.missed.reduce((n, x) => n + x.list.length, 0); const tk0 = m.missed.reduce((n, x) => n + x.talked, 0);
+    const mh = ms.querySelector('h3'); mh.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${mt0} of ${tk0})`), () => openList(ms, 'Follow-ups missed', m.missed.flatMap((x) => x.list.map((r) => ({ r, detail: `${x.label}: quiet ${r.sinceTouch} days (every ${x.cadence})` })))), 'Follow-ups missed'));
+    const mg = el('div', 'cc-ft-missed');
+    for (const x of m.missed) {
+      const row = el('div', 'cc-ft-mrow' + (x.list.length ? '' : ' is-clear'));
+      const lab = el('div'); lab.append(el('b', null, x.label), el('small', null, `every ${x.cadence} days`));
+      const cnt = el('div', 'cc-ft-mcount');
+      cnt.append(num(x.list.length, () => ms, `${x.label}: follow-up missed (every ${x.cadence} days)`, x.list.map((r) => ({ r, detail: `Quiet ${r.sinceTouch} days, last ${r.lastTouch.ch} ${dayF(r.lastTouch.day)}` }))), el('span', null, ` of ${x.talked} we have spoken with`));
+      const names = el('div', 'cc-ft-mnames');
+      x.list.slice(0, 5).forEach((r, i) => { if (i) names.append(document.createTextNode(' · ')); names.append(nameBtn(r), el('small', null, ` ${r.sinceTouch} days`)); });
+      if (x.list.length > 5) names.append(document.createTextNode(` · ${x.list.length - 5} more`));
+      if (!x.list.length) names.append(el('span', 'cc-ft-ok', 'Nobody missed'));
+      row.append(lab, cnt, names);
+      mg.append(row);
+    }
+    if (!m.missed.length) mg.append(el('p', 'cc-ft-sub', 'Nobody we have spoken with is in scope for this owner.'));
+    ms.append(mg, el('p', 'cc-ft-sub', 'Followed up but not on record? Post it in the Founder Network Telegram group with the date and their full name; no screenshot needed.'));
+    body.append(ms);
+
+    /* 3. who we followed up with, day by day, like Shruti's log on B2B Today */
+    const lg = card('ft-log', 'Who we followed up with', ['Everyone in scope our side wrote to, called or met on the day: emails and messages from the Chief of Staff history, conversation notes, LinkedIn exports, recorded calls and meetings. The Founder Network chips at the top decide who is in it.',
+      'The bot writes conversations up after the fact, so a recent day can read low until it catches up. Telegram mentions by the team are not follow-ups.']);
+    const yest = T.addDays(today, -1);
+    const lday = st.logDay && st.logDay <= today ? st.logDay : yest;
+    const ourOn = (r, d0) => r.touches.filter((x) => x.day === d0 && x.dir !== 'in');
+    const onDay = m.rows.map((r) => ({ r, t: ourOn(r, lday) })).filter((x) => x.t.length)
+      .sort((a, b) => (Number(a.r.priority || 999) - Number(b.r.priority || 999)) || str(a.r.name).localeCompare(str(b.r.name)));
+    const nav = el('div', 'cc-ft-lognav');
+    const go = (d0) => { st.logDay = d0; draw(); };
+    const prev = btn('cc-chip', '‹', () => go(T.addDays(lday, -1)), 'Day before'); prev.setAttribute('aria-label', 'Day before');
+    const nxt = btn('cc-chip', '›', () => go(T.addDays(lday, 1)), 'Day after'); nxt.setAttribute('aria-label', 'Day after'); nxt.disabled = lday >= today;
+    const wd = new Date(lday + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
+    nav.append(prev, el('b', 'cc-ft-logday', wd + (lday === yest ? ' (yesterday)' : lday === today ? ' (today, so far)' : '')), nxt);
+    if (lday !== yest) nav.append(btn('cc-chip', 'Yesterday', () => go(yest)));
+    const lc = el('p', 'cc-ft-big cc-ft-logbig'); lc.append(num(onDay.length, () => lg, `Followed up with on ${wd}`, onDay.map((x) => ({ r: x.r, detail: [...new Set(x.t.map((t) => t.ch))].join(', ') }))), el('span', null, onDay.length === 1 ? ' person' : ' people'));
+    lg.append(nav, lc);
+    const lul = el('ul', 'cc-ft-plain cc-ft-loglist');
+    onDay.forEach((x) => { const li = el('li'); li.append(nameBtn(x.r), el('span', null, ` — ${[...new Set(x.t.map((t) => t.ch))].join(', ')}${x.r.priority ? ' · P' + x.r.priority : ''}${x.r.handoff ? ' · also in B2B' : ''}`)); lul.append(li); });
+    if (!onDay.length) lul.append(el('li', 'cc-ft-empty', 'Nobody on record this day.'));
+    lg.append(lul);
+    body.append(lg);
 
     /* this week: lead measures */
     const wk = card('ft-week', 'This week', ['What the team controls day to day. Goals are starting points worked out from the scorecard (150 meetings over 18 weeks is about 8 a week), to be recalibrated after a month of real numbers.',
@@ -1444,8 +1588,27 @@
     const rw = el('div', 'cc-ft-tablewrap'); rw.append(rt);
     const rq = el('p', 'cc-ft-rolesq');
     if (m.needsRole.length) { const nb = el('b', 'cc-ft-warn'); nb.append(num(m.needsRole.length, () => rc, 'No role set: Founder Network is their only value', m.needsRole.map((r) => ({ r, detail: T.roleHint(r) }))), document.createTextNode(` of ${m.scoped.length} have no role set`)); rq.append(nb, document.createTextNode(': Founder Network is their only Relationship Type value, so nothing on this page can say what to ask them for. One clean-up task under the queue. ')); }
-    if (m.combos.length) { rq.append(document.createTextNode('Most common combinations: ')); m.combos.slice(0, 5).forEach((c, i) => { if (i) rq.append(document.createTextNode('; ')); rq.append(el('span', null, c.label + ' '), num(c.list.length, () => rc, c.label, c.list)); }); rq.append(document.createTextNode('.')); }
-    rc.append(rq, rw);
+    /* Founder Network plus each combination of roles, one bucket per person (Mack, Dec 6, 2026) */
+    const cb = el('div', 'cc-ft-combos');
+    cb.append(el('h4', null, 'Founder Network plus'));
+    const cmax = Math.max(1, ...m.combos.map((c) => c.list.length));
+    for (const c of m.combos) {
+      const row = el('div', 'cc-ft-crow' + (c.label === 'No role set' ? ' cc-ft-cnone' : ''));
+      const b = el('div', 'cc-ft-cbar'); const f0 = el('span'); f0.style.width = (100 * c.list.length) / cmax + '%'; b.append(f0);
+      clickable(b, () => openList(rc, 'Founder Network + ' + c.label, c.list), c.label);
+      row.append(el('span', 'cc-ft-clabel', c.label), b, num(c.list.length, () => rc, 'Founder Network + ' + c.label, c.list));
+      cb.append(row);
+    }
+    if (!m.combos.length) cb.append(el('p', 'cc-ft-sub', 'Nobody in scope.'));
+    /* platform providers are companies: the people whose company has a Platform Provider Agreement deal */
+    const pf = el('div', 'cc-ft-combos');
+    pf.append(el('h4', null, 'Platform providers in the network'));
+    if (m.platform.length) {
+      const ul = el('ul', 'cc-ft-plain');
+      m.platform.forEach((x) => { const li = el('li'); li.append(nameBtn(x.r), document.createTextNode(` — ${x.r.company || 'no company'}: `)); x.deals.forEach((dl, i) => { if (i) li.append(document.createTextNode('; ')); const a = el('a', null, `${dl.Deal_Name || 'Platform Provider Agreement'} (${dl.Stage || 'no stage'})`); a.href = ZOHO + 'Potentials/' + dl.id; a.target = '_blank'; a.rel = 'noopener'; li.append(a); }); ul.append(li); });
+      pf.append(ul);
+    } else pf.append(el('p', 'cc-ft-sub', 'No Founder Network person in scope has a Platform Provider Agreement deal on their company yet.'));
+    rc.append(rq, cb, pf, fold('Each role: agreed and pursued', rw));
     body.append(rc);
 
     /* possible deals not in Zoho: needs from the daily review, each with their own words */

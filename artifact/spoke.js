@@ -198,7 +198,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: everyone Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Step back through the days with the arrows.'));
+  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: every B2B partner Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Step back through the days with the arrows.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -300,11 +300,11 @@
   const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call (listed under Meetings)', other: 'Not a conversation (a CRM screen, report or internal chat)' };
   const notCounted = (list) => {
     const box = el('details', 'cc-spk-skip');
-    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups'));
+    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups' + (list.some((n) => n.notB2B) ? ' (including follow-ups with people outside B2B)' : '')));
     const ul = el('ul');
     list.forEach((n) => {
       const li = el('li');
-      li.append(nameNode(n), document.createTextNode(' — ' + (NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
+      li.append(nameNode(n), document.createTextNode(' — ' + (n.notB2B ? 'Not a B2B partner (only B2B partners count)' : NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
         el('span', 'cc-spk-skiptxt', scrub(n.exact ? n.logLine || '' : (n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
       ul.append(li);
     });
@@ -942,10 +942,15 @@
 
     owners.replaceChildren();
     /* Follow-ups only: notes where our side sent something, plus the people the sheet lists. */
-    const items = itemsOf(all, sheet);
+    /* B2B partners only (Mack, Dec 6, 2026 Founder Network call: "उसके फॉलो-अप्स में सिर्फ B2B दिखाने हैं"). A sheet entry
+       counts whatever the person's tags, because the sheet's column is Follow up B2B; everyone else our side wrote to
+       that day is listed under the notes not counted, with the reason. */
+    const itemsAll = itemsOf(all, sheet);
+    const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || segsOf(it).includes('b2b')));
+    const notB2B = new Set([...itemsAll.keys()].filter((k) => !items.has(k)));
     const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
     /* Not counted: notes about someone our side sent nothing to that day and the sheet does not list. */
-    const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n)));
+    const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n))).map((n) => (notB2B.has(n.on + '|' + personKey(n)) && n.out ? Object.assign({}, n, { notB2B: true }) : n));
     const notesTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
     /* A day the sheet covers is written up, whatever the bot has reached. */
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;

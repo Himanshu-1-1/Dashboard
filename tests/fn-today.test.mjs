@@ -278,3 +278,44 @@ test('a commitment over a month old asks to be closed, not chased', () => {
   const a = T.actionsOf(r, E, TODAY).find((x) => x.key === 'cos:c1');
   assert.equal(a.group, 'fix');
 });
+
+test('urgency: a need they asked for in the last 30 days and no open deal ranks them higher; an old or covered need does not', () => {
+  const sig = (over) => ({ signals: T.signalIndex([Object.assign({ kind: 'need', zid: '1', need: 'Payroll help', last: '2026-12-01T10:00:00Z', ev: [{ quote: 'q' }] }, over)]) });
+  const base = T.readFounder(founder(), X(), E, TODAY);
+  const asked = T.readFounder(founder(), X(sig({})), E, TODAY);
+  const implied = T.readFounder(founder(), X(sig({ implied: true })), E, TODAY);
+  const old = T.readFounder(founder(), X(sig({ last: '2026-10-01T10:00:00Z' })), E, TODAY);
+  const covered = T.readFounder(founder(), X(sig({ covered: { id: 'd1' } })), E, TODAY);
+  assert.ok(asked.score > implied.score && implied.score > base.score);
+  assert.equal(old.score, base.score);
+  assert.equal(covered.score, base.score);
+  assert.equal(asked.urgent.need, 'Payroll help');
+  const w = T.SET.weights; assert.equal(Math.round(Object.values(w).reduce((a, b) => a + b, 0) * 100), 100);
+});
+
+test("Mack's view: scope split by B2B, follow-ups missed by Priority, Priority 5 to review, Telegram people not in Zoho", () => {
+  const B2B = 'May 2026 - 100 B2B';
+  const mail = (day) => [{ type: 'Email', day, twoWay: false }];
+  const f1 = founder({ id: 'z:1', zoho: { id: '1', Relationship_Type: 'Founder Network' }, priority: '1', activities: mail('2026-10-01') });
+  const f2 = founder({ id: 'z:2', name: 'Sam Roe', zoho: { id: '2', Relationship_Type: 'Founder Network' }, priority: '1', activities: mail('2026-12-01') });
+  const f3 = founder({ id: 'z:3', name: 'Lee Poe', zoho: { id: '3', Relationship_Type: 'Founder Network' }, priority: '5' });
+  const f4 = founder({ id: 'z:4', name: 'Kim Woe', zoho: { id: '4', Relationship_Type: 'Founder Network, Referral Partner', Tag: B2B }, priority: '3' });
+  const tg = founder({ id: 'tg:Ravi Kumar', name: 'Ravi Kumar', zoho: null, inFN: false, identities: [{ source: 'Telegram', record: 'Ravi Kumar' }],
+    activities: [{ source: 'Telegram', type: 'Telegram message', day: '2026-11-20' }], issues: [{ type: 'Missing from Zoho', fix: 'Add the contact in Zoho', severity: 'high' }] });
+  const tgNot = founder({ id: 'tg:Bank', name: 'Bank', zoho: null, inFN: false, identities: [{ source: 'Telegram', record: 'Bank' }], issues: [{ type: 'Missing from Zoho', severity: 'low' }] });
+  const model = { all: [f1, f2, f3, f4, tg, tgNot] };
+  const run = (scope) => T.build({ model, d: {}, today: TODAY, E, notesApi: null, owner: '', role: '', scope });
+  const m = run();
+  assert.equal(m.scope, 'fn');
+  assert.deepEqual(m.scopeCounts, { fn: 3, b2b: 1, all: 4 });
+  assert.equal(m.rows.length, 3);
+  assert.deepEqual(run('b2b').rows.map((r) => r.zid), ['4']);
+  assert.equal(run('all').rows.length, 4);
+  const p1 = m.missed.find((x) => x.p === '1');
+  assert.deepEqual(p1.list.map((r) => r.zid), ['1']);
+  assert.equal(p1.talked, 2);
+  assert.deepEqual(m.priorityReview.map((r) => r.zid), ['3']);
+  assert.deepEqual(m.tgMissing.map((x) => x.name), ['Ravi Kumar']);
+  assert.equal(m.tgMissing[0].last, '2026-11-20');
+  assert.ok(m.combos.some((c) => c.label === 'No role set' && c.list.length === 3));
+});
