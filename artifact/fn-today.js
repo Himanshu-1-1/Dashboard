@@ -1542,7 +1542,7 @@
     for (const x of m.roleCounts) {
       const ag = x.list.filter((r) => ((r.roles || []).find((y) => y.key === x.key) || {}).state === 'agreed').length;
       const agreeable = T.ROLES[x.key] && T.ROLES[x.key].agreed;
-      c2.append(barRow(x.key, x.label, x.list.length, { color: `var(--ft-r-${x.key})`, agreed: agreeable ? ag : null, sub: agreeable ? `${intF(ag)} agreed, ${intF(x.list.length - ag)} ${ROLES[x.key].todo || 'not yet agreed'}` : 'A label, never agreed' }));
+      c2.append(barRow(x.key, x.label, x.list.length, { color: `var(--ft-r-${x.key})`, agreed: agreeable ? ag : null, sub: agreeable ? `${intF(ag)} agreed, ${intF(x.list.length - ag)} ${(T.ROLES[x.key] || {}).todo || 'not yet agreed'}` : 'A label, never agreed' }));
     }
     c2.append(el('p', 'cc-ft-ovnote', 'Everyone holding a role, so one person can sit in several bars. The solid part is agreed (a client deal, a signed agreement, a closed platform deal, a signed MNDA, a listing on our website); the light part is ticked in Relationship Type but not agreed yet.'));
     const c3 = el('div', 'cc-ft-ovcol'); c3.append(el('h4', null, 'To fix in Zoho'));
@@ -2007,8 +2007,8 @@
       else if (x.key === 'advisor' && !m.siteChecked) {
         /* without the website check, "agreed" can only mean Private Advisor, so 0 would read as a fact it is not */
         const priv = x.agreed.length; ag.append(priv ? num(priv, () => rc, 'Advisor: private', roleRows(x, x.agreed)) : el('span', 'cc-ft-warn', 'Not checked'));
-        pu.append(num(x.pursued.length, () => rc, `${x.label}: ${ROLES[x.key].todo || 'not yet agreed'}`, roleRows(x, x.pursued)));
-      } else { ag.append(num(x.agreed.length, () => rc, `${x.label}: agreed`, roleRows(x, x.agreed))); pu.append(num(x.pursued.length, () => rc, `${x.label}: ${ROLES[x.key].todo || 'not yet agreed'}`, roleRows(x, x.pursued))); }
+        pu.append(num(x.pursued.length, () => rc, `${x.label}: ${(T.ROLES[x.key] || {}).todo || 'not yet agreed'}`, roleRows(x, x.pursued)));
+      } else { ag.append(num(x.agreed.length, () => rc, `${x.label}: agreed`, roleRows(x, x.agreed))); pu.append(num(x.pursued.length, () => rc, `${x.label}: ${(T.ROLES[x.key] || {}).todo || 'not yet agreed'}`, roleRows(x, x.pursued))); }
       const rule = el('td', null, x.rule || (x.key === 'introducer' ? 'A label: someone we expect to introduce us or bring business' : 'A label: family or well-wisher'));
       if (x.viaB2B) rule.append(el('small', null, ` Includes ${x.viaB2B} in the B2B campaign, worked on B2B Today.`));
       if (x.key === 'advisor' && !m.siteChecked) rule.append(el('small', 'cc-ft-warn', ' The website check has not run in this build yet.'));
