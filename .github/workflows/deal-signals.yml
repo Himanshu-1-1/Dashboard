@@ -1,4 +1,4 @@
-name: Deal signals review
+name: Deal signals review and suggested messages
 
 # Once a day, reads what Founder Network people said in the last 90 days (Fireflies calls and summaries, their own emails and
 # messages in the Chief of Staff feed, the team's Telegram, the bot's conversation notes, Zoho meeting descriptions), asks
@@ -79,6 +79,15 @@ jobs:
           if git fetch --depth=1 origin signals-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:state.sealed.json" 2>/dev/null; then
             git show "FETCH_HEAD:state.sealed.json" > "$in/state.sealed.json"
           fi
+          # the suggested messages also read Mack's and Shruti's reviewed LinkedIn conversations, and their own last run
+          for b in lidm shruti; do
+            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
+              git show "FETCH_HEAD:$b.sealed.json" > "$in/$b.sealed.json"
+            fi
+          done
+          if git fetch --depth=1 origin drafts-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:drafts_state.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:drafts_state.sealed.json" > "$in/drafts_state.sealed.json"
+          fi
 
       - name: Review
         if: steps.gate.outputs.run == 'true'
@@ -89,6 +98,37 @@ jobs:
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           DEAL_SIGNALS_MAX_CALLS: ${{ vars.DEAL_SIGNALS_MAX_CALLS }}
         run: node scripts/deal_signals.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
+
+      # Suggested messages for Founder Network Today's queue (scripts/fn_drafts.mjs): one draft per person from everything
+      # on record with them. Its own budget (FN_DRAFTS_MAX_CALLS, default 400); a failure here never stops the deal review.
+      - name: Draft suggested messages
+        id: drafts
+        if: always() && steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          FN_DRAFTS_MODEL: ${{ vars.FN_DRAFTS_MODEL }}
+          FN_DRAFTS_MAX_CALLS: ${{ vars.FN_DRAFTS_MAX_CALLS }}
+        run: node scripts/fn_drafts.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/drafts"
+
+      - name: Seal and push to drafts-snapshot
+        if: always() && steps.gate.outputs.run == 'true' && steps.drafts.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pub="$RUNNER_TEMP/pubd"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/drafts.sealed.json" fn_drafts="$RUNNER_TEMP/drafts/fn_drafts.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/drafts_state.sealed.json" fn_drafts_state="$RUNNER_TEMP/drafts/fn_drafts_state.json"
+          rm -rf "$RUNNER_TEMP/drafts"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan drafts-snapshot
+          git add drafts.sealed.json drafts_state.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Suggested messages $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" drafts-snapshot
 
       - name: Seal and push to signals-snapshot
         if: steps.gate.outputs.run == 'true'

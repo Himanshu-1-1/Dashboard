@@ -211,7 +211,7 @@ def review_queries(days=120):
     """
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00+00:00")
     return {
-        "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
+        "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
         "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
         "fn_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id.Relationship_Type like '%Founder Network%' and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         "contact_notes": QUERIES["contact_notes"],

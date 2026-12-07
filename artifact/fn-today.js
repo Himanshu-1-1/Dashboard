@@ -954,7 +954,7 @@
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const IDS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook',
-    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals'];
+    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts'];
   const TICK_KEY = 'cc-fn-today-ticks-v1';
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';
@@ -1204,6 +1204,32 @@
     d.append(ta, el('p', 'cc-ft-sub', dr.basis), cp);
     return d;
   };
+  /* ---------- suggested message from the daily Claude run (scripts/fn_drafts.mjs; Hemang, Dec 7, 2026) ----------
+     One draft per person, written from everything on record with them, in the voice of the teammate it should come from.
+     Never sent from here: edit, copy, send yourself. A draft whose history has changed since is marked, not hidden. */
+  let draftMemo = { src: null, map: new Map(), run: null };
+  const aiDraftOf = (zid) => {
+    const rows = rowsOf('fn_drafts');
+    if (rows !== draftMemo.src) { draftMemo = { src: rows, map: new Map((rows || []).filter((x) => x.kind_row === 'draft' && x.zid).map((x) => [String(x.zid), x])), run: (rows || []).find((x) => x.kind_row === 'run') || null }; }
+    return zid ? draftMemo.map.get(String(zid)) || null : null;
+  };
+  const KIND_LABEL = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+  const aiBox = (dr) => {
+    const d = el('div', 'cc-ft-ai');
+    const h = el('p', 'cc-ft-aihead'); h.append(el('b', null, KIND_LABEL[dr.kind] || 'Suggested message'), document.createTextNode(` · ${dr.channel} from ${dr.from}`));
+    if (dr.fromWhy) h.title = 'From ' + dr.from + ': ' + dr.fromWhy;
+    d.append(h);
+    const ta = el('textarea', 'cc-ft-ta'); ta.value = (dr.subject ? 'Subject: ' + dr.subject + '\n\n' : '') + dr.message; ta.rows = Math.min(10, Math.max(4, Math.ceil(ta.value.length / 80) + 1)); ta.setAttribute('aria-label', (KIND_LABEL[dr.kind] || 'Suggested message') + ', editable');
+    const cp = btn('cc-chip', 'Copy', () => { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); });
+    d.append(ta);
+    if (dr.basis) d.append(el('p', 'cc-ft-sub', 'Based on: ' + dr.basis));
+    if (dr.caution) d.append(el('p', 'cc-ft-sub cc-ft-warn', 'Check first: ' + dr.caution));
+    const meta = el('p', 'cc-ft-sub', `Drafted ${dayF(String(dr.at || '').slice(0, 10))} by Claude from ${intF(dr.records || 0)} records on file. Nothing is sent from here.`);
+    d.append(meta);
+    if (dr.stale) d.append(el('p', 'cc-ft-sub cc-ft-warn', 'Something new came in since this was drafted; the next daily run redrafts it. Read their latest message before sending.'));
+    d.append(cp);
+    return d;
+  };
   /* ---------- Create deal: copy the deal's details and open Zoho's New Deal page ----------
      The dashboard never writes to Zoho. "Create deal" copies the details (marked CCZOHODEAL1) and opens Zoho's own New
      Deal page; the "Fill deal from dashboard" bookmark, run on that page, fills it. The person picks the contact from
@@ -1315,7 +1341,9 @@
     if (a.next && a.next !== a.text) more.append(el('p', 'cc-ft-why', 'How: ' + a.next));
     const chips = el('div', 'cc-ft-chips'); (a.reasons || []).filter(Boolean).forEach((c) => chips.append(el('span', 'cc-ft-chip', c)));
     if (chips.childNodes.length) more.append(chips);
-    if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(a.type)) more.append(draftBox(a.r));
+    const ai = aiDraftOf(a.r.zid);
+    if (ai) more.prepend(aiBox(ai));
+    else if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(a.type)) more.append(draftBox(a.r));
     if (a.type === 'Set their role' && a.r.zid) { const zl = el('a', 'cc-chip', 'Open in Zoho'); zl.href = ZOHO + 'Contacts/' + a.r.zid; zl.target = '_blank'; zl.rel = 'noopener'; more.append(zl); }
     if (a.deal) more.append(dealBtn(a.r, { kind: a.deal }));
     const isOpen = st.rowsOpen.has(key);
@@ -1327,6 +1355,10 @@
     if (a.score != null) { const s = el('span', 'cc-ft-score', String(a.score)); s.title = 'Score out of 100'; right.append(s); }
     const ex = btn('cc-ft-exp', isOpen ? 'Hide' : 'Details', () => { if (st.rowsOpen.has(key)) st.rowsOpen.delete(key); else st.rowsOpen.add(key); const o = st.rowsOpen.has(key); more.hidden = !o; li.classList.toggle('is-open', o); ex.textContent = o ? 'Hide' : 'Details'; ex.setAttribute('aria-expanded', String(o)); ex.setAttribute('aria-label', (o ? 'Hide details for ' : 'Show details for ') + a.r.name); });
     ex.setAttribute('aria-expanded', String(isOpen)); ex.setAttribute('aria-controls', more.id); ex.setAttribute('aria-label', (isOpen ? 'Hide details for ' : 'Show details for ') + a.r.name);
+    if (ai) {
+      const sg = btn('cc-ft-sug', KIND_LABEL[ai.kind] || 'Suggested message', () => { if (!st.rowsOpen.has(key)) ex.click(); const t = more.querySelector('.cc-ft-ai textarea'); if (t) t.focus(); }, `${ai.channel} from ${ai.from}, drafted from their history`);
+      right.append(sg);
+    }
     right.append(ex);
     li.append(cb, n, main, right);
     return li;
@@ -1668,7 +1700,9 @@
       row('Warmth', `${r.warmth.band} (${r.warmth.score} of 100)`);
       g.append(l, rr);
       next.append(g);
-      if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(first.type)) next.append(draftBox(r));
+      const aiN = aiDraftOf(r.zid);
+      if (aiN) next.append(aiBox(aiN));
+      else if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(first.type)) next.append(draftBox(r));
     } else next.append(el('p', 'cc-ft-sub', 'Nothing left in the queue for this owner today.'));
     body.append(next);
 
