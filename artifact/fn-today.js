@@ -308,6 +308,9 @@
   };
   const ROLE_ORDER = ['client', 'b2b', 'platform', 'employee', 'introducer', 'advisor', 'personal'];
   const RT_ROLE = { Client: 'client', 'Referral Partner': 'b2b', 'Platform Provider': 'platform', 'Employee/Contractor': 'employee', Introducer: 'introducer', Advisor: 'advisor', 'Private Advisor': 'advisor', Personal: 'personal' };
+  /* one main role per person, for the overview donut, so its slices add up to everyone: the first role held in
+     ROLE_ORDER (client before partner, Mack, Dec 7, 2026), Personal only when it is the only one */
+  const mainRoleOf = (r) => { const ks = (r.roles || []).map((x) => x.key); const k = ROLE_ORDER.find((x) => x !== 'personal' && ks.includes(x)) || (ks.includes('personal') ? 'personal' : null); return k || (r.needsRole ? 'none' : 'notfn'); };
   const rtList = (v) => (Array.isArray(v) ? v : str(v).split(/\s*[,;]\s*/)).map((x) => str(x).trim()).filter(Boolean);
   const dealKindOf = (t) => (/referral/i.test(str(t)) ? 'partner' : /platform provider/i.test(str(t)) ? 'platform' : 'client');
   const HONOR_RE = /^(dr|mr|mrs|ms|prof)\.?\s+/i;
@@ -797,7 +800,11 @@
     const owners = SET.owners.slice();
     const ownerOf = (r) => (owner === '' || owner == null ? true : owner === '(none)' ? !r.ownerKey : r.ownerKey === owner);
     const scoped = all.filter(ownerOf);
-    const roleOf = (r) => (!role ? true : role === 'none' ? r.needsRole : role === 'notfn' ? notMarked(r) : (r.roles || []).some((x) => x.key === role));
+    /* role filter: a role held ('client'), a main role from the overview donut ('main:client'), no role set, not marked
+       Founder Network, or Priority to review ('prio') */
+    const roleOf = (r) => (!role ? true : role === 'none' ? r.needsRole : role === 'notfn' ? notMarked(r)
+      : role === 'prio' ? r.f.inFN && SET.reviewPriorities.includes(r.priority)
+        : role.startsWith('main:') ? mainRoleOf(r) === role.slice(5) : (r.roles || []).some((x) => x.key === role));
     const rows = scoped.filter(roleOf);
     /* Founder Network people in the B2B campaign: Shruti works them, Mack sees them in his bucket to know when to step in */
     const readB2B = new Map(all.filter((r) => r.handoff).map((r) => [r.f, r]));
@@ -984,7 +991,7 @@
     return { first: p.first, total: usable.length, fnCount, cands: usable.slice(0, o.limit), strong };
   }
 
-  const api = { rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+  const api = { mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1456,20 +1463,6 @@
     /* header: title, owner filter, freshness */
     const head = el('header', 'cc-ft-head');
     head.append(el('h2', null, 'Founder Network Today'));
-    /* role filter: one role at a time, or the people with no role set */
-    const rl = el('div', 'cc-ft-owners cc-ft-rolechips'); rl.setAttribute('role', 'group'); rl.setAttribute('aria-label', 'Role');
-    const roleChip = (val, label, n) => { const b = btn('cc-chip', `${label} (${n})`, () => { role = val; try { localStorage.setItem(ROLE_KEY, val); } catch (e) { /* ignore */ } draw(); }); b.setAttribute('aria-pressed', String(role === val)); return b; };
-    rl.append(el('span', 'cc-ft-lbl', 'Role'), roleChip('', 'Every role', m.scoped.length), ...m.roleCounts.map((x) => roleChip(x.key, x.label, x.list.length)), roleChip('none', 'No role set', m.needsRole.length), ...(m.tally.notMarked.length ? [roleChip('notfn', 'Not marked Founder Network', m.tally.notMarked.length)] : []));
-    /* how the counts add up (Mack, Dec 7, 2026): the four groups are everyone; the role counts are larger, since one person can hold several */
-    const ty = m.tally;
-    const tl = el('p', 'cc-ft-sub cc-ft-tally');
-    const tn = (n, title, list, detail) => num(n, () => tl, title, list.map((r) => ({ r, detail: detail ? detail(r) : '' })));
-    tl.append(document.createTextNode('How the counts add up: '), tn(ty.people, 'Everyone in scope', m.scoped, (r) => (r.roles || []).length ? T.rolesLine(r.roles) : r.needsRole ? 'No role set' : 'Not marked Founder Network'), document.createTextNode(' people = '),
-      tn(ty.oneRole.length, 'One role', ty.oneRole, (r) => T.rolesLine(r.roles)), document.createTextNode(' with one role + '),
-      tn(ty.multiRole.length, 'Two roles or more', ty.multiRole, (r) => T.rolesLine(r.roles)), document.createTextNode(' with two or more + '),
-      tn(ty.noRole.length, 'No role set', ty.noRole, (r) => T.roleHint(r)), document.createTextNode(' with no role set'));
-    if (ty.notMarked.length) tl.append(document.createTextNode(' + '), tn(ty.notMarked.length, 'Not marked Founder Network in Zoho', ty.notMarked, () => 'Tagged Founder_Network or named on Telegram; Relationship Type has neither Founder Network nor a role'), document.createTextNode(' not marked Founder Network in Zoho'));
-    tl.append(document.createTextNode(`. The role chips add up to ${intF(ty.roleSum)}, ${ty.roleSum > ty.oneRole.length + ty.multiRole.length ? 'more than the people with a role, because one person can hold several roles' : 'one role each'}.`));
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
     const allN = m.all.length; const fnN = m.all.filter((r) => r.f.inFN).length; const otherN = allN - fnN;
     const fresh = el('p', 'cc-ft-fresh', `${scope === 'b2b' ? 'Founder Network people also in the B2B campaign' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network people outside the B2B campaign'}: ${intF(fnN)} with Founder Network in Relationship Type${otherN ? ` and ${intF(otherN)} more in Zoho the team tagged Founder_Network or named on Telegram` : ''}; never Priority 9 or 11 or Do Not Contact. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
@@ -1480,7 +1473,80 @@
     sp.append(el('span', 'cc-ft-lbl', 'Founder Network'), scopeChip('all', 'Everyone', SC.all, 'Founder Network, in the B2B campaign or not'),
       scopeChip('fn', 'Founder Network only', SC.fn, 'Not in the B2B campaign: worked from this page'),
       scopeChip('b2b', 'Also in B2B', SC.b2b, 'Founder Network people who also carry the B2B tag: Shruti works them on B2B Today'));
-    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(sp, rl, tl, fresh);
+    /* Overview (Hemang, Dec 8, 2026: the B2B Partner Funnel's look, and it is the filter): a ring with one slice per
+       person by their main role, so the slices add up to everyone; bars for every role held, which overlap; and the
+       Zoho fixes. Selecting any part filters the whole page, selecting it again or Reset view clears it. */
+    const setRole = (val) => { role = role === val ? '' : val; try { localStorage.setItem(ROLE_KEY, role); } catch (e) { /* ignore */ } draw(); };
+    const RLABEL = (k) => (k === 'none' ? 'No role set' : k === 'notfn' ? 'Not marked Founder Network' : k === 'prio' ? 'Priority 5 or none' : (T.ROLES[k] || {}).label || k);
+    const total = m.scoped.length;
+    const pct = (n) => (total ? (100 * n) / total : 0);
+    const pctF = (n) => { const v = pct(n); return (v > 0 && v < 1 ? v.toFixed(1) : Math.round(v)) + '%'; };
+    const MAIN = [...T.ROLE_ORDER, 'none', 'notfn'];
+    const groups = MAIN.map((k) => ({ k, list: m.scoped.filter((r) => T.mainRoleOf(r) === k) })).filter((g) => g.list.length);
+    const selKey = role.startsWith('main:') ? role.slice(5) : null;
+    const ov = el('section', 'cc-ft-ov' + (role ? ' cc-ft-ov-on' : '')); ov.setAttribute('aria-label', 'Founder Network overview');
+    const ovh = el('div', 'cc-ft-ovhead');
+    const ovt = el('div'); ovt.append(el('h3', null, 'Who is in the Founder Network'), el('p', 'cc-ft-sub', 'Select a slice or a bar to filter the whole page. Select it again, or Reset view, to see everyone.'));
+    const reset = btn('cc-ft-ovreset', 'Reset view', () => setRole(role)); reset.disabled = !role;
+    ovh.append(ovt, sp, reset);
+    /* the ring */
+    const R0 = 74; const C = 2 * Math.PI * R0; const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 200 200'); svg.setAttribute('class', 'cc-ft-ring'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'People by main role');
+    let at = 0; const gap = groups.length > 1 ? 2.2 : 0;
+    for (const g of groups) {
+      const len = (C * g.list.length) / (total || 1);
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', '100'); c.setAttribute('cy', '100'); c.setAttribute('r', String(R0)); c.setAttribute('fill', 'none');
+      c.setAttribute('stroke', `var(--ft-r-${g.k})`); c.setAttribute('stroke-width', selKey === g.k ? '30' : '24');
+      c.setAttribute('stroke-dasharray', `${Math.max(0.6, len - gap)} ${C}`); c.setAttribute('stroke-dashoffset', String(-at));
+      c.setAttribute('transform', 'rotate(-90 100 100)'); c.setAttribute('tabindex', '0'); c.setAttribute('role', 'button');
+      c.setAttribute('class', 'cc-ft-slice' + (role && selKey !== g.k ? ' cc-ft-dim' : ''));
+      const lab = `${RLABEL(g.k)}: ${intF(g.list.length)} (${pctF(g.list.length)})`; c.setAttribute('aria-label', lab);
+      const t = document.createElementNS(NS, 'title'); t.textContent = lab + '. Select to filter the page.'; c.append(t);
+      c.addEventListener('click', () => setRole('main:' + g.k)); c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRole('main:' + g.k); } });
+      svg.append(c); at += len;
+    }
+    const shown = role ? m.rows.length : total;
+    const ctr = el('button', 'cc-ft-ringctr'); ctr.type = 'button'; ctr.title = role ? 'Reset view' : 'Everyone in view';
+    ctr.append(el('small', null, role ? RLABEL(selKey || role) : 'People'), el('b', null, intF(shown)), el('small', null, role ? `of ${intF(total)}` : 'in this view'));
+    ctr.addEventListener('click', () => { if (role) setRole(role); });
+    const ringWrap = el('div', 'cc-ft-ringwrap'); ringWrap.append(svg, ctr);
+    const leg = el('ul', 'cc-ft-ovlegend');
+    for (const g of groups) {
+      const li0 = el('li'); const b = btn('cc-ft-ovleg' + (role && selKey !== g.k ? ' cc-ft-dim' : ''), null, () => setRole('main:' + g.k), 'Filter the page to them');
+      b.setAttribute('aria-pressed', String(selKey === g.k));
+      const sw = el('span', 'cc-ft-sw'); sw.style.background = `var(--ft-r-${g.k})`;
+      b.append(sw, el('span', 'cc-ft-ovlab', RLABEL(g.k)), el('b', null, intF(g.list.length)), el('small', null, pctF(g.list.length)));
+      li0.append(b); leg.append(li0);
+    }
+    const c1 = el('div', 'cc-ft-ovcol cc-ft-ovring'); c1.append(el('h4', null, 'Main role'), ringWrap, leg, el('p', 'cc-ft-ovnote', 'Each person once, by the first role they hold: client, then partner, then the rest.'));
+    /* bars */
+    const barRow = (key, label, n, opts) => {
+      const o2 = opts || {};
+      const b = btn('cc-ft-ovbar' + (role && role !== key ? ' cc-ft-dim' : ''), null, () => setRole(key), 'Filter the page to them');
+      b.setAttribute('aria-pressed', String(role === key));
+      const top = el('span', 'cc-ft-ovbartop'); const sw = el('span', 'cc-ft-sw'); sw.style.background = o2.color;
+      top.append(sw, el('span', 'cc-ft-ovlab', label), el('b', null, intF(n)), el('small', null, pctF(n)));
+      const track = el('span', 'cc-ft-track'); const fill = el('span', 'cc-ft-fill'); fill.style.width = pct(n) + '%';
+      if (o2.agreed != null && n) { fill.style.background = `color-mix(in oklab, ${o2.color} 38%, var(--color-panel))`; const ag = el('span', 'cc-ft-fillag'); ag.style.width = (100 * o2.agreed) / n + '%'; ag.style.background = o2.color; fill.append(ag); } else fill.style.background = o2.color;
+      track.append(fill); b.append(top, track);
+      if (o2.sub) b.append(el('small', 'cc-ft-ovsub', o2.sub));
+      return b;
+    };
+    const c2 = el('div', 'cc-ft-ovcol'); c2.append(el('h4', null, 'Roles held'));
+    for (const x of m.roleCounts) {
+      const ag = x.list.filter((r) => ((r.roles || []).find((y) => y.key === x.key) || {}).state === 'agreed').length;
+      const agreeable = T.ROLES[x.key] && T.ROLES[x.key].agreed;
+      c2.append(barRow(x.key, x.label, x.list.length, { color: `var(--ft-r-${x.key})`, agreed: agreeable ? ag : null, sub: agreeable ? `${intF(ag)} agreed, ${intF(x.list.length - ag)} pursued` : 'A label, never agreed' }));
+    }
+    c2.append(el('p', 'cc-ft-ovnote', 'Everyone holding a role, so one person can sit in several bars. The solid part is agreed; the light part is still pursued.'));
+    const c3 = el('div', 'cc-ft-ovcol'); c3.append(el('h4', null, 'To fix in Zoho'));
+    c3.append(barRow('none', 'No role set', m.needsRole.length, { color: 'var(--ft-r-none)', sub: 'Founder Network is their only value: add a role' }));
+    if (m.tally.notMarked.length) c3.append(barRow('notfn', 'Not marked Founder Network', m.tally.notMarked.length, { color: 'var(--ft-r-notfn)', sub: 'Tagged or named on Telegram, nothing in Relationship Type' }));
+    c3.append(barRow('prio', 'Priority 5 or none', m.priorityReview.length, { color: 'var(--ft-r-prio)', sub: 'Founder Network is Priority 1, 3 or 9: review each' }));
+    const ovgrid = el('div', 'cc-ft-ovgrid'); ovgrid.append(c1, c2, c3);
+    ov.append(ovh, ovgrid);
+    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(ov, fresh);
     body.append(head);
 
     /* verdict */
@@ -1494,8 +1560,6 @@
     const aRows = (list) => list.map((a) => ({ r: a.r, detail: a.text }));
     const repl = q.commits.filter((a) => a.type === 'Reply owed');
     v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} people`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move, best first in the queue below. '));
-    if (m.needsRole.length) { v.append(clickable(vb(`${intF(m.needsRole.length)} of ${intF(m.scoped.length)}`), () => openList(v, 'No role set: Founder Network is their only value', m.needsRole.map((r) => ({ r, detail: T.roleHint(r) }))), 'No role set'), document.createTextNode(' have no role set, so the page cannot tell what to ask them for. ')); }
-    if (m.priorityReview.length) { v.append(clickable(vb(`${intF(m.priorityReview.length)}`), () => openList(v, 'Founder Network at Priority 5 or none: review', m.priorityReview.map((r) => ({ r, detail: r.priority ? 'Priority ' + r.priority : 'No Priority set' }))), 'Priority to review'), document.createTextNode(' are at Priority 5 or have none; Founder Network is 1, 3 or 9, so each needs a review. ')); }
     if (mt && mt.actual != null) { v.append(document.createTextNode('Scorecard meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} weekday${mt.left === 1 ? '' : 's'} left in the scorecard period.`)); }
     head.append(v, hmeta);
 
@@ -1518,11 +1582,11 @@
     /* everyone the chips select, with their data (Mack, Dec 7, 2026): the count on the card is the count on the chip */
     const filtered = !everyone || scope !== 'fn';
     const drawListed = () => {
-      const roleLab = role === 'none' ? 'No role set' : role === 'notfn' ? 'Not marked Founder Network' : role ? ((m.roleCounts.find((x) => x.key === role) || {}).label || role) : '';
+      const roleLab = !role ? '' : role.startsWith('main:') ? 'main role ' + ((T.ROLES[role.slice(5)] || {}).label || (role === 'main:none' ? 'No role set' : 'Not marked Founder Network')) : role === 'none' ? 'No role set' : role === 'notfn' ? 'Not marked Founder Network' : role === 'prio' ? 'Priority 5 or none' : ((m.roleCounts.find((x) => x.key === role) || {}).label || role);
       const scopeLab = scope === 'b2b' ? 'Also in B2B' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network only';
       const lc = card('ft-list', 'People in this view', ['Everyone the Founder Network and Role chips above select, the same people the chip counts, all of them in one table. Click any column heading to sort by it (CRM owner, Priority, last contact, days quiet, warmth and so on); click it again to reverse. Last contact is the newest from every source this page reads; the next step puts something we owe first. Download CSV takes the whole list.']);
       lc.querySelector('h3').append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${intF(m.listed.length)})`));
-      lc.append(el('p', 'cc-ft-sub', [scopeLab, roleLab && 'role ' + roleLab].filter(Boolean).join(' · ')));
+      lc.append(el('p', 'cc-ft-sub', [scopeLab, roleLab && (roleLab.startsWith('main role') ? roleLab : 'role ' + roleLab)].filter(Boolean).join(' · ')));
       if (m.listed.length) {
         const fullDay = (d) => { const x = new Date(d + 'T12:00:00Z'); return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); };
         const wrap = peopleTable(['Person', 'Company', 'Priority', 'CRM owner', 'Roles', 'Relationship Type', 'Last contact', 'Days quiet', 'Warmth', 'Next step'], m.listed, (x) => {
