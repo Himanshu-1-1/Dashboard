@@ -1907,21 +1907,17 @@
     /* GitHub Pages serves the page code with a ten-minute cache, which only the static build has; the private Claude
        Dashboard has no generated_at and is served fresh by the artifact runtime, so it gets no button. */
     if (!(window.__DASH_DATA__ && window.__DASH_DATA__.generated_at)) return;
-    const head = document.querySelector('.cc-head');
-    if (!head || document.getElementById('cc-reload')) return;
-    const box = document.createElement('div');
-    box.className = 'cc-headbtns';
+    if (document.getElementById('cc-reload')) return;
+    /* Fixed to the bottom right of the window, so it can be reached from anywhere on the page without scrolling up
+       (Hemang, Dec 8, 2026). The partner view and the contact brief sit above it. */
     const b = document.createElement('button');
     b.type = 'button';
     b.id = 'cc-reload';
-    b.className = 'cc-lockbtn cc-reloadbtn';
+    b.className = 'cc-reloadfab';
     b.textContent = 'Reload dashboard';
     b.title = 'Load the newest version of the dashboard and the latest data';
     b.addEventListener('click', () => hardReload(b));
-    const lock = document.getElementById('cc-lock');
-    box.append(b);
-    if (lock) box.append(lock);
-    head.append(box);
+    document.body.append(b);
   };
 
   const drawFresh = () => {
