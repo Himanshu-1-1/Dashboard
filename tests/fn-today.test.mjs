@@ -358,3 +358,8 @@ test('tgCandidates: bracket hints rank by company or title; Founder Network alon
   assert.equal(T.tgCandidates({ name: "Sushil's boss" }, [{ id: '8', First_Name: 'Sushil', Last_Name: 'X' }]).cands.length, 0);
   assert.equal(T.tgCandidates({ name: 'Maitri' }, zs, { isStaff: (z) => z.id === '3' }).cands.length, 0);
 });
+
+test('tgCandidates: a hint plus Founder Network never stands in for a last-name match', () => {
+  const zs = [{ id: '1', First_Name: 'John', Last_Name: 'Hollar', Title: 'Chief Executive Officer', Relationship_Type: 'Founder Network' }];
+  assert.equal(T.tgCandidates({ name: 'John McKeon', title: 'Chief Technology Officer' }, zs).cands.length, 0);
+});

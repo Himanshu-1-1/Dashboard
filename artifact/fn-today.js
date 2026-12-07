@@ -921,15 +921,15 @@
     });
     const fnCount = same.filter((z) => /Founder Network/.test(Array.isArray(z.Relationship_Type) ? z.Relationship_Type.join(',') : str(z.Relationship_Type))).length;
     const scored = same.map((z) => {
-      const reasons = []; let score = 0;
+      const reasons = []; let score = 0; let lastHit = false;
       const last = fold([str(z.First_Name).split(/\s+/).slice(1).join(' '), z.Last_Name].join(' ')).replace(/[^a-z ]/g, '');
       const fn = /Founder Network/.test(Array.isArray(z.Relationship_Type) ? z.Relationship_Type.join(',') : str(z.Relationship_Type));
-      if (p.lastStart && last.split(/\s+/).some((w) => w.startsWith(p.lastStart))) { score += 50; reasons.push('last name starts ' + p.lastStart.toUpperCase().slice(0, 1) + p.lastStart.slice(1)); }
+      if (p.lastStart && last.split(/\s+/).some((w) => w.startsWith(p.lastStart))) { score += 50; lastHit = true; reasons.push('last name starts ' + p.lastStart.toUpperCase().slice(0, 1) + p.lastStart.slice(1)); }
       const hay = fold([z.Account_Name && typeof z.Account_Name === 'object' ? z.Account_Name.name : z.Account_Name, z.Title].join(' '));
       const hit = hintWords.filter((w) => hay.includes(w));
       if (hit.length) { score += 30; reasons.push('company or title has ' + hit.join(', ')); }
       if (fn) { score += 20; reasons.push('Founder Network'); }
-      return { z, score, reasons, fn, lastHit: score >= 50 && Boolean(p.lastStart), hintHit: hit.length > 0 };
+      return { z, score, reasons, fn, lastHit, hintHit: hit.length > 0 };
     }).sort((a, b) => b.score - a.score || str(a.z.Last_Name).localeCompare(str(b.z.Last_Name)));
     /* a written last-name start that nobody matches rules the others out */
     const usable = p.lastStart && p.lastStart.length >= 1 && scored.some((x) => x.lastHit) ? scored.filter((x) => x.lastHit) : p.lastStart ? [] : scored;
