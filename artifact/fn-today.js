@@ -1026,7 +1026,8 @@
     for (const r of rows || []) {
       const k = String(r.tg || ''); if (!k) continue;
       const v = out[k] || (out[k] = { diff: [] });
-      if (r.verdict === 'same' && r.zid) v.same = { zid: String(r.zid), name: r.name || '', at: r.at || '', shared: true };
+      if (r.verdict === 'skip') v.skip = { why: r.name || '', at: r.at || '' }; /* not a person, or set aside for now: dropped from the roster */
+      else if (r.verdict === 'same' && r.zid) v.same = { zid: String(r.zid), name: r.name || '', at: r.at || '', shared: true };
       else if (r.verdict === 'diff' && r.zid) v.diff.push(String(r.zid));
     }
     return out;
@@ -1090,7 +1091,7 @@
       now, contacts, fn: contacts.filter((z) => isFN(z.Relationship_Type)), events: d.fn_events || [], tasks: d.fn_tasks || [], deals: d.deals || [], agreements: agreementsFrom(d.sign_docs),
       linkedin: [['Mack', d.mack_network], ['Shruti', d.shruti_network]].flatMap(([net, rows]) => (rows || []).map((c) => ({ first: c.first, last: c.last, url: c.url, position: c.position, company: c.company, connected: c.connected, ties: parse(c.ties, []), fit: c.fit || null, type: c.type || null, why: c.why || '', refer: c.refer || '', client: c.client === true || c.client === 'true', net, dm: parse(c.dm, null) }))),
       liDm: d.li_dm || [],
-      tgPeople: (d.fn_tg_people || []).map((t) => { const sv = (tgShared[String(t.name || '').trim()] || {}).same; return Object.assign({}, t, sv && !t.zoho_id ? { zoho_id: sv.zid, zoho_by: 'Reviewed', zoho_dups: 0 } : {}, { relationship: parse(t.relationship, []), actions: parse(t.actions, []), mentions: parse(t.mentions, []), needs_name: t.needs_name === true || t.needs_name === 'true' }); }),
+      tgPeople: (d.fn_tg_people || []).filter((t) => !(tgShared[String(t.name || '').trim()] || {}).skip).map((t) => { const sv = (tgShared[String(t.name || '').trim()] || {}).same; return Object.assign({}, t, sv && !t.zoho_id ? { zoho_id: sv.zid, zoho_by: 'Reviewed', zoho_dups: 0 } : {}, { relationship: parse(t.relationship, []), actions: parse(t.actions, []), mentions: parse(t.mentions, []), needs_name: t.needs_name === true || t.needs_name === 'true' }); }),
       ffMeetings: d.fn_ff_meetings || [], ffLinks: d.fn_ff_links || [],
       outlook: (d.fn_outlook || []).map((o) => Object.assign({}, o, { email_count: Number(o.email_count) || 0, meeting_count: Number(o.meeting_count) || 0, two_way: o.two_way === true || o.two_way === 'true' })),
       missing: { fn: CONTACT_IDS.some((id) => !d[id]), contacts: CONTACT_IDS.some((id) => !d[id]), events: !d.fn_events, deals: !d.deals, agreements: !d.sign_docs },
