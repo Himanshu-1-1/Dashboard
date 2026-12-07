@@ -50,6 +50,8 @@
     urgencyDays: 30, impliedUrgency: 0.7,
     /* Founder Network is Priority 1, 3 or 9 (Mack, Dec 6, 2026): Priority 5 or none is a record to review */
     reviewPriorities: ['5', ''],
+    /* Mack's review (Hemang, Dec 8, 2026): any communication either way in this many days means Priority 1, otherwise 3 */
+    reviewWindowDays: 90,
     missedWithin: 365, /* a follow-up counts as missed for a year after the last contact; older silence is dormant, counted apart */
     /* When Mack should step back in on someone he handed to Shruti for B2B: silence only, since nobody says they are unhappy */
     stepIn: { unanswered: 14, noTwoWay: 30, window: 120 }, /* past `window` days it is a dormant relationship, not a handoff going cold */
@@ -797,6 +799,10 @@
     const notMarked = (r) => !r.f.inFN && !(r.roles || []).length;
     const all = people.map((f) => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) { r.handoff = true; r.stepIn = stepInOf(r, today); } return r; });
     for (const r of all) r.ownerKey = ownerKeyOf(r.owner);
+    /* Mack's review covers every Founder Network person whatever the scope chip says */
+    const readOf = new Map(all.map((r) => [r.f, r]));
+    const everyFN = [...fnOnlyAll, ...b2bAll].map((f) => readOf.get(f) || (() => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) r.handoff = true; r.ownerKey = ownerKeyOf(r.owner); return r; })());
+    const review = Object.assign(reviewOf(everyFN, today), { people: everyFN.filter((r) => r.f.inFN) });
     const owners = SET.owners.slice();
     const ownerOf = (r) => (owner === '' || owner == null ? true : owner === '(none)' ? !r.ownerKey : r.ownerKey === owner);
     const scoped = all.filter(ownerOf);
@@ -947,7 +953,7 @@
     /* the scope counts, for the chosen owner */
     const scopeCounts = { fn: fnOnlyAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length, b2b: b2bAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length };
     scopeCounts.all = scopeCounts.fn + scopeCounts.b2b;
-    return { today, scope: sc, scopeCounts, listed, clients, partnerNoB2B, roleCounts, tally, missed, priorityReview, platform, tgMissing, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
+    return { review, today, scope: sc, scopeCounts, listed, clients, partnerNoB2B, roleCounts, tally, missed, priorityReview, platform, tgMissing, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
       week: weekMeasures(rows, today, X), health: healthOf(rows), liExports: X.liExports, feed: X.feed,
       digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
@@ -995,7 +1001,32 @@
     return { first: p.first, total: usable.length, fnCount, cands: usable.slice(0, o.limit), strong };
   }
 
-  const api = { mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+  /* Mack's review (Hemang, Dec 8, 2026): everyone with Founder Network in Relationship Type, in the B2B campaign or not,
+     goes to Mack first. Two checks read communication, so they live here; the Zoho-only two (no role, missing details)
+     are Quality Assurance checks. A signed partner (Priority 99) keeps 99. */
+  function reviewOf(rows, today, set = SET) {
+    const win = set.reviewWindowDays;
+    const prio = []; const owed = [];
+    for (const r of rows || []) {
+      if (!r || !r.f || !r.f.inFN) continue;
+      const p = str(r.priority);
+      if (p !== '99') {
+        const talked = r.sinceTouch != null && r.sinceTouch <= win;
+        const want = talked ? '1' : '3';
+        if (p !== want) {
+          const lt = r.lastTouch;
+          const why = lt ? `last communication ${lt.day} (${lt.ch}${lt.dir === 'in' ? ', from them' : lt.dir === 'out' ? ', from us' : ''}), ${r.sinceTouch} days ago` : 'no communication on record';
+          prio.push({ r, want, detail: `Priority ${p || 'none'} → ${want}: ${why}` });
+        }
+      }
+      if (r.owed && r.owed.who === 'ours') owed.push({ r, detail: str(r.owed.why) });
+    }
+    const byQuiet = (a, b) => (a.r.sinceTouch ?? 1e9) - (b.r.sinceTouch ?? 1e9) || str(a.r.name).localeCompare(str(b.r.name));
+    prio.sort(byQuiet); owed.sort((a, b) => str(b.r.owed.day).localeCompare(str(a.r.owed.day)) || str(a.r.name).localeCompare(str(b.r.name)));
+    return { at: today, windowDays: win, prio, owed };
+  }
+
+  const api = { reviewOf, mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1203,8 +1234,9 @@
     'ft-tg': '<path d="M21 4L3 11l6 2 2 6 3-4 4 3z"/><path d="M9 13l8-6"/>',
     'ft-missed': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     'ft-log': '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    'ft-review': '<path d="M9 4h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="M8.5 13l2.2 2.2 4.8-4.8"/>',
   };
-  const TONE = { 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const TONE = { 'ft-review': 'violet', 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
   /* How a card is worked out sits behind a small info button beside its title (Hemang, Dec 7, 2026: fold, don't cut).
      `where` is the head the button joins; the explanation opens right under it. */
   let infoN = 0;
@@ -1447,6 +1479,27 @@
     return li;
   };
 
+  /* Mack's review is shared with Quality Assurance (Hemang, Dec 8, 2026): the two checks that read communication are
+     worked out here and handed over; the two Zoho-only ones (no role, missing details) are Quality Assurance's own
+     `qa_checks` rows, read back here, so each number has one source. */
+  const QA_FN = { prio: 'c-fn-prio', owed: 'c-fn-owed', norole: 'c-fn-norole', missing: 'c-fn-missing' };
+  let reviewSig = '';
+  const publishReview = (rv, feedLoaded) => {
+    const out = (list) => list.map((x) => ({ id: x.r.zid, name: x.r.name, company: x.r.company || null, priority: x.r.priority ? String(x.r.priority) : null, assigned: x.r.owner || null, detail: x.detail }));
+    const v = { at: rv.at, windowDays: rv.windowDays, feedLoaded: Boolean(feedLoaded), prio: out(rv.prio), owed: out(rv.owed) };
+    const sig = JSON.stringify(v);
+    window.CC_FN_REVIEW = v;
+    if (sig === reviewSig) return;
+    reviewSig = sig;
+    try { window.dispatchEvent(new CustomEvent('cc-fn-review')); } catch (e) { /* ignore */ }
+  };
+  const openOnQA = (checkId) => {
+    const tab = document.getElementById('tab-qa');
+    if (!tab) return;
+    tab.click();
+    try { window.dispatchEvent(new CustomEvent('cc-qa-open', { detail: { id: checkId } })); } catch (e) { /* ignore */ }
+  };
+
   const st = { showAll: false, pickOpen: null, rowsOpen: new Set(), logDay: null };
   /* the bot's full history is the 10 MB lazy part of the bundle: fetched once, then the page redraws with it */
   let feedObj = null; let feedState = 'idle';
@@ -1466,6 +1519,7 @@
     const today = E.ctDay(new Date());
     loadFeed();
     const m = T.build({ model: base.model, d: feedObj ? Object.assign({}, base.d, { cos_feed: feedObj }) : base.d, today, E, notesApi: NOTES(), owner, role, scope });
+    publishReview(m.review, m.feed.loaded);
     introducedBy = new Map();
     for (const x of base.d.introductions || []) { const k = String(x.id || ''); if (!k || !x.Introduced_By_Contact) continue; if (!introducedBy.has(k)) introducedBy.set(k, []); introducedBy.get(k).push(x.Introduced_By_Contact); }
     ticks = Object.fromEntries(Object.entries(ticks).filter(([k, v]) => v === today || m.actions.some((a) => a.key === k)));
@@ -1642,6 +1696,38 @@
       if (listJump) { listJump = false; requestAnimationFrame(() => lc.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
     };
     drawListed();
+    /* Mack's review (Hemang, Dec 8, 2026): four checks across every Founder Network person, B2B campaign included;
+       each clears itself once Zoho is fixed */
+    {
+      const rv = m.review;
+      const byZid = new Map(rv.people.map((r) => [String(r.zid), r]));
+      const qa = rowsOf('qa_checks');
+      const qaRows = (id) => { const c = (qa || []).find((x) => x.id === id); return c ? c.rows.map((x) => { const r = byZid.get(String(x.id)); return r ? { r, detail: x.detail || '' } : { name: x.name, company: x.company, zid: x.id, light: true, detail: x.detail || '' }; }) : null; };
+      const rc0 = card('ft-review', "Mack's review", [`Every person with Founder Network in Relationship Type, in the B2B campaign or not, goes to Mack first; he can hand anyone to Shruti by changing Assigned in Zoho. Each check clears itself once Zoho is fixed, at the next hourly build. Priority 9, 11 and Do Not Contact are never here.`,
+        `Priority: any communication either way in the last ${rv.windowDays} days (a meeting, a recorded call, an email, a LinkedIn, WhatsApp or Telegram message, or a conversation note) means Priority 1; otherwise 3. A signed partner keeps 99, and 9 takes someone out of the network. Email and messages are read from the Chief of Staff history and LinkedIn from the latest exports, so a recent exchange on a channel nobody captured does not count.`,
+        'Follow-up we owe: their message is newer than ours and still unanswered, or a conversation note says the next move is ours.',
+        'No role and missing details are the same checks Quality Assurance lists under Contacts; Open on Quality Assurance shows them there with the rest of the data checks.']);
+      const items = [
+        ['prio', 'Priority does not match communication', rv.prio, `Set Priority to 1 or 3 in Zoho (9 to take them out of the network). Suggested Priority is in the Detail column.`],
+        ['norole', 'No role beyond Founder Network', qaRows(QA_FN.norole), 'Set their role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer or Personal.'],
+        ['missing', 'Missing email, phone, LinkedIn, Account or title', qaRows(QA_FN.missing), 'Add what is missing in Zoho; the Detail column names it.'],
+        ['owed', 'We owe them a reply or a follow-up', rv.owed, 'Reply, or close the loop and record it.'],
+      ];
+      const ul = el('ul', 'cc-ft-review');
+      for (const [k, label, list, fix] of items) {
+        const li = el('li', 'cc-ft-revrow' + (list && !list.length ? ' is-clear' : ''));
+        const n = list == null ? el('span', 'cc-ft-revn', '—') : list.length ? num(list.length, () => rc0, "Mack's review: " + label, list, fix) : el('span', 'cc-ft-revn', '0');
+        if (list && list.length) n.classList.add('cc-ft-revn');
+        const txt = el('span', 'cc-ft-revlbl', label);
+        const tail = el('small', null, list == null ? 'Quality Assurance has not loaded the Zoho records yet' : list.length ? '' : 'Clear');
+        const go = btn('cc-chip cc-ft-revqa', 'Open on Quality Assurance', () => openOnQA(QA_FN[k]), 'Show this check on the Quality Assurance tab');
+        li.append(n, txt, tail, go);
+        ul.append(li);
+      }
+      rc0.append(ul);
+      if (feedState !== 'ok') rc0.append(el('p', 'cc-ft-sub', feedState === 'loading' ? 'Chief of Staff history still loading: the Priority and follow-up checks may read high until it arrives.' : 'Chief of Staff history is not in this build, so email and messages count only through the newest message each way.'));
+      body.append(rc0);
+    }
     if (!role) {
       const CL_GOAL = 200; const CL_FIRST = 10;
       const cl = card('ft-clients', 'Founder Network + Client', ['People who know Mack well and could buy from us directly: Client and Founder Network both in Relationship Type, the same as the Zoho view Relationship Type includes all Client, Founder Network with tag is not May 2026 - 100 B2B. The Founder Network chips decide whether people in the B2B campaign are in; Priority 9 and 11 and Do Not Contact are never here.',

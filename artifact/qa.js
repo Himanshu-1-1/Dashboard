@@ -341,6 +341,19 @@
       check('c-noli', 'Contacts', 'Campaign contact with no LinkedIn profile', 'medium', 'Outreach starts on LinkedIn; without the profile the team can’t connect or check fit, and duplicates can’t be caught by profile.', 'Add their LinkedIn profile URL.', C.filter((p) => camp(p) && !p.li_slug && !['9', '11'].includes(p.priority)), (p) => (p.linkedin ? 'Not a profile link: ' + String(p.linkedin).slice(0, 60) : 'Empty'));
       check('c-notitle', 'Contacts', 'Campaign contact with no Title', 'low', 'Seniority drives who to ask for a meeting; without a title they rank last.', 'Add their job title from LinkedIn.', C.filter((p) => camp(p) && !p.title && !['9', '11'].includes(p.priority)));
       check('c-twocamps', 'Contacts', 'Tagged for both B2B and ICP', 'low', 'One person counts in two campaigns and may get two outreach sequences.', 'Keep the tag for the campaign they belong to and remove the other.', C.filter((p) => p.camps.includes('rp') && p.camps.includes('icp') && !p.camps.includes('fn')));
+      /* Mack's review of the Founder Network (Hemang, Dec 8, 2026): everyone with Founder Network in Relationship Type,
+         in the B2B campaign or not, goes to Mack first. The two checks that read communication (Priority against the
+         last communication, and a follow-up we owe) are worked out on Founder Network Today and added to this list in
+         the view; these two need Zoho alone. "No role" matches Founder Network Today: none of the role values below in
+         Relationship Type, and no B2B tag. */
+      const FN_ROLE_VALUES = new Set(['Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Introducer', 'Advisor', 'Private Advisor', 'Personal']);
+      const fnLive = C.filter((p) => R.isFN(p.rel) && !p.dnc && !['9', '11'].includes(p.priority));
+      const rtVals = (p) => String(p.rel || '').split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
+      check('c-fn-norole', 'Contacts', 'Founder Network: no role beyond Founder Network', 'medium', 'Mack’s review. Without a role nobody knows what to ask of them (buy, refer, deliver, advise), so their next step and their place in the queue are guesses.', 'Mack sets the role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer or Personal.',
+        fnLive.filter((p) => !p.camps.includes('rp') && !rtVals(p).some((v) => FN_ROLE_VALUES.has(v))), (p) => 'Relationship Type: ' + (rtVals(p).join(', ') || 'empty'));
+      const fnMissing = (p) => [!p.email && !p.email2 && 'email', !p.raw_phone && 'phone', !p.li_slug && 'LinkedIn', !p.account_id && 'Account', !p.title && 'title'].filter(Boolean);
+      check('c-fn-missing', 'Contacts', 'Founder Network: missing email, phone, LinkedIn, Account or title', 'low', 'Mack’s review. A missing email hides their email history from the dashboard, a missing LinkedIn hides their messages, and without the rest nobody can reach or place them.', 'Mack adds what is missing in Zoho, or says where to find it.',
+        fnLive.filter((p) => fnMissing(p).length), (p) => 'Missing: ' + fnMissing(p).join(', '));
       /* Accounts. */
       const A = accounts.filter((a) => !a.own);
       check('a-placeholder', 'Accounts', 'Placeholder or person’s-name Account', 'medium', 'Not a real company, so it collects unrelated people and deals.', 'Move its contacts and deals to their real companies, then delete it.', A.filter((a) => PLACEHOLDER.test(a.name.trim()) || /\(placeholder\)/i.test(a.name) || contactNames.has(normName(a.name))));
@@ -386,6 +399,18 @@
   /* ---------- view ---------- */
   const root = document.querySelector('#qa-root');
   if (!root) return;
+  /* The two Founder Network checks that read communication come from Founder Network Today (window.CC_FN_REVIEW, public
+     site only); they join the list here and are left out of the clean score, which is worked out from Zoho alone. */
+  const FN_EXTRA = [
+    ['prio', 'c-fn-prio', 'Founder Network: Priority doesn’t match communication', 'medium', (d) => `Mack’s review. Founder Network is Priority 1 when there was any communication either way in the last ${d} days, otherwise 3 (9 takes someone out of the network); a signed partner keeps 99. A wrong Priority puts them on the wrong cadence and in the wrong queue.`, 'Mack sets Priority to 1 or 3 in Zoho, or 9 to take them out of the network. The Detail column has the suggestion and the last communication.'],
+    ['owed', 'c-fn-owed', 'Founder Network: we owe a reply or a follow-up', 'medium', () => 'Mack’s review. Their message is newer than ours and still unanswered, or a conversation note says the next move is ours.', 'Reply or follow up, or hand them to Shruti by changing Assigned.'],
+  ];
+  const fnExtra = () => {
+    const v = window.CC_FN_REVIEW;
+    if (!v) return [];
+    return FN_EXTRA.map(([k, id, label, severity, why, fix]) => ({ id, module: 'Contacts', label, severity, why: why(v.windowDays), fix, extra: true, rows: (v[k] || []).map((x) => ({ id: String(x.id), name: x.name, camp: 'fn', company: x.company || x.name, priority: x.priority || null, assigned: x.assigned || null, detail: x.detail || null })) }));
+  };
+  const allChecks = () => rows('qa_checks').concat(fnExtra());
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const intF = (v) => Number(v || 0).toLocaleString('en-US');
   const pctF = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
@@ -679,7 +704,7 @@
   };
 
   const drawChecks = () => {
-    const checks = rows('qa_checks');
+    const checks = allChecks();
     const byMod = ['Contacts', 'Accounts', 'Deals'];
     chkBody.replaceChildren(...byMod.map((m) => {
       const col = el('div', 'cc-qa-checkcol');
@@ -759,7 +784,7 @@
       return;
     }
     const dupes = rows('qa_dupes');
-    const checks = rows('qa_checks');
+    const checks = allChecks();
     const score = rows('qa_score');
     drawHero(score, dupes.filter((g) => g.level !== 'shared'), checks, rows('qa_contact_rows'), rows('qa_account_rows'), rows('deals_tagged'));
     drawCamps(score);
@@ -768,4 +793,11 @@
     drawPlan(dupes.filter((g) => g.level !== 'shared'), checks);
   };
   dash.onData(drawAll);
+  window.addEventListener('cc-fn-review', () => { if (state(['qa_contact_rows', 'qa_checks']) === 'ok') drawAll(); });
+  /* Founder Network Today's Open on Quality Assurance: show that check, all campaigns */
+  window.addEventListener('cc-qa-open', (e) => {
+    const id = e && e.detail && e.detail.id; if (!id) return;
+    campFilter = 'all'; chkOpen = id; drawAll();
+    requestAnimationFrame(() => { const t = chkList.hidden ? chkBody.querySelector(`[data-k="${id}"]`) || chkBody : chkList; if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  });
 })();

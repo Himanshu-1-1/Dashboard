@@ -369,3 +369,25 @@ test('tgCandidates: a hint plus Founder Network never stands in for a last-name 
   const zs = [{ id: '1', First_Name: 'John', Last_Name: 'Hollar', Title: 'Chief Executive Officer', Relationship_Type: 'Founder Network' }];
   assert.equal(T.tgCandidates({ name: 'John McKeon', title: 'Chief Technology Officer' }, zs).cands.length, 0);
 });
+
+test("reviewOf: Priority follows communication in the window, 99 is kept, only Founder Network counts", () => {
+  const mk = (name, priority, since, extra = {}) => ({ zid: name, name, priority, f: { inFN: true }, sinceTouch: since, lastTouch: since == null ? null : { day: '2026-12-01', ch: 'Email', dir: 'in' }, ...extra });
+  const rows = [
+    mk('a', '5', 10), mk('b', '1', 10), mk('c', '1', 200), mk('d', '3', null), mk('e', '', 90), mk('f', '99', null), mk('g', '3', 91),
+    { ...mk('h', '5', 5), f: { inFN: false } },
+  ];
+  const rv = T.reviewOf(rows, '2026-12-08');
+  assert.equal(rv.windowDays, 90);
+  const got = Object.fromEntries(rv.prio.map((x) => [x.r.name, x.want]));
+  assert.deepEqual(got, { a: '1', c: '3', e: '1' });
+  assert.match(rv.prio.find((x) => x.r.name === 'c').detail, /^Priority 1 → 3: last communication 2026-12-01 \(Email, from them\), 200 days ago$/);
+  assert.match(rv.prio.find((x) => x.r.name === 'e').detail, /^Priority none → 1/);
+  assert.equal(T.reviewOf(rows, '2026-12-08', { ...T.SET, reviewWindowDays: 365 }).prio.map((x) => x.r.name).sort().join(), 'a,e,g');
+});
+
+test('reviewOf: a follow-up we owe is ours only, newest first', () => {
+  const r = (name, owed) => ({ zid: name, name, priority: '1', sinceTouch: 3, lastTouch: { day: '2026-12-05', ch: 'Email' }, f: { inFN: true }, owed });
+  const rv = T.reviewOf([r('x', { who: 'ours', why: 'They wrote on Email 2026-12-01', day: '2026-12-01' }), r('y', { who: 'theirs', why: 'w', day: '2026-12-02' }), r('z', { who: 'ours', why: 'Conversation note: We owe Z a call', day: '2026-12-04' }), r('n', null)], '2026-12-08');
+  assert.deepEqual(rv.owed.map((x) => x.r.name), ['z', 'x']);
+  assert.equal(rv.owed[1].detail, 'They wrote on Email 2026-12-01');
+});
