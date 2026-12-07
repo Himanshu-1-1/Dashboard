@@ -1537,10 +1537,11 @@
       body.append(cl);
 
       /* quality check: a referral partner or reseller in Relationship Type, never put in Shruti's B2B campaign */
-      if (m.partnerNoB2B.length) {
+      {
         const pq = card('ft-partnerq', 'Referral partners not in the B2B campaign', ['Founder Network people with Referral Partner or Reseller in Relationship Type who do not carry the May 2026 - 100 B2B tag, so Shruti’s campaign never picked them up (Mack, Dec 7, 2026). For each: add the B2B tag in Zoho if they should be worked as a partner, or take Referral Partner off Relationship Type if not.']);
         pq.querySelector('h3').append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${m.partnerNoB2B.length})`));
-        pq.append(peopleTable(['Person', 'Relationship Type', 'Last contact', 'Fix in Zoho'], m.partnerNoB2B, (r) => {
+        if (!m.partnerNoB2B.length) pq.append(el('p', 'cc-ft-sub', 'None right now: every Founder Network person with Referral Partner or Reseller in Relationship Type carries the B2B tag.'));
+        else pq.append(peopleTable(['Person', 'Relationship Type', 'Last contact', 'Fix in Zoho'], m.partnerNoB2B, (r) => {
           const p0 = el('td'); p0.append(person(r));
           const fx0 = el('td'); const a = el('a', null, 'Open in Zoho'); a.href = ZOHO + 'Contacts/' + r.zid; a.target = '_blank'; a.rel = 'noopener'; fx0.append(a, el('small', null, 'Add the B2B tag, or remove Referral Partner'));
           return [p0, el('td', null, T.rtList(r.f.zoho && r.f.zoho.Relationship_Type).join(', ')), lastCell(r), fx0];
