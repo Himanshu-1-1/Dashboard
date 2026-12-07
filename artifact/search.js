@@ -226,6 +226,12 @@
     b.mtg = okRows('mtg_people').find((m) => String(m.id) === id) || null;
     b.mail = okRows('b2b_mail_people').find((m) => String(m.id) === id) || null;
     b.li = okRows('b2b_li_people').find((m) => String(m.id) === id && m.in_export) || null;
+    /* Mack's reviewed LinkedIn export covers Founder Network people too, not only B2B prospects (Russell Riebeling,
+       Dec 7, 2026: 24 messages on record, and the brief said no conversation). */
+    if (!b.li) {
+      const d = okRows('li_dm').find((r) => String(r.contact_id) === id && Number(r.msgs) > 0);
+      if (d) b.li = { last_in: d.last_in, last_out: d.last_out, reply_needed: Boolean(d.reply_needed), note: d.note || '', label: `${intF(d.msgs)} messages with Mack (${intF(d.theirs)} from them)`, mack: true };
+    }
     b.brief = okRows('b2b_briefs').find((x) => String(x.zoho_id) === id) || null;
     b.note = noteFor(id);
     b.timeline = timelineFor(id);
@@ -799,7 +805,14 @@
       else txt = String(n0.story || '').replace(/^[A-Z][a-z]{2} \d{1,2}, \d{4}:\s*/, '');
       lat.append(el('p', 'cc-fd-latest', clip(txt, 320)));
       parts.push(lat);
-    } else if (b.digest && b.digest.line) {
+    } else if (b.li && b.li.mack && b.li.note) {
+      const lat = el('section', 'cc-fd-sec');
+      lat.append(el('h3', null, 'Latest conversation'));
+      const lastAt = [b.li.last_in, b.li.last_out].filter(Boolean).sort().pop();
+      if (lastAt) lat.append(el('span', 'cc-fd-dim', `${dayF(lastAt)} · Mack's LinkedIn`));
+      lat.append(el('p', 'cc-fd-latest', b.li.note));
+      parts.push(lat);
+    } else if (b.digest && b.digest.line && !/^Zoho\b/.test(b.digest.line)) {
       const lat = el('section', 'cc-fd-sec');
       lat.append(el('h3', null, 'Latest conversation'), el('p', 'cc-fd-latest', clip(b.digest.line, 320)));
       parts.push(lat);

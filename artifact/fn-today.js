@@ -143,8 +143,8 @@
         const fromUs = sender ? ours(sender[0]) : false;
         for (const [zid, role] of mine) {
           if (it.src === 'fireflies') push(touches, zid, { day, ch: ch[0], dir: 'both', kind: 'call', src: 'Fireflies' });
-          else if (role === 'sender') push(touches, zid, { day, ch: ch[0], dir: 'in', kind: ch[1], src: 'Chief of Staff' });
-          else if (fromUs) push(touches, zid, { day, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
+          else if (role === 'sender') push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'in', kind: ch[1], src: 'Chief of Staff' });
+          else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }
         continue;
       }
@@ -235,7 +235,7 @@
   function touchesOf(f, X, today) {
     const zid = f.zoho ? str(f.zoho.id) : null;
     const t = [];
-    const add = (day, ch, dir, kind, src) => { if (day && day <= today) t.push({ day, ch, dir, kind, src }); };
+    const add = (day, ch, dir, kind, src, at) => { if (day && day <= today) t.push({ day, ch, dir, kind, src, at: at || null }); };
     for (const a of f.activities || []) {
       if (a.type === 'Meeting' && a.held) add(a.day, 'Meeting', 'both', 'meeting', a.source);
       else if (a.type === 'Recorded call') add(a.day, 'Call', 'both', 'call', 'Fireflies');
@@ -248,11 +248,11 @@
         for (const [k, v] of Object.entries(dg.last)) {
           if (!v || !v.at) continue;
           if (k === 'fireflies') add(ctDay(v.at), 'Call', 'both', 'call', 'Fireflies');
-          else if (CH[k]) add(ctDay(v.at), CH[k], v.dir === 'inbound' ? 'in' : 'out', k === 'm365_mail' ? 'email' : 'msg', 'Chief of Staff');
+          else if (CH[k]) add(ctDay(v.at), CH[k], v.dir === 'inbound' ? 'in' : 'out', k === 'm365_mail' ? 'email' : 'msg', 'Chief of Staff', v.at);
         }
       }
       for (const r of X.ff.get(zid) || []) add(ctDay(r.at), 'Call', 'both', 'call', 'Fireflies');
-      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src);
+      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src, x.at);
       for (const e of X.meetings.get(zid) || []) {
         const day = ctDay(e.Start_DateTime);
         if (str(e.Meeting_Status) === 'Completed') add(day, 'Meeting', 'both', 'meeting', 'Zoho');
@@ -264,12 +264,21 @@
       }
     }
     const dms = [f.liDm ? [f.liDm, 'Mack'] : null, f.linkedinConn && f.linkedinConn.dm ? [f.linkedinConn.dm, f.linkedinConn.net || 'Shruti'] : null].filter(Boolean);
-    for (const [dm] of dms) { add(ctDay(dm.last_in), 'LinkedIn', 'in', 'msg', 'LinkedIn export'); add(ctDay(dm.last_out), 'LinkedIn', 'out', 'msg', 'LinkedIn export'); }
+    for (const [dm] of dms) { add(ctDay(dm.last_in), 'LinkedIn', 'in', 'msg', 'LinkedIn export', dm.last_in); add(ctDay(dm.last_out), 'LinkedIn', 'out', 'msg', 'LinkedIn export', dm.last_out); }
     const slug = slugOf(f.linkedin) || slugOf(f.zoho && f.zoho.LinkedIn);
-    if (slug) for (const r of X.twoway.get(slug) || []) { add(ctDay(r.last_in), 'LinkedIn', 'in', 'msg', 'LinkedIn export'); add(ctDay(r.last_out), 'LinkedIn', 'out', 'msg', 'LinkedIn export'); }
-    const seen = new Set();
-    return t.filter((x) => { const k = x.day + '|' + x.ch + '|' + x.dir; if (seen.has(k)) return false; seen.add(k); return true; })
-      .sort((a, b) => b.day.localeCompare(a.day));
+    if (slug) for (const r of X.twoway.get(slug) || []) { add(ctDay(r.last_in), 'LinkedIn', 'in', 'msg', 'LinkedIn export', r.last_in); add(ctDay(r.last_out), 'LinkedIn', 'out', 'msg', 'LinkedIn export', r.last_out); }
+    /* One touch per day, channel and direction, keeping the latest exact time any source gave, so a reply sent later
+       the same day is seen as a reply (Russell Riebeling, Dec 7, 2026: he wrote at 14:50 and Mack answered at 18:09 on
+       Nov 11; compared by day alone that read as a reply owed). */
+    const tms = (x) => (x.at ? Date.parse(x.at) : NaN);
+    const byKey = new Map();
+    for (const x of t) {
+      const k = x.day + '|' + x.ch + '|' + x.dir;
+      const was = byKey.get(k);
+      if (!was) byKey.set(k, x);
+      else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }));
+    }
+    return [...byKey.values()].sort((a, b) => b.day.localeCompare(a.day) || ((Number.isFinite(tms(b)) ? tms(b) : -1) - (Number.isFinite(tms(a)) ? tms(a) : -1)));
   }
 
   function warmthOf(touches, today) {
@@ -399,7 +408,10 @@
        conversation note's Next: clause decides, and the bot writes that clause for exactly this. */
     const msgs = touches.filter((x) => x.kind === 'msg' || x.kind === 'email');
     const newestMsg = msgs[0] || null;
-    const repliedSince = (day) => touches.some((x) => x.day > day && x.dir !== 'in') || touches.some((x) => x.day === day && x.dir !== 'in' && x !== newestMsg && x.kind !== 'msg' && x.kind !== 'email');
+    const inAt = newestMsg && newestMsg.at ? Date.parse(newestMsg.at) : NaN;
+    const repliedSince = (day) => touches.some((x) => x.day > day && x.dir !== 'in')
+      || touches.some((x) => x.day === day && x.dir !== 'in' && x !== newestMsg && x.kind !== 'msg' && x.kind !== 'email')
+      || (Number.isFinite(inAt) && touches.some((x) => x.day === day && x.dir === 'out' && x.at && Date.parse(x.at) > inAt));
     let owed = null;
     if (newestMsg && newestMsg.dir === 'in' && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
