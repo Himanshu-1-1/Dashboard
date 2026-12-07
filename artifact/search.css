@@ -172,3 +172,18 @@
 .cc-fd-msg-text { grid-column: 2; grid-row: 1 / span 2; overflow-wrap: anywhere; white-space: normal; }
 @media (max-width: 560px) { .cc-fd-msg { grid-template-columns: 1fr; } .cc-fd-msg-text { grid-column: 1; grid-row: auto; } }
 .cc-fd-cnhead > span.cc-fd-cnchan { color: var(--color-fg-muted); }
+
+/* Insights first (Hemang, Dec 7, 2026): one line each, the rest folded under Everything on record. */
+.cc-fd-reach { margin: -4px 0 0; font-size: 13px; color: var(--color-fg-muted); }
+.cc-fd-inslist { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.cc-fd-inslist li { position: relative; padding: 6px 10px 6px 14px; font-size: 13.5px; line-height: 1.45; border-radius: 8px; background: color-mix(in oklab, var(--color-fg) 4%, var(--color-panel)); }
+.cc-fd-inslist li::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--color-border-line); }
+.cc-fd-inslist li.cc-fd-ins-ok::before { background: var(--color-ok); }
+.cc-fd-inslist li.cc-fd-ins-warn::before { background: var(--color-warn); }
+.cc-fd-inslist li.cc-fd-ins-bad::before { background: var(--color-bad); }
+.cc-fd-stale { margin: 0; font-size: 12px; color: var(--color-warn); }
+.cc-fd-next .cc-fd-sec { margin-top: 6px; }
+.cc-fd-latest { margin: 0; font-size: 13.5px; line-height: 1.5; max-width: 88ch; }
+.cc-fd-more { border-top: 1px solid var(--color-border-line); padding-top: 10px; }
+.cc-fd-more > summary { cursor: pointer; font-size: 13.5px; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
+.cc-fd-morebody { display: grid; gap: 18px; margin-top: 14px; }

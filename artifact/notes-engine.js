@@ -364,10 +364,17 @@
     return m ? { tag: m[2], kind: TAG_KIND[m[2]] || null, text: m[1] + str(text).slice(m[0].length) } : { tag: null, kind: null, text: str(text) };
   };
 
+  /* A note edited in Zoho's rich-text editor comes back as HTML (`<br><span style=…>Oct 23, 2026: …</span>`,
+     found Dec 7, 2026 on Ashish Goenka): the tags hid the opening date, so the note was dated by its filing day and
+     its clause ended in `</span>`. Line breaks are kept, since an exact-message body is read line by line. */
+  const stripTags = (v) => str(v)
+    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]*>/g, '')
+    .split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n');
+
   /* ---------- one note, parsed ---------- */
   function parseNote(r, settings) {
     const s = settings || DEFAULTS;
-    const tagged = tagOf(decodeEnts(str(r.Note_Content).trim()));
+    const tagged = tagOf(decodeEnts(stripTags(r.Note_Content)));
     const text = tagged.text;
     const d = conversationDate(text, r.Created_Time, s);
     const title = squash(decodeEnts(r.Note_Title));
@@ -556,7 +563,7 @@
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
 
-  const api = { firstTwoWay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { stripTags, firstTwoWay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

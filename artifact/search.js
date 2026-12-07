@@ -534,7 +534,9 @@
   let openId = null;
   let shownItems = PAGE;
   let shownNotes = NOTE_PAGE;
+  let moreOpen = false;
   const open = (id) => {
+    moreOpen = false;
     openId = id;
     shownItems = PAGE;
     shownNotes = NOTE_PAGE;
@@ -589,6 +591,50 @@
     return b;
   };
 
+  /* The brief opens on what matters (Hemang, Dec 7, 2026: "too much data … i want insights, action items and anything
+     which is important"). Insights are one line each, worked out from the records; everything else sits folded under
+     Everything on record. */
+  const lastContactOf = (b) => {
+    const c = [];
+    if (b.note && b.note.on) c.push({ at: b.note.on + 'T12:00:00Z', ch: 'Conversation note' });
+    if (b.digest && b.digest.last) SRC_ORDER.forEach((k) => { const x = b.digest.last[k]; if (x && x.at && k !== 'zoho_activity') c.push({ at: x.at, ch: SRC[k], dir: x.dir }); });
+    if (b.mail) { if (b.mail.last_in) c.push({ at: b.mail.last_in, ch: 'Email', dir: 'inbound' }); if (b.mail.last_out) c.push({ at: b.mail.last_out, ch: 'Email', dir: 'outbound' }); }
+    if (b.li && b.li.last_in) c.push({ at: b.li.last_in, ch: 'LinkedIn', dir: 'inbound' });
+    if (b.li && b.li.last_out) c.push({ at: b.li.last_out, ch: 'LinkedIn', dir: 'outbound' });
+    if (b.last) c.push({ at: b.last + 'T12:00:00Z', ch: 'Meeting' });
+    return c.filter((x) => ctDay(x.at)).sort((x, y) => String(ctDay(y.at)).localeCompare(String(ctDay(x.at))))[0] || null;
+  };
+  const insightsFor = (b) => {
+    const z = b.z; const out = [];
+    const ago = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`);
+    if (b.n) out.push({ t: `Met ${plural(b.n, 'time')}, last on ${dayF(b.last)} (${ago(b.since)}). ${b.next ? `Next meeting ${atF(b.next)}.` : 'Nothing booked.'}`, tone: b.next ? 'ok' : b.since >= QUIET_DAYS ? 'warn' : '' });
+    else out.push({ t: b.next ? `First meeting booked for ${atF(b.next)}.` : `Never met.${z.li === 'Connected' ? ' Connected on LinkedIn.' : z.li === 'Requested' ? ' LinkedIn request still pending.' : ''}`, tone: b.next ? 'ok' : 'warn' });
+    const lc = lastContactOf(b);
+    if (lc) {
+      const d = agoDays(lc.at);
+      const who = lc.dir === 'inbound' ? ', from them' : lc.dir === 'outbound' ? ', from us' : '';
+      const move = b.reply ? ' A reply is owed.' : b.note && b.note.next ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
+      out.push({ t: `Last contact ${dayF(lc.at)} (${ago(d)}) by ${lc.ch.toLowerCase()}${who}.${move}`, tone: b.reply ? 'bad' : d > QUIET_DAYS ? 'warn' : '' });
+    } else out.push({ t: 'No conversation with them on record.', tone: 'warn' });
+    const open = b.deals.filter((d) => !/^Closed/i.test(String(d.stage || '')));
+    const won = b.deals.filter((d) => /^Closed$/i.test(String(d.stage || '')));
+    if (open.length) out.push({ t: `${plural(open.length, 'open deal')}: ${open.slice(0, 2).map((d) => `${clip(d.deal, 40)} at ${d.stage}`).join('; ')}${open.length > 2 ? '…' : ''}.`, tone: '' });
+    else if (won.length) out.push({ t: `${plural(won.length, 'deal')} won with them.`, tone: 'ok' });
+    if (b.ag) out.push({ t: `Referral agreement: ${b.ag.state.toLowerCase()}${b.ag.completed ? `, signed ${dayF(b.ag.completed)}` : b.ag.sent ? `, sent ${dayF(b.ag.sent)}` : ''}.`, tone: /signed/i.test(b.ag.state) ? 'ok' : 'warn' });
+    if (b.brief) {
+      const so = [].concat(b.brief.still_open || []).filter(Boolean);
+      if (so.length) out.push({ t: `Still open from the last call: ${clip(so[0], 140)}`, tone: '' });
+    }
+    const gaps = [];
+    if (!(z.raw_email || z.email)) gaps.push('email');
+    if (!(z.raw_phone || z.phone)) gaps.push('phone');
+    if (!safeUrl(z.linkedin)) gaps.push('LinkedIn');
+    if (!z.assigned) gaps.push('CRM owner');
+    if (!z.priority) gaps.push('Priority');
+    if (gaps.length) out.push({ t: `Missing in Zoho: ${gaps.join(', ')}.`, tone: 'warn', fix: true });
+    return out;
+  };
+
   const draw = () => {
     /* A data event clears the cached index (see the onData handler below), so rebuild it before deciding the
        contact is gone — otherwise a rebuild landing while a brief is open replaces it with "not in today's data". */
@@ -597,6 +643,7 @@
     const b = gather(openId);
     const z = b.z;
     const parts = [];
+    const more = [];
 
     /* Head */
     const head = el('header', 'cc-fd-head');
@@ -667,12 +714,32 @@
       const last = SRC_ORDER.filter((s) => b.digest.last && b.digest.last[s]).sort((x, y) => String(b.digest.last[y].at).localeCompare(String(b.digest.last[x].at)));
       kv(facts, 'Conversations', `${plural(b.digest.n, 'message')} on record${last.length ? `, latest ${last.map((s) => `${SRC[s]} ${dayF(b.digest.last[s].at)}`).join(', ')}` : ''}`);
     }
-    parts.push(facts);
+    more.push(facts);
+
+    /* Reach them: one line, only what Zoho holds (what it lacks is in the insights). */
+    const reach = el('p', 'cc-fd-reach');
+    const raddr = z.raw_email || z.email;
+    if (raddr) { const a = el('a', 'cc-fd-mail', raddr); a.href = 'mailto:' + raddr; reach.append(a); }
+    const rtel = z.raw_phone || z.phone;
+    if (rtel) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', rtel); a.href = 'tel:' + String(rtel).replace(/[^+\d]/g, ''); reach.append(a); }
+    if (safeUrl(z.linkedin)) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', 'LinkedIn'); a.href = z.linkedin; a.target = '_blank'; a.rel = 'noopener'; reach.append(a); }
+    if (reach.childNodes.length) parts.push(reach);
+
+    const ins = el('section', 'cc-fd-sec cc-fd-ins');
+    ins.append(el('h3', null, 'Insights'));
+    const iul = el('ul', 'cc-fd-inslist');
+    insightsFor(b).forEach((x) => iul.append(el('li', x.tone ? 'cc-fd-ins-' + x.tone : null, x.t)));
+    ins.append(iul);
+    parts.push(ins);
 
     /* Next step and the draft */
     const step = stepFor(b);
     const next = el('section', 'cc-fd-next cc-fd-' + step.tone);
-    next.append(el('span', 'cc-fd-lab', 'Next step'), el('p', 'cc-fd-steptext', step.text));
+    next.append(el('span', 'cc-fd-lab', 'Action items'), el('p', 'cc-fd-steptext', step.text));
+    if (b.note && b.note.next && step.text === clip(b.note.next, 130) && b.note.on) {
+      const age = Math.round((dayMs(todayCT()) - dayMs(b.note.on)) / 864e5);
+      if (age > 14) next.append(el('p', 'cc-fd-stale', `Written from the conversation of ${dayF(b.note.on)}, ${intF(age)} days ago. Check it still stands before acting on it.`));
+    }
     if (!z.dnc) {
       const d = draftFor(b);
       const det = el('details', 'cc-fd-draft');
@@ -704,11 +771,10 @@
     parts.push(next);
 
     /* What's left to do */
-    const todo = todoFor(b);
+    const todo = todoFor(b).filter((t) => !(t.src === 'Conversations' && /^Reply/.test(step.text)));
     const left = el('section', 'cc-fd-sec');
-    left.append(el('h3', null, `What’s left to do${todo.length ? ` (${intF(todo.length)})` : ''}`));
-    if (!todo.length) left.append(el('p', 'cc-fd-dim', 'Nothing open on this contact: no task, commitment, unsigned agreement or open deal.'));
-    else {
+    if (todo.length) left.append(el('span', 'cc-fd-lab', 'Also open'));
+    if (todo.length) {
       const ul = el('ul', 'cc-fd-todo');
       todo.forEach((t) => {
         const li = el('li', t.late ? 'cc-fd-late' : null);
@@ -719,8 +785,26 @@
       });
       left.append(ul);
     }
-    if (feedState === 'loading') left.append(el('p', 'cc-fd-dim', 'Still loading the conversation history, so commitments the bot found in calls and chats aren’t counted yet.'));
-    parts.push(left);
+    if (todo.length && feedState === 'loading') left.append(el('p', 'cc-fd-dim', 'Still loading calls and chats, so commitments found there may be missing.'));
+    if (todo.length) next.append(left);
+
+    /* The latest conversation, as one short paragraph. */
+    if (b.timeline && b.timeline.length) {
+      const n0 = b.timeline[0];
+      const lat = el('section', 'cc-fd-sec');
+      lat.append(el('h3', null, 'Latest conversation'));
+      const meta = [n0.on ? dayF(n0.on) : null, NE() && NE().channelLabel ? NE().channelLabel(n0) : null].filter(Boolean).join(' · ');
+      if (meta) lat.append(el('span', 'cc-fd-dim', meta));
+      let txt = '';
+      if (n0.exact && n0.messages && n0.messages.length) txt = n0.messages.slice(-2).map((m) => `${m.sender}: ${m.text}`).join('  ');
+      else txt = String(n0.story || '').replace(/^[A-Z][a-z]{2} \d{1,2}, \d{4}:\s*/, '');
+      lat.append(el('p', 'cc-fd-latest', clip(txt, 320)));
+      parts.push(lat);
+    } else if (b.digest && b.digest.line) {
+      const lat = el('section', 'cc-fd-sec');
+      lat.append(el('h3', null, 'Latest conversation'), el('p', 'cc-fd-latest', clip(b.digest.line, 320)));
+      parts.push(lat);
+    }
 
     /* The meeting brief, when the partner briefs hold one */
     if (b.brief) {
@@ -736,7 +820,7 @@
         list.forEach((x) => ul.append(el('li', null, String(x))));
         sec.append(ul);
       });
-      parts.push(sec);
+      more.push(sec);
     }
 
     /* What the bot knows about them */
@@ -746,7 +830,7 @@
       const det = el('details');
       det.append(el('summary', null, 'What the Chief of Staff bot knows about them'), el('div', 'cc-fd-text', mem));
       sec.append(det);
-      parts.push(sec);
+      more.push(sec);
     }
 
     /* Partner notes */
@@ -760,7 +844,7 @@
         ul.append(li);
       });
       sec.append(ul);
-      parts.push(sec);
+      more.push(sec);
     }
 
     /* The bot's conversation notes, newest conversation first (Hemang, Nov 20, 2026). Above the feed history on
@@ -807,7 +891,7 @@
         const leftN = b.timeline.length - shownNotes;
         sec.append(btn('cc-fd-go', leftN > NOTE_PAGE ? `Show ${intF(NOTE_PAGE)} more (${intF(leftN)} left)` : `Show the last ${intF(leftN)}`, () => { shownNotes += NOTE_PAGE; draw(); }));
       }
-      parts.push(sec);
+      more.push(sec);
     }
 
     /* What we talked about */
@@ -830,7 +914,7 @@
       conv.append(btn('cc-fd-go cc-fd-tocos', 'Open the Chief of Staff tab', () => { dlg.close(); const t = document.getElementById('tab-cos'); if (t) t.click(); }));
       if (p && p.rel) conv.append(el('p', 'cc-fd-dim', `The bot files them as ${p.rel.replace(/_/g, ' ')}${p.org ? ` at ${p.org}` : ''}.`));
     }
-    parts.push(conv);
+    more.push(conv);
 
     /* Where it all came from */
     const srcs = [
@@ -849,7 +933,14 @@
     const missing = srcs.filter(([, on]) => !on).map(([n]) => n);
     if (missing.length) foot.append(el('span', 'cc-fd-dim', `Nothing on record from: ${missing.join(', ')}.`));
     if (feedState === 'ok' && feed && feed.built_at) foot.append(el('span', 'cc-fd-dim', `Conversations as of ${atF(feed.built_at)}.`));
-    parts.push(foot);
+    more.push(foot);
+
+    const fold = el('details', 'cc-fd-more');
+    if (moreOpen) fold.open = true;
+    fold.addEventListener('toggle', () => { moreOpen = fold.open; });
+    fold.append(el('summary', null, 'Everything on record'));
+    const mbox = el('div', 'cc-fd-morebody'); mbox.append(...more); fold.append(mbox);
+    parts.push(fold);
 
     panel.replaceChildren(...parts);
     panel.scrollTop = 0;
