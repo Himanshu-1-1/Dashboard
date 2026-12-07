@@ -187,3 +187,7 @@
 .cc-fd-more { border-top: 1px solid var(--color-border-line); padding-top: 10px; }
 .cc-fd-more > summary { cursor: pointer; font-size: 13.5px; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
 .cc-fd-morebody { display: grid; gap: 18px; margin-top: 14px; }
+
+.cc-fd-mailcard { border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 12px; background: var(--color-panel); }
+.cc-fd-mailcard > summary { cursor: pointer; font-size: 13.5px; line-height: 1.45; }
+.cc-fd-mailcard .cc-fd-text { margin-top: 8px; max-height: 360px; overflow: auto; }

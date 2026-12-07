@@ -244,7 +244,9 @@
     if (zid) {
       const dg = X.digest.get(zid);
       const CH = { m365_mail: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp' };
-      if (dg && dg.last) {
+      /* The digest's direction follows the mailbox, not the sender (our own email reads as inbound in every other team
+         mailbox), so once the full history is loaded it decides and the digest is not read (Aaron Alaniz, Dec 7, 2026). */
+      if (dg && dg.last && !(X.feed && X.feed.loaded)) {
         for (const [k, v] of Object.entries(dg.last)) {
           if (!v || !v.at) continue;
           if (k === 'fireflies') add(ctDay(v.at), 'Call', 'both', 'call', 'Fireflies');

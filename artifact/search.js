@@ -272,14 +272,24 @@
     b.notes = p ? (feedIndex.notes.get(p.id) || []).slice().sort((x, y) => String(y.at).localeCompare(String(x.at))) : [];
     b.openCommits = b.commits.filter((c) => c.status === 'open');
     b.lastCall = b.items.find((it) => it.src === 'fireflies' && (it.sum || it.text)) || null;
-    b.lastIn = b.items.find((it) => it.dir === 'inbound' || (it.from && it.from === (p && p.id))) || null;
+    /* Who wrote an item is its sender, never the mailbox direction: our own email lands as "inbound" in every other
+       team mailbox it was sent to (Aaron Alaniz, Dec 7, 2026: Hemang's Dec 3 email read as Aaron writing to us). */
+    const ourIds = new Set(feed && feed.people ? feed.people.filter((x) => /^(self|internal)$/.test(String(x.rel || ''))).map((x) => x.id) : []);
+    const senderOf = (it) => it.from || ((it.p || []).find((x) => x[1] === 'sender') || [])[0] || null;
+    b.fromThem = (it) => p && senderOf(it) === p.id;
+    b.fromUs = (it) => ourIds.has(senderOf(it));
+    b.lastIn = b.items.find((it) => it.src !== 'zoho_activity' && b.fromThem(it)) || null;
+    b.lastOut = b.items.find((it) => it.src !== 'zoho_activity' && it.src !== 'fireflies' && b.fromUs(it)) || null;
+    const mails = b.items.filter((it) => it.src === 'm365_mail');
+    b.mailIn = mails.find(b.fromThem) || null;
+    b.mailOut = mails.find(b.fromUs) || null;
     b.lastAny = b.items[0] || null;
 
     /* Who owes whom a reply, newest first. */
     const waits = [];
     if (b.mail && b.mail.status === 'They wrote last' && b.mail.last_in && agoDays(b.mail.last_in) <= REPLY_DAYS) waits.push({ ch: 'email', at: b.mail.last_in });
     if (b.li && b.li.reply_needed && b.li.last_in && agoDays(b.li.last_in) <= 120) waits.push({ ch: 'LinkedIn message', at: b.li.last_in });
-    if (b.lastIn && agoDays(b.lastIn.at) <= REPLY_DAYS && b.lastIn.src !== 'zoho_activity') waits.push({ ch: SRC[b.lastIn.src] === 'Email' ? 'email' : `${SRC[b.lastIn.src] || b.lastIn.src} message`, at: b.lastIn.at });
+    if (b.lastIn && agoDays(b.lastIn.at) <= REPLY_DAYS && b.lastIn.src !== 'zoho_activity' && !(b.lastOut && String(b.lastOut.at) > String(b.lastIn.at))) waits.push({ ch: SRC[b.lastIn.src] === 'Email' ? 'email' : `${SRC[b.lastIn.src] || b.lastIn.src} message`, at: b.lastIn.at });
     waits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     b.reply = !b.next && waits.length && (!b.last || ctDay(waits[0].at) > b.last) ? waits[0] : null;
     return b;
@@ -603,7 +613,10 @@
   const lastContactOf = (b) => {
     const c = [];
     if (b.note && b.note.on) { const n0 = b.timeline && b.timeline[0]; const lab = n0 && NE() && NE().channelLabel ? NE().channelLabel(n0) : null; c.push({ at: b.note.on + 'T12:00:00Z', ch: lab || null }); }
-    if (b.digest && b.digest.last) SRC_ORDER.forEach((k) => { const x = b.digest.last[k]; if (x && x.at && k !== 'zoho_activity') c.push({ at: x.at, ch: SRC[k], dir: x.dir }); });
+    if (b.lastIn) c.push({ at: b.lastIn.at, ch: SRC[b.lastIn.src] || b.lastIn.src, dir: 'inbound' });
+    if (b.lastOut) c.push({ at: b.lastOut.at, ch: SRC[b.lastOut.src] || b.lastOut.src, dir: 'outbound' });
+    /* The digest's direction follows the mailbox, not the sender, so it is used only until the full history loads. */
+    if (!b.items.length && b.digest && b.digest.last) SRC_ORDER.forEach((k) => { const x = b.digest.last[k]; if (x && x.at && k !== 'zoho_activity' && k !== 'm365_mail') c.push({ at: x.at, ch: SRC[k], dir: x.dir }); });
     if (b.mail) { if (b.mail.last_in) c.push({ at: b.mail.last_in, ch: 'Email', dir: 'inbound' }); if (b.mail.last_out) c.push({ at: b.mail.last_out, ch: 'Email', dir: 'outbound' }); }
     if (b.li && b.li.last_in) c.push({ at: b.li.last_in, ch: 'LinkedIn', dir: 'inbound' });
     if (b.li && b.li.last_out) c.push({ at: b.li.last_out, ch: 'LinkedIn', dir: 'outbound' });
@@ -946,6 +959,44 @@
     if (missing.length) foot.append(el('span', 'cc-fd-dim', `Nothing on record from: ${missing.join(', ')}.`));
     if (feedState === 'ok' && feed && feed.built_at) foot.append(el('span', 'cc-fd-dim', `Conversations as of ${atF(feed.built_at)}.`));
     more.push(foot);
+
+    /* Last email each way, with the words, and what it means (Hemang, Dec 7, 2026). Copies of one email in several
+       team mailboxes are one email. */
+    if (b.mailIn || b.mailOut) {
+      const sec = el('section', 'cc-fd-sec');
+      sec.append(el('h3', null, 'Email'));
+      const intel = [];
+      const inAt = b.mailIn ? b.mailIn.at : ''; const outAt = b.mailOut ? b.mailOut.at : '';
+      const who = (it) => { const f = feed && (feed.people || []).find((x) => x.id === (it.from || ((it.p || []).find((y) => y[1] === 'sender') || [])[0])); return f ? f.name.split(/\s+/)[0] : 'Our side'; };
+      const asks = (txt) => {
+        const lines = String(txt || '').split(/\n+/).map((l) => l.trim());
+        const i = lines.findIndex((l) => /(could you|can you|please|would you|need from you|to keep this moving)[^.]*:\s*$/i.test(l));
+        const list = (i >= 0 ? lines.slice(i + 1) : lines).filter((l) => /^(\d+[.)]|[-•*])\s+/.test(l)).map((l) => l.replace(/^(\d+[.)]|[-•*])\s+/, ''));
+        return list.slice(0, 4);
+      };
+      if (outAt > inAt) {
+        const n = agoDays(outAt);
+        intel.push(`${who(b.mailOut)} wrote last, on ${dayF(outAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}). Waiting on ${firstName(z.name)}${n >= 7 ? '; time for a nudge' : ''}.`);
+        const a = asks(b.mailOut.text);
+        if (a.length) intel.push(`We asked for: ${a.map((x) => clip(x, 90)).join('; ')}.`);
+      } else if (inAt) {
+        const n = agoDays(inAt);
+        intel.push(`${firstName(z.name)} wrote last, on ${dayF(inAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}), and nothing has gone back by email.`);
+      }
+      if (intel.length) { const ul = el('ul', 'cc-fd-inslist'); intel.forEach((t) => ul.append(el('li', 'cc-fd-ins-' + (outAt > inAt ? 'ok' : 'bad'), t))); sec.append(ul); }
+      const mailCard = (it, label) => {
+        const d = el('details', 'cc-fd-mailcard');
+        const sm = el('summary');
+        const body = String(it.text || '').replace(/\s+/g, ' ').trim();
+        sm.append(el('b', null, `${label} · ${dayF(it.at)}`), document.createTextNode(' '), el('span', 'cc-fd-dim2', body ? clip(body, 140) : 'No text kept (an invite or an attachment only)'));
+        d.append(sm);
+        if (it.text) d.append(el('div', 'cc-fd-text', it.text));
+        return d;
+      };
+      if (b.mailIn) sec.append(mailCard(b.mailIn, `From ${firstName(z.name)}`));
+      if (b.mailOut) sec.append(mailCard(b.mailOut, `From ${who(b.mailOut)}`));
+      parts.push(sec);
+    } else if (feedState === 'loading') parts.push(el('p', 'cc-fd-dim', 'Loading their email history…'));
 
     const fold = el('details', 'cc-fd-more');
     if (moreOpen) fold.open = true;
