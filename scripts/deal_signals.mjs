@@ -173,7 +173,7 @@ async function ask(system, user, maxTokens = 3000) {
   calls += 1;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
-      body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, temperature: 0, system, messages: [{ role: 'user', content: user }] }) }).catch((err) => ({ ok: false, status: 0, err }));
+      body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }) }).catch((err) => ({ ok: false, status: 0, err }));
     if (res.ok) {
       const j = await res.json();
       const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
@@ -233,7 +233,7 @@ for (const list of small.values()) {
 }
 batches.sort((a, b) => str(b[0].at).localeCompare(str(a[0].at))); /* newest first, so a backlog never delays today's records */
 
-let reviewed = 0;
+let reviewed = 0; let streak = 0;
 for (const batch of batches) {
   if (calls >= MAX_CALLS) break;
   const zids = [...new Set(batch.flatMap((u) => u.zids))];
@@ -243,7 +243,12 @@ for (const batch of batches) {
     + (open ? 'The call invite does not show who from the roster attended. Use the speaker names and what is said to tie a need to a roster person; if you cannot, set "person" to null.\n' : 'Every need belongs to a roster person; use null only if the record makes that impossible.\n')
     + '\n' + body;
   let out;
-  try { out = await ask(EXTRACT, user); } catch (err) { failed += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`); continue; }
+  try { out = await ask(EXTRACT, user); streak = 0; } catch (err) {
+    failed += 1; streak += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`);
+    /* the same request rejected three times running is a problem with every request, not with these records */
+    if (streak >= 3 && !reviewed) fail('three reviews in a row failed before any succeeded; stopping the run.');
+    continue;
+  }
   const found = Array.isArray(out.needs) ? out.needs : [];
   for (const [i, u] of batch.entries()) {
     const mine = found.filter((n) => str(n.unit) === 'r' + i || (batch.length === 1 && !n.unit));
