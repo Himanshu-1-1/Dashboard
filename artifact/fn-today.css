@@ -359,3 +359,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-clbar > span { display: block; height: 100%; background: var(--ft-accent, var(--color-ok)); border-radius: 4px; }
 /* how the role counts add up */
 .cc-ft-tally { margin: 4px 0 0; }
+/* People in this view: every row in one scrolling table, so a column sort covers everyone (Hemang, Dec 8, 2026) */
+.cc-ft-listwrap { max-height: 640px; overflow: auto; }
+.cc-ft-listwrap thead th { position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+.cc-ft-listwrap td:nth-child(3), .cc-ft-listwrap td:nth-child(8), .cc-ft-listwrap td:nth-child(9) { white-space: nowrap; }
