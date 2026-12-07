@@ -884,7 +884,8 @@
       .map((f) => {
         const ms = (f.activities || []).filter((a) => a.source === 'Telegram' && a.day).sort((a, b) => str(b.day).localeCompare(str(a.day)));
         const iss = (f.issues || []).find((x) => /Missing from Zoho|Needs a full name/.test(x.type));
-        return { f, name: f.name, company: f.company || '', title: f.title || '', linkedin: f.linkedin || '', last: ms[0] ? ctDay(ms[0].day) : null, n: ms.length, needsName: Boolean(iss && /full name/.test(iss.type)), fix: iss ? iss.fix : 'Add the contact in Zoho with Relationship Type Founder Network', telegramPriority: f.telegramPriority || null };
+        return { f, name: f.name, company: f.company || '', title: f.title || '', linkedin: f.linkedin || '', last: ms[0] ? ctDay(ms[0].day) : null, n: ms.length,
+          mentions: ms.map((a) => ({ day: a.day, by: a.by || '', text: a.text || '', photo: /^photo (\d+)/.test(str(a.by)) ? Number(/^photo (\d+)/.exec(str(a.by))[1]) : null })), needsName: Boolean(iss && /full name/.test(iss.type)), fix: iss ? iss.fix : 'Add the contact in Zoho with Relationship Type Founder Network', telegramPriority: f.telegramPriority || null };
       })
       .sort((a, b) => str(b.last).localeCompare(str(a.last)) || str(a.name).localeCompare(str(b.name)));
     /* the scope counts, for the chosen owner */
@@ -1447,7 +1448,7 @@
     const everyone = (owner === '' || owner == null) && !role;
     /* 1. named on Telegram, not in Zoho */
     if (everyone && m.tgMissing.length) {
-      const tg = card('ft-tg', 'Named on Telegram, not in Zoho', ['People the team named in the Founder Network Telegram chats with no Zoho contact found by LinkedIn profile, name or close spelling, newest mention first. Add each in Zoho with Relationship Type Founder Network, or search Zoho first if the name is spelled differently there.',
+      const tg = card('ft-tg', 'Named on Telegram, not in Zoho', ['People named in the team’s Telegram chats (the export of Oct 20, 2026: the Founder Network group and the other team chats in it, messages and screenshots) with no Zoho contact found by LinkedIn profile, name or close spelling, newest mention first. Under each name: the latest mention, who posted it and what it said, so it can be found in Telegram. Add each in Zoho with Relationship Type Founder Network, or search Zoho first if the name is spelled differently there.',
         'Read from the reviewed Telegram roster taken at the last import, so someone named in the chats since then is not here yet. A name the review marked as not a person is left out; a first name alone says it needs the full name.',
         'Possibly in Zoho as: Zoho contacts with the same first name, up to three. A last-name start written on Telegram (Sreekar P) must match; a hint in brackets (COPE DFW, Fiserv) found in their company or title, and Founder Network, rank them higher. Probably already in Zoho, at the top, is a last-name start or hint that matches, or the only Founder Network contact with that first name. Nothing here is joined for you: Same person or Different is kept in this browser only, and Download confirmed matches gives the file that clears the row for everyone once it is folded into the Telegram roster.']);
       const th = tg.querySelector('h3');
@@ -1489,6 +1490,23 @@
         if ((r.v.diff || []).length) td.append(btn('cc-ft-linkbtn', `Undo ${r.v.diff.length} marked different`, () => setV(r.x.name, (v) => { v.diff = []; })));
         return td;
       };
+      /* where the name came from (Hemang, Dec 8, 2026: an Oct 6 date sent him to the wrong Telegram group) */
+      const photoBy = new Map((rowsOf('fn_tg_photos') || []).map((p) => [Number(p.n), p]));
+      const mentionText = (mn) => {
+        const ph = mn.photo != null ? photoBy.get(mn.photo) : null;
+        const who = ph ? `screenshot posted by ${ph.from || 'the team'}${ph.kind ? ' (' + ph.kind + ')' : ''}` : mn.by ? `${mn.by} wrote` : 'named';
+        const what = ph ? (ph.summary || mn.text) : mn.text;
+        return `${mn.day ? dayF(String(mn.day).slice(0, 10)) : 'Undated'}, ${who}: ${what}`;
+      };
+      const mentionLine = (x) => {
+        const ms = x.mentions || []; if (!ms.length) return null;
+        const p = el('small', 'cc-ft-mention');
+        const first = mentionText(ms[0]);
+        p.append(document.createTextNode(first.length > 170 ? first.slice(0, 168) + '…' : first));
+        if (ms.length > 1) p.append(el('span', 'cc-ft-mmore', ` +${ms.length - 1} earlier`));
+        p.title = ms.map(mentionText).join('\n\n');
+        return p;
+      };
       const tableOf = (list) => {
         const t = el('table', 'cc-ft-tbl'); const hr = el('tr'); ['Person on Telegram', 'Last named', 'Times', 'Possibly in Zoho as', 'What to do'].forEach((x) => { const h = el('th', null, x); h.scope = 'col'; hr.append(h); });
         const tb = el('tbody');
@@ -1496,6 +1514,8 @@
           const x = r.x; const tr = el('tr'); const a = el('td'); const pw = el('div', 'cc-ft-person');
           if (x.linkedin) { const l = el('a', 'cc-ft-name', x.name); l.href = x.linkedin; l.target = '_blank'; l.rel = 'noopener'; l.dataset.liUrl = x.linkedin; pw.append(l); } else pw.append(el('b', null, x.name));
           pw.append(el('small', null, [x.title, x.company, x.telegramPriority].filter(Boolean).join(' · ')));
+          const mline = mentionLine(x);
+          if (mline) pw.append(mline);
           a.append(pw);
           const fix = r.c && r.c.strong ? 'Check the match. Same person: confirm it here and add the Telegram name to the roster; different: add them in Zoho' : x.fix;
           tr.append(a, el('td', null, x.last ? dayF(x.last) : '—'), el('td', null, String(x.n)), candCell(r), el('td', x.needsName && !(r.c && r.c.strong) ? 'cc-ft-warn' : null, fix));
@@ -1526,8 +1546,8 @@
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
       };
       row.append(btn('cc-chip', 'Download CSV', () => {
-        dl([['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Telegram priority', 'Possibly in Zoho as', 'What to do']]
-          .concat(open.map((r) => [r.x.name, r.x.company, r.x.title, r.x.linkedin, r.x.last || '', r.x.n, r.x.telegramPriority || '', r.c ? r.c.cands.map((k) => [k.z.First_Name, k.z.Last_Name].filter(Boolean).join(' ') + ' (' + k.z.id + ')').join('; ') : '', r.x.fix])), `founder-network-telegram-not-in-zoho-${today}.csv`);
+        dl([['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Latest mention', 'Telegram priority', 'Possibly in Zoho as', 'What to do']]
+          .concat(open.map((r) => [r.x.name, r.x.company, r.x.title, r.x.linkedin, r.x.last || '', r.x.n, (r.x.mentions || [])[0] ? mentionText(r.x.mentions[0]) : '', r.x.telegramPriority || '', r.c ? r.c.cands.map((k) => [k.z.First_Name, k.z.Last_Name].filter(Boolean).join(' ') + ' (' + k.z.id + ')').join('; ') : '', r.x.fix])), `founder-network-telegram-not-in-zoho-${today}.csv`);
       }, 'The whole list as a spreadsheet file'));
       const decided = Object.entries(readTgMatch());
       if (decided.length) row.append(btn('cc-chip', `Download confirmed matches (${decided.length})`, () => {

@@ -351,3 +351,5 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-sug { all: unset; cursor: pointer; font-size: 12px; line-height: 1.5; padding: 2px 9px; border-radius: 6px; color: var(--color-fg); background: color-mix(in oklab, var(--ft-tone, var(--ft-accent)) 18%, transparent); border: 1px solid color-mix(in oklab, var(--ft-tone, var(--ft-accent)) 45%, transparent); white-space: nowrap; }
 .cc-ft-sug:hover { background: color-mix(in oklab, var(--ft-tone, var(--ft-accent)) 26%, transparent); }
 .cc-ft-sug:focus-visible { outline: 2px solid var(--ft-tone, var(--ft-accent)); outline-offset: 2px; }
+.cc-ft-person small.cc-ft-mention { margin-top: 3px; max-width: 34ch; line-height: 1.4; color: var(--color-fg-muted); cursor: help; }
+.cc-ft-mmore { color: var(--ft-tone, var(--ft-accent)); white-space: nowrap; }
