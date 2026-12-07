@@ -1178,12 +1178,11 @@
     'ft-suggest': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M19 7v6M16 10h6"/>',
     'ft-list': '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     'ft-clients': '<path d="M4 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="10" cy="8" r="3.5"/><path d="M17 4l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/>',
-    'ft-partnerq': '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     'ft-tg': '<path d="M21 4L3 11l6 2 2 6 3-4 4 3z"/><path d="M9 13l8-6"/>',
     'ft-missed': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     'ft-log': '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   };
-  const TONE = { 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-partnerq': 'violet', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const TONE = { 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
   /* How a card is worked out sits behind a small info button beside its title (Hemang, Dec 7, 2026: fold, don't cut).
      `where` is the head the button joins; the explanation opens right under it. */
   let infoN = 0;
@@ -1654,18 +1653,6 @@
       } else cl.append(el('p', 'cc-ft-sub', 'Nobody in scope has Client and Founder Network in Relationship Type yet.'));
       body.append(cl);
 
-      /* quality check: a referral partner or reseller in Relationship Type, never put in Shruti's B2B campaign */
-      {
-        const pq = card('ft-partnerq', 'Referral partners not in the B2B campaign', ['Founder Network people with Referral Partner or Reseller in Relationship Type who do not carry the May 2026 - 100 B2B tag, so Shruti’s campaign never picked them up (Mack, Dec 7, 2026). For each: add the B2B tag in Zoho if they should be worked as a partner, or take Referral Partner off Relationship Type if not.']);
-        pq.querySelector('h3').append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${m.partnerNoB2B.length})`));
-        if (!m.partnerNoB2B.length) pq.append(el('p', 'cc-ft-sub', 'None right now: every Founder Network person with Referral Partner or Reseller in Relationship Type carries the B2B tag.'));
-        else pq.append(peopleTable(['Person', 'Relationship Type', 'Last contact', 'Fix in Zoho'], m.partnerNoB2B, (r) => {
-          const p0 = el('td'); p0.append(person(r));
-          const fx0 = el('td'); const a = el('a', null, 'Open in Zoho'); a.href = ZOHO + 'Contacts/' + r.zid; a.target = '_blank'; a.rel = 'noopener'; fx0.append(a, el('small', null, 'Add the B2B tag, or remove Referral Partner'));
-          return [p0, el('td', null, T.rtList(r.f.zoho && r.f.zoho.Relationship_Type).join(', ')), lastCell(r), fx0];
-        }));
-        body.append(pq);
-      }
     }
 
     /* 1. named on Telegram, not in Zoho */
