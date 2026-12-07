@@ -902,6 +902,7 @@
   const sec = document.getElementById('fn');
   if (!T || !E || !sec || typeof dash === 'undefined') return;
   const NOTES = () => window.CC_NOTES || null;
+  const str = (v) => (v == null ? '' : String(v)); /* the rules' helper is not in this scope; the possible-deals row needs it */
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const IDS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook',
