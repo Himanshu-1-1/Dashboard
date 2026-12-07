@@ -3887,6 +3887,24 @@
     }
     return box;
   };
+  /* Referral agreement status for a person (Hemang, Dec 7, 2026: every Referral Partner deal, with where its agreement
+     stands). Their own copy first, then a company-only copy on their Account. */
+  const rpAgreement = (cid, aid) => {
+    if (state(['agreements']) !== 'ok') return { label: 'Not checked', k: 'unk' };
+    const list = rows('agreements').filter((a) => a.kind === 'Referral agreement');
+    const a = list.find((x) => cid && String(x.contact_id || '') === String(cid)) || list.find((x) => !x.contact_id && aid && String(x.account_id || '') === String(aid));
+    if (!a) return { label: 'Not sent', k: 'none' };
+    if (a.state === 'Signed') return { label: `Signed${a.completed ? ' ' + fullDayF(String(a.completed).slice(0, 10)) : ''}`, k: 'signed', a };
+    if (a.state === 'Out for signature') return { label: `Out for signature${a.sent ? ', sent ' + fullDayF(String(a.sent).slice(0, 10)) : ''}${a.days_left != null ? (a.days_left < 0 ? ', past its deadline' : `, ${intF(a.days_left)} days left`) : ''}`, k: 'out', a };
+    if (/expired|declined/i.test(a.state)) return { label: 'Expired or declined, not re-sent', k: 'expired', a };
+    return { label: String(a.state), k: 'other', a };
+  };
+  const rpAgrCell = (r) => {
+    const g = rpAgreement(r.id, r.account_id);
+    const span = el('span', g.k === 'signed' ? 'cc-b2-ok' : g.k === 'none' || g.k === 'expired' ? 'cc-b2-bad' : null, g.label);
+    if (g.a && g.a.key) span.title = 'From Zoho Sign';
+    return span;
+  };
   const pmCols = [
     ['Contact Name', (r) => link('Contacts', r.id, r.name)],
     ['Company', (r) => (r.account_id ? link('Accounts', r.account_id, r.account) : r.account || 'No company')],
@@ -3894,6 +3912,7 @@
     ['Priority', (r) => { const pp = rows('b2b_people').find((p) => p.id === r.id); return pp && pp.priority ? 'P' + pp.priority : 'Not set'; }],
     ['CRM Owner', (r) => r.assigned || 'Not assigned'],
     ['Referral Partner Deal', pmDealCell],
+    ['Referral Agreement', rpAgrCell],
     ['Why it is live', (r) => (r.motion && r.motion.length ? r.motion.join('; ') : 'nothing since the meeting')],
   ];
   const PM_PERIODS = [['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
@@ -4355,6 +4374,48 @@
       quietLine.append(qb, document.createTextNode(' since the meeting, so ' + (quiet.length === 1 ? 'is' : 'are') + ' not counted as missing a Referral Partner deal.'));
     }
     quietLine.hidden = !quiet.length;
+    /* Every Referral Partner deal, met or not, with its agreement (Hemang, Dec 7, 2026, after Tony Kernan's deal at
+       Accion Labs was invisible here because nobody had recorded a meeting with him). Not limited to met partners or
+       open stages; the owner tab still applies. */
+    const allLine = el('p', 'cc-pm-period cc-pm-others cc-pm-allrp');
+    if (state(['deals_tagged']) === 'ok') {
+      const mtgBy = new Map((state(['mtg_people']) === 'ok' ? rows('mtg_people') : []).map((m) => [String(m.id), m]));
+      const qaBy = new Map((state(['qa_contact_rows']) === 'ok' ? rows('qa_contact_rows') : []).map((z) => [String(z.id), z]));
+      const isRp = (d) => d.kind === 'Partnership' || PM_RP_EXCEPTIONS.has(String(d.id));
+      const SO = ['Identify', 'Hold', 'Discovery', 'Proposals', 'Closed', 'Closed Lost', 'Closed Lost to Competition'];
+      const rpAll = rows('deals_tagged').filter(isRp).map((d) => {
+        const cid = d.contact_id ? String(d.contact_id) : null;
+        const m = cid ? mtgBy.get(cid) : null;
+        const z = cid ? qaBy.get(cid) : null;
+        return { id: cid, name: d.contact || 'No contact on the deal', account: d.account || null, account_id: d.account_id || null, deal: d, stage: d.stage || 'Not set', meetings: m ? m.n : 0, last: m ? m.last : null, assigned: (m && m.assigned) || (z && z.assigned) || null, agr: rpAgreement(cid, d.account_id) };
+      }).filter((r) => pmOwner === 'All' || ownerOf(r) === pmOwner)
+        .sort((a, b) => (SO.indexOf(a.stage) < 0 ? 99 : SO.indexOf(a.stage)) - (SO.indexOf(b.stage) < 0 ? 99 : SO.indexOf(b.stage)) || String(a.name).localeCompare(String(b.name)));
+      const allCols = [
+        ['Partner', (r) => (r.id ? link('Contacts', r.id, r.name) : el('span', 'cc-b2-bad', r.name))],
+        ['Company', (r) => (r.account_id ? link('Accounts', r.account_id, r.account) : r.account || 'No company')],
+        ['Deal', (r) => link('Potentials', r.deal.id, r.deal.deal || 'Referral Partner deal')],
+        ['Stage', (r) => r.stage],
+        ['Meetings held', (r) => (r.meetings ? `${intF(r.meetings)}, last ${fullDayF(r.last)}` : 'None recorded')],
+        ['Referral Agreement', (r) => { const sp = el('span', r.agr.k === 'signed' ? 'cc-b2-ok' : r.agr.k === 'none' || r.agr.k === 'expired' ? 'cc-b2-bad' : null, r.agr.label); return sp; }],
+        ['CRM Owner', (r) => r.assigned || 'Not assigned'],
+      ];
+      const note = 'Every deal with Deal Type Reseller/ Referral Partner in Zoho, at any stage, whether or not a meeting is recorded, open stages first. The agreement is the person’s own Referral Partner Agreement in Zoho Sign, or a company-only copy on their Account. ' + PM_OWNER_NOTE;
+      const show = (title, list) => showTable(ownerTag + title, allCols, list, note);
+      const notMet = rpAll.filter((r) => !r.meetings);
+      const by = (k) => rpAll.filter((r) => r.agr.k === k);
+      const parts = [];
+      const add = (n, text, fn) => { if (!n) return; if (parts.length) parts.push(document.createTextNode(', ')); parts.push(nb(intF(n), fn), document.createTextNode(' ' + text)); };
+      allLine.append(nb(`${intF(rpAll.length)} Referral Partner ${rpAll.length === 1 ? 'deal' : 'deals'}`, opener('allrp', () => show('Every Referral Partner deal', rpAll))), document.createTextNode(' in Zoho at any stage'));
+      if (notMet.length) allLine.append(document.createTextNode(', '), nb(intF(notMet.length), opener('allrp-nomtg', () => show('Referral Partner deals with no meeting recorded', notMet))), document.createTextNode(` with no meeting recorded`));
+      allLine.append(document.createTextNode('. Agreements: '));
+      add(by('signed').length, 'signed', opener('allrp-signed', () => show('Referral Partner deals, agreement signed', by('signed'))));
+      add(by('out').length, 'out for signature', opener('allrp-out', () => show('Referral Partner deals, agreement out for signature', by('out'))));
+      add(by('expired').length, 'expired or declined', opener('allrp-exp', () => show('Referral Partner deals, agreement expired or declined', by('expired'))));
+      add(by('none').length, 'not sent', opener('allrp-none', () => show('Referral Partner deals, agreement not sent', by('none'))));
+      add(by('other').length + by('unk').length, 'other', opener('allrp-other', () => show('Referral Partner deals, agreement in another state', [...by('other'), ...by('unk')])));
+      allLine.append(...parts, document.createTextNode('.'));
+    }
+    allLine.hidden = state(['deals_tagged']) !== 'ok';
     if (!from) {
       [['made', ok], ['miss', gap], ['other', otherLine]].forEach(([key, node]) => {
         node.addEventListener('pointerenter', () => { hoverK = key; readout(); });
@@ -4373,7 +4434,7 @@
       b.addEventListener('click', opener('period', () => showTable(ownerTag + 'Partners met, ' + periodName.toLowerCase(), pmCols, pmSort(all), `Partners${scope}, most recent meeting first. ` + PM_OWNER_NOTE)));
       periodLine.append(b, document.createTextNode(` (since ${fullDayF(from)}). Their deals as they stand today:`));
     } else periodLine.textContent = 'Every partner met so far. Their deals as they stand today:';
-    right.append(pmTools, periodLine, pair, otherLine, quietLine);
+    right.append(pmTools, periodLine, pair, otherLine, quietLine, allLine);
     pmBody.replaceChildren(metWrap, right);
     if (from) {
       const series = pmSeries(pmPeriod).map(([a, b, label], i, arr) => {
