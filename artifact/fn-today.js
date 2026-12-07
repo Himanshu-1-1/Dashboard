@@ -849,11 +849,20 @@
        Client, Founder Network; tag is not May 2026 - 100 B2B: 78 on Dec 7) under the default scope chip; Everyone adds the
        ones in the B2B campaign. Client marks someone we are aiming at; it needs no deal. Ordered by their best next move, then
        the warmest, so the one to approach today leads. Target: 200 (Mack). */
-    const clientMove = new Map();
-    for (const a of scoped.flatMap((r) => actionsOf(r, E, today))) { if (a.group === 'fix') continue; const cur = clientMove.get(a.r); if (!cur || (a.group === 'commit' && cur.group !== 'commit') || ((a.group === 'commit') === (cur.group === 'commit') && (a.score || 0) > (cur.score || 0))) clientMove.set(a.r, a); }
+    /* each person's best next step: something we owe first, then the strongest move; clean-up items never stand in */
+    const bestMoves = (list) => {
+      const out = new Map();
+      for (const a of list) { if (a.group === 'fix') continue; const cur = out.get(a.r); if (!cur || (a.group === 'commit' && cur.group !== 'commit') || ((a.group === 'commit') === (cur.group === 'commit') && (a.score || 0) > (cur.score || 0))) out.set(a.r, a); }
+      return out;
+    };
+    const clientMove = bestMoves(scoped.flatMap((r) => actionsOf(r, E, today)));
+    /* everyone the chips select (Mack, Dec 7, 2026: "pick a filter and see the data"), each with their best next step */
+    const rowMove = bestMoves(actions);
+    const listed = rows.map((r) => ({ r, move: rowMove.get(r) || null }))
+      .sort((a, b) => (a.move && a.move.group === 'commit' ? 0 : 1) - (b.move && b.move.group === 'commit' ? 0 : 1) || ((b.move && b.move.score) || 0) - ((a.move && a.move.score) || 0) || (b.r.warmth ? b.r.warmth.score : 0) - (a.r.warmth ? a.r.warmth.score : 0) || str(a.r.name).localeCompare(str(b.r.name)));
     const clients = scoped.filter((r) => r.f.inFN && (r.roles || []).some((x) => x.key === 'client'))
       .map((r) => ({ r, move: clientMove.get(r) || null }))
-      .sort((a, b) => (a.move && a.move.group === 'commit' ? 0 : 1) - (b.move && b.move.group === 'commit' ? 0 : 1) || ((b.move && b.move.score) || 0) - ((a.move && a.move.score) || 0) || (b.r.warmth || 0) - (a.r.warmth || 0) || str(a.r.name).localeCompare(str(b.r.name)));
+      .sort((a, b) => (a.move && a.move.group === 'commit' ? 0 : 1) - (b.move && b.move.group === 'commit' ? 0 : 1) || ((b.move && b.move.score) || 0) - ((a.move && a.move.score) || 0) || (b.r.warmth ? b.r.warmth.score : 0) - (a.r.warmth ? a.r.warmth.score : 0) || str(a.r.name).localeCompare(str(b.r.name)));
     /* quality check (Mack, Dec 7, 2026): Referral Partner or Reseller in Relationship Type next to Founder Network, but no
        B2B tag, so the person never reached Shruti's campaign */
     const partnerNoB2B = everyoneR.filter((r) => r.f.inFN && !r.handoff && rtList(r.f.zoho && r.f.zoho.Relationship_Type).some((v) => /referral|reseller/i.test(v)))
@@ -927,7 +936,7 @@
     /* the scope counts, for the chosen owner */
     const scopeCounts = { fn: fnOnlyAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length, b2b: b2bAll.filter((f) => ownerOf({ ownerKey: ownerKeyOf(f.owner) })).length };
     scopeCounts.all = scopeCounts.fn + scopeCounts.b2b;
-    return { today, scope: sc, scopeCounts, clients, partnerNoB2B, roleCounts, tally, missed, priorityReview, platform, tgMissing, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
+    return { today, scope: sc, scopeCounts, listed, clients, partnerNoB2B, roleCounts, tally, missed, priorityReview, platform, tgMissing, rows, all, scoped, owners, actions, queue: q, meetingsAll, handoff, handoffAll, roleSummary, combos: [...combos.entries()].map(([label, list]) => ({ label, list })).sort((a, b) => b.list.length - a.list.length), needsRole, dealsToCreate, dealsCovered, signalsRun: S.run, signalsUnmatched: S.unmatched, suggestExclude, teamKnown: team.keys.size > 0, siteChecked: Boolean(X.site), b2bSigned, stages, agreementsOut, signedNoIntro, introducers,
       week: weekMeasures(rows, today, X), health: healthOf(rows), liExports: X.liExports, feed: X.feed,
       digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
@@ -997,7 +1006,7 @@
   const ROLE_KEY = 'cc-fn-today-role-v1';
   const SCOPE_KEY = 'cc-fn-today-scope-v1';
   const TGM_KEY = 'cc-fn-tg-match-v1';
-  const tgOpen = { strong: false, rest: false, clients: false };
+  const tgOpen = { strong: false, rest: false, clients: false, listed: false };
   const readTgMatch = () => { try { return JSON.parse(localStorage.getItem(TGM_KEY) || '{}') || {}; } catch (e) { return {}; } };
   const writeTgMatch = (v) => { try { localStorage.setItem(TGM_KEY, JSON.stringify(v)); } catch (e) { /* private mode: answers last the visit */ } };
   const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1) : '');
@@ -1154,13 +1163,14 @@
     'ft-deals': '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
     'ft-handoff': '<path d="M4 12h11M11 7l5 5-5 5"/><path d="M20 4v16"/>',
     'ft-suggest': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M19 7v6M16 10h6"/>',
+    'ft-list': '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     'ft-clients': '<path d="M4 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="10" cy="8" r="3.5"/><path d="M17 4l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/>',
     'ft-partnerq': '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     'ft-tg': '<path d="M21 4L3 11l6 2 2 6 3-4 4 3z"/><path d="M9 13l8-6"/>',
     'ft-missed': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     'ft-log': '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   };
-  const TONE = { 'ft-clients': 'teal', 'ft-partnerq': 'violet', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const TONE = { 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-partnerq': 'violet', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
   /* How a card is worked out sits behind a small info button beside its title (Hemang, Dec 7, 2026: fold, don't cut).
      `where` is the head the button joins; the explanation opens right under it. */
   let infoN = 0;
@@ -1508,6 +1518,32 @@
       for (const x of list) { const tr = el('tr'); tr.append(...cells(x)); tb.append(tr); }
       t.append(thead, tb); wrap.append(t); return wrap;
     };
+    /* everyone the chips select, with their data (Mack, Dec 7, 2026): the count on the card is the count on the chip */
+    const filtered = !everyone || scope !== 'fn';
+    const drawListed = () => {
+      const roleLab = role === 'none' ? 'No role set' : role === 'notfn' ? 'Not marked Founder Network' : role ? ((m.roleCounts.find((x) => x.key === role) || {}).label || role) : '';
+      const scopeLab = scope === 'b2b' ? 'Also in B2B' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network only';
+      const ownerLab = owner === '(none)' ? 'Not assigned or other' : owner ? owner : '';
+      const lc = card('ft-list', 'People in this view', ['Everyone the Founder Network, CRM owner and Role chips above select, the same people the chip counts. Each row: who they are with Priority, owner and roles; Relationship Type as Zoho holds it; their last contact from every source this page reads; warmth; and their best next step, something we owe first. Download CSV takes the whole list.']);
+      lc.querySelector('h3').append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${intF(m.listed.length)})`));
+      lc.append(el('p', 'cc-ft-sub', [scopeLab, ownerLab && 'owner ' + ownerLab, roleLab && 'role ' + roleLab].filter(Boolean).join(' · ')));
+      const FIRST = 10; const all = Boolean(tgOpen.listed); const list = all ? m.listed : m.listed.slice(0, FIRST);
+      if (m.listed.length) {
+        lc.append(peopleTable(['Person', 'Relationship Type', 'Last contact', 'Warmth', 'Next step'], list, (x) => {
+          const p0 = el('td'); p0.append(person(x.r));
+          const w = el('td'); if (x.r.warmth) w.append(warmPill(x.r.warmth)); else w.textContent = '—';
+          const mv = el('td'); if (x.move) mv.append(el('b', null, x.move.type ? x.move.type + ': ' : ''), document.createTextNode(x.move.text || '')); else mv.textContent = '—';
+          return [p0, el('td', null, T.rtList(x.r.f.zoho && x.r.f.zoho.Relationship_Type).join(', ') || '—'), lastCell(x.r), w, mv];
+        }));
+        const row = el('div', 'cc-ft-btnrow');
+        if (m.listed.length > FIRST) row.append(btn('cc-chip', all ? `Show the first ${FIRST}` : `Show all ${m.listed.length}`, () => { tgOpen.listed = !all; draw(); }));
+        row.append(btn('cc-chip', 'Download CSV', () => csvOut([['Name', 'Company', 'Title', 'Priority', 'Owner', 'Relationship Type', 'Roles', 'In B2B campaign', 'Last contact', 'Channel', 'Warmth', 'Next step', 'Zoho']]
+          .concat(m.listed.map((x) => [x.r.name, x.r.company || '', (x.r.f && x.r.f.title) || '', x.r.priority || '', x.r.owner || '', T.rtList(x.r.f.zoho && x.r.f.zoho.Relationship_Type).join('; '), T.rolesLine(x.r.roles || []), x.r.handoff ? 'Yes' : 'No', x.r.lastTouch ? x.r.lastTouch.day : '', x.r.lastTouch ? x.r.lastTouch.ch : '', x.r.warmth ? x.r.warmth.score : '', x.move ? x.move.text : '', ZOHO + 'Contacts/' + x.r.zid])), `founder-network-view-${today}.csv`)));
+        lc.append(row);
+      } else lc.append(el('p', 'cc-ft-sub', 'Nobody matches these chips.'));
+      body.append(lc);
+    };
+    if (filtered) drawListed();
     if (!role) {
       const CL_GOAL = 200; const CL_FIRST = 10;
       const cl = card('ft-clients', 'Founder Network + Client', ['People who know Mack well and could buy from us directly: Client and Founder Network both in Relationship Type, the same as the Zoho view Relationship Type includes all Client, Founder Network with tag is not May 2026 - 100 B2B. The Founder Network chips decide whether people in the B2B campaign are in; Priority 9 and 11 and Do Not Contact are never here.',
@@ -1549,6 +1585,7 @@
         body.append(pq);
       }
     }
+    if (!filtered) drawListed();
 
     /* 1. named on Telegram, not in Zoho */
     if (everyone && m.tgMissing.length) {
