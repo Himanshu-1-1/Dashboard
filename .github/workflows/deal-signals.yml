@@ -1,0 +1,112 @@
+name: Deal signals review
+
+# Once a day, reads what Founder Network people said in the last 90 days (Fireflies calls and summaries, their own emails and
+# messages in the Chief of Staff feed, the team's Telegram, the bot's conversation notes, Zoho meeting descriptions), asks
+# Claude for the needs we could sell against, checks each against the deals open in Zoho, and seals the result for the
+# Possible deals card on Founder Network Today (scripts/deal_signals.mjs). Needs the ANTHROPIC_API_KEY secret; without it
+# the run stops with a warning and the page says the review has not run.
+on:
+  schedule:
+    - cron: "41 10 * * *"  # 10:41 UTC = 4:11 PM IST (4:41 AM Central in standard time), ahead of the 12:30 UTC daily build
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # force-push the sealed result to the orphan signals-snapshot branch
+  actions: write   # start the site build once the result is pushed
+
+concurrency:
+  group: deal-signals
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        id: gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$ANTHROPIC_API_KEY" ] || missing="$missing ANTHROPIC_API_KEY"
+          [ -n "$MAIL_KEY" ] || missing="$missing MAIL_KEY"
+          [ -n "$ZOHO_REFRESH_TOKEN" ] || missing="$missing ZOHO_REFRESH_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::warning::Deal signals review skipped: missing secret(s):$missing."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: "22"
+
+      - name: Pull the review data from Zoho CRM
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: python scripts/fetch_zoho.py --set review --out "$RUNNER_TEMP/review.json"
+
+      - name: Collect the sealed sources
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          if git fetch --depth=1 origin cos-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:cos.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:cos.sealed.json" > "$in/cos.sealed.json"
+          else
+            echo "::warning::No cos-snapshot branch, so emails, messages, Telegram and call transcripts are not reviewed."
+          fi
+          if git fetch --depth=1 origin ffsum-snapshot 2>/dev/null; then
+            for f in $(git ls-tree --name-only FETCH_HEAD parts/ | grep '\.sealed\.json$'); do
+              git show "FETCH_HEAD:$f" > "$in/ffsum-$(basename "$f")"
+            done
+          fi
+          # what earlier runs already reviewed, so each record goes to the model once
+          if git fetch --depth=1 origin signals-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:state.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:state.sealed.json" > "$in/state.sealed.json"
+          fi
+
+      - name: Review
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          DEAL_SIGNALS_MAX_CALLS: ${{ vars.DEAL_SIGNALS_MAX_CALLS }}
+        run: node scripts/deal_signals.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
+
+      - name: Seal and push to signals-snapshot
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pub="$RUNNER_TEMP/pub"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/signals.sealed.json" deal_signals="$RUNNER_TEMP/out/deal_signals.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/state.sealed.json" deal_signals_state="$RUNNER_TEMP/out/deal_signals_state.json"
+          rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/review.json"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan signals-snapshot
+          git add signals.sealed.json state.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Deal signals review $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" signals-snapshot
+
+      - name: Rebuild the site
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main

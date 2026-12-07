@@ -232,19 +232,35 @@ test('step in on a B2B handoff: unanswered two weeks, or a month of silence afte
   assert.equal(T.stepInOf(r('2026-06-01', '2026-05-01'), TODAY).length, 0);
 });
 
-test('possible deals: buying talk in a recent conversation note with no open client deal; a client role with no deal', () => {
-  const notes = [{ on: '2026-11-25', story: 'Pat asked us to send a proposal for the ERP rollout.', next: 'We owe Pat the proposal.' }];
-  const XX = X({ notesFor: () => notes });
-  const r = T.readFounder(founder({ zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), XX, E, TODAY);
-  const s = T.dealSignalsOf(r, XX, TODAY);
-  assert.equal(s.evidence.length, 2);
-  assert.match(s.evidence.find((e) => e.src === 'Conversation note').text, /proposal/);
-  assert.equal(s.next, 'We owe Pat the proposal.');
-  /* a recorded call is not read: its summary covers everyone on the call */
-  const ff = new Map([['1', [{ at: '2026-11-25T15:00:00Z', summary: 'pricing and a proposal', actions: '' }]]]);
-  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ ff }), E, TODAY), X({ ff }), TODAY), null);
-  const old = [{ on: '2026-06-01', story: 'pricing talk', next: null }];
-  assert.equal(T.dealSignalsOf(T.readFounder(founder(), X({ notesFor: () => old }), E, TODAY), X({ notesFor: () => old }), TODAY), null);
+test('possible deals come from the daily review only: a Client role with no deal is no signal, a covered need is set apart', () => {
+  const rows = [
+    { kind: 'run', at: '2026-12-06T10:41:00Z', records: 4, people: 2, pending: 0, feed: true },
+    { kind: 'need', zid: '1', need: 'Invoicing on spreadsheets', implied: true, conf: 'high', covered: null, last: '2026-12-03T15:00:00Z', ev: [{ src: 'Call', at: '2026-12-03T15:00:00Z', quote: 'month end takes a week' }] },
+    { kind: 'need', zid: '1', need: 'CRM move to Zoho', implied: false, conf: 'high', covered: { id: 'd1', name: 'CRM migration', stage: 'Discovery' }, last: '2026-12-01T15:00:00Z', ev: [{ src: 'Email', at: '2026-12-01T15:00:00Z', quote: 'send a quote' }] },
+    { kind: 'need', zid: '1', need: 'Too old to show', implied: false, conf: 'high', covered: null, last: '2026-06-01T15:00:00Z', ev: [{ src: 'Email', at: '2026-06-01T15:00:00Z', quote: 'old' }] },
+    { kind: 'unmatched', key: 'u1', need: 'Dispatch app rebuild', quote: 'rebuild our dispatch app', at: '2026-12-02T15:00:00Z', src: 'Call', link: 'https://app.fireflies.ai/view/x' },
+  ];
+  const S = T.signalIndex(rows);
+  assert.equal(S.unmatched.length, 1);
+  assert.equal(S.run.records, 4);
+  const r = T.readFounder(founder({ zoho: { id: '1', Relationship_Type: 'Founder Network, Client' } }), X(), E, TODAY);
+  const out = T.dealSignalsOf(r, S, TODAY);
+  assert.deepEqual(out.open.map((x) => x.sig.need), ['Invoicing on spreadsheets']);
+  assert.deepEqual(out.covered.map((x) => x.sig.need), ['CRM move to Zoho']);
+  /* Client in Relationship Type with nothing said is not a possible deal any more */
+  const quiet = T.readFounder(founder({ zoho: { id: '2', Relationship_Type: 'Founder Network, Client' } }), X(), E, TODAY);
+  assert.equal(T.dealSignalsOf(quiet, S, TODAY).open.length, 0);
+  /* no review in the build: nothing, not an error */
+  assert.equal(T.signalIndex(undefined).run, null);
+});
+
+test('Referral Partner and Platform Provider each need their own deal; Client does not', () => {
+  const need = (rt, deals) => T.rolesOf({ Relationship_Type: rt }, { deals, agreements: [], inFN: true }).fixes.map((f) => f.deal).filter(Boolean);
+  assert.deepEqual(need('Founder Network, Referral Partner', []), ['partner']);
+  assert.deepEqual(need('Founder Network, Referral Partner', [{ Deal_Type: 'Reseller/ Referral Partner', Stage: 'Identify' }]), []);
+  assert.deepEqual(need('Founder Network, Platform Provider', []), ['platform']);
+  assert.deepEqual(need('Founder Network, Platform Provider', [{ Deal_Type: 'Platform Provider Agreement', Stage: 'Discovery' }]), []);
+  assert.deepEqual(need('Founder Network, Client', []), []);
 });
 
 test('a roster message naming four founders is not a mention; numbers and links are scrubbed from the snippet', () => {

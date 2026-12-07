@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 PAGE_SIZE = 2000
 MAX_ROWS = 100_000
@@ -202,6 +202,22 @@ def classify_meeting_venue(rows):
                 row["Venue"] = venue[:80]
 
 
+def review_queries(days=120):
+    """Datasets for the daily deal-signal review (scripts/deal_signals.mjs), fetched with --set review.
+
+    Only Founder Network people, every deal (so a need can be checked against the deal already open for it), the
+    bot's conversation notes and the descriptions of recent Founder Network meetings. Never published on its own:
+    the review reads it inside the GitHub Actions job and seals only what it found.
+    """
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00+00:00")
+    return {
+        "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
+        "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
+        "fn_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id.Relationship_Type like '%Founder Network%' and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
+        "contact_notes": QUERIES["contact_notes"],
+    }
+
+
 def run_query(api_domain, token, sql, paged):
     if not paged:
         rows, _ = coql(api_domain, token, sql)
@@ -306,7 +322,10 @@ def fetch_site_advisors():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="site/data.js", help="where to write the data file")
+    parser.add_argument("--set", default="site", choices=["site", "review"],
+                        help="site: every dataset the page reads; review: only what the deal-signal review reads")
     args = parser.parse_args()
+    queries = review_queries() if args.set == "review" else QUERIES
 
     accounts_url = env("ZOHO_ACCOUNTS_URL", "https://accounts.zoho.com").rstrip("/")
     api_domain = env("ZOHO_API_DOMAIN", "https://www.zohoapis.com").rstrip("/")
@@ -316,7 +335,7 @@ def main():
                          env("ZOHO_REFRESH_TOKEN", required=True))
 
     datasets, failures = {}, []
-    for name, spec in QUERIES.items():
+    for name, spec in queries.items():
         try:
             rows, cut = run_query(api_domain, token, spec["sql"], spec["paged"])
         except RuntimeError as err:
@@ -334,6 +353,16 @@ def main():
         datasets["introductions"]["data"]["data"] = merged
         datasets["introductions"]["data"]["info"]["count"] = len(merged)
         print(f"introductions: {len(merged)} rows after merging both Introduced By fields")
+
+    if args.set == "review":
+        if failures:
+            sys.exit("Some review queries failed:\n  " + "\n  ".join(failures))
+        out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "datasets": datasets}
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
+        print(f"Wrote {args.out}")
+        return
 
     # The advisors list is public website content; a failed fetch leaves the dataset out (the page then says the
     # website check did not run) rather than failing the whole build.
