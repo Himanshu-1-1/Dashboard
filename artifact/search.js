@@ -995,8 +995,8 @@
       };
       if (b.mailIn) sec.append(mailCard(b.mailIn, `From ${firstName(z.name)}`));
       if (b.mailOut) sec.append(mailCard(b.mailOut, `From ${who(b.mailOut)}`));
-      parts.push(sec);
-    } else if (feedState === 'loading') parts.push(el('p', 'cc-fd-dim', 'Loading their email history…'));
+      parts.splice(parts.indexOf(ins) + 1, 0, sec);
+    } else if (feedState === 'loading') parts.splice(parts.indexOf(ins) + 1, 0, el('p', 'cc-fd-dim', 'Loading their email history…'));
 
     const fold = el('details', 'cc-fd-more');
     if (moreOpen) fold.open = true;
