@@ -1890,21 +1890,38 @@
      the current build's figures. The note says exactly that, because telling the team a hard reload fixes
      stale numbers would have hidden the real fault found on Nov 16 — data that was eleven days old server
      side, which no amount of reloading would have changed. */
+  /* A Reload button at the top right replaces the keyboard hint (Hemang, Dec 8, 2026). A page cannot force the
+     browser's own hard reload, so the button does the equivalent: it refetches the page and every same-origin
+     script and stylesheet with cache: 'reload', which replaces the cached copies, and then reloads. */
+  const hardReload = async (b) => {
+    b.disabled = true; b.textContent = 'Reloading…';
+    const urls = new Set([location.pathname + location.search]);
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((n) => {
+      try { const u = new URL(n.getAttribute('src') || n.getAttribute('href'), location.href); if (u.origin === location.origin) urls.add(u.pathname + u.search); } catch (e) { /* skip */ }
+    });
+    const one = (u) => Promise.race([fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
+    try { await Promise.all([...urls].map(one)); } catch (e) { /* reload anyway */ }
+    location.reload();
+  };
   const drawReload = () => {
-    /* The hint is about GitHub Pages' ten-minute asset cache, which only the static build has. The private Claude
-       Dashboard is served by the artifact runtime and has no generated_at, so the shortcut means nothing there. */
+    /* GitHub Pages serves the page code with a ten-minute cache, which only the static build has; the private Claude
+       Dashboard has no generated_at and is served fresh by the artifact runtime, so it gets no button. */
     if (!(window.__DASH_DATA__ && window.__DASH_DATA__.generated_at)) return;
-    const meta = document.querySelector('.cc-meta');
-    if (!meta || document.getElementById('cc-reload-hint')) return;
-    const mac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
-    const keys = mac ? '⇧⌘R' : 'Ctrl+Shift+R';
-    const s = document.createElement('span');
-    s.id = 'cc-reload-hint';
-    s.className = 'cc-reload-hint';
-    const b = document.createElement('b');
-    b.textContent = keys;
-    s.append('Press ', b, ' to pick up a new version of the dashboard. Data refreshes on any reload.');
-    meta.append(' ', s);
+    const head = document.querySelector('.cc-head');
+    if (!head || document.getElementById('cc-reload')) return;
+    const box = document.createElement('div');
+    box.className = 'cc-headbtns';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'cc-reload';
+    b.className = 'cc-lockbtn cc-reloadbtn';
+    b.textContent = 'Reload dashboard';
+    b.title = 'Load the newest version of the dashboard and the latest data';
+    b.addEventListener('click', () => hardReload(b));
+    const lock = document.getElementById('cc-lock');
+    box.append(b);
+    if (lock) box.append(lock);
+    head.append(box);
   };
 
   const drawFresh = () => {

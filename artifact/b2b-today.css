@@ -860,3 +860,9 @@ tr.cc-days-row > td { padding: 0 12px 12px; background: color-mix(in oklab, var(
 .cc-b2-train:hover .cc-sop-page { transform: rotate(-9deg) translateY(-2px); }
 .cc-b2-train:hover .cc-sop-line { animation: cc-sop-write .5s ease-out both; }
 .cc-b2-train:hover .cc-sop-stamp { animation: cc-sop-stamp .55s .2s cubic-bezier(.34, 1.56, .64, 1) both; }
+
+/* Reload and Lock, top right of the header (Hemang, Dec 8, 2026) */
+.cc-headbtns { position: absolute; top: 4px; right: 0; display: flex; gap: 8px; align-items: center; }
+.cc-headbtns .cc-lockbtn { position: static; }
+.cc-reloadbtn:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 640px) { .cc-headbtns { position: static; justify-self: start; } }
