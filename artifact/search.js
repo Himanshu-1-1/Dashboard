@@ -596,7 +596,7 @@
      Everything on record. */
   const lastContactOf = (b) => {
     const c = [];
-    if (b.note && b.note.on) c.push({ at: b.note.on + 'T12:00:00Z', ch: 'Conversation note' });
+    if (b.note && b.note.on) { const n0 = b.timeline && b.timeline[0]; const lab = n0 && NE() && NE().channelLabel ? NE().channelLabel(n0) : null; c.push({ at: b.note.on + 'T12:00:00Z', ch: lab || null }); }
     if (b.digest && b.digest.last) SRC_ORDER.forEach((k) => { const x = b.digest.last[k]; if (x && x.at && k !== 'zoho_activity') c.push({ at: x.at, ch: SRC[k], dir: x.dir }); });
     if (b.mail) { if (b.mail.last_in) c.push({ at: b.mail.last_in, ch: 'Email', dir: 'inbound' }); if (b.mail.last_out) c.push({ at: b.mail.last_out, ch: 'Email', dir: 'outbound' }); }
     if (b.li && b.li.last_in) c.push({ at: b.li.last_in, ch: 'LinkedIn', dir: 'inbound' });
@@ -614,7 +614,7 @@
       const d = agoDays(lc.at);
       const who = lc.dir === 'inbound' ? ', from them' : lc.dir === 'outbound' ? ', from us' : '';
       const move = b.reply ? ' A reply is owed.' : b.note && b.note.next ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
-      out.push({ t: `Last contact ${dayF(lc.at)} (${ago(d)}) by ${lc.ch.toLowerCase()}${who}.${move}`, tone: b.reply ? 'bad' : d > QUIET_DAYS ? 'warn' : '' });
+      out.push({ t: `Last contact ${dayF(lc.at)} (${ago(d)})${lc.ch ? ` by ${lc.ch === 'LinkedIn' ? 'LinkedIn' : lc.ch.toLowerCase()}` : ''}${who}.${move}`, tone: b.reply ? 'bad' : d > QUIET_DAYS ? 'warn' : '' });
     } else out.push({ t: 'No conversation with them on record.', tone: 'warn' });
     const open = b.deals.filter((d) => !/^Closed/i.test(String(d.stage || '')));
     const won = b.deals.filter((d) => /^Closed$/i.test(String(d.stage || '')));
@@ -722,7 +722,6 @@
     if (raddr) { const a = el('a', 'cc-fd-mail', raddr); a.href = 'mailto:' + raddr; reach.append(a); }
     const rtel = z.raw_phone || z.phone;
     if (rtel) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', rtel); a.href = 'tel:' + String(rtel).replace(/[^+\d]/g, ''); reach.append(a); }
-    if (safeUrl(z.linkedin)) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', 'LinkedIn'); a.href = z.linkedin; a.target = '_blank'; a.rel = 'noopener'; reach.append(a); }
     if (reach.childNodes.length) parts.push(reach);
 
     const ins = el('section', 'cc-fd-sec cc-fd-ins');
