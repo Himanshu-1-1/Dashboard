@@ -96,6 +96,15 @@ test('a match worked out at import is reused while the record exists, re-matched
   assert.equal(gone.founders.length, 1, 'falls back to a live match against today’s Zoho');
 });
 
+test('a Telegram first name the team reviewed as the same person joins that Zoho contact, confirmed', () => {
+  const fn = [zc('41', 'Corvin', 'Altmayer')];
+  const r = E.run({ now: NOW, fn, tgPeople: [{ name: 'Corvin (Fiserv)', zoho_id: '41', zoho_by: 'Reviewed' }] });
+  assert.equal(r.founders.length, 1, 'no separate Telegram-only person');
+  const tgId = r.founders[0].identities.find((i) => i.source === 'Telegram');
+  assert.ok(tgId && tgId.confidence === 'confirmed');
+  assert.ok(!r.founders[0].issues.some((i) => i.type === 'Unverified identity'));
+});
+
 test('status engine: target met, on track, at risk, below target, and missing data is stale, never zero', () => {
   const s = { ...E.DEFAULTS };
   const today = '2026-10-20'; // about 52% through Aug 17 – Dec 18

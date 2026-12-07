@@ -190,7 +190,7 @@
     const rejected = new Set((src.decisions || []).filter((d) => d.decision === 'reject').map((d) => d.person + '|' + d.zoho));
     const tgNameCount = new Map();
     for (const t of src.tgPeople || []) { const k = keyOfName(t.name); if (k) tgNameCount.set(k.first + '|' + k.last, (tgNameCount.get(k.first + '|' + k.last) || 0) + 1); }
-    const HINT = { 'LinkedIn profile': ['Same LinkedIn profile', 'confirmed'], Name: ['Same first and last name', 'likely'] };
+    const HINT = { 'LinkedIn profile': ['Same LinkedIn profile', 'confirmed'], Name: ['Same first and last name', 'likely'], Reviewed: ['Confirmed by the team as the same person', 'confirmed'] };
     const usedKeys = new Set();
     const tgRows = (src.tgPeople || []).filter((t) => t && str(t.name).trim());
     for (let i = 0; i < tgRows.length; i += 1) {

@@ -1011,7 +1011,7 @@
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const IDS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook',
-    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts'];
+    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts', 'fn_tg_matches'];
   const TICK_KEY = 'cc-fn-today-ticks-v1';
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';
@@ -1020,6 +1020,26 @@
   const tgOpen = { strong: false, rest: false, clients: false, listed: false };
   const readTgMatch = () => { try { return JSON.parse(localStorage.getItem(TGM_KEY) || '{}') || {}; } catch (e) { return {}; } };
   const writeTgMatch = (v) => { try { localStorage.setItem(TGM_KEY, JSON.stringify(v)); } catch (e) { /* private mode: answers last the visit */ } };
+  /* the team's reviewed answers (dataset fn_tg_matches, sealed; Hemang, Dec 8, 2026), in the same shape as this browser's */
+  const sharedTgMatch = (rows) => {
+    const out = {};
+    for (const r of rows || []) {
+      const k = String(r.tg || ''); if (!k) continue;
+      const v = out[k] || (out[k] = { diff: [] });
+      if (r.verdict === 'same' && r.zid) v.same = { zid: String(r.zid), name: r.name || '', at: r.at || '', shared: true };
+      else if (r.verdict === 'diff' && r.zid) v.diff.push(String(r.zid));
+    }
+    return out;
+  };
+  const tgVerdicts = (rows) => {
+    const all = sharedTgMatch(rows); const mine = readTgMatch();
+    for (const [k, v] of Object.entries(mine)) {
+      const a = all[k] || (all[k] = { diff: [] });
+      a.diff = [...new Set([...(a.diff || []), ...(v.diff || [])])];
+      if (v.same && !a.same) a.same = v.same;
+    }
+    return all;
+  };
   const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1) : '');
   let zcMemo = { key: null, val: null };
   const zohoContacts = (d) => {
@@ -1063,13 +1083,14 @@
     });
   };
   const buildSrc = (d, now) => {
+    const tgShared = sharedTgMatch(d.fn_tg_matches); /* the team's Same person answers join the Telegram name to that Zoho contact */
     const m = new Map(); for (const id of CONTACT_IDS) for (const r of d[id] || []) if (r && r.id && !m.has(String(r.id))) m.set(String(r.id), Object.assign({}, r, { Account_Name: accName(r.Account_Name) }));
     const contacts = [...m.values()];
     return {
       now, contacts, fn: contacts.filter((z) => isFN(z.Relationship_Type)), events: d.fn_events || [], tasks: d.fn_tasks || [], deals: d.deals || [], agreements: agreementsFrom(d.sign_docs),
       linkedin: [['Mack', d.mack_network], ['Shruti', d.shruti_network]].flatMap(([net, rows]) => (rows || []).map((c) => ({ first: c.first, last: c.last, url: c.url, position: c.position, company: c.company, connected: c.connected, ties: parse(c.ties, []), fit: c.fit || null, type: c.type || null, why: c.why || '', refer: c.refer || '', client: c.client === true || c.client === 'true', net, dm: parse(c.dm, null) }))),
       liDm: d.li_dm || [],
-      tgPeople: (d.fn_tg_people || []).map((t) => Object.assign({}, t, { relationship: parse(t.relationship, []), actions: parse(t.actions, []), mentions: parse(t.mentions, []), needs_name: t.needs_name === true || t.needs_name === 'true' })),
+      tgPeople: (d.fn_tg_people || []).map((t) => { const sv = (tgShared[String(t.name || '').trim()] || {}).same; return Object.assign({}, t, sv && !t.zoho_id ? { zoho_id: sv.zid, zoho_by: 'Reviewed', zoho_dups: 0 } : {}, { relationship: parse(t.relationship, []), actions: parse(t.actions, []), mentions: parse(t.mentions, []), needs_name: t.needs_name === true || t.needs_name === 'true' }); }),
       ffMeetings: d.fn_ff_meetings || [], ffLinks: d.fn_ff_links || [],
       outlook: (d.fn_outlook || []).map((o) => Object.assign({}, o, { email_count: Number(o.email_count) || 0, meeting_count: Number(o.meeting_count) || 0, two_way: o.two_way === true || o.two_way === 'true' })),
       missing: { fn: CONTACT_IDS.some((id) => !d[id]), contacts: CONTACT_IDS.some((id) => !d[id]), events: !d.fn_events, deals: !d.deals, agreements: !d.sign_docs },
@@ -1656,7 +1677,7 @@
         'Read from the reviewed Telegram roster taken at the last import, so someone named in the chats since then is not here yet. A name the review marked as not a person is left out; a first name alone says it needs the full name.',
         'Possibly in Zoho as: Zoho contacts with the same first name, up to three. A last-name start written on Telegram (Sreekar P) must match; a hint in brackets (COPE DFW, Fiserv) found in their company or title, and Founder Network, rank them higher. Probably already in Zoho, at the top, is a last-name start or hint that matches, or the only Founder Network contact with that first name. Nothing here is joined for you: Same person or Different is kept in this browser only, and Download confirmed matches gives the file that clears the row for everyone once it is folded into the Telegram roster.']);
       const th = tg.querySelector('h3');
-      const verdicts = readTgMatch();
+      const verdicts = tgVerdicts(base.d.fn_tg_matches);
       const zc = zohoContacts(base.d);
       const rowsAll = m.tgMissing.map((x) => {
         const v = verdicts[x.name] || {};
@@ -1664,7 +1685,7 @@
         const c = zc ? T.tgCandidates(x, zc.list.filter((z) => !diff.has(String(z.id))), { isStaff: (z) => zc.staff.has(String(z.id)) }) : null;
         return { x, v, c };
       });
-      const confirmed = rowsAll.filter((r) => r.v.same);
+      const confirmed = rowsAll.filter((r) => r.v.same && !r.v.same.shared);
       const open = rowsAll.filter((r) => !r.v.same);
       const strong = open.filter((r) => r.c && r.c.strong);
       const rest = open.filter((r) => !(r.c && r.c.strong));
@@ -1753,7 +1774,7 @@
         dl([['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Latest mention', 'Telegram priority', 'Possibly in Zoho as', 'What to do']]
           .concat(open.map((r) => [r.x.name, r.x.company, r.x.title, r.x.linkedin, r.x.last || '', r.x.n, (r.x.mentions || [])[0] ? mentionText(r.x.mentions[0]) : '', r.x.telegramPriority || '', r.c ? r.c.cands.map((k) => [k.z.First_Name, k.z.Last_Name].filter(Boolean).join(' ') + ' (' + k.z.id + ')').join('; ') : '', r.x.fix])), `founder-network-telegram-not-in-zoho-${today}.csv`);
       }, 'The whole list as a spreadsheet file'));
-      const decided = Object.entries(readTgMatch());
+      const decided = Object.entries(tgVerdicts(base.d.fn_tg_matches));
       if (decided.length) row.append(btn('cc-chip', `Download confirmed matches (${decided.length})`, () => {
         const zn = new Map((zc ? zc.list : []).map((z) => [String(z.id), [z.First_Name, z.Last_Name].filter(Boolean).join(' ')]));
         dl([['Telegram name', 'Verdict', 'Zoho contact id', 'Zoho name', 'Decided at']]
