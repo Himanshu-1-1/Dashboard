@@ -234,8 +234,10 @@ for (const list of small.values()) {
 batches.sort((a, b) => str(b[0].at).localeCompare(str(a[0].at))); /* newest first, so a backlog never delays today's records */
 
 let reviewed = 0; let streak = 0;
+/* keep a quarter of the calls for checking needs against deals, so a backlog day never leaves every need unchecked */
+const EXTRACT_CALLS = Math.max(1, Math.floor(MAX_CALLS * 0.75));
 for (const batch of batches) {
-  if (calls >= MAX_CALLS) break;
+  if (calls >= EXTRACT_CALLS) break;
   const zids = [...new Set(batch.flatMap((u) => u.zids))];
   const open = batch.some((u) => u.open);
   const body = batch.map((u, i) => `<record id="r${i}" source="${u.src}" date="${str(u.at).slice(0, 10)}"${u.title ? ` title="${scrub(u.title).replace(/"/g, "'")}"` : ''}>\n${u.text}\n</record>`).join('\n\n');
@@ -243,7 +245,7 @@ for (const batch of batches) {
     + (open ? 'The call invite does not show who from the roster attended. Use the speaker names and what is said to tie a need to a roster person; if you cannot, set "person" to null.\n' : 'Every need belongs to a roster person; use null only if the record makes that impossible.\n')
     + '\n' + body;
   let out;
-  try { out = await ask(EXTRACT, user); streak = 0; } catch (err) {
+  try { out = await ask(EXTRACT, user, 6000); streak = 0; } catch (err) {
     failed += 1; streak += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`);
     /* the same request rejected three times running is a problem with every request, not with these records */
     if (streak >= 3 && !reviewed) fail('three reviews in a row failed before any succeeded; stopping the run.');
