@@ -331,3 +331,30 @@ test('an email from them with no text (a meeting response) is contact, never a r
   const r = T.readFounder(founder(), X({ feed: fx }), E, TODAY);
   assert.ok(!(r.owed && r.owed.who === 'ours' && r.owed.ch === 'Email'));
 });
+
+test('tgCandidates: a written last-name start must match, and decides strength', () => {
+  const zs = [
+    { id: '1', First_Name: 'Sreekar', Last_Name: 'Pasupureddi', Title: 'Lead Agile Coach', Account_Name: 'Humana' },
+    { id: '2', First_Name: 'Sreekar', Last_Name: 'Reddy' },
+  ];
+  const c = T.tgCandidates({ name: 'Sreekar P' }, zs);
+  assert.equal(c.cands.length, 1); assert.equal(c.cands[0].z.id, '1'); assert.equal(c.strong, true);
+  assert.equal(T.tgCandidates({ name: 'Sreekar Q' }, zs).cands.length, 0);
+});
+
+test('tgCandidates: bracket hints rank by company or title; Founder Network alone is strong only when unique', () => {
+  const zs = [
+    { id: '1', First_Name: 'Pranav', Last_Name: 'Shingala', Account_Name: { name: 'Cope Equities' } },
+    { id: '2', First_Name: 'Pranav', Last_Name: 'Patel', Relationship_Type: 'Founder Network' },
+    { id: '3', First_Name: 'Maitri', Last_Name: 'Shah', Relationship_Type: 'Founder Network' },
+    { id: '4', First_Name: 'Mike', Last_Name: 'One' }, { id: '5', First_Name: 'Mike', Last_Name: 'Two' },
+  ];
+  const p = T.tgCandidates({ name: 'Pranav (COPE DFW)' }, zs);
+  assert.equal(p.cands[0].z.id, '1'); assert.equal(p.strong, true);
+  assert.equal(T.tgCandidates({ name: 'Maitri' }, zs).strong, true);
+  const mk = T.tgCandidates({ name: 'Mike “Magic Mike” (Fiserv)' }, zs);
+  assert.equal(mk.total, 2); assert.equal(mk.strong, false);
+  assert.equal(T.tgCandidates({ name: 'Elie Abo…' }, [{ id: '9', First_Name: 'Elie', Last_Name: 'Aboujawde' }]).strong, true);
+  assert.equal(T.tgCandidates({ name: "Sushil's boss" }, [{ id: '8', First_Name: 'Sushil', Last_Name: 'X' }]).cands.length, 0);
+  assert.equal(T.tgCandidates({ name: 'Maitri' }, zs, { isStaff: (z) => z.id === '3' }).cands.length, 0);
+});

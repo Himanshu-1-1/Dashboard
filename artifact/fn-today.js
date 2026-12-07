@@ -895,7 +895,50 @@
       digestNewest: maxDay((d.cos_digest || []).flatMap((r) => Object.values((r.last || {})).map((v) => (v && v.at ? ctDay(v.at) : null))).filter((x) => x && x <= today)) };
   }
 
-  const api = { SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+  /* Possibly in Zoho (Hemang, Dec 7, 2026): a Telegram name the engine could not join is often only a first name
+     ("Pranav (COPE DFW)", "Sreekar P") for someone Zoho already holds. The engine never joins on a first name, so these
+     are offered for a person to judge, never applied. Candidates share the normalized first name; ranked by a last-name
+     start written after the first name, then a bracket or roster hint found in their company or title, then Founder
+     Network. Strong = a last-name start or a hint matches, or exactly one Founder Network contact carries that first
+     name. Our team is left out. */
+  const TG_STOP = new Set(['with', 'name', 'cut', 'off', 'the', 'and', 'per', 'email', 'domain', 'relative', 'dad', 'mom', 'boss', 'startup', 'data', 'developer', 'security', 'cyber', 'supporting', 'executive', 'assistant']);
+  const fold = (s) => str(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const tgNameParts = (raw) => {
+    const s = fold(raw);
+    const hints = [...s.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).join(' ');
+    const bare = s.replace(/\([^)]*\)/g, ' ').replace(/[“”"][^“”"]*[“”"]/g, ' ').replace(/[…]|\.{2,}/g, ' ').trim();
+    const toks = bare.split(/\s+/).map((t) => t.replace(/[^a-z]/g, '')).filter(Boolean);
+    return { first: toks[0] || '', lastStart: toks.length > 1 ? toks[toks.length - 1] : '', hints };
+  };
+  function tgCandidates(entry, contacts, opts) {
+    const o = Object.assign({ limit: 3, isStaff: () => false }, opts || {});
+    const p = tgNameParts(entry.name);
+    if (p.first.length < 2) return { first: p.first, total: 0, fnCount: 0, cands: [], strong: false };
+    const hintWords = [...new Set(fold([p.hints, entry.company, entry.title].join(' ')).split(/[^a-z]+/).filter((w) => w.length > 2 && !TG_STOP.has(w)))];
+    const same = (contacts || []).filter((z) => {
+      const f = fold(z.First_Name || '').split(/\s+/)[0].replace(/[^a-z]/g, '');
+      return f === p.first && !o.isStaff(z);
+    });
+    const fnCount = same.filter((z) => /Founder Network/.test(Array.isArray(z.Relationship_Type) ? z.Relationship_Type.join(',') : str(z.Relationship_Type))).length;
+    const scored = same.map((z) => {
+      const reasons = []; let score = 0;
+      const last = fold([str(z.First_Name).split(/\s+/).slice(1).join(' '), z.Last_Name].join(' ')).replace(/[^a-z ]/g, '');
+      const fn = /Founder Network/.test(Array.isArray(z.Relationship_Type) ? z.Relationship_Type.join(',') : str(z.Relationship_Type));
+      if (p.lastStart && last.split(/\s+/).some((w) => w.startsWith(p.lastStart))) { score += 50; reasons.push('last name starts ' + p.lastStart.toUpperCase().slice(0, 1) + p.lastStart.slice(1)); }
+      const hay = fold([z.Account_Name && typeof z.Account_Name === 'object' ? z.Account_Name.name : z.Account_Name, z.Title].join(' '));
+      const hit = hintWords.filter((w) => hay.includes(w));
+      if (hit.length) { score += 30; reasons.push('company or title has ' + hit.join(', ')); }
+      if (fn) { score += 20; reasons.push('Founder Network'); }
+      return { z, score, reasons, fn, lastHit: score >= 50 && Boolean(p.lastStart), hintHit: hit.length > 0 };
+    }).sort((a, b) => b.score - a.score || str(a.z.Last_Name).localeCompare(str(b.z.Last_Name)));
+    /* a written last-name start that nobody matches rules the others out */
+    const usable = p.lastStart && p.lastStart.length >= 1 && scored.some((x) => x.lastHit) ? scored.filter((x) => x.lastHit) : p.lastStart ? [] : scored;
+    const top = usable[0];
+    const strong = Boolean(top && (top.lastHit || top.hintHit || (fnCount === 1 && top.fn && !usable.slice(1).some((x) => x.score === top.score))));
+    return { first: p.first, total: usable.length, fnCount, cands: usable.slice(0, o.limit), strong };
+  }
+
+  const api = { tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -916,6 +959,20 @@
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';
   const SCOPE_KEY = 'cc-fn-today-scope-v1';
+  const TGM_KEY = 'cc-fn-tg-match-v1';
+  const readTgMatch = () => { try { return JSON.parse(localStorage.getItem(TGM_KEY) || '{}') || {}; } catch (e) { return {}; } };
+  const writeTgMatch = (v) => { try { localStorage.setItem(TGM_KEY, JSON.stringify(v)); } catch (e) { /* private mode: answers last the visit */ } };
+  const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1) : '');
+  let zcMemo = { key: null, val: null };
+  const zohoContacts = (d) => {
+    const key = CONTACT_IDS.map((id) => d[id]); const qa = rowsOf('qa_contact_rows'); key.push(qa);
+    if (zcMemo.key && zcMemo.key.every((x, i) => x === key[i])) return zcMemo.val;
+    if (CONTACT_IDS.every((id) => !d[id])) return null;
+    const m = new Map(); for (const id of CONTACT_IDS) for (const r of d[id] || []) if (r && r.id && !m.has(String(r.id))) m.set(String(r.id), r);
+    const staff = new Set((qa || []).filter((z) => z.staff).map((z) => String(z.id)));
+    zcMemo = { key, val: { list: [...m.values()], staff } };
+    return zcMemo.val;
+  };
   /* the advisors named on the two websites, fetched by fetch_zoho.py from the public site repos (names and LinkedIn only) */
   dash.loader('site_advisors', {
     description: 'Advisors listed on the Tech Transpire and True Lean Solutions websites: site, name, LinkedIn URL.',
@@ -1358,30 +1415,98 @@
     /* 1. named on Telegram, not in Zoho */
     if (everyone && m.tgMissing.length) {
       const tg = card('ft-tg', 'Named on Telegram, not in Zoho', ['People the team named in the Founder Network Telegram chats with no Zoho contact found by LinkedIn profile, name or close spelling, newest mention first. Add each in Zoho with Relationship Type Founder Network, or search Zoho first if the name is spelled differently there.',
-        'Read from the reviewed Telegram roster taken at the last import, so someone named in the chats since then is not here yet. A name the review marked as not a person is left out; a first name alone says it needs the full name.']);
-      const th = tg.querySelector('h3'); th.append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${m.tgMissing.length})`));
-      const t = el('table', 'cc-ft-tbl'); const hr = el('tr'); ['Person', 'Last named', 'Times', 'What to do'].forEach((x) => { const h = el('th', null, x); h.scope = 'col'; hr.append(h); });
-      const tb = el('tbody');
-      for (const x of m.tgMissing.slice(0, st.pickOpen === 'tg' ? 400 : 10)) {
-        const tr = el('tr'); const a = el('td'); const pw = el('div', 'cc-ft-person');
-        if (x.linkedin) { const l = el('a', 'cc-ft-name', x.name); l.href = x.linkedin; l.target = '_blank'; l.rel = 'noopener'; l.dataset.liUrl = x.linkedin; pw.append(l); } else pw.append(el('b', null, x.name));
-        pw.append(el('small', null, [x.title, x.company, x.telegramPriority].filter(Boolean).join(' · ')));
-        a.append(pw);
-        tr.append(a, el('td', null, x.last ? dayF(x.last) : '—'), el('td', null, String(x.n)), el('td', x.needsName ? 'cc-ft-warn' : null, x.fix));
-        tb.append(tr);
+        'Read from the reviewed Telegram roster taken at the last import, so someone named in the chats since then is not here yet. A name the review marked as not a person is left out; a first name alone says it needs the full name.',
+        'Possibly in Zoho as: Zoho contacts with the same first name, up to three. A last-name start written on Telegram (Sreekar P) must match; a hint in brackets (COPE DFW, Fiserv) found in their company or title, and Founder Network, rank them higher. Probably already in Zoho, at the top, is a last-name start or hint that matches, or the only Founder Network contact with that first name. Nothing here is joined for you: Same person or Different is kept in this browser only, and Download confirmed matches gives the file that clears the row for everyone once it is folded into the Telegram roster.']);
+      const th = tg.querySelector('h3');
+      const verdicts = readTgMatch();
+      const zc = zohoContacts(base.d);
+      const rowsAll = m.tgMissing.map((x) => {
+        const v = verdicts[x.name] || {};
+        const diff = new Set(v.diff || []);
+        const c = zc ? T.tgCandidates(x, zc.list.filter((z) => !diff.has(String(z.id))), { isStaff: (z) => zc.staff.has(String(z.id)) }) : null;
+        return { x, v, c };
+      });
+      const confirmed = rowsAll.filter((r) => r.v.same);
+      const open = rowsAll.filter((r) => !r.v.same);
+      const strong = open.filter((r) => r.c && r.c.strong);
+      const rest = open.filter((r) => !(r.c && r.c.strong));
+      th.append(document.createTextNode(' '), el('span', 'cc-ft-hcount', `(${open.length})`));
+      const setV = (name, fn) => { const all = readTgMatch(); const v = Object.assign({ diff: [] }, all[name] || {}); fn(v); if (!v.same && !(v.diff || []).length) delete all[name]; else all[name] = v; writeTgMatch(all); draw(); };
+      const candCell = (r) => {
+        const td = el('td', 'cc-ft-cands');
+        if (!r.c) { td.append(el('small', null, 'Zoho contacts not loaded')); return td; }
+        if (!r.c.cands.length) {
+          const p = T.tgNameParts(r.x.name);
+          td.append(el('small', null, !p.first || p.first.length < 2 ? 'No first name to search on' : p.lastStart ? `No ${cap(p.first)} in Zoho with a last name starting ${cap(p.lastStart)}` : `No ${cap(p.first)} in Zoho`));
+          return td;
+        }
+        for (const k of r.c.cands) {
+          const z = k.z; const w = el('div', 'cc-ft-cand');
+          const nm = [z.First_Name, z.Last_Name].filter(Boolean).join(' ');
+          const a = el('a', 'cc-ft-name', nm); a.href = ZOHO + 'Contacts/' + z.id; a.target = '_blank'; a.rel = 'noopener'; a.dataset.cid = String(z.id);
+          const acct = z.Account_Name && typeof z.Account_Name === 'object' ? z.Account_Name.name : z.Account_Name;
+          w.append(a, el('small', null, [z.Title, acct].filter(Boolean).join(' · ') || 'No title or company in Zoho'));
+          if (k.reasons.length) w.append(el('small', 'cc-ft-candwhy', 'Matches: ' + k.reasons.join('; ')));
+          const bs = el('div', 'cc-ft-candbtns');
+          bs.append(btn('cc-chip', 'Same person', () => setV(r.x.name, (v) => { v.same = { zid: String(z.id), name: nm, at: new Date().toISOString() }; }), `${r.x.name} on Telegram is ${nm} in Zoho`),
+            btn('cc-chip', 'Different', () => setV(r.x.name, (v) => { v.diff = [...new Set([...(v.diff || []), String(z.id)])]; }), `${r.x.name} on Telegram is not ${nm}`));
+          w.append(bs); td.append(w);
+        }
+        if (r.c.total > r.c.cands.length) td.append(el('small', null, `+${r.c.total - r.c.cands.length} more ${cap(r.c.first)} in Zoho`));
+        if ((r.v.diff || []).length) td.append(btn('cc-ft-linkbtn', `Undo ${r.v.diff.length} marked different`, () => setV(r.x.name, (v) => { v.diff = []; })));
+        return td;
+      };
+      const tableOf = (list) => {
+        const t = el('table', 'cc-ft-tbl'); const hr = el('tr'); ['Person on Telegram', 'Last named', 'Times', 'Possibly in Zoho as', 'What to do'].forEach((x) => { const h = el('th', null, x); h.scope = 'col'; hr.append(h); });
+        const tb = el('tbody');
+        for (const r of list) {
+          const x = r.x; const tr = el('tr'); const a = el('td'); const pw = el('div', 'cc-ft-person');
+          if (x.linkedin) { const l = el('a', 'cc-ft-name', x.name); l.href = x.linkedin; l.target = '_blank'; l.rel = 'noopener'; l.dataset.liUrl = x.linkedin; pw.append(l); } else pw.append(el('b', null, x.name));
+          pw.append(el('small', null, [x.title, x.company, x.telegramPriority].filter(Boolean).join(' · ')));
+          a.append(pw);
+          const fix = r.c && r.c.strong ? 'Check the match. Same person: confirm it here and add the Telegram name to the roster; different: add them in Zoho' : x.fix;
+          tr.append(a, el('td', null, x.last ? dayF(x.last) : '—'), el('td', null, String(x.n)), candCell(r), el('td', x.needsName && !(r.c && r.c.strong) ? 'cc-ft-warn' : null, fix));
+          tb.append(tr);
+        }
+        const h0 = el('thead'); h0.append(hr); t.append(h0, tb);
+        const w = el('div', 'cc-ft-tablewrap'); w.append(t); return w;
+      };
+      if (strong.length) {
+        tg.append(el('h4', 'cc-ft-subhead', `Probably already in Zoho (${strong.length})`));
+        tg.append(tableOf(strong));
       }
-      const h0 = el('thead'); h0.append(hr); t.append(h0, tb);
-      const w = el('div', 'cc-ft-tablewrap'); w.append(t); tg.append(w);
+      if (rest.length) {
+        if (strong.length) tg.append(el('h4', 'cc-ft-subhead', `Not found in Zoho (${rest.length})`));
+        tg.append(tableOf(rest.slice(0, st.pickOpen === 'tg' ? 400 : 10)));
+      }
       const row = el('div', 'cc-ft-btnrow');
-      if (m.tgMissing.length > 10) row.append(btn('cc-chip', st.pickOpen === 'tg' ? 'Show 10' : `Show all ${m.tgMissing.length}`, () => { st.pickOpen = st.pickOpen === 'tg' ? null : 'tg'; draw(); }));
-      row.append(btn('cc-chip', 'Download CSV', () => {
+      if (rest.length > 10) row.append(btn('cc-chip', st.pickOpen === 'tg' ? 'Show 10' : `Show all ${rest.length}`, () => { st.pickOpen = st.pickOpen === 'tg' ? null : 'tg'; draw(); }));
+      const dl = (rows, file) => {
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-        const lines = [['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Telegram priority', 'What to do'].map(q).join(',')]
-          .concat(m.tgMissing.map((x) => [x.name, x.company, x.title, x.linkedin, x.last || '', x.n, x.telegramPriority || '', x.fix].map(q).join(',')));
-        const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `founder-network-telegram-not-in-zoho-${today}.csv`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        const blob = new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      };
+      row.append(btn('cc-chip', 'Download CSV', () => {
+        dl([['Name', 'Company', 'Title', 'LinkedIn', 'Last named on Telegram', 'Times named', 'Telegram priority', 'Possibly in Zoho as', 'What to do']]
+          .concat(open.map((r) => [r.x.name, r.x.company, r.x.title, r.x.linkedin, r.x.last || '', r.x.n, r.x.telegramPriority || '', r.c ? r.c.cands.map((k) => [k.z.First_Name, k.z.Last_Name].filter(Boolean).join(' ') + ' (' + k.z.id + ')').join('; ') : '', r.x.fix])), `founder-network-telegram-not-in-zoho-${today}.csv`);
       }, 'The whole list as a spreadsheet file'));
+      const decided = Object.entries(readTgMatch());
+      if (decided.length) row.append(btn('cc-chip', `Download confirmed matches (${decided.length})`, () => {
+        const zn = new Map((zc ? zc.list : []).map((z) => [String(z.id), [z.First_Name, z.Last_Name].filter(Boolean).join(' ')]));
+        dl([['Telegram name', 'Verdict', 'Zoho contact id', 'Zoho name', 'Decided at']]
+          .concat(decided.flatMap(([n, v]) => [].concat(v.same ? [[n, 'Same person', v.same.zid, v.same.name, v.same.at]] : [], (v.diff || []).map((id) => [n, 'Different', id, zn.get(id) || '', ''])))), `founder-network-telegram-matches-${today}.csv`);
+      }, 'Your Same person and Different answers, to fold into the Telegram roster'));
       tg.append(row);
+      if (confirmed.length) {
+        const d = el('details', 'cc-ft-fold'); d.append(el('summary', null, `Confirmed same person in this browser (${confirmed.length}), not yet in the Telegram roster`));
+        const ul = el('ul', 'cc-ft-plain');
+        for (const r of confirmed) {
+          const li = el('li'); const a = el('a', null, r.v.same.name); a.href = ZOHO + 'Contacts/' + r.v.same.zid; a.target = '_blank'; a.rel = 'noopener'; a.dataset.cid = r.v.same.zid;
+          li.append(el('span', null, r.x.name + ' is '), a, document.createTextNode(' '), btn('cc-ft-linkbtn', 'Undo', () => setV(r.x.name, (v) => { delete v.same; })));
+          ul.append(li);
+        }
+        d.append(ul); tg.append(d);
+      }
       body.append(tg);
     }
 
