@@ -34,7 +34,7 @@ const MAX_CALLS = Number(ENV.DEAL_SIGNALS_MAX_CALLS || 150); /* model calls per 
 const CALL_CHARS = 60000; /* a transcript longer than this is cut; the summary always goes with it */
 const GROUP_CHARS = 30000; /* a person's small records are sent together up to this size */
 const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
-const PROMPT_V = 'v1'; /* bump to send everything again after a prompt change */
+const PROMPT_V = 'v2'; /* bump to send everything again after a prompt change */
 const TEAM_FIRST = ['mack', 'hemang', 'shruti', 'himanshu', 'vansh', 'meera', 'pulkit', 'harsh', 'bilal', 'devjet'];
 const OPEN_STAGES_NOT = new Set(['closed', 'closed lost', 'closed lost to competition', 'closed won']);
 const NOT_CLIENT_TYPES = /referral partner|platform provider/i;
@@ -197,7 +197,8 @@ const ABOUT = 'We are Tech Transpire and True Lean Solutions (Akhani LLC), a US 
 const EXTRACT = `${ABOUT}
 You read records of conversations with people in our Founder Network and list the business needs an outside person, or the company they run or work for, has that we could sell work against.
 Count a need when they ask for it (a proposal, a quote, help, someone to build or fix something) and also when it is only implied: a pain they describe, work done by hand or in spreadsheets, something taking too long, a system they struggle with, a role they cannot fill, a project they are planning or a deadline they face.
-Do not count: needs of our own company; things we offered that they did not take up; offers to sell to us, partner with us or refer clients to us; a third party's need unless the person owns the problem; small talk; general interest with no problem behind it.
+Do not count: needs of our own company; things we offered that they did not take up; offers to sell to us, partner with us or refer clients to us; small talk; general interest with no problem behind it.
+A need counts only when it belongs to the roster person themselves or the company they run or work for. On calls our team and our partners often discuss other companies (a prospect, a partner's client, another firm on the call): those needs belong to that other company, not to the roster person who happened to be there, so leave them out even when the roster person describes them. Never count what our own team says about someone else.
 For each need return: "unit" (the record id it came from), "person" (the roster id of the person it belongs to, or null when the record does not let you tie the speaker to a roster person), "speaker" (the name as written, if any), "need" (plain words, at most 15 words, naming the problem or the work, not us), "quote" (their words copied exactly from the record, at most 30 words, that show the need), "implied" (true when they did not ask outright) and "confidence" ("high", "medium" or "low").
 Reply with JSON only, in the form {"needs":[...]}, and {"needs":[]} when there are none. Never invent or reword a quote.`;
 const CONSOLIDATE = `${ABOUT}
@@ -242,7 +243,7 @@ for (const batch of batches) {
   const open = batch.some((u) => u.open);
   const body = batch.map((u, i) => `<record id="r${i}" source="${u.src}" date="${str(u.at).slice(0, 10)}"${u.title ? ` title="${scrub(u.title).replace(/"/g, "'")}"` : ''}>\n${u.text}\n</record>`).join('\n\n');
   const user = `Roster (people in our Founder Network this record may be about):\n${roster(zids) || '- none named'}\n`
-    + (open ? 'The call invite does not show who from the roster attended. Use the speaker names and what is said to tie a need to a roster person; if you cannot, set "person" to null.\n' : 'Every need belongs to a roster person; use null only if the record makes that impossible.\n')
+    + (open ? 'The call invite does not show who from the roster attended. Count only needs an outside person states on this call about their own work or company. Tie each to a roster person by the speaker names and what is said; if the speaker is not named, set "person" to null and give the speaker label. A named speaker who is not on the roster is out of scope: leave their needs out.\n' : 'Leave out any need that is not the roster person\'s own or their company\'s.\n')
     + '\n' + body;
   let out;
   try { out = await ask(EXTRACT, user, 6000); streak = 0; } catch (err) {
@@ -279,6 +280,8 @@ const unmatched = [];
 for (const c of live) for (const [j, n] of c.needs.entries()) {
   const id = sha(c.key + '|' + j);
   if (n.person) raw.push({ id, ...n, at: c.at, src: c.src, title: c.title, link: c.link });
+  /* Unmatched is for a speaker nobody could name; a named speaker who is not in the network is out of scope */
+  else if (str(n.speaker).trim() && !/^(speaker\s*\d+|unknown|unidentified|guest|participant\s*\d*)$/i.test(str(n.speaker).trim())) continue;
   else unmatched.push({ kind: 'unmatched', key: id, need: n.need, speaker: n.speaker, quote: n.quote, implied: n.implied, conf: n.conf, at: c.at, src: c.src, title: c.title, link: c.link });
 }
 const isOpen = (d) => !OPEN_STAGES_NOT.has(str(d.Stage).toLowerCase());
@@ -303,7 +306,11 @@ for (const [zid, list] of byPerson) {
     if (merged) groupCache.set(zid, { kind: 'person', zid, h, out: merged });
   }
   /* no merge this run (budget or a failure): show each need on its own, unjudged, rather than nothing */
-  const use = merged || list.map((n) => ({ need: n.need, evidence: [n.id], covered_by: null, why: 'Not yet checked against deals.', confidence: n.conf, unchecked: true }));
+  const use = merged || (() => {
+    const seen = new Map();
+    for (const n of list) { const k = norm(n.need) + '|' + norm(n.quote); if (seen.has(k)) seen.get(k).evidence.push(n.id); else seen.set(k, { need: n.need, evidence: [n.id], covered_by: null, why: 'Not yet checked against deals.', confidence: n.conf, unchecked: true }); }
+    return [...seen.values()];
+  })();
   const byId = new Map(list.map((n) => [n.id, n]));
   for (const m of use) {
     const ev = (Array.isArray(m.evidence) ? m.evidence : []).map((x) => byId.get(str(x))).filter(Boolean);
