@@ -1531,7 +1531,7 @@
           const lt = el('td'); if (r.lastTouch) { lt.append(document.createTextNode(fullDay(r.lastTouch.day))); lt.append(el('small', null, r.lastTouch.ch + (r.lastTouch.dir === 'in' ? ' (them)' : r.lastTouch.dir === 'out' ? ' (us)' : ''))); } else lt.textContent = 'No contact on record';
           const w = el('td'); if (r.warmth) { w.append(document.createTextNode(String(r.warmth.score))); w.append(el('small', null, r.warmth.band)); } else w.textContent = '—';
           const roles = (r.roles && r.roles.length) ? T.rolesLine(r.roles) : r.needsRole ? 'No role set' : (r.f && !r.f.inFN && !r.handoff) ? 'Not Founder Network in Zoho' : '—';
-          const mv = el('td'); if (x.move) mv.append(el('b', null, x.move.type ? x.move.type + ': ' : ''), document.createTextNode(x.move.text || '')); else mv.textContent = '—';
+          const mv = el('td'); if (x.move) { const tx = x.move.text || ''; const dup = x.move.type && tx.toLowerCase().startsWith(String(x.move.type).toLowerCase()); mv.append(el('b', null, x.move.type && !dup ? x.move.type + ': ' : ''), document.createTextNode(tx)); } else mv.textContent = '—';
           return [p0, el('td', null, r.company || '—'), el('td', null, r.priority ? String(r.priority) : '—'), el('td', null, r.owner || 'Not assigned'), el('td', null, roles),
             el('td', null, T.rtList(r.f.zoho && r.f.zoho.Relationship_Type).join(', ') || '—'), lt, el('td', null, r.sinceTouch != null ? String(r.sinceTouch) : '—'), w, mv];
         });
