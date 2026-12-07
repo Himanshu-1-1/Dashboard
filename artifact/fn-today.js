@@ -298,12 +298,12 @@
      and pursued until then; Introducer and Personal are labels, never pursued or agreed. The B2B tag counts as the B2B
      role, since anyone who is a referral partner is a B2B contact. */
   const ROLES = {
-    client: { label: 'Client', weight: 0.6, agreed: 'A deal exists in Zoho for them or their company (any stage)' },
-    b2b: { label: 'B2B partner', weight: 0.5, agreed: 'Referral partner agreement signed in Zoho Sign' },
-    platform: { label: 'Platform provider', weight: 0.4, agreed: 'Their Platform Provider Agreement deal is at Closed' },
-    employee: { label: 'Employee or contractor', weight: 0.25, agreed: 'An MNDA signed in Zoho Sign' },
+    client: { label: 'Client', todo: 'no deal yet', weight: 0.6, agreed: 'A deal exists in Zoho for them or their company (any stage)' },
+    b2b: { label: 'B2B partner', todo: 'not signed', weight: 0.5, agreed: 'Referral partner agreement signed in Zoho Sign' },
+    platform: { label: 'Platform provider', todo: 'agreement not closed', weight: 0.4, agreed: 'Their Platform Provider Agreement deal is at Closed' },
+    employee: { label: 'Employee or contractor', todo: 'no MNDA yet', weight: 0.25, agreed: 'An MNDA signed in Zoho Sign' },
     introducer: { label: 'Introducer', weight: 0.25, agreed: null },
-    advisor: { label: 'Advisor', weight: 0.1, agreed: 'Listed as an advisor on the Tech Transpire or True Lean Solutions website, or marked Private Advisor' },
+    advisor: { label: 'Advisor', todo: 'not confirmed', weight: 0.1, agreed: 'Listed as an advisor on the Tech Transpire or True Lean Solutions website, or marked Private Advisor' },
     personal: { label: 'Personal', weight: 0, agreed: null },
   };
   const ROLE_ORDER = ['client', 'b2b', 'platform', 'employee', 'introducer', 'advisor', 'personal'];
@@ -371,7 +371,7 @@
     const qa = ctx.inFN && !out.length;
     return { roles: out, fixes, angles, qa, clientDeals };
   }
-  const rolesLine = (roles) => roles.filter((r) => r.key !== 'personal' || roles.length === 1).map((r) => r.label + (r.state === 'pursued' ? ' (pursued)' : '')).join(' + ');
+  const rolesLine = (roles) => roles.filter((r) => r.key !== 'personal' || roles.length === 1).map((r) => r.label + (r.state === 'pursued' ? ` (${(ROLES[r.key] && ROLES[r.key].todo) || 'not yet agreed'})` : '')).join(' + ');
 
   const fmtDayE = (d) => { if (!d) return ''; const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
   /* ---------- one founder, read ---------- */
@@ -1542,9 +1542,9 @@
     for (const x of m.roleCounts) {
       const ag = x.list.filter((r) => ((r.roles || []).find((y) => y.key === x.key) || {}).state === 'agreed').length;
       const agreeable = T.ROLES[x.key] && T.ROLES[x.key].agreed;
-      c2.append(barRow(x.key, x.label, x.list.length, { color: `var(--ft-r-${x.key})`, agreed: agreeable ? ag : null, sub: agreeable ? `${intF(ag)} agreed, ${intF(x.list.length - ag)} pursued` : 'A label, never agreed' }));
+      c2.append(barRow(x.key, x.label, x.list.length, { color: `var(--ft-r-${x.key})`, agreed: agreeable ? ag : null, sub: agreeable ? `${intF(ag)} agreed, ${intF(x.list.length - ag)} ${ROLES[x.key].todo || 'not yet agreed'}` : 'A label, never agreed' }));
     }
-    c2.append(el('p', 'cc-ft-ovnote', 'Everyone holding a role, so one person can sit in several bars. The solid part is agreed; the light part is still pursued.'));
+    c2.append(el('p', 'cc-ft-ovnote', 'Everyone holding a role, so one person can sit in several bars. The solid part is agreed (a client deal, a signed agreement, a closed platform deal, a signed MNDA, a listing on our website); the light part is ticked in Relationship Type but not agreed yet.'));
     const c3 = el('div', 'cc-ft-ovcol'); c3.append(el('h4', null, 'To fix in Zoho'));
     c3.append(barRow('none', 'No role set', m.needsRole.length, { color: 'var(--ft-r-none)', sub: 'Founder Network is their only value: add a role' }));
     if (m.tally.notMarked.length) c3.append(barRow('notfn', 'Not marked Founder Network', m.tally.notMarked.length, { color: 'var(--ft-r-notfn)', sub: 'Tagged or named on Telegram, nothing in Relationship Type' }));
@@ -1576,6 +1576,13 @@
       const blob = new Blob(['\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     };
+    /* a row with no move says why instead of a dash (Hemang, Dec 8, 2026) */
+    const noMove = (td, r) => {
+      const t = r.lastTouch;
+      if (t && t.dir === 'out') { td.append(el('b', null, 'Waiting on them'), document.createTextNode(` since ${dayF(t.day)}`)); return td; }
+      if (t) { td.append(el('b', null, 'Nothing due yet'), document.createTextNode(`: last contact ${dayF(t.day)}`)); return td; }
+      td.textContent = 'Nothing due yet'; return td;
+    };
     const lastCell = (r) => { const td = el('td', null, r.lastTouch ? `${dayF(r.lastTouch.day)} · ${r.lastTouch.ch}${r.lastTouch.dir === 'in' ? ' (them)' : r.lastTouch.dir === 'out' ? ' (us)' : ''}` : 'No contact on record'); if (r.sinceTouch != null) td.append(el('small', null, ago(r.sinceTouch))); return td; };
     const peopleTable = (head, list, cells) => {
       const wrap = el('div', 'cc-ft-tablewrap'); const t = el('table', 'cc-ft-tbl');
@@ -1604,7 +1611,7 @@
           const lt = el('td'); if (r.lastTouch) { lt.append(document.createTextNode(fullDay(r.lastTouch.day))); lt.append(el('small', null, r.lastTouch.ch + (r.lastTouch.dir === 'in' ? ' (them)' : r.lastTouch.dir === 'out' ? ' (us)' : ''))); } else lt.textContent = 'No contact on record';
           const w = el('td'); if (r.warmth) { w.append(document.createTextNode(String(r.warmth.score))); w.append(el('small', null, r.warmth.band)); } else w.textContent = '—';
           const roles = (r.roles && r.roles.length) ? T.rolesLine(r.roles) : r.needsRole ? 'No role set' : (r.f && !r.f.inFN && !r.handoff) ? 'Not Founder Network in Zoho' : '—';
-          const mv = el('td'); if (x.move) { const tx = x.move.text || ''; const dup = x.move.type && tx.toLowerCase().startsWith(String(x.move.type).toLowerCase()); mv.append(el('b', null, x.move.type && !dup ? x.move.type + ': ' : ''), document.createTextNode(tx)); } else mv.textContent = '—';
+          const mv = el('td'); if (x.move) { const tx = x.move.text || ''; const dup = x.move.type && tx.toLowerCase().startsWith(String(x.move.type).toLowerCase()); mv.append(el('b', null, x.move.type && !dup ? x.move.type + ': ' : ''), document.createTextNode(tx)); } else noMove(mv, r);
           return [p0, el('td', null, r.company || '—'), el('td', null, r.priority ? String(r.priority) : '—'), el('td', null, r.owner || 'Not assigned'), el('td', null, roles),
             el('td', null, T.rtList(r.f.zoho && r.f.zoho.Relationship_Type).join(', ') || '—'), lt, el('td', null, r.sinceTouch != null ? String(r.sinceTouch) : '—'), w, mv];
         });
@@ -1635,7 +1642,7 @@
         const all = Boolean(tgOpen.clients); const list = all ? m.clients : m.clients.slice(0, CL_FIRST);
         cl.append(peopleTable(['Person', 'Last contact', 'Warmth', 'Next move'], list, (x) => {
           const w = el('td'); if (x.r.warmth) w.append(warmPill(x.r.warmth)); else w.textContent = '—';
-          const mv = el('td'); if (x.move) { mv.append(el('b', null, x.move.type || ''), document.createTextNode(x.move.type ? ': ' : ''), document.createTextNode(x.move.text || '')); } else mv.textContent = '—';
+          const mv = el('td'); if (x.move) { mv.append(el('b', null, x.move.type || ''), document.createTextNode(x.move.type ? ': ' : ''), document.createTextNode(x.move.text || '')); } else noMove(mv, x.r);
           const p0 = el('td'); p0.append(person(x.r));
           return [p0, lastCell(x.r), w, mv];
         }));
@@ -1987,8 +1994,8 @@
     body.append(qc);
 
     /* roles: how each person helps, agreed against pursued (Hemang, Dec 7, 2026) */
-    const rc = card('ft-roles', 'Roles in the network', 'How each person can help, from Relationship Type in Zoho (a person can hold several). A role is agreed once the record shows it, and pursued until then; Introducer and Personal are labels.');
-    const rt = el('table', 'cc-ft-tbl cc-ft-rolet'); const rth = el('tr'); ['Role', 'Agreed', 'Pursued', 'Agreed means'].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; rth.append(th); });
+    const rc = card('ft-roles', 'Roles in the network', 'How each person can help, from Relationship Type in Zoho (a person can hold several). A role is agreed once the record shows it (a client deal, a signed agreement, a closed platform deal, a signed MNDA, a listing on our website), and not yet agreed until then; Introducer and Personal are labels.');
+    const rt = el('table', 'cc-ft-tbl cc-ft-rolet'); const rth = el('tr'); ['Role', 'Agreed', 'Not yet agreed', 'Agreed means'].forEach((x) => { const th = el('th', null, x); th.scope = 'col'; rth.append(th); });
     const rtb = el('tbody');
     const roleRows = (x, list, state) => list.map((r) => ({ r, detail: (r.roles.find((y) => y.key === x.key) || {}).evidence || '' }));
     for (const x of m.roleSummary) {
@@ -2000,8 +2007,8 @@
       else if (x.key === 'advisor' && !m.siteChecked) {
         /* without the website check, "agreed" can only mean Private Advisor, so 0 would read as a fact it is not */
         const priv = x.agreed.length; ag.append(priv ? num(priv, () => rc, 'Advisor: private', roleRows(x, x.agreed)) : el('span', 'cc-ft-warn', 'Not checked'));
-        pu.append(num(x.pursued.length, () => rc, `${x.label}: pursued`, roleRows(x, x.pursued)));
-      } else { ag.append(num(x.agreed.length, () => rc, `${x.label}: agreed`, roleRows(x, x.agreed))); pu.append(num(x.pursued.length, () => rc, `${x.label}: pursued`, roleRows(x, x.pursued))); }
+        pu.append(num(x.pursued.length, () => rc, `${x.label}: ${ROLES[x.key].todo || 'not yet agreed'}`, roleRows(x, x.pursued)));
+      } else { ag.append(num(x.agreed.length, () => rc, `${x.label}: agreed`, roleRows(x, x.agreed))); pu.append(num(x.pursued.length, () => rc, `${x.label}: ${ROLES[x.key].todo || 'not yet agreed'}`, roleRows(x, x.pursued))); }
       const rule = el('td', null, x.rule || (x.key === 'introducer' ? 'A label: someone we expect to introduce us or bring business' : 'A label: family or well-wisher'));
       if (x.viaB2B) rule.append(el('small', null, ` Includes ${x.viaB2B} in the B2B campaign, worked on B2B Today.`));
       if (x.key === 'advisor' && !m.siteChecked) rule.append(el('small', 'cc-ft-warn', ' The website check has not run in this build yet.'));
@@ -2032,7 +2039,7 @@
       m.platform.forEach((x) => { const li = el('li'); li.append(nameBtn(x.r), document.createTextNode(` — ${x.r.company || 'no company'}: `)); x.deals.forEach((dl, i) => { if (i) li.append(document.createTextNode('; ')); const a = el('a', null, `${dl.Deal_Name || 'Platform Provider Agreement'} (${dl.Stage || 'no stage'})`); a.href = ZOHO + 'Potentials/' + dl.id; a.target = '_blank'; a.rel = 'noopener'; li.append(a); }); ul.append(li); });
       pf.append(ul);
     } else pf.append(el('p', 'cc-ft-sub', 'No Founder Network person in scope has a Platform Provider Agreement deal on their company yet.'));
-    rc.append(rq, cb, pf, fold('Each role: agreed and pursued', rw));
+    rc.append(rq, cb, pf, fold('Each role: agreed and not yet agreed', rw));
     body.append(rc);
 
     /* possible deals not in Zoho: needs from the daily review, each with their own words */
@@ -2171,7 +2178,7 @@
 
     /* stages */
     const sg = card('ft-stages', 'Where each person stands', ['Worked out from the records every time, never typed in. A person sits in their furthest stage. Gone quiet means no contact for longer than that stage should wait.',
-      'These are the relationship stages only. What comes after a meeting depends on the role a person is pursued for, so that progress is in Roles in the network: agreed against pursued, role by role.']);
+      'These are the relationship stages only. What comes after a meeting depends on the role a person holds, so that progress is in Roles in the network: agreed against not yet agreed, role by role.']);
     const flow = el('div', 'cc-ft-funnel');
     const maxN = Math.max(1, ...m.stages.map((x) => x.list.length));
     for (const s2 of m.stages) {
