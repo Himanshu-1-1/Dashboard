@@ -418,7 +418,7 @@
       f.linkedinConn && f.linkedinConn.dm ? { dm: f.linkedinConn.dm, net: f.linkedinConn.net || 'Shruti' } : null,
     ].filter((x) => x && x.dm && x.dm.reply_needed === true);
     for (const o of owedDms) {
-      const theirs = str(o.dm.last_in || o.dm.last) || null;
+      const theirs = str(o.dm.last_in || o.dm.last).slice(0, 10) || null; /* a full timestamp made dayNum NaN, so a reply owed since January never aged out (Todd Lyles, Dec 7, 2026) */
       if (!theirs || theirs > today) continue;
       const since = daysBetween(theirs, today);
       if (since > settings.replyDays) continue;

@@ -278,7 +278,7 @@
     /* Who owes whom a reply, newest first. */
     const waits = [];
     if (b.mail && b.mail.status === 'They wrote last' && b.mail.last_in && agoDays(b.mail.last_in) <= REPLY_DAYS) waits.push({ ch: 'email', at: b.mail.last_in });
-    if (b.li && b.li.reply_needed && b.li.last_in) waits.push({ ch: 'LinkedIn message', at: b.li.last_in });
+    if (b.li && b.li.reply_needed && b.li.last_in && agoDays(b.li.last_in) <= 120) waits.push({ ch: 'LinkedIn message', at: b.li.last_in });
     if (b.lastIn && agoDays(b.lastIn.at) <= REPLY_DAYS && b.lastIn.src !== 'zoho_activity') waits.push({ ch: SRC[b.lastIn.src] === 'Email' ? 'email' : `${SRC[b.lastIn.src] || b.lastIn.src} message`, at: b.lastIn.at });
     waits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     b.reply = !b.next && waits.length && (!b.last || ctDay(waits[0].at) > b.last) ? waits[0] : null;

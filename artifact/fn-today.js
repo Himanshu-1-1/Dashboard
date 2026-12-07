@@ -409,11 +409,14 @@
     const msgs = touches.filter((x) => x.kind === 'msg' || x.kind === 'email');
     const newestMsg = msgs[0] || null;
     const inAt = newestMsg && newestMsg.at ? Date.parse(newestMsg.at) : NaN;
+    /* Same day: a message from us counts as the reply unless both carry times and ours came first (conversation notes
+       carry only the day, Priya Pandit, Dec 7, 2026). */
     const repliedSince = (day) => touches.some((x) => x.day > day && x.dir !== 'in')
-      || touches.some((x) => x.day === day && x.dir !== 'in' && x !== newestMsg && x.kind !== 'msg' && x.kind !== 'email')
-      || (Number.isFinite(inAt) && touches.some((x) => x.day === day && x.dir === 'out' && x.at && Date.parse(x.at) > inAt));
+      || touches.some((x) => x.day === day && x.dir !== 'in' && x !== newestMsg && !((x.kind === 'msg' || x.kind === 'email') && Number.isFinite(inAt) && x.at && Date.parse(x.at) < inAt));
+    /* A LinkedIn message someone reviewed and marked as needing no reply is not owed by date alone (Kuntal Apte). */
+    const reviewedNo = (m) => m && m.ch === 'LinkedIn' && [f.liDm, f.linkedinConn && f.linkedinConn.dm].some((dm) => dm && dm.reply_needed === false && dm.status && ctDay(dm.last_in || dm.last) === m.day);
     let owed = null;
-    if (newestMsg && newestMsg.dir === 'in' && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
+    if (newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
     if (!owed && noteItem) owed = { who: noteItem.direction === 'ours' ? 'ours' : 'theirs', why: 'Conversation note: ' + str(noteItem.next), note: noteItem, day: noteItem.on };
     const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done') || null;
