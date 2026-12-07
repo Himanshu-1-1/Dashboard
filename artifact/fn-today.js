@@ -960,6 +960,7 @@
   const ROLE_KEY = 'cc-fn-today-role-v1';
   const SCOPE_KEY = 'cc-fn-today-scope-v1';
   const TGM_KEY = 'cc-fn-tg-match-v1';
+  const tgOpen = { strong: false, rest: false };
   const readTgMatch = () => { try { return JSON.parse(localStorage.getItem(TGM_KEY) || '{}') || {}; } catch (e) { return {}; } };
   const writeTgMatch = (v) => { try { localStorage.setItem(TGM_KEY, JSON.stringify(v)); } catch (e) { /* private mode: answers last the visit */ } };
   const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1) : '');
@@ -1471,16 +1472,22 @@
         const h0 = el('thead'); h0.append(hr); t.append(h0, tb);
         const w = el('div', 'cc-ft-tablewrap'); w.append(t); return w;
       };
-      if (strong.length) {
-        tg.append(el('h4', 'cc-ft-subhead', `Probably already in Zoho (${strong.length})`));
-        tg.append(tableOf(strong));
-      }
-      if (rest.length) {
-        if (strong.length) tg.append(el('h4', 'cc-ft-subhead', `Not found in Zoho (${rest.length})`));
-        tg.append(tableOf(rest.slice(0, st.pickOpen === 'tg' ? 400 : 10)));
-      }
+      /* five rows a section at first (Hemang, Dec 7, 2026: the full list at once was too long), then all of it */
+      const TG_FIRST = 5;
+      const section = (list, title, key) => {
+        if (!list.length) return;
+        const all = Boolean(tgOpen[key]);
+        tg.append(el('h4', 'cc-ft-subhead', `${title} (${list.length})`));
+        tg.append(tableOf(all ? list : list.slice(0, TG_FIRST)));
+        if (list.length > TG_FIRST) {
+          const more = el('div', 'cc-ft-btnrow');
+          more.append(btn('cc-chip', all ? `Show the first ${TG_FIRST}` : `Show all ${list.length}`, () => { tgOpen[key] = !all; draw(); }, all ? '' : `${list.length - TG_FIRST} more not shown`));
+          tg.append(more);
+        }
+      };
+      section(strong, 'Probably already in Zoho', 'strong');
+      section(rest, strong.length ? 'Not found in Zoho' : 'Named on Telegram', 'rest');
       const row = el('div', 'cc-ft-btnrow');
-      if (rest.length > 10) row.append(btn('cc-chip', st.pickOpen === 'tg' ? 'Show 10' : `Show all ${rest.length}`, () => { st.pickOpen = st.pickOpen === 'tg' ? null : 'tg'; draw(); }));
       const dl = (rows, file) => {
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const blob = new Blob(['﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
