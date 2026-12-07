@@ -232,8 +232,10 @@ for (const p of people.values()) {
 /* most recent conversations first, so a backlog never delays someone who just wrote */
 work.sort((a, b) => str(b.hist.last).localeCompare(str(a.hist.last)));
 let drafted = 0; let streak = 0;
-for (const p of work) {
-  if (calls >= MAX_CALLS) break;
+/* a few at a time: one by one, 400 drafts outlast the job's time limit */
+const PARALLEL = Math.max(1, Number(ENV.FN_DRAFTS_PARALLEL || 6));
+const queue = work.slice(0, MAX_CALLS);
+async function draftOne(p) {
   const user = `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. Relationship: ${p.rel || 'Founder Network'}.\n`
     + `Write as: ${VOICE[p.s.from] || VOICE.Mack}\nChannel: ${p.s.channel}. Address them as ${p.first || p.name}.\n`
     + (p.rev ? `\n${p.rev}\n` : '') + (p.dl ? `\nDeals on them or their company:\n${p.dl}\n` : '')
@@ -242,17 +244,18 @@ for (const p of work) {
   try { out = await ask(SYSTEM, user); streak = 0; } catch (err) {
     failed += 1; streak += 1; warn(`draft for ${p.zid} failed: ${err.message}`);
     if (streak >= 3 && !drafted) fail('three drafts in a row failed before any succeeded; stopping the run.');
-    continue;
+    return;
   }
   /* the history the model saw was already scrubbed of links, addresses and numbers; only the dashes the voice forbids go */
   const clean = (t, n) => str(t).replace(/\s*[—–]\s*/g, ', ').trim().slice(0, n);
   const message = clean(out.message, 1400);
-  if (!message) { failed += 1; continue; }
+  if (!message) { failed += 1; return; }
   cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: p.s.channel === 'Email' ? clean(out.subject, 120) : '', message,
     basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n });
   drafted += 1;
 }
+await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await draftOne(queue.shift()); }));
 const rows = [...people.values()].map((p) => cache.get(p.zid)).filter(Boolean).map((c) => Object.assign({ kind_row: 'draft', stale: c.h !== (people.get(c.zid) || {}).hh }, c));
 const pending = [...people.values()].filter((p) => { const c = cache.get(p.zid); return !c || c.h !== p.hh; }).length;
 const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, drafted, pending, failed, calls, feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0 };
