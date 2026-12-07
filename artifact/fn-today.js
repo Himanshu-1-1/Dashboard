@@ -799,9 +799,9 @@
     const notMarked = (r) => !r.f.inFN && !(r.roles || []).length;
     const all = people.map((f) => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) { r.handoff = true; r.stepIn = stepInOf(r, today); } return r; });
     for (const r of all) r.ownerKey = ownerKeyOf(r.owner);
-    /* Mack's review covers every Founder Network person whatever the scope chip says */
+    /* Mack's review covers every Founder Network person not handed over to B2B, whatever the scope chip says */
     const readOf = new Map(all.map((r) => [r.f, r]));
-    const everyFN = [...fnOnlyAll, ...b2bAll].map((f) => readOf.get(f) || (() => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) r.handoff = true; r.ownerKey = ownerKeyOf(r.owner); return r; })());
+    const everyFN = fnOnlyAll.map((f) => readOf.get(f) || (() => { const r = readFounder(f, X, E, today); if (E.isB2BTagged(f.zoho)) r.handoff = true; r.ownerKey = ownerKeyOf(r.owner); return r; })());
     const review = Object.assign(reviewOf(everyFN, today), { people: everyFN.filter((r) => r.f.inFN) });
     const owners = SET.owners.slice();
     const ownerOf = (r) => (owner === '' || owner == null ? true : owner === '(none)' ? !r.ownerKey : r.ownerKey === owner);
@@ -1001,14 +1001,14 @@
     return { first: p.first, total: usable.length, fnCount, cands: usable.slice(0, o.limit), strong };
   }
 
-  /* Mack's review (Hemang, Dec 8, 2026): everyone with Founder Network in Relationship Type, in the B2B campaign or not,
-     goes to Mack first. Two checks read communication, so they live here; the Zoho-only two (no role, missing details)
+  /* Mack's review (Hemang, Dec 8, 2026): people only in the Founder Network go to Mack first; anyone handed over to the
+     B2B campaign (the B2B tag) is Shruti's and is never counted here, whatever their role. Two checks read communication, so they live here; the Zoho-only two (no role, missing details)
      are Quality Assurance checks. A signed partner (Priority 99) keeps 99. */
   function reviewOf(rows, today, set = SET) {
     const win = set.reviewWindowDays;
     const prio = []; const owed = [];
     for (const r of rows || []) {
-      if (!r || !r.f || !r.f.inFN) continue;
+      if (!r || !r.f || !r.f.inFN || r.handoff) continue;
       const p = str(r.priority);
       if (p !== '99') {
         const talked = r.sinceTouch != null && r.sinceTouch <= win;
@@ -1696,14 +1696,14 @@
       if (listJump) { listJump = false; requestAnimationFrame(() => lc.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
     };
     drawListed();
-    /* Mack's review (Hemang, Dec 8, 2026): four checks across every Founder Network person, B2B campaign included;
-       each clears itself once Zoho is fixed */
+    /* Mack's review (Hemang, Dec 8, 2026): four checks across everyone only in the Founder Network (the B2B tag means
+       handed over to Shruti, so never counted); each clears itself once Zoho is fixed */
     {
       const rv = m.review;
       const byZid = new Map(rv.people.map((r) => [String(r.zid), r]));
       const qa = rowsOf('qa_checks');
       const qaRows = (id) => { const c = (qa || []).find((x) => x.id === id); return c ? c.rows.map((x) => { const r = byZid.get(String(x.id)); return r ? { r, detail: x.detail || '' } : { name: x.name, company: x.company, zid: x.id, light: true, detail: x.detail || '' }; }) : null; };
-      const rc0 = card('ft-review', "Mack's review", [`Every person with Founder Network in Relationship Type, in the B2B campaign or not, goes to Mack first; he can hand anyone to Shruti by changing Assigned in Zoho. Each check clears itself once Zoho is fixed, at the next hourly build. Priority 9, 11 and Do Not Contact are never here.`,
+      const rc0 = card('ft-review', "Mack's review", [`Everyone with Founder Network in Relationship Type who has not been handed over to the B2B campaign, whatever their role: someone carrying the B2B tag is Shruti's and is never counted here. Each check clears itself once Zoho is fixed, at the next hourly build. Priority 9, 11 and Do Not Contact are never here.`,
         `Priority: any communication either way in the last ${rv.windowDays} days (a meeting, a recorded call, an email, a LinkedIn, WhatsApp or Telegram message, or a conversation note) means Priority 1; otherwise 3. A signed partner keeps 99, and 9 takes someone out of the network. Email and messages are read from the Chief of Staff history and LinkedIn from the latest exports, so a recent exchange on a channel nobody captured does not count.`,
         'Follow-up we owe: their message is newer than ours and still unanswered, or a conversation note says the next move is ours.',
         'No role and missing details are the same checks Quality Assurance lists under Contacts; Open on Quality Assurance shows them there with the rest of the data checks.']);

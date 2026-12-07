@@ -341,16 +341,16 @@
       check('c-noli', 'Contacts', 'Campaign contact with no LinkedIn profile', 'medium', 'Outreach starts on LinkedIn; without the profile the team can’t connect or check fit, and duplicates can’t be caught by profile.', 'Add their LinkedIn profile URL.', C.filter((p) => camp(p) && !p.li_slug && !['9', '11'].includes(p.priority)), (p) => (p.linkedin ? 'Not a profile link: ' + String(p.linkedin).slice(0, 60) : 'Empty'));
       check('c-notitle', 'Contacts', 'Campaign contact with no Title', 'low', 'Seniority drives who to ask for a meeting; without a title they rank last.', 'Add their job title from LinkedIn.', C.filter((p) => camp(p) && !p.title && !['9', '11'].includes(p.priority)));
       check('c-twocamps', 'Contacts', 'Tagged for both B2B and ICP', 'low', 'One person counts in two campaigns and may get two outreach sequences.', 'Keep the tag for the campaign they belong to and remove the other.', C.filter((p) => p.camps.includes('rp') && p.camps.includes('icp') && !p.camps.includes('fn')));
-      /* Mack's review of the Founder Network (Hemang, Dec 8, 2026): everyone with Founder Network in Relationship Type,
-         in the B2B campaign or not, goes to Mack first. The two checks that read communication (Priority against the
+      /* Mack's review of the Founder Network (Hemang, Dec 8, 2026): people only in the Founder Network, whatever their
+         role; anyone carrying the B2B tag has been handed over to the B2B campaign and is never counted here. The two checks that read communication (Priority against the
          last communication, and a follow-up we owe) are worked out on Founder Network Today and added to this list in
          the view; these two need Zoho alone. "No role" matches Founder Network Today: none of the role values below in
          Relationship Type, and no B2B tag. */
       const FN_ROLE_VALUES = new Set(['Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Introducer', 'Advisor', 'Private Advisor', 'Personal']);
-      const fnLive = C.filter((p) => R.isFN(p.rel) && !p.dnc && !['9', '11'].includes(p.priority));
+      const fnLive = C.filter((p) => R.isFN(p.rel) && !p.camps.includes('rp') && !p.dnc && !['9', '11'].includes(p.priority));
       const rtVals = (p) => String(p.rel || '').split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
       check('c-fn-norole', 'Contacts', 'Founder Network: no role beyond Founder Network', 'medium', 'Mack’s review. Without a role nobody knows what to ask of them (buy, refer, deliver, advise), so their next step and their place in the queue are guesses.', 'Mack sets the role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer or Personal.',
-        fnLive.filter((p) => !p.camps.includes('rp') && !rtVals(p).some((v) => FN_ROLE_VALUES.has(v))), (p) => 'Relationship Type: ' + (rtVals(p).join(', ') || 'empty'));
+        fnLive.filter((p) => !rtVals(p).some((v) => FN_ROLE_VALUES.has(v))), (p) => 'Relationship Type: ' + (rtVals(p).join(', ') || 'empty'));
       const fnMissing = (p) => [!p.email && !p.email2 && 'email', !p.raw_phone && 'phone', !p.li_slug && 'LinkedIn', !p.account_id && 'Account', !p.title && 'title'].filter(Boolean);
       check('c-fn-missing', 'Contacts', 'Founder Network: missing email, phone, LinkedIn, Account or title', 'low', 'Mack’s review. A missing email hides their email history from the dashboard, a missing LinkedIn hides their messages, and without the rest nobody can reach or place them.', 'Mack adds what is missing in Zoho, or says where to find it.',
         fnLive.filter((p) => fnMissing(p).length), (p) => 'Missing: ' + fnMissing(p).join(', '));

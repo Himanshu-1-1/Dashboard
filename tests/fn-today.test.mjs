@@ -391,3 +391,10 @@ test('reviewOf: a follow-up we owe is ours only, newest first', () => {
   assert.deepEqual(rv.owed.map((x) => x.r.name), ['z', 'x']);
   assert.equal(rv.owed[1].detail, 'They wrote on Email 2026-12-01');
 });
+
+test('reviewOf: anyone handed over to B2B is never counted, whatever their role', () => {
+  const r = (name, extra) => ({ zid: name, name, priority: '5', sinceTouch: 3, lastTouch: { day: '2026-12-05', ch: 'Email' }, f: { inFN: true }, owed: { who: 'ours', why: 'w', day: '2026-12-05' }, ...extra });
+  const rv = T.reviewOf([r('fn'), r('client', { roles: ['client'] }), r('b2b', { handoff: true })], '2026-12-08');
+  assert.deepEqual(rv.prio.map((x) => x.r.name).sort(), ['client', 'fn']);
+  assert.deepEqual(rv.owed.map((x) => x.r.name).sort(), ['client', 'fn']);
+});
