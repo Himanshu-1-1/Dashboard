@@ -232,7 +232,7 @@
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'res_candidates', 'res_firms', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
+  const sig = () => ['res_people', 'res_candidates', 'res_firms', 'res_li', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();
@@ -251,6 +251,8 @@
     }));
     /* Their company's Zoho Account (Partners tab, Dec 4, 2026): what the firm offers and its industry. A founder whose
        title says only "Founder" is placed through it. Found through their Zoho contact's Account, else by company name. */
+    const liBySlug = new Map();
+    rowsOf('res_li').forEach((x) => { if (x.s) liBySlug.set(String(x.s).toLowerCase(), x); });
     const firmWeb = new Map();
     rowsOf('res_firms').forEach((f) => { const k = normCo(f.co); if (k && !firmWeb.has(k)) firmWeb.set(k, f); });
     const accById = new Map();
@@ -312,6 +314,8 @@
       if (acc) { p.acct = acc.name; p.acctId = acc.id; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
       /* Web research on the employer (Hemang, Dec 9, 2026; dataset res_firms): fills in only what Zoho leaves
          empty. A large employer gives the industry alone. */
+      const lx = r.s && liBySlug.get(String(r.s).toLowerCase());
+      if (lx) p.li = { e: lx.e || [], m: lx.m || [] };
       const fw = r.c && firmWeb.get(normCo(r.c));
       if (fw) {
         if (!p.ci && fw.ind) p.ci = fw.ind;

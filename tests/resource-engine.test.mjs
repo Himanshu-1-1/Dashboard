@@ -205,3 +205,13 @@ test('web research on the employer places a founder whose title names nothing', 
   assert.ok(!r.some((x) => x.p === bare));
   assert.equal(mk('X', 'Founder', { firmKeys: ['no-such-skill'] }).c.skills.length, 0);
 });
+
+test('a skill from a LinkedIn endorsement or their own message places a person and says where it came from', () => {
+  const mk = (li) => { const p = { name: 'L', position: 'Founder', company: 'Acme Co', li }; p.c = E.classify(p); return p; };
+  const en = mk({ e: ['salesforce'], m: [] });
+  const sd = mk({ e: [], m: ['salesforce'] });
+  assert.ok(en.c.skills.some((k) => k.key === 'salesforce' && k.li === 'endorsed'));
+  assert.ok(E.whyOf(E.search([en], 'salesforce').rows[0]).some((w) => w.startsWith('Mack endorsed them for')));
+  assert.ok(E.whyOf(E.search([sd], 'salesforce').rows[0]).some((w) => w.includes('LinkedIn message')));
+  assert.equal(mk({ e: ['nope'], m: [] }).c.skills.length, 0);
+});

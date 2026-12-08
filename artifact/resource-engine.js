@@ -510,6 +510,14 @@
        the person's text already hints at, or to the capability's first skill when nothing narrower is known. */
     /* The hand grade of Mack's and Shruti's networks names a kind of partner for each connection; for an owner whose
        title names no skill it is the only sign of what their firm does. */
+    /* LinkedIn exports (dataset res_li; resources.js passes skill keys, never text): a skill Mack endorsed them for,
+       or one they named when describing their own work in a message or invitation note. */
+    [['e', 'endorsed'], ['m', 'said']].forEach(([f, tag]) => ((p.li && p.li[f]) || []).forEach((k) => {
+      if (!SKILL.has(k)) return;
+      const prev = found.get(k) || { key: k, srcs: {}, terms: new Set(), strong: false };
+      prev.srcs.curated = true; prev.strong = true; if (!prev.li) prev.li = tag;
+      found.set(k, prev);
+    }));
     const tk = TYPE_SKILL[String(p.gtype || '').toUpperCase()];
     if (tk && !found.has(tk)) found.set(tk, { key: tk, srcs: { curated: true }, terms: new Set([String(p.gtype).toLowerCase().replace(/_/g, ' ')]), strong: true });
     const capTags = String(p.caps || '').split(';').map((x) => x.trim()).filter(Boolean);
@@ -528,7 +536,7 @@
     const specific = [...found.values()].some((f) => f.srcs.title && [...f.terms].some((t) => !SOLO.has(t)));
     if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.resume && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
     const skills = [...found.values()].filter((f) => f.strong || f.srcs.map || f.srcs.title)
-      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!(f.srcs.curated || f.srcs.resume), map: !!f.srcs.map, firm: !!f.srcs.firm, web: !!f.web, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
+      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!(f.srcs.curated || f.srcs.resume), map: !!f.srcs.map, firm: !!f.srcs.firm, web: !!f.web, li: f.li || null, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
     const fcaps = String(p.fcaps || '').split(';').map((x) => x.trim()).filter(Boolean);
     const sen = seniorityOf(pos);
     return { skills, caps: capTags, fcaps, sen, recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos), func: functionsOf(skills, sen), ind: industriesOf(p, skills) };
@@ -762,7 +770,7 @@
       if (r.sk.title) out.push((cand ? 'Role on their resume says ' : 'Title says ') + r.sk.terms.slice(0, 2).map((t) => '“' + t + '”').join(', '));
       else if (r.sk.company) out.push('Company name points to ' + s.label.toLowerCase());
       if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + (r.sk.web ? ' (web research on the company' + (r.p.firmWhat ? ': ' + r.p.firmWhat : '') + ')' : ' (Zoho Account)'));
-      if (r.sk.curated && !r.sk.map) out.push((cand ? 'Their resume lists ' : 'Our notes on them mention ') + s.label.toLowerCase());
+      if (r.sk.curated && !r.sk.map) out.push(r.sk.li === 'endorsed' ? 'Mack endorsed them for ' + s.label.toLowerCase() + ' on LinkedIn' : r.sk.li === 'said' ? 'They described ' + s.label.toLowerCase() + ' as their work in a LinkedIn message' : (cand ? 'Their resume lists ' : 'Our notes on them mention ') + s.label.toLowerCase());
       if (r.sk.heard) {
         const terms = r.sk.terms || [];
         const ev = (r.p.heardEv || []).find((x) => terms.some((t) => x.t.toLowerCase().includes(t)));
