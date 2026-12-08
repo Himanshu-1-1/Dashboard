@@ -371,7 +371,7 @@
       if (!hits.length) return;
       /* In their own words a product or platform they name (Salesforce, SAP, Cisco) is a real claim, where in a company
          name it only says who employs them; generic words (security, data, cloud) stay weak everywhere. */
-      const strong = hits.filter((h) => !weak.has(h.toLowerCase()) || (src === 'heard' && VENDOR_TERMS.has(h.toLowerCase())));
+      const strong = hits.filter((h) => !weak.has(h.toLowerCase()) || ((src === 'heard' || src === 'resume') && VENDOR_TERMS.has(h.toLowerCase())));
       const prev = out.get(s.key) || { key: s.key, srcs: {}, terms: new Set(), strong: false };
       hits.forEach((h) => prev.terms.add(h.toLowerCase()));
       prev.srcs[src] = true;
@@ -494,6 +494,9 @@
     scanText(String(p.firm || ''), 'firm', found);
     /* Their own words, from calls, their messages and what their company told us (resources.js heardOf). */
     scanText(String(p.heard || ''), 'heard', found);
+    /* A TLS candidate's resume keywords: what they have done, so a platform they name counts as strongly as in their
+       own words. */
+    scanText(String(p.resume || ''), 'resume', found);
     /* Curated capability-map tags carry weight on their own: map each tag to the skills under that capability that
        the person's text already hints at, or to the capability's first skill when nothing narrower is known. */
     /* The hand grade of Mack's and Shruti's networks names a kind of partner for each connection; for an owner whose
@@ -514,9 +517,9 @@
       });
     });
     const specific = [...found.values()].some((f) => f.srcs.title && [...f.terms].some((t) => !SOLO.has(t)));
-    if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
+    if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.resume && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
     const skills = [...found.values()].filter((f) => f.strong || f.srcs.map || f.srcs.title)
-      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!f.srcs.curated, map: !!f.srcs.map, firm: !!f.srcs.firm, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
+      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!(f.srcs.curated || f.srcs.resume), map: !!f.srcs.map, firm: !!f.srcs.firm, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
     const fcaps = String(p.fcaps || '').split(';').map((x) => x.trim()).filter(Boolean);
     const sen = seniorityOf(pos);
     return { skills, caps: capTags, fcaps, sen, recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos), func: functionsOf(skills, sen), ind: industriesOf(p, skills) };
@@ -618,6 +621,9 @@
   const FIT = {
     team: { label: 'Our team', rank: 0 },
     partner: { label: 'Partner who delivers it', rank: 1 },
+    /* A screened candidate from the TLS Candidate Submissions folder (Hemang, Dec 9, 2026): their resume is on file,
+       so they rank just after partners we already deliver with. */
+    cand: { label: 'TLS candidate', rank: 1.5 },
     does: { label: 'Does this work', rank: 2 },
     leads: { label: 'Leads this work', rank: 3 },
     firm: { label: 'Their firm offers it', rank: 4 },
@@ -625,9 +631,14 @@
     knows: { label: 'Works in this field', rank: 6 },
   };
   const SUPPLIER_GROUPS = new Set(['Delivery partner', 'Platform provider / vendor', 'Advisor']);
+  const CAND_GROUP = 'TLS candidate';
+  /* How someone fits before any skill is matched: browsing, places and People like them use it. */
+  const baseFit = (p) => (p.grp === 'Internal team' ? 'team' : p.grp === CAND_GROUP ? 'cand' : SUPPLIER_GROUPS.has(p.grp) ? 'partner' : 'knows');
 
   const fitFor = (p, c, sk) => {
     if (p.grp === 'Internal team') return 'team';
+    /* A candidate's resume names what they do, so any skill seen in their role or resume makes them a candidate for it. */
+    if (p.grp === CAND_GROUP) return 'cand';
     if (SUPPLIER_GROUPS.has(p.grp) && (sk.map || sk.curated)) return 'partner';
     if (sk.title) {
       if (c.sen === 'owner') return sk.company || sk.curated ? 'firm' : 'leads';
@@ -680,7 +691,7 @@
       const itRec = c.skills.some((x) => x.key === 'itstaff');
       if (!tech || !itRec) return null;
       sc = itRec ? 22 : 12; fit = 'sources';
-    } else if (best && recruiterFit && fit !== 'team' && fit !== 'partner') fit = 'sources';
+    } else if (best && recruiterFit && fit !== 'team' && fit !== 'partner' && fit !== 'cand') fit = 'sources';
     const hay = [p.position, p.company, p.detail, p.gwhy, p.grefer].filter(Boolean).join(' ').toLowerCase();
     /* Where they are, or where their company is (Hemang, Dec 4, 2026: "if I search Mexico I get people from Mexico
        or people working in Mexico"), matched as whole words so a search for Mexico does not take New Mexico. */
@@ -698,6 +709,9 @@
     if (c.sen === 'retired') sc -= 12;
     if (p.grp === 'Internal team') sc += 10;
     else if (SUPPLIER_GROUPS.has(p.grp)) sc += 12;
+    /* A candidate's resume is our own reading of their work, so it counts like a confirmed note; one who has signed
+       the candidate MNDA is ready to submit. A candidate with no resume on file matches only by name. */
+    else if (p.grp === CAND_GROUP) sc += 10 + (p.mnda ? 4 : 0) - (p.flag ? 6 : 0);
     if (p.conf === 'Confirmed') sc += 10; else if (p.conf === 'Partly confirmed') sc += 5;
     if (p.zid) sc += 4;
     if (p.partner) sc += 8;
@@ -735,10 +749,11 @@
     if (r.sk) {
       const s = SKILL.get(r.sk.key);
       if (r.sk.map) out.push('Capability map lists ' + (s.cap || s.label) + (r.p.conf ? ' (' + r.p.conf.toLowerCase() + ')' : ''));
-      if (r.sk.title) out.push('Title says ' + r.sk.terms.slice(0, 2).map((t) => '“' + t + '”').join(', '));
+      const cand = r.p.grp === CAND_GROUP;
+      if (r.sk.title) out.push((cand ? 'Role on their resume says ' : 'Title says ') + r.sk.terms.slice(0, 2).map((t) => '“' + t + '”').join(', '));
       else if (r.sk.company) out.push('Company name points to ' + s.label.toLowerCase());
       if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + ' (Zoho Account)');
-      if (r.sk.curated && !r.sk.map) out.push('Our notes on them mention ' + s.label.toLowerCase());
+      if (r.sk.curated && !r.sk.map) out.push((cand ? 'Their resume lists ' : 'Our notes on them mention ') + s.label.toLowerCase());
       if (r.sk.heard) {
         const terms = r.sk.terms || [];
         const ev = (r.p.heardEv || []).find((x) => terms.some((t) => x.t.toLowerCase().includes(t)));
@@ -770,14 +785,14 @@
       if (sk.length) reasons.push('Shares ' + sk.map((k) => SKILL.get(k).label).join(', '));
       if (ind.length) reasons.push('Same industry');
       if (sen) reasons.push('Same level: ' + (SEN_LABEL[c.sen] || c.sen));
-      rows.push({ p, sc, sim: sc, fit: p.grp === 'Internal team' ? 'team' : SUPPLIER_GROUPS.has(p.grp) ? 'partner' : 'knows', sk: null, reasons });
+      rows.push({ p, sc, sim: sc, fit: baseFit(p), sk: null, reasons });
     });
     rows.sort((a, b) => b.sim - a.sim || ((b.p.warm ? b.p.warm.score : 0) - (a.p.warm ? a.p.warm.score : 0)) || String(a.p.name).localeCompare(String(b.p.name)));
     const limit = opts && opts.limit;
     return limit ? rows.slice(0, limit) : rows;
   };
 
-  const api = { similar, fixQuery, FUNCTIONS, INDUSTRIES, FUNC_OF, capKey, SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
+  const api = { baseFit, CAND_GROUP, similar, fixQuery, FUNCTIONS, INDUSTRIES, FUNC_OF, capKey, SKILLS, SKILL, FIT, SEN_LABEL, classify, parseQuery, suggest, search, scorePerson, whyOf, seniorityOf, isRecruiter };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CC_RES = api;
 })(typeof window !== 'undefined' ? window : this);

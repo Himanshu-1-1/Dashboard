@@ -169,3 +169,22 @@ test('people like this one share a skill, or a function and an industry', () => 
   assert.deepEqual(r.map((x) => x.p.name), ['B']);
   assert.ok(r[0].reasons[0].startsWith('Shares '));
 });
+
+test('a TLS candidate is found by their resume keywords and labelled as a candidate', () => {
+  const cand = (n, role, resume, extra) => { const p = { name: n, position: role, company: '', grp: E.CAND_GROUP, resume: [role, resume].join(', '), ...extra }; p.c = E.classify(p); return p; };
+  const go = cand('G', 'Backend Engineer', 'Golang, Kubernetes, gRPC, PostgreSQL', { mnda: true });
+  const sap = cand('S', 'Functional Consultant', 'SAP S/4HANA, SAP FICO');
+  const r = E.search([go, sap, person('Account Manager', 'SAP')], 'sap').rows;
+  assert.equal(r[0].p, sap);
+  assert.equal(r[0].fit, 'cand');
+  assert.equal(E.FIT.cand.label, 'TLS candidate');
+  assert.ok(E.whyOf(r[0]).some((w) => w.startsWith('Their resume lists')));
+  assert.ok(!r.some((x) => x.p.position === 'Account Manager'));
+  assert.equal(E.baseFit(go), 'cand');
+});
+
+test('a candidate flagged for checking ranks below an equal candidate who is not', () => {
+  const cand = (n, extra) => { const p = { name: n, position: 'DevOps Engineer', company: '', grp: E.CAND_GROUP, resume: 'DevOps Engineer, Terraform, Azure', ...extra }; p.c = E.classify(p); return p; };
+  const r = E.search([cand('Flagged', { flag: 'check' }), cand('Clean', { mnda: true })], 'devops').rows.map((x) => x.p.name);
+  assert.deepEqual(r, ['Clean', 'Flagged']);
+});

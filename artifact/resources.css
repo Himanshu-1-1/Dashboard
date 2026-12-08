@@ -91,3 +91,6 @@
 .cc-res-shorttop small { display: block; color: var(--color-fg-muted); }
 .cc-res-draft { width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 4px; padding: 6px; resize: vertical; }
 .cc-res-shortacts { display: flex; gap: 6px; flex-wrap: wrap; }
+/* TLS candidates (Dec 9, 2026): a resume on file, set apart from connections by an outline in the accent ink. */
+.cc-res-fit-cand { border-color: var(--color-fg); color: var(--color-fg); font-weight: 600; }
+.cc-res-warm-cand { border-color: var(--color-fg); color: var(--color-fg); }

@@ -11,6 +11,13 @@
    exclusions, and to the hand grades of Mack's and Shruti's networks (`mack_network`, `shruti_network`) for the kind
    of partner and calls on record. Matching is resource-engine.js: a fixed vocabulary, no AI, and every row says why.
 
+   TLS candidates (Hemang, Dec 9, 2026: "analyze all of them and then add in our resource tab"): `res_candidates`
+   (sealed, candidates.sealed.json on the orphan candidates-snapshot branch), one row per person in the TLS CANDIDATE
+   SUBMISSIONS Drive folder, read resume by resume: role, years, skills, where they are by their resume, the month
+   submitted, whether the folder holds the candidate MNDA, the folder and resume links, a one-line summary and a
+   screening flag where the resume did not hold up. Never phone, email, rate, visa or work authorization. They join
+   the list as their own group, labelled TLS candidate, with a chip of their own.
+
    Public passcode-locked site only. Loads after resource-engine.js; rowlinks.js puts the LinkedIn and Zoho icons
    beside each name. Read-only. */
 (() => {
@@ -27,6 +34,7 @@
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
   const fmtUsd = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n || 0);
   const dayF = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && s !== '0000-00-00' ? new Date(String(s).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : null);
+  const monthF = (m) => (/^\d{4}-\d{2}$/.test(String(m || '')) ? new Date(m + '-15T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' }) : null);
   const slugOf = (u) => { const m = String(u || '').match(/linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i); if (!m) return null; try { return decodeURIComponent(m[1]).toLowerCase(); } catch (err) { return m[1].toLowerCase(); } };
   const blank = (v) => v == null || v === '' || v === 'None' || v === 'null';
   const parseMaybe = (v) => { if (blank(v)) return null; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (err) { return null; } };
@@ -224,12 +232,12 @@
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
+  const sig = () => ['res_people', 'res_candidates', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();
     if (model && built === s) return model;
-    const raw = rowsOf('res_people');
+    const raw = rowsOf('res_people').concat(rowsOf('res_candidates'));
     if (!raw.length) { model = { ready: false, status: dataOf('res_people').status }; built = s; return model; }
     const zBySlug = new Map();
     const zById = new Map();
@@ -260,9 +268,30 @@
     const buyers = { icp: 0, client: 0 };
     const exports = {};
     const unconnected = [];
+    /* A TLS candidate: no LinkedIn connection and no Zoho record, so no warmth, buyer or track record; their resume
+       supplies the role, the skills and where they are. */
+    const candOf = (r) => {
+      const p = {
+        name: r.n, slug: null, position: r.role || '', company: '', ci: null, mack: null, shruti: null,
+        grp: E.CAND_GROUP, conf: null, caps: null, detail: null, src: null, agr: false, org: null,
+        zid: null, priority: null, owner: null, dnc: false, buyer: null, partner: false, acct: null,
+        gfit: null, gtype: null, gwhy: null, grefer: null, calls: 0, talked: false,
+        resume: [r.role, r.skills].filter(Boolean).join(', '), yrs: r.yrs == null ? null : Number(r.yrs), city: r.city || null,
+        mo: r.mo || null, mnda: Boolean(r.mnda), folder: r.folder || null, resumeUrl: r.resume || null, sum: r.sum || null, flag: r.flag || null, noresume: Boolean(r.noresume),
+        heardEv: [], heard: '', track: null, warm: null,
+      };
+      p.country = (r.ct || r.st) ? normCountry(r.ct, r.st) : null;
+      p.state = r.st ? normState(r.st, p.country) : null;
+      p.locSrc = p.country ? 'resume' : null;
+      p.c = E.classify(p);
+      /* No employer on a candidate row, which the classifier would read as self-employed. */
+      p.c.ind = p.c.ind.filter((k) => k !== 'indep');
+      return p;
+    };
     raw.forEach((r) => {
       if (r.kind === 'export') { exports[r.who] = r; return; }
       if (r.kind === 'unconnected') { unconnected.push(r); return; }
+      if (r.kind === 'cand') { people.push(candOf(r)); return; }
       if (r.kind !== 'person') return;
       const z = (r.s && zBySlug.get(String(r.s).toLowerCase())) || (r.zid && zById.get(String(r.zid))) || null;
       const ours = r.grp === 'Internal team';
@@ -308,6 +337,7 @@
       facet.sen[p.c.sen] = (facet.sen[p.c.sen] || 0) + 1;
     });
     model = { ready: true, people, counts, buyers, exports, unconnected, facet,
+      cands: people.filter((p) => p.grp === E.CAND_GROUP).length,
       noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length,
       uncat: people.filter(uncategorized).length };
     built = s;
@@ -474,22 +504,29 @@
   const inPlaceOf = (p, place) => Boolean(place) && (p.country === place || p.state === place);
   /* ---------- results ---------- */
   const SUPPLIERS = new Set(['Delivery partner', 'Platform provider / vendor', 'Advisor']);
-  const FIT_ORDER = ['team', 'partner', 'does', 'leads', 'firm', 'sources', 'knows'];
+  const FIT_ORDER = ['team', 'partner', 'cand', 'does', 'leads', 'firm', 'sources', 'knows'];
   const nameNode = (p) => {
     const n = el('button', 'cc-res-name', p.name);
     n.type = 'button';
     if (p.zid) n.dataset.cid = p.zid; else if (p.slug) n.dataset.liUrl = 'https://www.linkedin.com/in/' + p.slug;
-    n.title = p.zid ? 'Open their brief' : 'Open their LinkedIn profile';
+    n.title = p.zid ? 'Open their brief' : p.folder ? 'Open their candidate folder on Google Drive' : 'Open their LinkedIn profile';
     n.addEventListener('click', () => {
-      if (p.zid && typeof window.CC_BRIEF === 'function') window.CC_BRIEF(p.zid);
+      if (p.folder && !p.zid) window.open(p.folder, '_blank', 'noopener');
+      else if (p.zid && typeof window.CC_BRIEF === 'function') window.CC_BRIEF(p.zid);
       else if (p.slug) window.open('https://www.linkedin.com/in/' + p.slug, '_blank', 'noopener');
     });
     return n;
   };
-  const via = (p) => [p.mack ? 'Mack' + (dayF(p.mack) ? ' since ' + dayF(p.mack) : '') : null, p.shruti ? 'Shruti' + (dayF(p.shruti) ? ' since ' + dayF(p.shruti) : '') : null].filter(Boolean).join('; ') || (p.grp === 'Internal team' ? 'Our team' : '—');
+  const via = (p) => [p.mack ? 'Mack' + (dayF(p.mack) ? ' since ' + dayF(p.mack) : '') : null, p.shruti ? 'Shruti' + (dayF(p.shruti) ? ' since ' + dayF(p.shruti) : '') : null].filter(Boolean).join('; ') || (p.grp === 'Internal team' ? 'Our team' : p.grp === E.CAND_GROUP ? 'Resume on file' + (p.mo ? ', submitted ' + monthF(p.mo) : '') : '—');
   const WARM_LABEL = { warm: 'We talk to them', known: 'Some contact', cold: 'Connected only' };
   const warmCell = (p) => {
     const td = el('td', 'cc-res-warm');
+    if (p.grp === E.CAND_GROUP) {
+      td.append(el('span', 'cc-res-warmpill cc-res-warm-cand', 'TLS candidate'));
+      td.append(el('small', null, p.mnda ? 'Candidate MNDA in their folder' : 'No MNDA found in their folder'));
+      td.append(el('small', 'cc-res-muted', via(p)));
+      return td;
+    }
     const w = p.warm || { band: 'cold', facts: [], score: 0 };
     const pill = el('span', 'cc-res-warmpill cc-res-warm-' + w.band, WARM_LABEL[w.band]);
     pill.title = 'Warmth ' + w.score + ' of 100, from meetings, calls, LinkedIn, email, chats, notes and agreements on record';
@@ -501,6 +538,13 @@
   };
   const zohoCell = (p) => {
     const td = el('td', 'cc-res-zoho');
+    if (p.grp === E.CAND_GROUP) {
+      /* Their Drive folder is the record: resume, MNDA and anything else submitted with them. */
+      if (p.folder) { const a = el('a', 'cc-res-record', 'Candidate folder'); a.href = p.folder; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open their folder in TLS Candidate Submissions on Google Drive'; td.append(a); }
+      if (p.resumeUrl) { const a = el('a', 'cc-res-record', 'Resume'); a.href = p.resumeUrl; a.target = '_blank'; a.rel = 'noopener'; td.append(a); }
+      td.append(el('span', 'cc-res-muted', 'Not in Zoho'));
+      return td;
+    }
     if (!p.zid) { td.append(el('span', 'cc-res-muted', 'Not in Zoho')); return td; }
     td.append(el('span', null, [p.priority ? 'P' + p.priority : 'No Priority', p.owner ? 'owner ' + p.owner : 'no owner'].join(', ')));
     if (p.dnc) td.append(el('span', 'cc-res-dnc', 'Do Not Contact'));
@@ -531,14 +575,14 @@
       res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows: likeP ? E.similar(m.people, likeP, { limit: 200 }) : [] };
     } else if (browsing) {
       /* No search typed, only filters: everyone they leave, ours and partners first, then those we know best. */
-      const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + Math.round((p.warm ? p.warm.score : 0) * 0.4) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
-      const rows = m.people.map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: rank(p), sk: null, reasons: [], browse: true }));
+      const rank = (p) => (p.grp === 'Internal team' ? 40 : SUPPLIERS.has(p.grp) ? 30 : p.grp === E.CAND_GROUP ? 24 : 0) + (p.zid ? 6 : 0) + (p.partner ? 8 : 0) + Math.round((p.warm ? p.warm.score : 0) * 0.4) + (p.mack && p.shruti ? 3 : 0) + (p.c.skills.length ? 2 : 0);
+      const rows = m.people.map((p) => ({ p, fit: E.baseFit(p), sc: rank(p), sk: null, reasons: [], browse: true }));
       rows.sort((a, b) => b.sc - a.sc || String(a.p.name).localeCompare(String(b.p.name)));
       res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows };
     } else {
       req = parseRequest(st.q, m);
       if (!req.core && req.place) {
-        res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows: m.people.filter((p) => inPlaceOf(p, req.place)).map((p) => ({ p, fit: p.grp === 'Internal team' ? 'team' : SUPPLIERS.has(p.grp) ? 'partner' : 'knows', sc: (p.warm ? p.warm.score : 0) + (p.track ? p.track.score : 0), sk: null, reasons: ['Located in ' + [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : '')] })).sort((a, b) => b.sc - a.sc) };
+        res = { q: { skills: [], roles: [], words: [], phrases: [] }, rows: m.people.filter((p) => inPlaceOf(p, req.place)).map((p) => ({ p, fit: E.baseFit(p), sc: (p.warm ? p.warm.score : 0) + (p.track ? p.track.score : 0), sk: null, reasons: ['Located in ' + [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : '')] })).sort((a, b) => b.sc - a.sc) };
       } else {
         res = E.search(m.people, req.core || st.q);
         /* A place word that is also part of a name or title ("Michael Jordan") must not empty the list: when nobody
@@ -644,13 +688,15 @@
       who.append(lk);
       if (p.buyer) who.append(el('span', 'cc-res-buyer', p.buyer === 'icp' ? 'ICP prospect' : 'Client'));
       if (p.grp === 'Client') { /* the Client label above already says it */ } else if (p.grp && p.grp !== 'Founder Network' && p.grp !== 'Referral partner') who.append(el('small', null, p.grp + (p.conf ? ' · ' + p.conf : '')));
-      else if (p.grp) who.append(el('small', null, p.grp));
+      else if (p.grp && p.grp !== E.CAND_GROUP) who.append(el('small', null, p.grp));
       const role = el('td', 'cc-res-role');
-      role.append(el('span', null, p.position || 'No title on LinkedIn'));
+      const cand = p.grp === E.CAND_GROUP;
+      role.append(el('span', null, p.position || (cand ? 'No resume in their folder' : 'No title on LinkedIn')));
       if (p.company) role.append(el('small', null, p.company));
+      if (cand && p.yrs != null) role.append(el('small', null, intF(p.yrs) + ' year' + (p.yrs === 1 ? '' : 's') + ' of experience, by their resume'));
       if (p.country || p.state) {
         const lo = el('small', 'cc-res-loc', [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : ''));
-        lo.title = { contact: 'Their address in Zoho', name: 'Named in their company or title', account: 'Their company’s address in Zoho', hq: 'Where their company is headquartered; they may work elsewhere' }[p.locSrc] || '';
+        lo.title = { resume: 'Where their resume places them', contact: 'Their address in Zoho', name: 'Named in their company or title', account: 'Their company’s address in Zoho', hq: 'Where their company is headquartered; they may work elsewhere' }[p.locSrc] || '';
         role.append(lo);
       }
       const tags = [...p.c.func.slice(0, 2).map((k) => FUNC_LABEL.get(k)), ...p.c.ind.slice(0, 2).map((k) => IND_LABEL.get(k))].filter(Boolean);
@@ -674,6 +720,8 @@
       if (t.avail && !/unknown/i.test(t.avail)) why.append(el('span', 'cc-res-muted', 'Availability: ' + t.avail));
       if (t.rate) why.append(el('span', 'cc-res-muted', 'Rate: ' + t.rate));
       if (p.gwhy) why.append(el('span', 'cc-res-muted', 'Our grade: ' + p.gwhy));
+      if (p.sum) why.append(el('span', 'cc-res-muted', 'Resume: ' + p.sum));
+      if (p.flag) why.append(el('span', 'cc-res-dnc', 'Check first: ' + p.flag));
       if (p.agr) why.append(el('span', 'cc-res-muted', 'Agreement on record in the capability map'));
       tr.append(who, role, fit, why, warmCell(p), zohoCell(p));
       tb.append(tr);
@@ -873,7 +921,7 @@
     });
     const list = [...caps.values()].sort((a, b) => b.n - a.n);
     const intro = el('p', 'cc-res-note');
-    intro.textContent = `${intF(m.people.length)} people, ${intF(E.SKILLS.length)} skills in ${intF(new Set(E.SKILLS.map((x) => x.cap || 'Other domains')).size)} areas: Mack’s and Shruti’s LinkedIn connections plus our own team, ${intF(m.buyers.icp)} of them ICP prospects and ${intF(m.buyers.client)} clients, labelled as such. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
+    intro.textContent = `${intF(m.people.length)} people, ${intF(E.SKILLS.length)} skills in ${intF(new Set(E.SKILLS.map((x) => x.cap || 'Other domains')).size)} areas: Mack’s and Shruti’s LinkedIn connections, our own team${m.cands ? ' and ' + intF(m.cands) + ' TLS candidates from the candidate submissions folder' : ''}, ${intF(m.buyers.icp)} of them ICP prospects and ${intF(m.buyers.client)} clients, labelled as such. ${intF(m.people.length - m.noSkill)} have a title or a note that names a skill; the other ${intF(m.noSkill)}, mostly founders and CEOs whose title says nothing about what their firm does, are found only by name or company. Pick an area or type above.`;
     overview.append(intro);
     /* Browse without typing: every function and industry with its count, and the people nothing places yet. */
     const browseBlock = (title, list, counts, key) => {
