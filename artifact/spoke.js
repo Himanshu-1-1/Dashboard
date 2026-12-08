@@ -270,16 +270,11 @@
     const fig = el('strong', 'cc-spk-goalfig');
     fig.append(document.createTextNode(intF(n)), el('span', 'cc-spk-goalof', '/' + intF(goal || k.target)));
     b.append(fig, el('span', 'cc-spk-statlab', k.label));
+    if (k.hint) b.append(el('small', null, k.hint));
     /* Kept to the two numbers on screen (Hemang, Dec 1, 2026: as minimal as possible); the status stays in the
        tooltip and for screen readers, and 15/10 against 7/10 already says which side of the goal a day is on. */
     b.title = !goal ? noGoalHint : n >= goal ? 'Goal met' + (n > goal ? ', ' + intF(n - goal) + ' over' : '') : intF(goal - n) + ' short of the goal';
     b.setAttribute('aria-label', intF(n) + ' ' + k.label + ', goal ' + intF(goal || k.target) + '. ' + b.title);
-    return b;
-  };
-  const stat = (n, label, hint, key) => {
-    const b = card2(key);
-    b.append(el('strong', null, intF(n)), el('span', 'cc-spk-statlab', label));
-    if (hint) b.append(el('small', null, hint));
     return b;
   };
 
@@ -598,6 +593,12 @@
      counts; teammates and the bot's “unidentified contact” are skipped. A reply on a day the sheet does not track
      (a weekend, a holiday) rolls forward to the next tracked day, and the row says when it really came. */
   const TWO_TARGET = 2;
+  /* Meetings against a daily goal (Hemang, Dec 9, 2026): 2 online and 1 in person each tracked day, green at the
+     goal and red under it like the first two cards. Meetings come from the calendars and recordings, not the bot's
+     write-up, so the goal applies on every tracked day up to yesterday. A meeting whose kind is not known counts
+     toward neither. */
+  const MEET_ON_TARGET = 2;
+  const MEET_IN_TARGET = 1;
   const TWO_START = '2026-11-02';
   const OWN_ACCT = /tech ?transpire|true ?lean|akhani/i;
   /* Two people to start a conversation with today (Hemang, Dec 2, 2026: "i want 2 names everyday", so Shruti has
@@ -906,7 +907,7 @@
       grid.append(cell);
     }
     const sum = el('p', 'cc-spk-calsum', (met + short)
-      ? 'Goal of ' + T + (o ? ' new two-way conversations' : '') + ' met on ' + met + ' of ' + (met + short) + ' tracked days written up this month.'
+      ? 'Goal of ' + T + (o ? ' ' + o.unit : '') + ' met on ' + met + ' of ' + (met + short) + ' tracked days written up this month.'
       : 'No tracked day written up this month yet.');
     const key = el('p', 'cc-spk-calkey');
     [['met', 'Goal met (' + T + ' or more)'], ['short', 'Short of the goal'], ['pending', 'Not written up yet'], ['off', 'Not tracked']].forEach(([c, t]) => {
@@ -979,14 +980,30 @@
       const byDay = new Map();
       two.forEach((it) => { if (!byDay.has(it.on)) byDay.set(it.on, new Set()); byDay.get(it.on).add(it.key); });
       const twoTo = twoSh && (!coveredTo || twoSh.through > coveredTo) ? (twoSh.through > lastDay() ? lastDay() : twoSh.through) : coveredTo;
-      drawCal(byDay, twoTo, since && since > TWO_START ? since : TWO_START, { target: TWO_TARGET, did: 'new two-way', name: 'New two-way conversations' });
+      drawCal(byDay, twoTo, since && since > TWO_START ? since : TWO_START, { target: TWO_TARGET, did: 'new two-way', name: 'New two-way conversations', unit: 'new two-way conversations' });
+    } else if (st.open === 'meet_on' || st.open === 'meet_in') {
+      /* The calendar follows the open meetings card (Hemang, Dec 9, 2026), as it does for the first two. */
+      const mode = st.open === 'meet_on' ? 'online' : 'inperson';
+      const byDay = new Map();
+      meetingsIn(all, TWO_START, lastDay()).forEach((it) => {
+        if (modeOf(it) !== mode) return;
+        if (!byDay.has(it.on)) byDay.set(it.on, new Set());
+        byDay.get(it.on).add(it.key);
+      });
+      drawCal(byDay, lastDay(), TWO_START, mode === 'online'
+        ? { target: MEET_ON_TARGET, did: 'online meetings', name: 'Online meetings', unit: 'online meetings' }
+        : { target: MEET_IN_TARGET, did: 'in-person meetings', name: 'In-person meetings', unit: 'in-person meeting' });
     } else drawCal(days, coveredTo, since);
+    const meetGoal = isSheetDay(p.from) && p.from <= lastDay();
+    const unknownHint = meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null;
     stats.replaceChildren(
       goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
       goalStat(twoDay.length, twoGoal ? TWO_TARGET : 0, pending && !twoCovered ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
-      stat(meetOn.length, 'online meetings', meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, 'meet_on'),
-      stat(meetIn.length, 'in-person meetings', meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, 'meet_in'),
+      goalStat(meetOn.length, meetGoal ? MEET_ON_TARGET : 0, 'No goal on a day the sheet does not track',
+        { key: 'meet_on', label: 'online meetings', target: MEET_ON_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
+      goalStat(meetIn.length, meetGoal ? MEET_IN_TARGET : 0, 'No goal on a day the sheet does not track',
+        { key: 'meet_in', label: 'in-person meetings', target: MEET_IN_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
     );
 
     /* Nothing under the cards until one is opened. */
