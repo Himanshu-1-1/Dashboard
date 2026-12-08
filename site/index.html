@@ -275,7 +275,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     showGate(lock);
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [] };
+  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -313,8 +313,69 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       out.contact_notes = { ...cn, data: { ...cn.data, data: cn.data.data.concat(add) } };
       from.contact_notes += '; ' + add.length + ' awaiting approval added';
     }
+    foldWonStages(out, from);
     window.__DASH_SOURCES__ = from;
     return out;
+  };
+  /* Closed Completed and Settled Up (Hemang, Dec 8, 2026, from Mack's Dec 7 accounting call) are stages after
+     Closed: work delivered, then work and money both resolved. Every view on the page means "won" when it reads
+     Stage Closed, in 38 places across six files, so the two stages are folded into Closed here, once, for every
+     dataset, and the stage as Zoho holds it is kept beside it (Stage_full on raw rows, which loaders carry through).
+     Stage history gets the matching treatment: a Closed row that moved on to a later won stage still stands, and the
+     later won stage's own row is a continuation, not a second win, so the date a deal was won stays the day it
+     entered Closed. A deal that skips Closed and lands straight in a later won stage keeps that row as its win. */
+  const WON_LATER = ['Closed Completed', 'Settled Up'];
+  const isWonStage = (s) => s === 'Closed' || WON_LATER.includes(s);
+  const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
+  const withRows = (ds, rows) => (Array.isArray(ds) ? rows : { ...ds, data: { ...ds.data, data: rows } });
+  const foldWonStages = (out, from) => {
+    Object.keys(out).forEach((id) => {
+      const rows = rowsIn(out[id]);
+      if (!rows || !rows.length) return;
+      if (id === 'deal_stage_history') {
+        const did = (r) => String((r.Potential_Name && r.Potential_Name.id) || r.Potential_Name_id || r.Potential_Name || '');
+        const continued = new Set();
+        rows.forEach((r) => {
+          const to = String(r.Moved_To__s || '');
+          if (isWonStage(String(r.Stage || '')) && WON_LATER.includes(to)) continued.add(did(r) + '|' + to);
+        });
+        let dropped = 0;
+        const next = [];
+        const steps = [];
+        rows.forEach((r) => {
+          const st = String(r.Stage || '');
+          const to = String(r.Moved_To__s || '');
+          if (WON_LATER.includes(st) && did(r) && r.Modified_Time) steps.push({ deal_id: did(r), stage: st, at: String(r.Modified_Time) });
+          if (WON_LATER.includes(st) && continued.has(did(r) + '|' + st)) { dropped += 1; return; }
+          const o = { ...r };
+          if (WON_LATER.includes(st)) { o.Stage_full = st; o.Stage = 'Closed'; }
+          if (isWonStage(st) && WON_LATER.includes(to)) { o.Moved_To_full = to; o.Moved_To__s = null; }
+          else if (WON_LATER.includes(to)) { o.Moved_To_full = to; o.Moved_To__s = 'Closed'; }
+          next.push(o);
+        });
+        if (dropped || next.some((r) => r.Stage_full || r.Moved_To_full)) {
+          out[id] = withRows(out[id], next);
+          from[id] = (from[id] || '') + '; later won stages folded into Closed';
+        }
+        /* When each deal entered Closed Completed or Settled Up, kept apart because the folded history no longer
+           carries those rows. The Accounting section on the Deals tab dates completion and settlement from it. */
+        out.deal_won_steps = steps;
+        from.deal_won_steps = 'from deal_stage_history (' + steps.length + ')';
+        return;
+      }
+      let changed = 0;
+      const next = rows.map((r) => {
+        if (!r || typeof r !== 'object') return r;
+        const key = 'Stage' in r ? 'Stage' : 'stage' in r ? 'stage' : null;
+        if (!key || !WON_LATER.includes(r[key])) return r;
+        changed += 1;
+        return { ...r, [key]: 'Closed', [key + '_full']: r[key] };
+      });
+      if (changed) {
+        out[id] = withRows(out[id], next);
+        from[id] = (from[id] || '') + '; ' + changed + ' at a later won stage read as Closed';
+      }
+    });
   };
   const load = () => {
     const json = window.__DASH_DATA__;
@@ -1383,7 +1444,7 @@ body.cc-locked .cc { display: none; }
     </article>
   </section>
 
-  <section class="cc-page" id="deals" role="tabpanel" aria-labelledby="tab-deals" hidden><link rel="stylesheet" href="campaign90.css">
+  <section class="cc-page" id="deals" role="tabpanel" aria-labelledby="tab-deals" hidden><link rel="stylesheet" href="campaign90.css"><link rel="stylesheet" href="accounting.css">
     <div class="cc-tools" style="justify-content: space-between">
       <p class="cc-intro">Every deal in Zoho as a board, with the numbers behind it. Amounts appear only where the deal has one in Zoho. Ages count days since the deal was last updated, in Central time.</p>
       <div class="cc-tools" role="group" aria-label="Deal Type">
@@ -6781,6 +6842,7 @@ dash.calc('attention', {
 <script src="cos.js"></script>
 <script src="search.js"></script>
 <script src="campaign90.js"></script>
+<script src="accounting.js"></script>
 <script src="spoke.js"></script>
 <script src="p3check.js"></script>
 <script src="resource-engine.js"></script>

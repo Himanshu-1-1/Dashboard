@@ -1,0 +1,38 @@
+/* Accounting on the Deals tab. Uses the page's own tokens and pill and chip styles, so it reads like the rest of the
+   tab (Hemang, Dec 8, 2026: keep the current Deals tab look). */
+.cc-acct-body { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+
+.cc-acct-verdict { margin: 0; font-size: var(--cds-font-size-heading); line-height: 1.5; max-width: 86ch; }
+.cc-acct-verdict strong { font-weight: var(--cds-font-weight-medium, 600); }
+
+.cc-acct-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cds-gap-sm); }
+.cc-acct-chips { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); }
+.cc-acct-csv { justify-self: end; }
+
+.cc-acct-section { display: grid; gap: var(--cds-gap-xs); min-width: 0; }
+.cc-acct-h { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium, 600); }
+.cc-acct-note { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); max-width: 90ch; }
+.cc-acct-bad { margin: 0; color: var(--color-bad); }
+
+.cc-acct-wrap { overflow-x: auto; min-width: 0; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+.cc-acct-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); }
+.cc-acct-table th, .cc-acct-table td { text-align: left; vertical-align: top; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); }
+.cc-acct-table thead th { font-weight: var(--cds-font-weight-medium, 600); color: var(--color-fg-muted); white-space: nowrap; background: var(--color-panel); }
+.cc-acct-table tbody tr:last-child td { border-bottom: 0; }
+.cc-acct-table td:first-child { min-width: 12rem; }
+.cc-acct-table a { color: inherit; text-underline-offset: 2px; }
+.cc-acct-num, .cc-acct-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-acct-num { text-align: right; }
+.cc-acct-table th:nth-child(5) { text-align: right; }
+.cc-acct-sub { margin-top: 2px; color: var(--color-fg-muted); }
+.cc-acct-missing { color: var(--color-warn); }
+.cc-acct-gap td:first-child { box-shadow: inset 3px 0 0 var(--color-warn); }
+.cc-acct-gaps { margin: 0; padding-left: 1.1em; min-width: 14rem; }
+.cc-acct-gaps li + li { margin-top: 2px; }
+
+.cc-acct-fold > summary, .cc-acct-how > summary { cursor: pointer; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium, 600); }
+.cc-acct-fold[open] { display: grid; gap: var(--cds-gap-xs); }
+.cc-acct-fold[open] > summary { margin-bottom: var(--cds-gap-xs); }
+.cc-acct-how > summary { font-weight: 400; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-acct-howbody { display: grid; gap: var(--cds-gap-xs); margin-top: var(--cds-gap-xs); max-width: 90ch; font-size: var(--cds-font-size-caption); }
+.cc-acct-howbody p { margin: 0; }
