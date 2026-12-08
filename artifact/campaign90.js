@@ -564,6 +564,58 @@
     return card;
   };
 
+  let detailOpen = false;
+
+  /* Up to four lines, each one thing to know: each campaign track against its own target and whether its open
+     pipeline can still reach it, the current month, and meetings against the sheet's targets. */
+  const insights = (m) => {
+    const ul = el('ul', 'cc-c90-insights');
+    const line = (...parts) => {
+      const li = el('li');
+      parts.forEach((p) => li.append(typeof p === 'string' ? document.createTextNode(p) : p));
+      ul.append(li);
+    };
+    m.tracks.filter((t) => t.target.revenue).forEach((t) => {
+      const won = fig('span', 'cc-c90-inline', moneyF(t.revenue),
+        t.wonDeals.length ? () => showDeals(t.label + ' — closed', t.wonDeals, t.why) : null);
+      const open = fig('span', 'cc-c90-inline', moneyF(t.openValue) + ' open',
+        t.openDeals.length ? () => showDeals(t.label + ' — open deals', t.openDeals, t.why) : null);
+      const lab = el('strong', null, t.label + ': ');
+      if (t.state === 'met') line(lab, won, ' of ' + moneyF(t.target.revenue) + ', target met.');
+      else if (t.covered) line(lab, won, ' of ' + moneyF(t.target.revenue) + '. ' + moneyF(t.gap) + ' to go, and ', open, ' can cover it.');
+      else line(lab, won, ' of ' + moneyF(t.target.revenue) + '. ' + moneyF(t.gap) + ' to go with only ', open,
+        ', ' + moneyF(t.gap - t.openValue) + ' short even if all of it closes.');
+    });
+    const dir = m.tracks.find((t) => t.key === 'dir');
+    const now = m.months.find((mo) => mo.when === 'now');
+    const prev = m.months.filter((mo) => mo.when === 'past').pop();
+    if (now || prev) {
+      const parts = [];
+      if (now) parts.push(el('strong', null, now.label.split(' ')[0] + ' so far: '),
+        fig('span', 'cc-c90-inline', moneyF(now.revenue), now.wonDeals.length ? () => showDeals(now.label + ' — closed', now.wonDeals, 'Client deals whose won date falls in ' + now.label + '.') : null),
+        ' of ' + moneyF(now.target) + '.');
+      if (prev) parts.push((now ? ' ' : '') + prev.label.split(' ')[0] + ' ended at ',
+        fig('span', 'cc-c90-inline', moneyF(prev.revenue), prev.wonDeals.length ? () => showDeals(prev.label + ' — closed', prev.wonDeals, 'Client deals whose won date falls in ' + prev.label + '.') : null),
+        prev.state === 'met' ? ', target met.' : ', ' + moneyF(prev.target - prev.revenue) + ' short.');
+      if (dir && dir.openValue > 0) parts.push(' Most open pipeline is Direct (',
+        fig('span', 'cc-c90-inline', moneyF(dir.openValue), () => showDeals('Direct — open deals', dir.openDeals, dir.why)),
+        '), which counts toward the total but neither track.');
+      line(...parts);
+    }
+    const md = dash.data('c90_meetings');
+    if (md.status === 'ok') {
+      const all = md.data || [];
+      const ref = all.filter((x) => x.track === 'ref');
+      const fn = all.filter((x) => x.track === 'fn');
+      line(el('strong', null, 'Meetings held: '),
+        fig('span', 'cc-c90-inline', intF(ref.length), ref.length ? () => showMeetings('Referral Business meetings held', ref, 'Past Zoho Meetings in the window with a contact carrying the B2B tag.') : null),
+        ' of 180 Referral Business, ',
+        fig('span', 'cc-c90-inline', intF(fn.length), fn.length ? () => showMeetings('Founder Network meetings held', fn, 'Past Zoho Meetings in the window with a Founder Network contact.') : null),
+        ' of 60 Founder Network.');
+    }
+    return ul;
+  };
+
   const render = () => {
     if (!host) return;
     const d = dash.data('c90');
@@ -587,17 +639,23 @@
 
     const verdict = el('p', 'cc-c90-verdict ' + (met || !short.length ? 'cc-c90-good' : 'cc-c90-bad'));
     verdict.append(el('strong', null, met ? 'Target met.' : short.length ? 'At risk.' : 'On course.'));
-    verdict.append(document.createTextNode(' ' + moneyF(m.revenue) + ' of ' + moneyF(m.target.revenue) + ' closed, with '
+    verdict.append(document.createTextNode(' '));
+    verdict.append(fig('span', 'cc-c90-inline', moneyF(m.revenue),
+      m.wonDeals.length ? () => showDeals('Closed in the campaign window', m.wonDeals,
+        'Every client deal at stage Closed whose won date falls between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + '.') : null));
+    verdict.append(document.createTextNode(' of ' + moneyF(m.target.revenue) + ' closed, '
       + intF(daysLeft) + ' ' + plural(daysLeft, 'working day', 'working days') + ' left.'));
-    if (!met) {
-      if (short.length) {
-        verdict.append(document.createTextNode(' ' + short.map((t) => t.label + ' needs ' + moneyF(t.gap)
-          + ' more against ' + moneyF(t.openValue) + ' open').join(', and ') + '.'));
-      } else {
-        verdict.append(document.createTextNode(' ' + moneyF(left) + ' still to close, and every track has the open pipeline to reach it.'));
-      }
-    }
     frag.append(verdict);
+
+    /* Insights first (Hemang, Dec 8, 2026: compact, only insights); every figure behind them folds under Show the
+       detail, which keeps its open state across redraws. Each number still opens its deals. */
+    frag.append(insights(m));
+
+    const more = el('details', 'cc-c90-more');
+    more.open = detailOpen;
+    more.addEventListener('toggle', () => { detailOpen = more.open; });
+    more.append(el('summary', null, 'Show the detail'));
+    const inner = el('div', 'cc-c90-moreinner');
 
     const top = el('div', 'cc-c90-top');
     top.append(
@@ -612,7 +670,7 @@
         m.madeDeals.length ? () => showDeals('Deals logged in the campaign window', m.madeDeals,
           'Client deals Zoho created between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + ', whatever stage they are at now.') : null),
     );
-    frag.append(top);
+    inner.append(top);
 
     const overall = el('div', 'cc-c90-overall');
     overall.append(bar(m.revenue, m.target.revenue, m.share, STATE[m.state].tone));
@@ -622,14 +680,15 @@
       + moneyF(m.target.revenue) + '. ' + intF(m.weekdaysGone) + ' of ' + intF(m.weekdaysTotal)
       + ' working days gone, so the tick sits at ' + moneyF(Math.round(pace)) + '.'));
     overall.append(onote);
-    frag.append(overall);
+    inner.append(overall);
 
-    frag.append(legend());
-    frag.append(trackChart(m));
-    frag.append(monthChart(m));
-
-    frag.append(meetingBlock(m));
-    frag.append(caveats(m));
+    inner.append(legend());
+    inner.append(trackChart(m));
+    inner.append(monthChart(m));
+    inner.append(meetingBlock(m));
+    inner.append(caveats(m));
+    more.append(inner);
+    frag.append(more);
     frag.append(drill);
     host.replaceChildren(frag);
     drillFrom = null;
@@ -684,7 +743,7 @@
     card.id = 'cc-c90';
     const head = el('div', 'cc-card-head');
     head.append(el('h3', null, '90-day sales campaign'));
-    head.append(el('p', null, 'Nov 1, 2026 to Jan 31, 2027 against the ' + moneyF(82500) + ' goal, from the Amounts on closed deals in Zoho. Select a number to list the deals behind it.'));
+    head.append(el('p', null, 'Nov 1, 2026 to Jan 31, 2027 against the ' + moneyF(82500) + ' goal. Select a number to list its deals.'));
     host = el('div', 'cc-c90-body');
     card.append(head, host);
 

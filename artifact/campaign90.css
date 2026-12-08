@@ -156,3 +156,10 @@
 .cc-c90-zlink { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-underline-offset: 3px; }
 .cc-c90-zlink:hover { text-decoration-color: currentColor; }
 .cc-c90-zlink:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; border-radius: 2px; }
+
+/* Compact view (Hemang, Dec 8, 2026): verdict, up to four insight lines, the rest folded. */
+.cc-c90-insights { margin: 0; padding-left: 1.2em; display: grid; gap: var(--cds-gap-xs); font-size: var(--cds-font-size-body); line-height: 1.5; max-width: 90ch; }
+.cc-c90-insights strong { font-weight: var(--cds-font-weight-medium, 600); }
+.cc-c90-more > summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.cc-c90-more > summary:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; border-radius: 2px; }
+.cc-c90-moreinner { display: grid; gap: var(--cds-gap-lg); margin-top: var(--cds-gap-md); min-width: 0; }
