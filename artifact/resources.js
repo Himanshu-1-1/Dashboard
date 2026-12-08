@@ -777,7 +777,8 @@
   const HANDS = new Set(['team', 'partner', 'does']);
   const supplyOf = (m, query) => {
     const rows = E.search(m.people, query).rows.filter((r) => HANDS.has(r.fit));
-    return { strong: rows.length, warm: rows.filter((r) => r.p.warm && r.p.warm.band === 'warm').length };
+    const warmRows = rows.filter((r) => r.p.warm && r.p.warm.band === 'warm');
+    return { strong: rows.length, warm: warmRows.length, rows, warmRows };
   };
   const demandOf = (m) => {
     /* Open client deals only (Hemang, Dec 9, 2026: never a deal we closed or lost). Won deals at a later stage
@@ -790,6 +791,56 @@
     });
     return [...by.values()].map((r) => { const s = E.SKILL.get(r.key); return { ...r, s, ...supplyOf(m, s.role || s.label) }; })
       .sort((a, b) => (a.warm >= 2) - (b.warm >= 2) || b.deals.length - a.deals.length);
+  };
+  /* The people behind a count in the demand table: name (brief, LinkedIn or candidate folder), title and company, how
+     they fit, how well we know them and who should ask; 25 at a time, the rest in the full search. */
+  const DEMAND_PAGE = 25;
+  const demandPeople = (r, list, what, key, onClose) => {
+    const row = el('tr', 'cc-days-row');
+    row.dataset.k = key;
+    const td = el('td'); td.colSpan = 5;
+    const box = el('div', 'cc-res-dpeople');
+    const head = el('div', 'cc-res-dhead');
+    head.append(el('strong', null, intF(list.length) + ' ' + what));
+    const all = el('button', 'cc-chip', 'Open in the search'); all.type = 'button';
+    all.addEventListener('click', () => { runSearch(r.s.role || r.s.label); resultsBox.scrollIntoView({ block: 'start' }); });
+    const close = el('button', 'cc-chip', 'Close'); close.type = 'button';
+    close.addEventListener('click', () => { row.remove(); onClose(); });
+    head.append(all, close);
+    box.append(head);
+    const t = el('table', 'cc-tbl cc-res-tbl');
+    t.dataset.nosort = '1';
+    const hr = el('tr');
+    ['Person', 'Title and company', 'How they fit', 'How well we know them'].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+    const th = el('thead'); th.append(hr); t.append(th);
+    const tb = el('tbody');
+    let shown = 0;
+    const more = el('button', 'cc-chip'); more.type = 'button';
+    const fill = () => {
+      list.slice(shown, shown + DEMAND_PAGE).forEach((x) => {
+        const p = x.p;
+        const tr = el('tr');
+        const who = el('td', 'cc-res-who'); who.append(nameNode(p));
+        const role = el('td', 'cc-res-role');
+        role.append(el('span', null, p.position || '—'));
+        if (p.company) role.append(el('small', null, p.company));
+        if (p.grp === E.CAND_GROUP && p.yrs != null) role.append(el('small', null, intF(p.yrs) + ' years, by their resume'));
+        const fit = el('td'); fit.append(el('span', 'cc-res-fit cc-res-fit-' + x.fit, E.FIT[x.fit].label));
+        tr.append(who, role, fit, warmCell(p));
+        tb.append(tr);
+      });
+      shown = Math.min(list.length, shown + DEMAND_PAGE);
+      more.hidden = shown >= list.length;
+      more.textContent = 'Show ' + intF(Math.min(DEMAND_PAGE, list.length - shown)) + ' more';
+    };
+    more.addEventListener('click', fill);
+    t.append(tb);
+    fill();
+    const w = el('div', 'cc-res-tblwrap'); w.append(t);
+    box.append(w, more);
+    td.append(box);
+    row.append(td);
+    return row;
   };
   const drawDemand = (m) => {
     const box = el('div', 'cc-res-demand');
@@ -807,7 +858,26 @@
         const b = el('button', 'cc-res-skill', r.s.label); b.type = 'button'; b.addEventListener('click', () => runSearch(r.s.role || r.s.label));
         const tdS = el('td'); tdS.append(b);
         const tdD = el('td', 'cc-res-why'); r.deals.slice(0, 3).forEach((d) => tdD.append(el('span', null, d.deal + (d.stage ? ' (' + d.stage + ')' : '')))); if (r.deals.length > 3) tdD.append(el('span', 'cc-res-muted', '+' + (r.deals.length - 3) + ' more'));
-        tr.append(tdS, tdD, el('td', null, intF(r.strong)), el('td', null, intF(r.warm)), el('td', gap ? 'cc-res-gap' : 'cc-res-proven', gap ? 'Gap: fewer than two we talk to' : 'Covered'));
+        /* Each count opens the very people it counts in a row under it (Hemang, Dec 9, 2026). */
+        const cnt = (n, list, what) => {
+          const td = el('td');
+          if (!n) { td.append(el('span', 'cc-res-muted', '0')); return td; }
+          const ob = el('button', 'cc-res-cnt', intF(n));
+          ob.type = 'button';
+          ob.title = 'Show the ' + what;
+          ob.setAttribute('aria-expanded', 'false');
+          ob.addEventListener('click', () => {
+            const key = r.key + '|' + what;
+            const next = tr.nextElementSibling;
+            const openNow = next && next.classList.contains('cc-days-row') ? next : null;
+            if (openNow) { const same = openNow.dataset.k === key; openNow.remove(); tr.querySelectorAll('.cc-res-cnt').forEach((x) => x.setAttribute('aria-expanded', 'false')); if (same) return; }
+            tr.after(demandPeople(r, list, what, key, () => { ob.setAttribute('aria-expanded', 'false'); }));
+            ob.setAttribute('aria-expanded', 'true');
+          });
+          td.append(ob);
+          return td;
+        };
+        tr.append(tdS, tdD, cnt(r.strong, r.rows, 'hands-on people for ' + r.s.label.toLowerCase()), cnt(r.warm, r.warmRows, 'people we talk to for ' + r.s.label.toLowerCase()), el('td', gap ? 'cc-res-gap' : 'cc-res-proven', gap ? 'Gap: fewer than two we talk to' : 'Covered'));
         tb.append(tr);
       });
       tbl.append(tb);

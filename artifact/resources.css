@@ -94,3 +94,10 @@
 /* TLS candidates (Dec 9, 2026): a resume on file, set apart from connections by an outline in the accent ink. */
 .cc-res-fit-cand { border-color: var(--color-fg); color: var(--color-fg); font-weight: 600; }
 .cc-res-warm-cand { border-color: var(--color-fg); color: var(--color-fg); }
+/* Demand table counts open the people they count (Dec 9, 2026). */
+.cc-res-cnt { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cc-res-cnt[aria-expanded="true"] { text-decoration-thickness: 2px; }
+.cc-res-cnt:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-res-dpeople { display: grid; gap: 8px; padding: 4px 0 8px; }
+.cc-res-dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-res-dhead strong { margin-right: auto; }
