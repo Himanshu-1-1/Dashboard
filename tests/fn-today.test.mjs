@@ -398,3 +398,19 @@ test('reviewOf: anyone handed over to B2B is never counted, whatever their role'
   assert.deepEqual(rv.prio.map((x) => x.r.name).sort(), ['client', 'fn']);
   assert.deepEqual(rv.owed.map((x) => x.r.name).sort(), ['client', 'fn']);
 });
+
+test('introGraph: chains across groups, reach downstream, branch both ways, duplicates and cycles safe', () => {
+  const r = (id, name, by, byName) => ({ id, Full_Name: name, Introduced_By_Contact_id: by, Introduced_By_Contact: byName, Created_Time: '2026-11-02T10:00:00-06:00' });
+  const rows = [r('h', 'Hemal', 'k', 'Ketul'), r('a', 'A', 'h', 'Hemal'), r('b', 'B', 'h', 'Hemal'), r('c', 'C', 'b', 'B'), r('a', 'A', 'h', 'Hemal'), r('k', 'Ketul', 'c', 'C'), r('x', 'X', 'x', 'X'), r('z', 'Z', null, null)];
+  const G = T.introGraph(rows, (id) => (id === 'b' ? { name: 'B Full', company: 'Co', group: 'b2b' } : null));
+  assert.equal(G.edges.length, 5);
+  assert.equal(G.byId.get('b').name, 'B Full');
+  assert.equal(G.byId.get('b').group, 'b2b');
+  assert.deepEqual([...G.down('h')].sort(), ['a', 'b', 'c', 'k']);
+  assert.ok(G.branch('b').has('k') && G.branch('b').has('c'));
+  assert.equal(G.introducers[0].reach, 4);
+  const G2 = T.introGraph([r('h', 'Hemal', 'k', 'Ketul'), r('a', 'A', 'h', 'Hemal'), r('c', 'C', 'a', 'A')]);
+  assert.equal(G2.longest, 3);
+  assert.deepEqual(G2.roots.map((n) => n.id), ['k']);
+  assert.deepEqual([...G2.up('c')].sort(), ['a', 'h', 'k']);
+});

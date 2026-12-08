@@ -1026,7 +1026,40 @@
     return { at: today, windowDays: win, prio, owed };
   }
 
-  const api = { reviewOf, mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+
+  /* Who introduced whom (Hemang, Dec 8, 2026): every Introduced By link in Zoho, Founder Network or not, so a chain such
+     as Ketul -> Hemal -> the people Hemal brought in never breaks where it leaves the network. `rows` are the
+     `introductions` loader's rows (id = the person introduced, Introduced_By_Contact[_id] = the introducer); `who(id)`
+     returns what Zoho holds on a contact ({name, company, group}) or null. Pure: no page, no network. */
+  function introGraph(rows, who = () => null) {
+    const nodes = new Map(); const edges = []; const seen = new Set();
+    const node = (id, name, company) => {
+      const k = String(id);
+      if (!nodes.has(k)) { const z = who(k) || {}; nodes.set(k, { id: k, name: z.name || name || '—', company: z.company || company || null, group: z.group || 'other', out: [], in: [] }); }
+      const n = nodes.get(k); if (n.name === '—' && name) n.name = name; if (!n.company && company) n.company = company;
+      return n;
+    };
+    for (const r of rows || []) {
+      const to = r && r.id != null ? String(r.id) : ''; const from = r && r.Introduced_By_Contact_id != null ? String(r.Introduced_By_Contact_id) : '';
+      if (!to || !from || to === from) continue;
+      const key = from + '>' + to; if (seen.has(key)) continue; seen.add(key);
+      const a = node(from, r.Introduced_By_Contact, null); const b = node(to, r.Full_Name, r.Account_Name);
+      a.out.push(b.id); b.in.push(a.id);
+      edges.push({ from: a.id, to: b.id, day: r.Created_Time ? String(r.Created_Time).slice(0, 10) : null });
+    }
+    /* reach: everyone downstream of a person, cycles guarded */
+    const down = (id) => { const out = new Set(); const st = [String(id)]; while (st.length) { const k = st.pop(); for (const c of (nodes.get(k) || { out: [] }).out) if (!out.has(c) && c !== String(id)) { out.add(c); st.push(c); } } return out; };
+    const up = (id) => { const out = new Set(); const st = [String(id)]; while (st.length) { const k = st.pop(); for (const c of (nodes.get(k) || { in: [] }).in) if (!out.has(c) && c !== String(id)) { out.add(c); st.push(c); } } return out; };
+    const branch = (id) => new Set([String(id), ...up(id), ...down(id)]);
+    /* longest chain of introductions (edges), counted from people nobody introduced */
+    let longest = 0; const depth = new Map();
+    const walk = (k, d, path) => { if (path.has(k)) return; path.add(k); if (d > (depth.get(k) ?? -1)) depth.set(k, d); longest = Math.max(longest, d); for (const c of nodes.get(k).out) walk(c, d + 1, path); path.delete(k); };
+    const roots = [...nodes.values()].filter((n) => !n.in.length);
+    for (const r0 of roots) walk(r0.id, 0, new Set());
+    const introducers = [...nodes.values()].filter((n) => n.out.length).map((n) => ({ ...n, reach: down(n.id).size })).sort((a, b) => b.reach - a.reach || b.out.length - a.out.length || a.name.localeCompare(b.name));
+    return { nodes: [...nodes.values()], edges, roots, introducers, longest, down, up, branch, byId: nodes };
+  }
+  const api = { reviewOf, introGraph, mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1158,6 +1191,8 @@
   const owner = '';
   let listJump = false;
   let role = (() => { try { return localStorage.getItem(ROLE_KEY) || ''; } catch (e) { return ''; } })();
+  /* who introduced whom: the focused person (their branch), and the laid-out web cached per link set so a redraw keeps the picture still */
+  let webFocus = null; let webLayout = { sig: '', pos: new Map() };
   let scope = (() => { try { const v = localStorage.getItem(SCOPE_KEY); return T.SCOPES.includes(v) ? v : 'fn'; } catch (e) { return 'fn'; } })();
 
   const nameBtn = (r) => {
@@ -1234,9 +1269,10 @@
     'ft-tg': '<path d="M21 4L3 11l6 2 2 6 3-4 4 3z"/><path d="M9 13l8-6"/>',
     'ft-missed': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     'ft-log': '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    'ft-web': '<circle cx="5" cy="6" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="7" r="2.2"/><circle cx="17" cy="19" r="2.2"/><circle cx="6" cy="18" r="2.2"/><path d="M6.8 7.4l3.5 3.2M13.9 11.2l3.3-2.7M13.4 13.8l2.4 3.4M10.2 13.3l-2.6 3.2"/>',
     'ft-review': '<path d="M9 4h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="M8.5 13l2.2 2.2 4.8-4.8"/>',
   };
-  const TONE = { 'ft-review': 'violet', 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
+  const TONE = { 'ft-review': 'violet', 'ft-web': 'teal', 'ft-list': 'indigo', 'ft-clients': 'teal', 'ft-tg': 'violet', 'ft-missed': 'indigo', 'ft-log': 'teal', 'ft-roles': 'teal', 'ft-deals': 'violet', 'ft-handoff': 'indigo', 'ft-suggest': 'teal', 'ft-week': 'indigo', 'ft-next': 'indigo', 'ft-queue': 'violet', 'ft-pace': 'indigo', 'ft-stages': 'teal', 'ft-activation': 'violet', 'ft-intros': 'teal', 'ft-health': 'violet' };
   /* How a card is worked out sits behind a small info button beside its title (Hemang, Dec 7, 2026: fold, don't cut).
      `where` is the head the button joins; the explanation opens right under it. */
   let infoN = 0;
@@ -1727,6 +1763,143 @@
       rc0.append(ul);
       if (feedState !== 'ok') rc0.append(el('p', 'cc-ft-sub', feedState === 'loading' ? 'Chief of Staff history still loading: the Priority and follow-up checks may read high until it arrives.' : 'Chief of Staff history is not in this build, so email and messages count only through the newest message each way.'));
       body.append(rc0);
+    }
+
+    /* Who introduced whom (Hemang, Dec 8, 2026: "Ketul introduced Hemal Doshi, Hemal introduced N people"): a network web
+       of every Introduced By link in Zoho, Founder Network or not, whatever the chips above say. Selecting a person
+       shows their branch (who brought them in, and everyone downstream) and offers their brief. */
+    {
+      const OURS = ['mack akhani', 'hemang dwivedi', 'shruti', 'himanshu', 'vansh thakkar'];
+      const ours = (n) => { const x = str(n).toLowerCase().trim(); return OURS.some((o) => x === o || x.startsWith(o + ' ')); };
+      const zq = new Map((rowsOf('qa_contact_rows') || []).map((c) => [String(c.id), c]));
+      const who = (id) => { const c = zq.get(id); if (!c) return null; const camps = c.camps || [];
+        return { name: c.name, company: c.account, group: ours(c.name) ? 'team' : camps.includes('rp') ? 'b2b' : camps.includes('fn') ? 'fn' : 'other' }; };
+      const G = T.introGraph(base.d.introductions || [], who);
+      for (const n of G.nodes) if (n.group === 'other' && ours(n.name)) n.group = 'team';
+      const GROUPS = [['fn', 'Founder Network'], ['b2b', 'In the B2B campaign'], ['team', 'Our team'], ['other', 'Neither, or not in this build']];
+      const byZ = new Map(m.all.map((r) => [String(r.zid), r]));
+      const itemOf = (n, detail) => { const r = byZ.get(n.id); return r ? { r, detail } : { zid: n.id, name: n.name, company: n.company, light: true, detail }; };
+      const nameOf = (id) => (G.byId.get(id) || { name: '—' }).name;
+      const edgeItems = (ids) => G.edges.filter((e) => !ids || ids.has(e.to)).map((e) => itemOf(G.byId.get(e.to), `Introduced by ${nameOf(e.from)}${e.day ? ', added ' + dayF(e.day) : ''}`));
+      const wc = card('ft-web', 'Who introduced whom', ['Every Introduced By link in Zoho, on the old single field and the new Introduced By People field, for anyone: Founder Network, the B2B campaign, our team, or nobody yet. A chain keeps going wherever it leaves the network, so Ketul to Hemal to the people Hemal brought in reads as one line.',
+        'Each dot is a person and each arrow runs from the introducer to the person they introduced; a bigger dot has brought in more people, counting everyone downstream. Names show on people who introduced someone; hover or select a dot for the rest. Select a person to see their branch: who introduced them, and everyone after them. Scroll or pinch to zoom, drag to pan.',
+        'Only introductions recorded in Zoho show. Client deals referred by someone are in Introductions received below, not here, and the date is when the contact was added to Zoho, since Zoho records no date for the introduction itself.']);
+      const wh = wc.querySelector('h3');
+      wh.append(document.createTextNode(' '), clickable(el('span', 'cc-ft-hcount', `(${intF(G.edges.length)} introductions by ${intF(G.introducers.length)} people)`), () => openList(wc, 'Everyone introduced to us', edgeItems(null)), 'Every introduction'));
+      if (!G.edges.length) { wc.append(el('p', 'cc-ft-empty', 'No introductions are recorded in Zoho in this build.')); body.append(wc); }
+      else {
+        if (webFocus && !G.byId.has(webFocus)) webFocus = null;
+        const lead = G.introducers[0];
+        const sub = el('p', 'cc-ft-sub');
+        sub.append(document.createTextNode(`The longest chain runs ${G.longest} introduction${G.longest === 1 ? '' : 's'} deep. `));
+        if (lead) { sub.append(document.createTextNode('The widest reach is '), btn('cc-ft-name', lead.name, () => setFocus(lead.id), 'Show their branch'), document.createTextNode(`, with ${lead.out.length} introduced directly and ${lead.reach} in all.`)); }
+        const starts = el('div', 'cc-ft-webstarts'); starts.append(el('span', 'cc-ft-muted', 'Start from:'));
+        G.introducers.slice(0, 8).forEach((n) => { const c = btn('cc-chip', `${n.name} · ${n.reach}`, () => setFocus(n.id), `${n.name}: ${n.out.length} introduced directly, ${n.reach} in all`); if (webFocus === n.id) c.classList.add('is-on'); starts.append(c); });
+        const legend = el('ul', 'cc-ft-weblegend');
+        for (const [k, label] of GROUPS) { const cnt = G.nodes.filter((n) => n.group === k).length; if (!cnt) continue; const li = el('li'); const sw = el('i', 'cc-ft-websw cc-ft-wg-' + k); sw.setAttribute('aria-hidden', 'true'); li.append(sw, document.createTextNode(`${label} ${cnt}`)); legend.append(li); }
+        const fbar = el('div', 'cc-ft-webfocus');
+        const wrap = el('div', 'cc-ft-webwrap');
+        const resetB = btn('cc-chip', 'Reset view', () => { webFocus = null; paint(); if (zoomReset) zoomReset(); }, 'Show everyone and the whole web');
+        const top = el('div', 'cc-ft-webtop'); top.append(legend, resetB);
+        wc.append(sub, starts, top, fbar, wrap);
+        let paint = () => {}; let zoomReset = null;
+        const setFocus = (id) => { webFocus = webFocus === id ? null : id; paint(); starts.querySelectorAll('.cc-chip').forEach((c) => c.classList.toggle('is-on', c.title.startsWith(nameOf(webFocus) + ':'))); };
+        const drawFocus = () => {
+          fbar.replaceChildren(); fbar.hidden = !webFocus; if (!webFocus) return;
+          const n = G.byId.get(webFocus); const down = G.down(n.id); const up = [...G.up(n.id)];
+          const line = el('p');
+          line.append(el('b', null, n.name), document.createTextNode(n.company ? ` (${n.company})` : ''), document.createTextNode(`: introduced ${n.out.length} directly, ${down.size} in all`));
+          if (n.in.length) { line.append(document.createTextNode('; introduced by ')); n.in.forEach((k, i) => { if (i) line.append(document.createTextNode(', ')); line.append(btn('cc-ft-name', nameOf(k), () => setFocus(k), 'Show their branch')); }); }
+          if (up.length > n.in.length) line.append(document.createTextNode(` (${up.length} people up the chain)`));
+          line.append(document.createTextNode('.'));
+          const acts = el('div', 'cc-ft-webacts');
+          if (zq.has(n.id) && window.CC_BRIEF) acts.append(btn('cc-chip', 'Open their brief', () => window.CC_BRIEF(n.id)));
+          else acts.append(btn('cc-chip', 'Open in Zoho', () => window.open(ZOHO + 'Contacts/' + n.id, '_blank', 'noopener')));
+          if (down.size) acts.append(btn('cc-chip', `List the ${down.size} they brought in`, () => openList(wc, `Brought in through ${n.name}`, edgeItems(down))));
+          acts.append(btn('cc-chip', 'Show everyone', () => setFocus(n.id)));
+          fbar.append(line, acts);
+        };
+        /* the web needs d3 (loaded by the page); without it the nested list below is the whole card */
+        if (window.d3) {
+          const d3 = window.d3; const NS = 'http://www.w3.org/2000/svg';
+          const sig = G.edges.map((e) => e.from + '>' + e.to).sort().join('|');
+          const R = (n) => 5 + 3 * Math.sqrt(G.down(n.id).size);
+          if (webLayout.sig !== sig) {
+            const sn = G.nodes.map((n) => ({ id: n.id, r: R(n) })); const sl = G.edges.map((e) => ({ source: e.from, target: e.to }));
+            const sim = d3.forceSimulation(sn).force('link', d3.forceLink(sl).id((d) => d.id).distance(46).strength(0.9))
+              .force('charge', d3.forceManyBody().strength(-120)).force('collide', d3.forceCollide((d) => d.r + 7))
+              .force('x', d3.forceX(0).strength(0.05)).force('y', d3.forceY(0).strength(0.08)).stop();
+            for (let i = 0; i < 400; i += 1) sim.tick();
+            webLayout = { sig, pos: new Map(sn.map((d) => [d.id, [d.x, d.y]])) };
+          }
+          const P = (id) => webLayout.pos.get(id) || [0, 0];
+          const xs = G.nodes.map((n) => P(n.id)[0]); const ys = G.nodes.map((n) => P(n.id)[1]);
+          const pad = 70; const x0 = Math.min(...xs) - pad; const y0 = Math.min(...ys) - pad; const w = Math.max(...xs) - x0 + pad; const h = Math.max(...ys) - y0 + pad;
+          const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`); svg.setAttribute('class', 'cc-ft-websvg');
+          svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', `Introductions web: ${G.nodes.length} people, ${G.edges.length} introductions`);
+          const defs = document.createElementNS(NS, 'defs'); defs.innerHTML = '<marker id="cc-ft-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="cc-ft-webarrow"/></marker>';
+          const gz = document.createElementNS(NS, 'g'); svg.append(defs, gz);
+          const gE = document.createElementNS(NS, 'g'); const gN = document.createElementNS(NS, 'g'); gz.append(gE, gN);
+          const lines = G.edges.map((e) => {
+            const [ax, ay] = P(e.from); const [bx, by] = P(e.to); const dx = bx - ax; const dy = by - ay; const len = Math.hypot(dx, dy) || 1;
+            const ra = R(G.byId.get(e.from)) + 1; const rb = R(G.byId.get(e.to)) + 3;
+            const l = document.createElementNS(NS, 'line');
+            l.setAttribute('x1', ax + (dx * ra) / len); l.setAttribute('y1', ay + (dy * ra) / len); l.setAttribute('x2', bx - (dx * rb) / len); l.setAttribute('y2', by - (dy * rb) / len);
+            l.setAttribute('class', 'cc-ft-webedge'); l.setAttribute('marker-end', 'url(#cc-ft-arrow)');
+            const t = document.createElementNS(NS, 'title'); t.textContent = `${nameOf(e.from)} introduced ${nameOf(e.to)}`; l.append(t);
+            gE.append(l); return { e, l };
+          });
+          const dots = G.nodes.map((n) => {
+            const [x, y] = P(n.id); const g = document.createElementNS(NS, 'g'); g.setAttribute('transform', `translate(${x},${y})`);
+            g.setAttribute('class', 'cc-ft-webnode cc-ft-wg-' + n.group + (n.out.length ? ' is-intro' : '')); g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button');
+            const reach = G.down(n.id).size;
+            g.setAttribute('aria-label', `${n.name}${n.company ? ', ' + n.company : ''}: introduced ${n.out.length} directly, ${reach} in all. Show their branch.`);
+            const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', R(n));
+            const t = document.createElementNS(NS, 'title'); t.textContent = `${n.name}${n.company ? ' · ' + n.company : ''}\n${GROUPS.find((x) => x[0] === n.group)[1]}\nIntroduced ${n.out.length} directly, ${reach} in all${n.in.length ? '\nIntroduced by ' + n.in.map(nameOf).join(', ') : ''}`;
+            const tx = document.createElementNS(NS, 'text'); tx.textContent = n.name; tx.setAttribute('y', -R(n) - 5); tx.setAttribute('text-anchor', 'middle');
+            g.append(t, c, tx);
+            g.addEventListener('click', (ev) => { ev.stopPropagation(); setFocus(n.id); });
+            g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setFocus(n.id); } });
+            gN.append(g); return { n, g };
+          });
+          svg.addEventListener('click', () => { if (webFocus) { webFocus = null; paint(); } });
+          paint = () => {
+            const br = webFocus ? G.branch(webFocus) : null;
+            svg.classList.toggle('has-focus', Boolean(br));
+            for (const { n, g } of dots) { g.classList.toggle('is-on', Boolean(br && br.has(n.id))); g.classList.toggle('is-sel', n.id === webFocus); }
+            for (const { e, l } of lines) l.classList.toggle('is-on', Boolean(br && br.has(e.from) && br.has(e.to)));
+            drawFocus();
+          };
+          wrap.append(svg);
+          const zoom = d3.zoom().scaleExtent([0.4, 5]).on('zoom', (ev) => gz.setAttribute('transform', ev.transform));
+          d3.select(svg).call(zoom).on('dblclick.zoom', null);
+          zoomReset = () => d3.select(svg).call(zoom.transform, d3.zoomIdentity);
+        } else {
+          paint = drawFocus;
+          wrap.append(el('p', 'cc-ft-sub', 'The web needs the chart library, which did not load; the list below has every introduction.'));
+        }
+        /* the same links as a nested list: readable without the picture, and by a screen reader */
+        const tree = el('div', 'cc-ft-webtree');
+        const branchList = (id, path) => {
+          const ul = el('ul');
+          for (const k of G.byId.get(id).out) {
+            const n = G.byId.get(k); const li = el('li'); li.append(btn('cc-ft-name', n.name, () => { setFocus(k); wc.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 'Show their branch'));
+            if (n.company) li.append(el('small', null, ' ' + n.company));
+            if (n.out.length && !path.has(k)) li.append(branchList(k, new Set([...path, k]))); else if (n.out.length) li.append(el('small', null, ' (already shown above)'));
+            ul.append(li);
+          }
+          return ul;
+        };
+        const tops = G.introducers.filter((n) => !n.in.length);
+        const covered = new Set(tops.flatMap((n) => [n.id, ...G.down(n.id)]));
+        const rest = G.introducers.filter((n) => !covered.has(n.id));
+        const rootUl = el('ul');
+        for (const n of [...tops, ...rest]) { const li = el('li'); li.append(btn('cc-ft-name', n.name, () => { setFocus(n.id); wc.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 'Show their branch'), el('small', null, ` ${n.out.length} directly, ${n.reach} in all`)); li.append(branchList(n.id, new Set([n.id]))); rootUl.append(li); }
+        tree.append(rootUl);
+        wc.append(fold(`As a list: ${tops.length + rest.length} chains`, tree));
+        paint();
+        body.append(wc);
+      }
     }
     if (!role) {
       const CL_GOAL = 200; const CL_FIRST = 10;
