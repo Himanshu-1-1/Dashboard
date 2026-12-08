@@ -324,7 +324,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
      Stage history gets the matching treatment: a Closed row that moved on to a later won stage still stands, and the
      later won stage's own row is a continuation, not a second win, so the date a deal was won stays the day it
      entered Closed. A deal that skips Closed and lands straight in a later won stage keeps that row as its win. */
-  const WON_LATER = ['Closed Completed', 'Settled Up'];
+  /* Renamed in Zoho on Dec 8, 2026 (Hemang): Closed Completed is now Work completed and Settled Up is Amount settled.
+     COQL returns the display name, so both spellings are read and the full stage is always given its new name. */
+  const WON_NAME = { 'Closed Completed': 'Work completed', 'Settled Up': 'Amount settled' };
+  const canonWon = (s) => WON_NAME[s] || s;
+  const WON_LATER = ['Work completed', 'Amount settled', 'Closed Completed', 'Settled Up'];
   const isWonStage = (s) => s === 'Closed' || WON_LATER.includes(s);
   const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
   const withRows = (ds, rows) => (Array.isArray(ds) ? rows : { ...ds, data: { ...ds.data, data: rows } });
@@ -337,7 +341,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         const continued = new Set();
         rows.forEach((r) => {
           const to = String(r.Moved_To__s || '');
-          if (isWonStage(String(r.Stage || '')) && WON_LATER.includes(to)) continued.add(did(r) + '|' + to);
+          if (isWonStage(String(r.Stage || '')) && WON_LATER.includes(to)) continued.add(did(r) + '|' + canonWon(to));
         });
         let dropped = 0;
         const next = [];
@@ -345,12 +349,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         rows.forEach((r) => {
           const st = String(r.Stage || '');
           const to = String(r.Moved_To__s || '');
-          if (WON_LATER.includes(st) && did(r) && r.Modified_Time) steps.push({ deal_id: did(r), stage: st, at: String(r.Modified_Time) });
-          if (WON_LATER.includes(st) && continued.has(did(r) + '|' + st)) { dropped += 1; return; }
+          if (WON_LATER.includes(st) && did(r) && r.Modified_Time) steps.push({ deal_id: did(r), stage: canonWon(st), at: String(r.Modified_Time) });
+          if (WON_LATER.includes(st) && continued.has(did(r) + '|' + canonWon(st))) { dropped += 1; return; }
           const o = { ...r };
-          if (WON_LATER.includes(st)) { o.Stage_full = st; o.Stage = 'Closed'; }
-          if (isWonStage(st) && WON_LATER.includes(to)) { o.Moved_To_full = to; o.Moved_To__s = null; }
-          else if (WON_LATER.includes(to)) { o.Moved_To_full = to; o.Moved_To__s = 'Closed'; }
+          if (WON_LATER.includes(st)) { o.Stage_full = canonWon(st); o.Stage = 'Closed'; }
+          if (isWonStage(st) && WON_LATER.includes(to)) { o.Moved_To_full = canonWon(to); o.Moved_To__s = null; }
+          else if (WON_LATER.includes(to)) { o.Moved_To_full = canonWon(to); o.Moved_To__s = 'Closed'; }
           next.push(o);
         });
         if (dropped || next.some((r) => r.Stage_full || r.Moved_To_full)) {
@@ -370,7 +374,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         const key = 'Stage' in r ? 'Stage' : 'stage' in r ? 'stage' : null;
         if (!key || !WON_LATER.includes(r[key])) return r;
         changed += 1;
-        return { ...r, [key]: 'Closed', [key + '_full']: r[key] };
+        return { ...r, [key]: 'Closed', [key + '_full']: canonWon(r[key]) };
       });
       if (changed) {
         out[id] = withRows(out[id], next);

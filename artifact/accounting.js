@@ -8,7 +8,7 @@
    - SaaS and Time & Material are Ongoing: billed every month until the work is completed.
    - Reseller/ Referral Partner and Platform Provider Agreement deals are not customer work and never show
      (rb_deals already leaves them out). Platform Solutions is a tag; the deal's other type decides.
-   - Closed is signed. Closed Completed is the work delivered. Settled Up is work and money both resolved: being paid
+   - Closed is signed. Work completed is the work delivered. Amount settled is work and money both resolved: being paid
      is not settled while delivery or a refund is still owed. Zoho holds these as stages (added Dec 8, 2026); the
      page's data layer reads both later stages as Closed everywhere else and keeps the stage as Zoho holds it in
      Stage_full, which is what this view reads.
@@ -16,8 +16,8 @@
      payment terms in the original document.
 
    Decisions Hemang took on Dec 8, 2026: payment is read from the stage alone (no payment fields in Zoho); a deal's
-   completion date is Zoho's Completion Date, else the day it entered Closed Completed (or Settled Up when it skipped
-   that stage); a settled deal stays listed for 90 days after it entered Settled Up; a deal carrying both a Delivery
+   completion date is Zoho's Completion Date, else the day it entered Work completed (or Amount settled when it skipped
+   that stage); a settled deal stays listed for 90 days after it entered Amount settled; a deal carrying both a Delivery
    and an Ongoing type is listed under Delivery and flagged to be split into two deals; the existing Deals tab look. */
 (function () {
   'use strict';
@@ -26,6 +26,9 @@
   const OWN_ACCOUNTS = /^(akhani\s+llc|tech\s*transpire|true\s+lean\s+solutions)\b/i;
   const DELIVERY_RE = /\b(fixed\s+bid|placement\s+fee)\b/i;
   const ONGOING_RE = /\b(saas|time\s*&\s*material)\b/i;
+  /* Zoho stages renamed Dec 8, 2026; a source still carrying the old names reads the same. */
+  const OLD_STAGE = { 'Closed Completed': 'Work completed', 'Settled Up': 'Amount settled' };
+  const canonStage = (st) => OLD_STAGE[st] || st;
   const COMM_RE = /^(\d+(?:\.\d+)?)\s*%(?:\s+(?:on|of)\s+(?:the\s+)?(?:revenue|deal(?:\s+value)?|deal\s+amount|amount|contract(?:\s+value)?))?\.?$/i;
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const DAY_MS = 86400000;
@@ -34,13 +37,13 @@
     { key: 'delivery', label: 'Delivery', note: 'Signed, fixed fee or placement: bill on the payment schedule in the contract.' },
     { key: 'ongoing', label: 'Ongoing', note: 'Signed, SaaS or time and material: bill every month until the work is completed.' },
     { key: 'untyped', label: 'No billing type', note: 'Signed, but Deal Type in Zoho says neither Delivery nor Ongoing: set it so the deal is billed the right way.' },
-    { key: 'completed', label: 'Completed, not settled', note: 'Work delivered. Collect what is still owed and pay any partner commission, then move the deal to Settled Up.' },
+    { key: 'completed', label: 'Completed, not settled', note: 'Work delivered. Collect what is still owed and pay any partner commission, then move the deal to Amount settled.' },
     { key: 'settled', label: 'Settled in the last ' + SETTLED_DAYS + ' days', note: 'Work and money both resolved.' },
   ];
   const STATUS = {
     Closed: { label: 'Signed', cls: '' },
-    'Closed Completed': { label: 'Completed, not settled', cls: 'cc-pill-warn' },
-    'Settled Up': { label: 'Settled', cls: 'cc-pill-ok' },
+    'Work completed': { label: 'Work completed', cls: 'cc-pill-warn' },
+    'Amount settled': { label: 'Amount settled', cls: 'cc-pill-ok' },
   };
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -66,7 +69,7 @@
 
   dash.calc('acct_rows', {
     title: 'Signed client deals for accounting',
-    description: 'Every client deal (rb_deals: Deal Types other than Reseller/ Referral Partner and Platform Provider Agreement) at stage Closed, Closed Completed or Settled Up, on any account but our own company. Section: Closed deals by Deal Type (Fixed Bid or Placement Fee = Delivery, SaaS or Time & Material = Ongoing, a deal with both = Delivery and flagged to split, neither = No billing type); Closed Completed = Completed, not settled; Settled Up = Settled, listed for 90 days after the deal entered Settled Up. Signed is the day the deal entered Closed in Zoho’s Stage History; completed is Zoho’s Completion Date, else the day it entered Closed Completed, else Settled Up; settled is the day it entered Settled Up. Contract is the Proposal URL field; a signed Zoho Sign document linked to the deal, or else on its account or contact (MNDAs, NDAs and referral agreements left out), is named beside it for the team, since the accountant cannot open Zoho Sign. Commission is worked out only when Commission Details is a plain percentage of the deal; other terms are shown as written. Gaps: no contract link (worded to say when Zoho Sign holds it), a signed document on the customer but not linked to the deal, no Amount, two billing types, no billing type, a referrer with no commission terms, commission terms with no referrer.',
+    description: 'Every client deal (rb_deals: Deal Types other than Reseller/ Referral Partner and Platform Provider Agreement) at stage Closed, Work completed or Amount settled, on any account but our own company. Section: Closed deals by Deal Type (Fixed Bid or Placement Fee = Delivery, SaaS or Time & Material = Ongoing, a deal with both = Delivery and flagged to split, neither = No billing type); Work completed = Completed, not settled; Amount settled = Settled, listed for 90 days after the deal entered Amount settled. Signed is the day the deal entered Closed in Zoho’s Stage History; completed is Zoho’s Completion Date, else the day it entered Work completed, else Amount settled; settled is the day it entered Amount settled. Contract is the Proposal URL field; a signed Zoho Sign document linked to the deal, or else on its account or contact (MNDAs, NDAs and referral agreements left out), is named beside it for the team, since the accountant cannot open Zoho Sign. Commission is worked out only when Commission Details is a plain percentage of the deal; other terms are shown as written. Gaps: no contract link (worded to say when Zoho Sign holds it), a signed document on the customer but not linked to the deal, no Amount, two billing types, no billing type, a referrer with no commission terms, commission terms with no referrer.',
     inputs: ['rb_deals', 'deal_stage_history', 'deal_won_steps', 'sign_docs'],
     fn: (rb_deals, deal_stage_history, deal_won_steps, sign_docs) => {
       const today = todayCT();
@@ -79,7 +82,7 @@
       });
       const stepOn = new Map();
       deal_won_steps.forEach((s) => {
-        const k = String(s.deal_id) + '|' + String(s.stage);
+        const k = String(s.deal_id) + '|' + canonStage(String(s.stage));
         if (!stepOn.has(k) || Date.parse(s.at) > Date.parse(stepOn.get(k))) stepOn.set(k, String(s.at));
       });
       /* Signed Zoho Sign documents that could be a client contract: linked to the deal itself, or, failing that,
@@ -107,7 +110,7 @@
       };
       const out = [];
       rb_deals.forEach((d) => {
-        const stage = String(d.Stage_full || d.Stage || '');
+        const stage = canonStage(String(d.Stage_full || d.Stage || ''));
         if (!STATUS[stage]) return;
         const account = d.Account_Name || null;
         if (account && OWN_ACCOUNTS.test(String(account).trim())) return;
@@ -115,20 +118,20 @@
         const amount = Number(d.Amount) > 0 ? Number(d.Amount) : null;
         const type = String(d.Deal_Type || '').trim();
         const { cat, both } = categoryOf(type);
-        const enteredCompleted = stepOn.get(id + '|Closed Completed') || null;
-        const enteredSettled = stepOn.get(id + '|Settled Up') || null;
+        const enteredCompleted = stepOn.get(id + '|Work completed') || null;
+        const enteredSettled = stepOn.get(id + '|Amount settled') || null;
         const completed = d.Completion_Date ? String(d.Completion_Date).slice(0, 10)
           : enteredCompleted ? ctDay(enteredCompleted)
-            : stage === 'Settled Up' && enteredSettled ? ctDay(enteredSettled) : null;
-        const completedSrc = d.Completion_Date ? 'Completion Date in Zoho' : enteredCompleted ? 'day it moved to Closed Completed'
-          : completed ? 'day it moved to Settled Up' : null;
-        const settled = stage === 'Settled Up' && enteredSettled ? ctDay(enteredSettled) : null;
+            : stage === 'Amount settled' && enteredSettled ? ctDay(enteredSettled) : null;
+        const completedSrc = d.Completion_Date ? 'Completion Date in Zoho' : enteredCompleted ? 'day it moved to Work completed'
+          : completed ? 'day it moved to Amount settled' : null;
+        const settled = stage === 'Amount settled' && enteredSettled ? ctDay(enteredSettled) : null;
         let section;
-        if (stage === 'Settled Up') {
+        if (stage === 'Amount settled') {
           /* A deal settled before tracking of the stage began has no date; it is listed rather than silently lost. */
           if (settled && (noon(today) - noon(settled)) / DAY_MS > SETTLED_DAYS) return;
           section = 'settled';
-        } else if (stage === 'Closed Completed') section = 'completed';
+        } else if (stage === 'Work completed') section = 'completed';
         else section = cat;
         const terms = String(d.Commission_Details || '').trim() || null;
         const partner = d.Referred_By_Contact || d.Referred_By_Account || null;
@@ -327,10 +330,10 @@
     how.append(el('summary', null, 'How this list is worked out'));
     const hb = el('div', 'cc-acct-howbody');
     [
-      'Every signed client deal in Zoho: stage Closed, Closed Completed or Settled Up. Partner and platform agreements, and work for our own company, are left out.',
+      'Every signed client deal in Zoho: stage Closed, Work completed or Amount settled. Partner and platform agreements, and work for our own company, are left out.',
       'Closed means signed and in progress. Fixed Bid and Placement Fee deals are Delivery and bill on the schedule in the contract; SaaS and Time & Material deals are Ongoing and bill every month.',
-      'Closed Completed means the work is delivered but money is still owed in one direction or the other, the customer’s payment or the partner’s commission. Settled Up means both are done; being paid is not settled while delivery or a refund is still owed.',
-      'Signed is the day the deal entered Closed in Zoho. Completed is Zoho’s Completion Date, else the day the deal moved to Closed Completed. A settled deal stays here for ' + SETTLED_DAYS + ' days.',
+      'Work completed means the work is delivered but money is still owed in one direction or the other, the customer’s payment or the partner’s commission. Amount settled means both are done; being paid is not settled while delivery or a refund is still owed.',
+      'Signed is the day the deal entered Closed in Zoho. Completed is Zoho’s Completion Date, else the day the deal moved to Work completed. A settled deal stays here for ' + SETTLED_DAYS + ' days.',
       'Payment received and commission paid are not recorded in Zoho; the stage is the record. The payment schedule and commission basis are in each contract, linked from the deal’s Proposal URL.',
       'Employee and contractor pay is not part of this view.',
     ].forEach((t) => hb.append(el('p', null, t)));
