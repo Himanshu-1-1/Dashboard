@@ -108,7 +108,9 @@
       }
       const wo = wa.ours.get(id); const wt = wa.theirs.get(id);
       if (wo && wo[0]) put(ours, wo[0].raw, `WhatsApp (${wo[0].by || 'ours'})`);
-      if (wt && wt[0]) put(theirs, wt[0].raw, 'WhatsApp');
+      const wReal = wt ? wt.find((x) => !x.ack) : null;
+      if (wReal) put(theirs, wReal.raw, 'WhatsApp');
+      const ack = wt && wt[0] && wt[0].ack && (!wReal || wt[0].at > wReal.at) ? wt[0] : null;
       ours.sort((a, b) => b.t - a.t); theirs.sort((a, b) => b.t - a.t);
       const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const sdm = slug && sn.get(slug) ? parse(sn.get(slug).dm) : null;
@@ -118,6 +120,7 @@
         met: Math.min(4, Number(m.n || 0)), meetings: Number(m.n || 0),
         lastOurs: ours[0] ? ours[0].t : null, oursLabel: ours[0] ? ours[0].label : '',
         lastTheirs: theirs[0] ? theirs[0].t : null, theirsLabel: theirs[0] ? theirs[0].label : '',
+        lastAck: ack ? ack.raw : null,
         lastMeeting: m.last || null, nextMeeting: m.next || null,
         mood: dr && dr.mood ? dr.mood : null, moodQuote: dr ? dr.mood_quote : '', moodDate: dr ? dr.mood_date : '',
         liStatus: l.status && l.status !== 'none' ? l.status : (sdm && sdm.status ? sdm.status : null),
@@ -172,6 +175,8 @@
       nb.dataset.cid = r.id;
       who.append(nb);
       if (r.account) who.append(el('small', null, r.account));
+      const ackT = F.ms(r.lastAck);
+      if (Number.isFinite(ackT) && !(ackT <= (r.lastTheirs || 0))) { r.lastTheirs = ackT; r.theirsLabel = 'WhatsApp (thanks, nothing asked)'; }
       const last = (t0, lab) => { const c = el('td', null, Number.isFinite(t0) && t0 ? dayF(t0) : 'Never'); if (lab) c.append(el('small', null, lab)); return c; };
       const biz = el('td', null, r.business.band); if (r.business.reasons.length) biz.append(el('small', null, r.business.reasons.slice(0, 3).join('; ')));
       const re = el('td'); re.append(pill(r)); if (r.reaction.quote) re.append(el('small', 'cc-fu-quote', `“${r.reaction.quote.slice(0, 90)}${r.reaction.quote.length > 90 ? '…' : ''}”`));

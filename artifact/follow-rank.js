@@ -35,15 +35,16 @@
   };
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
 
+  const agoF = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
   /* ---------- when we last reached out ---------- */
   function reachOf(p, now) {
     const ours = ms(p.lastOurs); const theirs = ms(p.lastTheirs);
     const ownedReply = Number.isFinite(theirs) && (!Number.isFinite(ours) || theirs > ours) && (now - theirs) / D <= SET.replyDays;
-    const last = newest(p.lastOurs, p.lastTheirs, p.lastMeeting);
+    const last = newest(p.lastOurs, p.lastTheirs, p.lastMeeting, p.lastAck);
     const daysSince = Number.isFinite(last) ? Math.max(0, Math.floor((now - last) / D)) : null;
     const sinceOurs = Number.isFinite(ours) ? (now - ours) / D : null;
     const resting = !ownedReply && Number.isFinite(ours) && (!Number.isFinite(theirs) || theirs < ours) && now - ours < SET.pauseHours * H;
-    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${Math.floor((now - theirs) / D) === 0 ? 'today' : Math.floor((now - theirs) / D) + ' days ago'}, we have not answered` };
+    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(Math.floor((now - theirs) / D))}, we have not answered` };
     if (resting) return { v: 0, owed: false, resting: true, daysSince, until: ours + SET.pauseHours * H, why: 'We wrote in the last day; give it a day' };
     const v = sinceOurs == null ? 1 : Math.min(1, sinceOurs / SET.cadenceDays);
     return { v, owed: false, resting: false, daysSince, until: null,
@@ -104,6 +105,19 @@
   /* ---------- WhatsApp ---------- */
   /* Our side's WhatsApp messages per contact from wa_threads (the bot's WhatsApp notes in Zoho, parsed by fetch_zoho.py).
      An internal team group filed on an outside contact never counts. */
+  /* A closing message asks nothing back: thanks, wishes, ok, a thumbs-up, a file or photo with no words (Dec 8, 2026: on
+     the live notes most WhatsApp threads where they wrote last end on "Thank you" after Mack's Thanksgiving note). It is
+     contact, never a reply owed. Anything with a question mark is never a closer. */
+  const ACK_RE = /^(thanks?|thank you|thx|ty|ok(ay)?|sure|got it|great|noted|done|perfect|cool|sounds good|will do|welcome|you're welcome|same|wish(ing)?|happy |congrat|appreciate|much appreciated|awesome|nice|yes sure|alright|haha|lol)/i;
+  function isAck(text) {
+    const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
+    if (!t) return true;
+    if (/\?/.test(t)) return false;
+    if (!/[\p{L}\p{N}]/u.test(t)) return true;
+    const words = t.split(/\s+/).length;
+    return ACK_RE.test(t) && words <= 40;
+  }
+
   function waIndex(threads) {
     const out = new Map(); const theirs = new Map();
     for (const t of threads || []) {
@@ -113,7 +127,7 @@
         const at = ms(m.at); if (!Number.isFinite(at)) continue;
         const map = m.side === 'ours' ? out : m.side === 'theirs' ? theirs : null; if (!map) continue;
         if (!map.has(z)) map.set(z, []);
-        map.get(z).push({ at, raw: m.at, exact: m.exact != null ? Boolean(m.exact) : /T/.test(str(m.at)), by: str(m.by), text: str(m.t), chat: str(t.chat), group: Boolean(t.group) });
+        map.get(z).push({ at, raw: m.at, exact: m.exact != null ? Boolean(m.exact) : /T/.test(str(m.at)), by: str(m.by), text: str(m.t), ack: m.side === 'theirs' && isAck(m.t), chat: str(t.chat), group: Boolean(t.group) });
       }
     }
     for (const m of [out, theirs]) for (const v of m.values()) v.sort((a, b) => b.at - a.at);
@@ -132,7 +146,7 @@
     return hit ? { at: hit.at, day: str(hit.raw).slice(0, 10), exact: hit.exact, by: hit.by, chat: hit.group ? hit.chat : '' } : null;
   }
 
-  const api = { SET, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, waClear };
+  const api = { SET, isAck, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, waClear };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

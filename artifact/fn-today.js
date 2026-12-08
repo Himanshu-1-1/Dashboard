@@ -270,7 +270,9 @@
       for (const th of (X.wa && X.wa.get(zid)) || []) for (const m of th.msgs || []) {
         if (m.side !== 'ours' && m.side !== 'theirs') continue;
         const exact = /T/.test(str(m.at));
-        add(exact ? ctDay(m.at) : str(m.at).slice(0, 10), 'WhatsApp', m.side === 'ours' ? 'out' : 'in', 'msg', 'WhatsApp note', exact ? m.at : null);
+        const FR = (root && root.CC_FOLLOW) || (typeof globalThis !== 'undefined' && globalThis.CC_FOLLOW) || null;
+        const ack = m.side === 'theirs' && Boolean(FR && FR.isAck(m.t));
+        add(exact ? ctDay(m.at) : str(m.at).slice(0, 10), 'WhatsApp', m.side === 'ours' ? 'out' : 'in', ack ? 'ack' : 'msg', 'WhatsApp note', exact ? m.at : null);
       }
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;

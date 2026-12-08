@@ -119,3 +119,10 @@ test('days since contact reads the newest of ours, theirs and a meeting', () => 
   assert.equal(r.daysSince, 10);
   assert.equal(F.reachOf({}, now).daysSince, null);
 });
+
+test('closers: thanks, emoji, a bare file and ok are acknowledgments; a question never is', () => {
+  for (const t of ['Thank you Mack!', '👍', '[media not included in the export]', 'Okay', 'Got it.', 'sure thank you', '', 'Great, let me know of any further information needed.']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Can you please review when you get a chance?', 'Tuesday works, what time?', 'We are mid-rollout and it is messy, happy to talk next week']) assert.equal(F.isAck(t), false, t);
+  const idx = F.waIndex([{ zid: '1', msgs: [{ at: '2026-11-27T13:00:00Z', side: 'theirs', t: 'Thanks!' }] }]);
+  assert.equal(idx.theirs.get('1')[0].ack, true);
+});

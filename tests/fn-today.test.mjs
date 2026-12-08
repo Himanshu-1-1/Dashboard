@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const E = require('../artifact/fn-engine.js');
 const T = require('../artifact/fn-today.js');
+require('../artifact/follow-rank.js');
 
 const TODAY = '2026-12-07';
 const X = (over = {}) => Object.assign({
@@ -418,7 +419,7 @@ test('introGraph: chains across groups, reach downstream, branch both ways, dupl
 /* Dec 8, 2026: WhatsApp from the bot's notes, Claude's read of their reaction, and the 1-day pause. */
 const waX = (msgs, over = {}) => X(Object.assign({ wa: new Map([['1', [{ zid: '1', internal: false, msgs }]]]) }, over));
 test('a WhatsApp message from them with nothing back is a reply owed on WhatsApp', () => {
-  const r = T.readFounder(founder(), waX([{ at: '2026-12-01T15:00:00Z', side: 'ours', t: 'hi' }, { at: '2026-12-03T15:00:00Z', side: 'theirs', t: 'thanks' }]), E, TODAY);
+  const r = T.readFounder(founder(), waX([{ at: '2026-12-01T15:00:00Z', side: 'ours', t: 'hi' }, { at: '2026-12-03T15:00:00Z', side: 'theirs', t: 'Could we talk Tuesday about the rollout' }]), E, TODAY);
   assert.equal(r.owed.who, 'ours');
   assert.equal(r.owed.ch, 'WhatsApp');
   assert.equal(r.stage, 'Two-way');
@@ -445,4 +446,12 @@ test('an unhappy reaction holds the next move; a happy one ranks higher', () => 
   const glad = T.readFounder(founder(), X(d('happy')), E, TODAY);
   assert.ok(glad.score > base.score);
   assert.equal(T.readFounder(founder(), X(d('none')), E, TODAY).mood, null);
+});
+
+test('a WhatsApp thank-you after our message is contact, never a reply owed; a question is', () => {
+  const thanks = T.readFounder(founder(), waX([{ at: '2026-11-27T13:00:00Z', side: 'ours', t: 'Happy Thanksgiving' }, { at: '2026-11-27T17:00:00Z', side: 'theirs', t: 'Thank you Mack! Wishing you and your family the same' }]), E, TODAY);
+  assert.equal(thanks.owed, null);
+  assert.equal(thanks.lastTouch.day, '2026-11-27');
+  const ask = T.readFounder(founder(), waX([{ at: '2026-11-27T13:00:00Z', side: 'ours', t: 'Sent the file' }, { at: '2026-11-27T17:00:00Z', side: 'theirs', t: 'Thanks, can you please review when you get a chance?' }]), E, TODAY);
+  assert.equal(ask.owed.ch, 'WhatsApp');
 });
