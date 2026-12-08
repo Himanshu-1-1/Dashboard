@@ -1,0 +1,43 @@
+name: Check Cloudflare secrets
+
+# Confirms the Cloudflare deploy secrets are present and work. Prints pass or fail only, never a value.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cf-check.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ASK_KEY: ${{ secrets.ASK_ANTHROPIC_API_KEY }}
+    steps:
+      - name: Secrets present
+        run: |
+          set -u
+          say() { if [ -n "$2" ]; then echo "$1: present"; else echo "$1: MISSING"; fi; }
+          say CLOUDFLARE_API_TOKEN "$CF_TOKEN"
+          say CLOUDFLARE_ACCOUNT_ID "$CF_ACCOUNT"
+          say ASK_ANTHROPIC_API_KEY "$ASK_KEY"
+          if printf '%s' "$CF_ACCOUNT" | grep -Eq '^[0-9a-f]{32}$'; then echo "Account ID format: ok"; else echo "Account ID format: NOT 32 hex characters"; fi
+      - name: Token works
+        if: ${{ env.CF_TOKEN != '' && env.CF_ACCOUNT != '' }}
+        run: |
+          set -u
+          api=https://api.cloudflare.com/client/v4
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CF_TOKEN" "$1"; }
+          u=$(code "$api/user/tokens/verify")
+          a=$(code "$api/accounts/$CF_ACCOUNT/tokens/verify")
+          if [ "$u" = 200 ] || [ "$a" = 200 ]; then echo "Token verify: ok"; else echo "Token verify: FAILED (user $u, account $a)"; fi
+          w=$(code "$api/accounts/$CF_ACCOUNT/workers/scripts")
+          d=$(code "$api/accounts/$CF_ACCOUNT/d1/database")
+          [ "$w" = 200 ] && echo "Workers access on this account: ok" || echo "Workers access on this account: FAILED ($w)"
+          [ "$d" = 200 ] && echo "D1 access on this account: ok" || echo "D1 access on this account: FAILED ($d)"
+          if { [ "$u" = 200 ] || [ "$a" = 200 ]; } && [ "$w" = 200 ] && [ "$d" = 200 ]; then echo "RESULT: ready to deploy"; else echo "RESULT: not ready"; exit 1; fi
