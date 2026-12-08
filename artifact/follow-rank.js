@@ -52,14 +52,17 @@
   }
 
   /* ---------- how they reacted ---------- */
-  const MOOD = { happy: [1, 'Happy'], neutral: [0.55, 'Neutral'], unhappy: [0, 'Unhappy'], none: [0.35, 'Never wrote'] };
+  const MOOD = { happy: [1, 'Happy'], neutral: [0.55, 'Neutral'], unhappy: [0, 'Unhappy'], none: [0.35, 'No reply on record'] };
   const LI = { said_yes: [0.9, 'Said yes (LinkedIn)'], talking: [0.85, 'Talking (LinkedIn)'], they_wrote: [0.75, 'Wrote to us (LinkedIn)'],
     pleasantries: [0.55, 'Pleasantries (LinkedIn)'], pitching: [0.3, 'Pitching us (LinkedIn)'], no_reply: [0.3, 'No reply (LinkedIn)'], declined: [0, 'Declined (LinkedIn)'] };
   function reactionOf(p) {
-    const m = p.mood && MOOD[p.mood];
+    /* "none" means Claude found nothing they wrote in the history it read (812 of 975 on the first run, Dec 8, 2026), which
+       is no reading at all: the reviewed LinkedIn status, when there is one, says more. */
+    const m = p.mood && p.mood !== 'none' && MOOD[p.mood];
     if (m) return { key: p.mood, v: m[0], label: m[1], quote: str(p.moodQuote), date: str(p.moodDate), src: 'Claude, from their own messages', hold: p.mood === 'unhappy' };
     const l = p.liStatus && LI[p.liStatus];
     if (l) return { key: p.liStatus === 'declined' ? 'unhappy' : l[0] >= 0.75 ? 'happy' : 'neutral', v: l[0], label: l[1], quote: '', date: '', src: 'LinkedIn review', hold: p.liStatus === 'declined' };
+    if (p.mood === 'none') return { key: 'none', v: MOOD.none[0], label: 'No reply on record', quote: '', date: '', src: 'Claude found no message from them', hold: false };
     return { key: 'unread', v: 0.4, label: 'Not read yet', quote: '', date: '', src: '', hold: false };
   }
 

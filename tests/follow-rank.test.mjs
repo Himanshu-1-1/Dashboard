@@ -126,3 +126,9 @@ test('closers: thanks, emoji, a bare file and ok are acknowledgments; a question
   const idx = F.waIndex([{ zid: '1', msgs: [{ at: '2026-11-27T13:00:00Z', side: 'theirs', t: 'Thanks!' }] }]);
   assert.equal(idx.theirs.get('1')[0].ack, true);
 });
+
+test('Claude finding no message from them gives way to the reviewed LinkedIn status', () => {
+  assert.equal(F.reactionOf({ mood: 'none', liStatus: 'said_yes' }).label, 'Said yes (LinkedIn)');
+  assert.equal(F.reactionOf({ mood: 'none' }).label, 'No reply on record');
+  assert.equal(F.reactionOf({ mood: 'happy', liStatus: 'declined' }).label, 'Happy');
+});
