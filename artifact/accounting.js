@@ -66,9 +66,9 @@
 
   dash.calc('acct_rows', {
     title: 'Signed client deals for accounting',
-    description: 'Every client deal (rb_deals: Deal Types other than Reseller/ Referral Partner and Platform Provider Agreement) at stage Closed, Closed Completed or Settled Up, on any account but our own company. Section: Closed deals by Deal Type (Fixed Bid or Placement Fee = Delivery, SaaS or Time & Material = Ongoing, a deal with both = Delivery and flagged to split, neither = No billing type); Closed Completed = Completed, not settled; Settled Up = Settled, listed for 90 days after the deal entered Settled Up. Signed is the day the deal entered Closed in Zoho’s Stage History; completed is Zoho’s Completion Date, else the day it entered Closed Completed, else Settled Up; settled is the day it entered Settled Up. Contract is the Proposal URL field. Commission is worked out only when Commission Details is a plain percentage of the deal; other terms are shown as written. Gaps: no contract link, no Amount, two billing types, no billing type, a referrer with no commission terms, commission terms with no referrer.',
-    inputs: ['rb_deals', 'deal_stage_history', 'deal_won_steps'],
-    fn: (rb_deals, deal_stage_history, deal_won_steps) => {
+    description: 'Every client deal (rb_deals: Deal Types other than Reseller/ Referral Partner and Platform Provider Agreement) at stage Closed, Closed Completed or Settled Up, on any account but our own company. Section: Closed deals by Deal Type (Fixed Bid or Placement Fee = Delivery, SaaS or Time & Material = Ongoing, a deal with both = Delivery and flagged to split, neither = No billing type); Closed Completed = Completed, not settled; Settled Up = Settled, listed for 90 days after the deal entered Settled Up. Signed is the day the deal entered Closed in Zoho’s Stage History; completed is Zoho’s Completion Date, else the day it entered Closed Completed, else Settled Up; settled is the day it entered Settled Up. Contract is the Proposal URL field; a signed Zoho Sign document linked to the deal, or else on its account or contact (MNDAs, NDAs and referral agreements left out), is named beside it for the team, since the accountant cannot open Zoho Sign. Commission is worked out only when Commission Details is a plain percentage of the deal; other terms are shown as written. Gaps: no contract link (worded to say when Zoho Sign holds it), a signed document on the customer but not linked to the deal, no Amount, two billing types, no billing type, a referrer with no commission terms, commission terms with no referrer.',
+    inputs: ['rb_deals', 'deal_stage_history', 'deal_won_steps', 'sign_docs'],
+    fn: (rb_deals, deal_stage_history, deal_won_steps, sign_docs) => {
       const today = todayCT();
       const signedOn = new Map();
       deal_stage_history.forEach((h) => {
@@ -82,6 +82,29 @@
         const k = String(s.deal_id) + '|' + String(s.stage);
         if (!stepOn.has(k) || Date.parse(s.at) > Date.parse(stepOn.get(k))) stepOn.set(k, String(s.at));
       });
+      /* Signed Zoho Sign documents that could be a client contract: linked to the deal itself, or, failing that,
+         on the deal's account or contact. MNDAs, NDAs and referral agreements are never a client contract. */
+      const NOT_CONTRACT = /(^|[^a-z])(m?nda|non[-_ ]?disclosure|referral)([^a-z]|$)/i;
+      const signedDocs = (Array.isArray(sign_docs) ? sign_docs : [])
+        .filter((g) => String(g.zohosign__Document_Status || '').toLowerCase() === 'signed')
+        .map((g) => ({
+          id: String(g.id), name: String(g.Name || 'Signed document'),
+          on: g.zohosign__Date_Completed ? String(g.zohosign__Date_Completed).slice(0, 10) : g.Created_Time ? ctDay(g.Created_Time) : null,
+          deal: g.zohosign__Deal_id ? String(g.zohosign__Deal_id) : null,
+          account: g.zohosign__Account_id ? String(g.zohosign__Account_id) : null,
+          contact: g.zohosign__Contact_id ? String(g.zohosign__Contact_id) : null,
+        }));
+      const newest = (a, b) => String(b.on || '').localeCompare(String(a.on || ''));
+      const signDocOf = (d) => {
+        const id = String(d.id);
+        const onDeal = signedDocs.filter((g) => g.deal === id).sort(newest);
+        if (onDeal.length) return { ...onDeal[0], by: 'deal' };
+        const acc = d.Account_Name_id ? String(d.Account_Name_id) : null;
+        const con = d.Contact_Name_id ? String(d.Contact_Name_id) : null;
+        const near = signedDocs.filter((g) => !g.deal && !NOT_CONTRACT.test(g.name)
+          && ((acc && g.account === acc) || (con && g.contact === con))).sort(newest);
+        return near.length ? { ...near[0], by: 'customer' } : null;
+      };
       const out = [];
       rb_deals.forEach((d) => {
         const stage = String(d.Stage_full || d.Stage || '');
@@ -110,8 +133,10 @@
         const terms = String(d.Commission_Details || '').trim() || null;
         const partner = d.Referred_By_Contact || d.Referred_By_Account || null;
         const contract = isUrl(d.Proposal_URL) ? String(d.Proposal_URL).trim() : null;
+        const sign_doc = signDocOf(d);
         const gaps = [];
-        if (!contract) gaps.push('No signed contract linked in Proposal URL');
+        if (!contract) gaps.push(sign_doc ? 'Signed in Zoho Sign; put a link Accounting can open in Proposal URL' : 'No signed contract linked in Proposal URL');
+        if (sign_doc && sign_doc.by === 'customer') gaps.push('Link the signed Zoho Sign document to this deal');
         if (!amount) gaps.push('No Amount in Zoho');
         if (both) gaps.push('Both a Delivery and an Ongoing type: split into two deals');
         if (cat === 'untyped') gaps.push('Deal Type is neither Delivery nor Ongoing');
@@ -124,7 +149,7 @@
           settled, partner, partner_id: d.Referred_By_Contact_id ? String(d.Referred_By_Contact_id) : null,
           partner_module: d.Referred_By_Contact ? 'Contacts' : 'Accounts',
           partner_account_id: d.Referred_By_Account_id ? String(d.Referred_By_Account_id) : null,
-          terms, commission: commissionOf(terms, amount), contract, next_step: String(d.Next_Step || '').trim() || null, gaps,
+          terms, commission: commissionOf(terms, amount), contract, sign_doc, next_step: String(d.Next_Step || '').trim() || null, gaps,
         });
       });
       const order = SECTIONS.map((s) => s.key);
@@ -149,11 +174,11 @@
   };
 
   const csv = (rows) => {
-    const head = ['Section', 'Project', 'Customer', 'Deal Type', 'Status', 'Amount', 'Signed', 'Completed', 'Settled', 'Referred by', 'Commission terms', 'Commission', 'Contract', 'Gaps'];
+    const head = ['Section', 'Project', 'Customer', 'Deal Type', 'Status', 'Amount', 'Signed', 'Completed', 'Settled', 'Referred by', 'Commission terms', 'Commission', 'Contract', 'Zoho Sign document', 'Gaps'];
     const label = Object.fromEntries(SECTIONS.map((s) => [s.key, s.label]));
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const lines = [head.map(q).join(',')].concat(rows.map((r) => [label[r.section], r.deal, r.account, r.type, STATUS[r.stage].label,
-      r.amount || '', r.signed, r.completed, r.settled, r.partner, r.terms, r.commission == null ? '' : r.commission, r.contract, r.gaps.join('; ')].map(q).join(',')));
+      r.amount || '', r.signed, r.completed, r.settled, r.partner, r.terms, r.commission == null ? '' : r.commission, r.contract, r.sign_doc ? r.sign_doc.name + (r.sign_doc.on ? ' (signed ' + r.sign_doc.on + ')' : '') : '', r.gaps.join('; ')].map(q).join(',')));
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = el('a');
     a.href = URL.createObjectURL(blob);
@@ -226,6 +251,13 @@
       const doc = el('td');
       if (r.contract) doc.append(link(r.contract, 'Open contract', 'Open the signed contract or proposal'));
       else doc.append(el('span', 'cc-acct-missing', 'Not linked'));
+      if (r.sign_doc) {
+        const sd = el('div', 'cc-acct-sub');
+        sd.append('Zoho Sign: ', link(ZOHO + 'CustomModule1/' + r.sign_doc.id, r.sign_doc.name, 'Open the signed document in Zoho Sign (team only; needs a Zoho login)'));
+        if (r.sign_doc.on) sd.append(', signed ' + fmtDate(r.sign_doc.on));
+        if (r.sign_doc.by === 'customer') sd.append(' (on the customer, not linked to this deal)');
+        doc.append(sd);
+      }
       const fix = el('td');
       if (r.gaps.length) {
         const ul = el('ul', 'cc-acct-gaps');
