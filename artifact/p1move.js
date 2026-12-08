@@ -235,6 +235,8 @@
     const b = el('button', cls + (st.sel === sel ? ' cc-p1m-on' : ''));
     b.type = 'button';
     b.setAttribute('aria-pressed', st.sel === sel ? 'true' : 'false');
+    b.setAttribute('aria-expanded', st.sel === sel ? 'true' : 'false');
+    b.setAttribute('aria-controls', 'b2-p1m-list');
     b.setAttribute('aria-label', aria);
     b.append(el('b', null, intF(n)));
     if (label) b.append(el('span', null, label));
@@ -276,7 +278,7 @@
     bar.append(yBtn, dLab, oLab);
 
     const sub = el('div', 'cc-p1m-sub');
-    sub.append(el('b', null, fullDayF(st.day)), el('span', null, 'Central Time · Stage totals at end of day · Select a count to see who moved'));
+    sub.append(el('b', null, fullDayF(st.day)), el('span', null, 'Central Time · Stage totals at end of day · Select any number to drop its list down'));
 
     const flow = el('div', 'cc-p1m-flow');
     const arrow = (i) => {
@@ -290,7 +292,7 @@
     STAGES.forEach((s) => {
       flow.append(arrow(s.k));
       const c = el('div', 'cc-p1m-card cc-mt-s' + s.k + (st.sel === 'stage:' + s.k ? ' cc-p1m-on' : ''));
-      c.append(el('h3', null, s.label), el('b', 'cc-p1m-total', intF(d.close[s.k].length)), el('span', 'cc-p1m-cap', 'In stage at close'));
+      c.append(el('h3', null, s.label), countBtn('cc-p1m-total', d.close[s.k].length, null, 'stage:' + s.k, `${intF(d.close[s.k].length)} in ${s.label} at close, open the list`), el('span', 'cc-p1m-cap', 'In stage at close'));
       if (d.entered[s.k].length) c.append(countBtn('cc-p1m-side', d.entered[s.k].length, 'entered P1 here', 'in:' + s.k, `${intF(d.entered[s.k].length)} entered Priority 1 at ${s.label}`));
       if (d.left[s.k].length) {
         const dest = [...new Set(d.left[s.k].map((r) => (r.pr == null ? 'no Priority' : 'P' + r.pr)))].join(', ');
@@ -307,15 +309,14 @@
     const scroll = el('div', 'cc-p1m-scroll'); scroll.append(flow);
 
     const det = el('div', 'cc-p1m-det');
+    det.id = 'b2-p1m-list';
     if (st.sel) {
       const list = listFor(d, st.sel);
       const head = el('div', 'cc-p1m-dethead');
       const close = el('button', 'cc-go', 'Close'); close.type = 'button'; close.addEventListener('click', () => pick(st.sel));
       head.append(el('h3', null, list.title), close);
       det.append(head, el('p', 'cc-b2-insight', list.note), list.rows.length ? table(list) : el('p', 'cc-p1m-empty', 'Nobody on this day.'));
-    } else {
-      det.append(el('h3', null, 'Prospect details'), el('p', 'cc-b2-insight', 'Select a movement count or open a stage queue to review prospects and their CRM owners.'));
-    }
+    } else det.hidden = true;
 
     const moved = d.arrows.slice(1, 5).reduce((n, a) => n + a.length, 0);
     const note = el('p', 'cc-b2-insight cc-p1m-note',
@@ -326,6 +327,12 @@
       + (st.owner === 'All' ? '' : ` Showing partners assigned to ${st.owner === NO_OWNER ? 'nobody' : st.owner} today.`));
 
     root.replaceChildren(bar, sub, scroll, det, note);
+    /* The list drops down under the count that opened it: the notch on its top edge points at that count. */
+    const from = st.sel && flow.querySelector('button[aria-pressed="true"]');
+    if (from) {
+      const f = from.getBoundingClientRect(); const b = det.getBoundingClientRect();
+      det.style.setProperty('--p1m-x', Math.max(18, Math.min(b.width - 18, f.left + f.width / 2 - b.left)) + 'px');
+    }
   };
 
   const mount = () => {
