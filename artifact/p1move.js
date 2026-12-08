@@ -94,7 +94,7 @@
         return;
       }
       if (!aIn && bIn) {
-        const how = a ? `Priority ${a.pr == null ? 'not set' : a.pr} to 1` : 'Added to Zoho at Priority 1';
+        const how = a ? `Priority ${a.pr == null ? 'not set' : a.pr} to 1` : 'New in Zoho, Priority 1 by the end of the day';
         (b.stage === 0 ? out.arrows[0] : out.entered[b.stage]).push({ p, to: b.stage, how });
         return;
       }

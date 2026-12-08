@@ -34,7 +34,7 @@ test('new to Priority 1 joins Never Met; entering already met sits on that stage
   const ev = [EV('n', '3', '1', '2026-12-08T16:00:00Z'), EV('m', '3', '1', '2026-12-08T17:00:00Z')];
   const d = M.build(people, ev, DAY, 'All');
   assert.deepEqual(ids(d.arrows[0]), ['n', 'z']);
-  assert.equal(d.arrows[0].find((r) => r.p.id === 'z').how, 'Added to Zoho at Priority 1');
+  assert.equal(d.arrows[0].find((r) => r.p.id === 'z').how, 'New in Zoho, Priority 1 by the end of the day');
   assert.deepEqual(ids(d.entered[1]), ['m']);
   const before = M.build(people, ev, '2026-12-07', 'All');
   assert.deepEqual(before.close.map((x) => x.length), [0, 0, 0, 0, 0]);
