@@ -363,6 +363,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         from.deal_won_steps = 'from deal_stage_history (' + steps.length + ')';
         return;
       }
+      if (id === 'deal_won_steps') return; /* built above from deal_stage_history; its stage is the later stage itself */
       let changed = 0;
       const next = rows.map((r) => {
         if (!r || typeof r !== 'object') return r;
