@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Daily suggested messages for Founder Network Today's queue (Hemang, Dec 7, 2026): for every Founder Network person the
-// queue can show, read every conversation on record with them and have Claude draft the next message, in the voice of the
-// teammate it should come from. Runs in .github/workflows/deal-signals.yml after the deal review, never on a laptop and
+// Daily suggested messages and reactions (Hemang, Dec 7, 2026; widened Dec 8, 2026): for every Founder Network person and
+// every B2B partner at Priority 1, 3 or 99, read every conversation on record with them and have Claude (1) draft the next
+// message, in the voice of the teammate it should come from and at the length they themselves write, and (2) read how they
+// reacted to us lately (happy, neutral or unhappy) with the sentence it judged from. Founder Network Today and B2B Today's
+// follow-up list rank on the reaction and show the draft. Runs in .github/workflows/deal-signals.yml after the deal review, never on a laptop and
 // never in the page (the page cannot hold an API key).
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/fn_drafts.mjs --zoho review.json --in sealed/ --out out/
@@ -28,12 +30,12 @@ import { gunzipSync } from 'node:zlib';
 
 const ENV = process.env;
 const MODEL = ENV.FN_DRAFTS_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
-const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || 400); /* a backlog carries over to the next day, most recent first */
+const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || 1500); /* a backlog carries over to the next day, most recent first */
 const HISTORY_CHARS = 24000; /* per person, newest first; older records are summarized by count */
 const ITEM_CHARS = 2500; /* one email, message or note */
 const CALL_CHARS = 4000; /* one call: its summary, else the start of the transcript */
 const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
-const PROMPT_V = 'd1'; /* bump to redraft everyone after a prompt change */
+const PROMPT_V = 'd2'; /* bump to redraft everyone after a prompt change */
 const B2B_TAG = 'May 2026 - 100 B2B';
 const TEAM = ['Mack', 'Hemang', 'Shruti', 'Himanshu', 'Vansh'];
 const EXCLUDE_SRC = /neo ?sapien/i;
@@ -73,7 +75,10 @@ function openSealed(path) {
 }
 const zohoRaw = JSON.parse(readFileSync(zohoPath, 'utf8'));
 const ds = (name) => { const x = (zohoRaw.datasets || {})[name]; const rows = x && x.data && x.data.data; if (!Array.isArray(rows)) fail(`the Zoho review data has no ${name}`); return rows; };
+const dsOpt = (name) => { const x = (zohoRaw.datasets || {})[name]; const rows = x && x.data && x.data.data; return Array.isArray(rows) ? rows : null; };
 const fnRows = ds('fn_people'); const notes = ds('contact_notes'); const zMeetings = ds('fn_meeting_notes'); const deals = ds('review_deals');
+const b2bRows = dsOpt('b2b_review_people') || []; const waThreads = dsOpt('wa_threads') || [];
+if (!dsOpt('b2b_review_people')) warn('No b2b_review_people in the Zoho review data: only Founder Network people are drafted this run.');
 
 let feed = null; const ffsum = []; let liDm = []; let shruti = []; let prevState = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
@@ -88,12 +93,12 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
 }
 if (!feed) warn('No Chief of Staff feed (cos.sealed.json): drafts see only Zoho notes, meetings, call summaries and LinkedIn reviews this run.');
 
-/* ---------- who gets a draft: the people Founder Network Today can queue ---------- */
+/* ---------- who gets a draft: everyone Founder Network Today and B2B Today's follow-up list can show ---------- */
 const people = new Map();
-for (const z of fnRows) {
-  const zid = str(z.id); if (!zid) continue;
-  if (z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11'].includes(str(z.Priority)) || tagged(z.Tag, B2B_TAG)) continue;
-  people.set(zid, { zid, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name) || str(z.Full_Name).split(' ')[0],
+for (const z of [...fnRows, ...b2bRows]) {
+  const zid = str(z.id); if (!zid || people.has(zid)) continue;
+  if (z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11'].includes(str(z.Priority))) continue;
+  people.set(zid, { b2b: tagged(z.Tag, B2B_TAG), zid, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name) || str(z.Full_Name).split(' ')[0],
     company: lookupName(z.Account_Name), accountId: lookupId(z.Account_Name), title: str(z.Title), priority: str(z.Priority),
     owner: str(z.Assigned).split(' ')[0], rel: [].concat(z.Relationship_Type || []).join(', '), hasEmail: Boolean(str(z.Email) || str(z.Personal_Email)), slug: slugOf(z.LinkedIn), h: [] });
 }
@@ -140,6 +145,21 @@ for (const e of zMeetings) {
   const p = people.get(lookupId(e.Who_Id)); if (!p || !str(e.Description).trim()) continue;
   p.h.push({ at: e.Start_DateTime, ch: 'Zoho meeting', who: 'call', mate: '', text: ('Meeting: ' + str(e.Event_Title) + '\n' + stripTags(e.Description)).slice(0, ITEM_CHARS) });
 }
+/* WhatsApp chats the bot filed on the contact (wa_threads, parsed by fetch_zoho.py). Hemang's and Mack's WhatsApp reach the
+   feed too, so a note message the feed already carried (same person, day and opening words) is not added twice. Internal
+   team groups filed on an outside contact are skipped, and in a group only the contact's own messages count as theirs. */
+const feedWa = new Set();
+for (const p of people.values()) for (const x of p.h) if (x.ch === 'WhatsApp') feedWa.add(`${p.zid}|${day(x.at)}|${norm(x.text).slice(0, 40)}`);
+for (const t of waThreads) {
+  const p = people.get(str(t.zid)); if (!p || t.internal) continue;
+  for (const m of t.msgs || []) {
+    if (!m.t) continue;
+    const key = `${p.zid}|${day(m.at)}|${norm(m.t).slice(0, 40)}`;
+    if (feedWa.has(key)) continue;
+    feedWa.add(key);
+    p.h.push({ at: m.at, ch: 'WhatsApp', who: m.side === 'ours' ? 'us' : m.side === 'theirs' ? 'them' : 'other', mate: m.side === 'ours' ? str(m.by) : '', text: (t.group ? `[group "${str(t.chat)}"] ` : '') + m.t });
+  }
+}
 /* reviewed LinkedIn conversations: Mack's by Zoho id, Shruti's by profile; only the review (status, a short note), never message text */
 const liMack = new Map(liDm.map((r) => [str(r.contact_id), r]));
 const liShruti = new Map();
@@ -156,9 +176,21 @@ function senderOf(p) {
   return { from, channel: p.hasEmail ? 'Email' : 'LinkedIn', why: TEAM.includes(p.owner) ? 'their Zoho owner' : 'no owner set, so Mack' };
 }
 
+/* How long they write: the median word count of their own messages on the draft's channel, else on any channel. */
+const CH_MAX = { LinkedIn: 90, Email: 140, WhatsApp: 60, Telegram: 60 };
+const CH_DEFAULT = { LinkedIn: 45, Email: 90, WhatsApp: 25, Telegram: 25 };
+function lengthOf(p, channel) {
+  const w = (xs) => { const v = xs.map((x) => str(x.text).replace(/^\[group "[^"]*"\] /, '').replace(/^Subject: .*\n/, '').split(/\s+/).filter(Boolean).length).filter((n) => n > 0).sort((a, b) => a - b); return v.length ? { median: v[Math.floor(v.length / 2)], n: v.length } : null; };
+  const mine = p.h.filter((x) => x.who === 'them');
+  const on = w(mine.filter((x) => x.ch === channel)) || w(mine);
+  const max = CH_MAX[channel] || 90;
+  if (!on) return { words: CH_DEFAULT[channel] || 45, basis: 'they have not written to us yet, so the channel default' };
+  return { words: Math.max(8, Math.min(max, on.median)), basis: on.n === 1 ? `their one message ran ${on.median} words` : `their ${on.n} messages run about ${on.median} words each` };
+}
+
 /* ---------- the model ---------- */
 let calls = 0; let failed = 0;
-async function ask(system, user, maxTokens = 1500) {
+async function ask(system, user, maxTokens = 1800) {
   calls += 1;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
@@ -186,7 +218,7 @@ const VOICE = {
   Himanshu: 'Himanshu, at True Lean Solutions. Friendly, concise, one clear ask. Sign off "Himanshu".',
   Vansh: 'Vansh, at True Lean Solutions. Friendly, concise, one clear ask. Sign off "Vansh".',
 };
-const SYSTEM = `You draft the next message from our team to one person in our Founder Network: people a core teammate vouches for. We are Tech Transpire and True Lean Solutions (Akhani LLC), a US consulting and delivery firm (process, ERP and CRM, custom software and integrations, cloud and IT, data and AI, fractional technology leadership, IT staffing). Founder Network people may be clients, referral partners, platform providers, advisors, future hires or simply relationships we keep warm.
+const SYSTEM = `You draft the next message from our team to one person, and judge how they have reacted to us. They are in our Founder Network (people a core teammate vouches for) or are B2B referral partners we are building a relationship with. We are Tech Transpire and True Lean Solutions (Akhani LLC), a US consulting and delivery firm (process, ERP and CRM, custom software and integrations, cloud and IT, data and AI, fractional technology leadership, IT staffing). These people may be clients, referral partners, platform providers, advisors, future hires or simply relationships we keep warm.
 Read the whole history before writing. Decide the kind:
 - "reply": their latest message has not been answered by us. Answer what they actually said or asked.
 - "follow_up": we spoke or met recently and something was left open (a promise, a next step, a question). Move that forward.
@@ -195,9 +227,17 @@ Rules:
 - Use only facts in the history. Never invent results, prices, dates, meetings, names, introductions or commitments. If something is unknown, leave it out rather than guess.
 - Never mention internal notes, the CRM, Telegram team chats, this dashboard, or that the message was drafted.
 - Plain US English. No em dashes or en dashes. No "I hope this finds you well". No hype.
-- LinkedIn: 2 to 5 short sentences. Email: a subject line and at most 120 words. WhatsApp or Telegram: 1 to 3 short sentences.
+- Match their length: the user message gives a target word count taken from how long their own messages are. Stay within 20 percent of it. Someone who writes two lines gets two lines; someone who writes paragraphs gets a fuller message.
+- Write the way they write: if they are informal, be informal; if they are formal, be formal. Mirror greetings they use with us.
+- Never bring up their personal matters: health, money, immigration or visas, family events, bereavement, or anything said in a team group they were not addressing to us.
 - One ask at most, specific and easy to say yes to.
-Reply with JSON only: {"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty"}.`;
+Their reaction: from their own messages and calls only (never our messages or our notes about them), judge how they feel about hearing from us lately:
+- "happy": warm, engaged, eager, thanking us, asking for more.
+- "neutral": polite, brief, transactional, or slow but not negative.
+- "unhappy": annoyed, declining, asking us to stop, complaining, or clearly pulling away.
+- "none": they have never written or spoken to us in the history.
+Quote the one sentence of theirs that best shows it, copied exactly from the history (at most 25 words), and give its date.
+Reply with JSON only: {"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty"}.`;
 
 const histText = (p) => {
   const h = p.h.filter((x) => x.at).sort((a, b) => str(b.at).localeCompare(str(a.at)));
@@ -223,9 +263,9 @@ const dealLine = (p) => deals.filter((d) => lookupId(d.Contact_Name) === p.zid |
 const cache = new Map(prevState.filter((s) => s && s.zid).map((s) => [s.zid, s]));
 const work = [];
 for (const p of people.values()) {
-  const s = senderOf(p); const hist = histText(p); const rev = reviewLine(p); const dl = dealLine(p);
-  const input = { v: PROMPT_V, s, hist: hist.text, rev, dl, who: [p.name, p.title, p.company, p.rel, p.priority] };
-  p.s = s; p.hist = hist; p.rev = rev; p.dl = dl; p.hh = sha(input);
+  const s = senderOf(p); const hist = histText(p); const rev = reviewLine(p); const dl = dealLine(p); const len = lengthOf(p, s.channel);
+  const input = { v: PROMPT_V, s, hist: hist.text, rev, dl, len, who: [p.name, p.title, p.company, p.rel, p.priority, p.b2b] };
+  p.s = s; p.hist = hist; p.rev = rev; p.dl = dl; p.len = len; p.hh = sha(input);
   const c = cache.get(p.zid);
   if (!c || c.h !== p.hh) work.push(p);
 }
@@ -233,11 +273,12 @@ for (const p of people.values()) {
 work.sort((a, b) => str(b.hist.last).localeCompare(str(a.hist.last)));
 let drafted = 0; let streak = 0;
 /* a few at a time: one by one, 400 drafts outlast the job's time limit */
-const PARALLEL = Math.max(1, Number(ENV.FN_DRAFTS_PARALLEL || 6));
+const PARALLEL = Math.max(1, Number(ENV.FN_DRAFTS_PARALLEL || 8));
 const queue = work.slice(0, MAX_CALLS);
 async function draftOne(p) {
-  const user = `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. Relationship: ${p.rel || 'Founder Network'}.\n`
+  const user = `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. Relationship: ${p.rel || (p.b2b ? 'B2B referral partner prospect' : 'Founder Network')}${p.b2b && p.rel ? '; also a B2B referral partner prospect' : ''}.\n`
     + `Write as: ${VOICE[p.s.from] || VOICE.Mack}\nChannel: ${p.s.channel}. Address them as ${p.first || p.name}.\n`
+    + `Target length: about ${p.len.words} words (${p.len.basis}).\n`
     + (p.rev ? `\n${p.rev}\n` : '') + (p.dl ? `\nDeals on them or their company:\n${p.dl}\n` : '')
     + `\nHistory, newest first (${p.hist.n} records):\n${p.hist.text || '(nothing on record beyond the facts above)'}`;
   let out;
@@ -250,9 +291,17 @@ async function draftOne(p) {
   const clean = (t, n) => str(t).replace(/\s*[—–]\s*/g, ', ').trim().slice(0, n);
   const message = clean(out.message, 1400);
   if (!message) { failed += 1; return; }
+  /* a reaction is kept only with a quote that is really theirs: the quote must appear in their own messages or calls */
+  const theirText = norm(p.h.filter((x) => x.who === 'them' || x.who === 'call').map((x) => scrub(x.text)).join(' \n '));
+  const quote = str(out.mood_quote).replace(/^["“]|["”]$/g, '').trim().slice(0, 240);
+  let mood = ['happy', 'neutral', 'unhappy', 'none'].includes(out.mood) ? out.mood : null;
+  const quoteOk = Boolean(quote) && norm(quote).length >= 6 && theirText.includes(norm(quote));
+  if (mood && mood !== 'none' && !quoteOk) mood = null;
   cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: p.s.channel === 'Email' ? clean(out.subject, 120) : '', message,
-    basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n });
+    basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n,
+    mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
+    words: p.len.words, words_basis: p.len.basis, b2b: p.b2b });
   drafted += 1;
 }
 await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await draftOne(queue.shift()); }));

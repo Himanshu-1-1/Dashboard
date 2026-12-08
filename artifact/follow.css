@@ -1,0 +1,21 @@
+/* "Follow up in this order" on B2B Today (artifact/follow.js). Tokens only from the page's own :root. */
+.cc-fu .cc-fu-verdict { margin: 4px 0 0; }
+.cc-fu-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: var(--cds-gap-sm) 0; }
+.cc-fu-sep { width: 1px; align-self: stretch; background: var(--color-border-line); margin: 0 4px; }
+.cc-fu-h { margin: var(--cds-gap-md) 0 6px; font-size: var(--cds-font-size-body, 14px); font-weight: var(--cds-font-weight-medium); }
+.cc-fu-tbl td { vertical-align: top; }
+.cc-fu-name { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-fu-name:hover, .cc-fu-name:focus-visible { text-decoration-color: currentColor; }
+.cc-fu-mood { white-space: nowrap; }
+.cc-fu-bad { color: var(--color-bad); border-color: var(--color-bad); }
+.cc-b2-wrap td small.cc-fu-quote { font-style: italic; max-width: 26ch; }
+.cc-fu-warn { color: var(--color-warn); }
+.cc-fu-draft { display: grid; gap: 6px; max-width: 78ch; padding: 6px 0; }
+.cc-fu-draft .cc-b2-insight { margin: 0; }
+.cc-fu-dhead { margin: 0; }
+.cc-fu-ta { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.5; padding: 8px 10px; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 6px; resize: vertical; }
+.cc-fu-draft .cc-chip { justify-self: start; }
+.cc-fu-fold { margin-top: var(--cds-gap-sm); }
+.cc-fu-fold > summary, .cc-fu-how > summary { cursor: pointer; color: var(--color-fg-muted); }
+.cc-fu-how { margin-top: var(--cds-gap-md); }
+.cc-fu-how .cc-b2-insight { margin: 6px 0 0; }

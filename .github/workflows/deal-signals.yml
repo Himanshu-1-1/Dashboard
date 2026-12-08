@@ -21,7 +21,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180  # the suggested-messages step covers B2B partners too since Dec 8, 2026 (up to 1,500 calls)
     steps:
       - uses: actions/checkout@v4
 
@@ -99,8 +99,9 @@ jobs:
           DEAL_SIGNALS_MAX_CALLS: ${{ vars.DEAL_SIGNALS_MAX_CALLS }}
         run: node scripts/deal_signals.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
 
-      # Suggested messages for Founder Network Today's queue (scripts/fn_drafts.mjs): one draft per person from everything
-      # on record with them. Its own budget (FN_DRAFTS_MAX_CALLS, default 400); a failure here never stops the deal review.
+      # Suggested messages and reactions (scripts/fn_drafts.mjs): one draft and one reaction read per Founder Network person and
+      # B2B partner at Priority 1, 3 or 99, from everything on record with them, WhatsApp notes included. Its own budget
+      # (FN_DRAFTS_MAX_CALLS, default 1,500); a failure here never stops the deal review.
       - name: Draft suggested messages
         id: drafts
         if: always() && steps.gate.outputs.run == 'true'

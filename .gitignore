@@ -41,6 +41,9 @@ site/spoke.js
 site/spoke.css
 site/p3check.js
 site/p3check.css
+site/follow-rank.js
+site/follow.js
+site/follow.css
 site/rowlinks.js
 site/rowlinks.css
 site/resource-engine.js

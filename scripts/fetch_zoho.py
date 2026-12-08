@@ -202,6 +202,150 @@ def classify_meeting_venue(rows):
                 row["Venue"] = venue[:80]
 
 
+# WhatsApp notes (the Chief of Staff bot files Hemang's and Mack's WhatsApp chats on the contact, Dec 8, 2026, titled
+# "WhatsApp: <chat> (<first> to <last>) [<thread>]", long chats split into "Part n of m"). The page never reads the raw
+# notes: they carry the bot's own overview, which names personal matters, and whole internal team chats. parse_wa_threads
+# keeps, per contact and thread, who wrote each message (our side, the contact themself, or someone else in a group)
+# and the newest messages' text with addresses, phone numbers and links removed.
+WA_QUERY = "select Note_Title, Note_Content, Parent_Id, Created_Time from Notes where Note_Title like 'WhatsApp:%' order by id asc"
+WA_TITLE = re.compile(r"^WhatsApp:\s*(.*?)\s*\((\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\)\s*\[([0-9a-f]+)\]")
+WA_LINE = re.compile(r"^(\d{4}-\d\d-\d\d) (\d\d:\d\d)(?::\d\d)? (UTC|phone time) \| ([^:\n]{1,80}?): ?(.*)$")
+WA_SYSTEM = re.compile(r"\b(added|joined|left|removed|changed (the )?(group|subject|icon)|created group|security code)\b", re.I)
+WA_TEAM = {"mack", "hemang", "shruti", "himanshu", "vansh", "pulkit", "meera", "bilal"}
+# Team phone numbers, kept as hashes so the public repo never carries them:
+#   python3 -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])" DIGITS
+WA_TEAM_PHONES = {"3af437217fbe864f"}
+WA_KEEP = 40          # newest messages kept per thread
+WA_TEXT = 400         # characters kept per message
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_URL = re.compile(r"https?://\S+|www\.\S+")
+_PHONE = re.compile(r"\+?\d[\d ()-]{7,}\d")
+
+
+def _digits(s):
+    return re.sub(r"\D", "", s or "")
+
+
+def _norm(s):
+    return re.sub(r"[^a-z ]", "", (s or "").lower()).split()
+
+
+def _scrub(text):
+    text = _URL.sub("[link]", text)
+    text = _EMAIL.sub("[address]", text)
+    return _PHONE.sub("[number]", text)
+
+
+def _wa_side(sender, person, one_to_one):
+    s = sender.strip()
+    low = s.lower()
+    toks = _norm(s)
+    d = _digits(s)
+    if "techtranspire.com" in low or (toks and toks[0] in WA_TEAM) or (
+            len(d) >= 10 and __import__("hashlib").sha256(d.encode()).hexdigest()[:16] in WA_TEAM_PHONES):
+        return "ours"
+    if person:
+        first, last = _norm(person.get("First_Name")), _norm(person.get("Last_Name"))
+        if first and last and first[0] in toks and last[-1] in toks:
+            return "theirs"
+        phones = {_digits(person.get(k))[-10:] for k in ("Phone", "Mobile") if len(_digits(person.get(k))) >= 10}
+        if len(d) >= 10 and d[-10:] in phones:
+            return "theirs"
+    return "theirs" if one_to_one else "other"
+
+
+def parse_wa_threads(notes, people):
+    """One row per (contact, thread). people: {record id: {First_Name, Last_Name, Phone, Mobile}}."""
+    threads = {}
+    for n in notes:
+        m = WA_TITLE.match(n.get("Note_Title") or "")
+        parent = n.get("Parent_Id") or {}
+        pid = parent.get("id")
+        if not m or not pid:
+            continue
+        key = (pid, m.group(4))
+        t = threads.setdefault(key, {"zid": pid, "mod": ((parent.get("module") or {}).get("api_name") or "Contacts"),
+                                     "thread": m.group(4), "chat": _scrub(m.group(1))[:80], "first": m.group(2),
+                                     "last": m.group(3), "group": False, "one": False, "internal": False,
+                                     "cat": None, "_lines": [], "filed": n.get("Created_Time")})
+        body = n.get("Note_Content") or ""
+        src = re.search(r"^Source: (.*)$", body, re.M)
+        if src:
+            t["group"] = "group chat" in src.group(1)
+            t["one"] = "one-to-one" in src.group(1)
+        cat = re.search(r"^Category: (\S+)", body, re.M)
+        if cat:
+            t["cat"] = cat.group(1)
+        rel = re.search(r"^Relationship: (.*)$", body, re.M)
+        if rel and re.search(r"\binternal\b|our own team", rel.group(1), re.I):
+            t["internal"] = True
+        cur = None
+        for line in body.split("\n"):
+            lm = WA_LINE.match(line)
+            if lm:
+                cur = [lm.group(1), lm.group(2), lm.group(3) == "UTC", lm.group(4), lm.group(5)]
+                t["_lines"].append(cur)
+            elif cur is not None and line.startswith("  "):
+                cur[4] += " " + line.strip()
+            elif not line.strip():
+                continue
+            else:
+                cur = None
+    out = []
+    for (pid, _), t in threads.items():
+        person = people.get(pid)
+        msgs, seen = [], set()
+        for day, hm, exact, sender, text in sorted(t.pop("_lines"), key=lambda x: (x[0], x[1])):
+            if WA_SYSTEM.search(sender) and len(sender.split()) > 3:
+                continue
+            sig = (day, hm, sender, text[:60])
+            if sig in seen:          # a message repeated across two parts or two exports
+                continue
+            seen.add(sig)
+            side = _wa_side(sender, person, t["one"])
+            text = _scrub(text.strip())
+            empty = not text or re.fullmatch(r"\[(no text|photo|video|sticker|audio|document|image|gif|deleted)[^\]]*\]", text, re.I)
+            by = (sender.split()[0] if side == "ours" else None)
+            msgs.append({"at": f"{day}T{hm}:00Z" if exact else day, "exact": exact, "side": side,
+                         "by": by.capitalize() if by else None, "t": None if empty else text[:WA_TEXT]})
+        counts = {"ours": 0, "theirs": 0, "other": 0}
+        for x in msgs:
+            counts[x["side"]] += 1
+        def newest(side, need_text=False):
+            for x in reversed(msgs):
+                if x["side"] == side and (x["t"] or not need_text):
+                    return x
+            return None
+        lo, lt = newest("ours"), newest("theirs")
+        words = sorted(len(x["t"].split()) for x in msgs if x["side"] == "theirs" and x["t"])
+        t.update({"n": len(msgs), "ours_n": counts["ours"], "theirs_n": counts["theirs"], "other_n": counts["other"],
+                  "last_ours": lo and lo["at"], "last_ours_by": lo and lo["by"],
+                  "last_theirs": lt and lt["at"],
+                  "their_words": words[len(words) // 2] if words else None,
+                  "msgs": msgs[-WA_KEEP:]})
+        out.append(t)
+    return out
+
+
+def wa_people(api_domain, token, notes):
+    """First and last name and phone numbers of every record a WhatsApp note is filed on, to tell the contact's
+    own messages from the rest of a group chat."""
+    ids = {"Contacts": set(), "Leads": set()}
+    for n in notes:
+        p = n.get("Parent_Id") or {}
+        mod = (p.get("module") or {}).get("api_name")
+        if mod in ids and p.get("id"):
+            ids[mod].add(p["id"])
+    people = {}
+    for mod, s in ids.items():
+        s = sorted(s)
+        for i in range(0, len(s), 50):
+            rows, _ = coql(api_domain, token, f"select id, First_Name, Last_Name, Phone, Mobile from {mod} where id in ({','.join(s[i:i + 50])})")
+            for r in rows:
+                people[r["id"]] = r
+    return people
+
+
 def review_queries(days=120):
     """Datasets for the daily deal-signal review (scripts/deal_signals.mjs), fetched with --set review.
 
@@ -215,6 +359,9 @@ def review_queries(days=120):
         "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
         "fn_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id.Relationship_Type like '%Founder Network%' and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         "contact_notes": QUERIES["contact_notes"],
+        # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
+        # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
+        "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},
     }
 
 
@@ -346,6 +493,14 @@ def main():
             classify_meeting_venue(rows)
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
+
+    try:
+        wa_notes, _ = run_query(api_domain, token, WA_QUERY, True)
+        wa = parse_wa_threads(wa_notes, wa_people(api_domain, token, wa_notes))
+        datasets["wa_threads"] = {"status": "success", "data": {"data": wa, "info": {"count": len(wa), "more_records": False}}}
+        print(f"wa_threads: {len(wa)} threads from {len(wa_notes)} WhatsApp notes")
+    except RuntimeError as err:
+        failures.append(f"wa_threads: {err}")
 
     links = datasets.pop("intro_links", None)
     if links is not None and "introductions" in datasets:

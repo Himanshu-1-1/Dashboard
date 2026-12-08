@@ -1791,10 +1791,11 @@
   const queueSplit = () => {
     const raw = queueRaw();
     tickSync(raw, (mailMissing() || state(['b2b_queue']) === 'ok') && state(['b2b_li_queue']) !== 'loading');
-    const isDone = (a) => Boolean(ticks.done[itemKey(a)]);
+    const wa = (a) => (window.CC_WA_CLEAR && window.CC_WA_CLEAR(a)) || null;
+    const isDone = (a) => Boolean(ticks.done[itemKey(a)] || wa(a));
     return {
       open: groupQueue(raw.filter((a) => !isDone(a)).map((a) => ({ ...a, ticked_before: ticks.flag[itemKey(a)] || null }))),
-      done: raw.filter(isDone),
+      done: raw.filter(isDone).map((a) => ({ ...a, wa: wa(a) })),
     };
   };
   const setTick = (a, on) => {
@@ -2243,7 +2244,7 @@
         const lab = el('label');
         const txt = el('span');
         txt.append(document.createTextNode(`${typeLabel(a)}: `), link('Contacts', a.id, a.name), document.createTextNode(`. ${a.action}`));
-        lab.append(box(a, true), txt);
+        lab.append(a.wa ? el('span', 'cc-pill', `WhatsApp, ${a.wa.day}${a.wa.by ? ' by ' + a.wa.by : ''}`) : box(a, true), txt);
         li.append(lab);
         ul.append(li);
       });

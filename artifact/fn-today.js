@@ -43,6 +43,8 @@
     keepDormant: 2, /* at least this many dormant strong fits in the shown queue, when there are any */
     /* `angles` is how many ways the person helps (Hemang, Dec 7, 2026): more roles rank higher, a client slightly above a
        referral partner because the business needs revenue now, an advisor low. Role weights are in ROLES below. */
+    pauseHours: 24, // Hemang, Dec 8, 2026: "1 day pause then message is the general rule"
+    happyBoost: 5,
     weights: { owed: 0.22, stage: 0.17, fit: 0.13, overdue: 0.10, timing: 0.08, urgency: 0.15, angles: 0.15 },
     /* Highest value first (Mack, Dec 6, 2026 call): within Priority 1 the order is urgency, then how many ways they help.
        Urgency is a need they voiced in the last `urgencyDays`, found by the daily review and not covered by an open deal;
@@ -215,6 +217,8 @@
       dealsByAccount: by((d.deals || []).filter((r) => !OWN_CO.test(str(r.Account_Name && r.Account_Name.name ? r.Account_Name.name : r.Account_Name))), (r) => r.Account_Name_id || (r.Account_Name && r.Account_Name.id)),
       accountOf: accountIndex(d),
       site: siteIndex(d.site_advisors),
+      wa: by((d.wa_threads || []).filter((r) => !r.internal), (r) => r.zid),
+      drafts: new Map((d.fn_drafts || []).filter((r) => r.kind_row === 'draft' && r.zid).map((r) => [str(r.zid), r])),
     };
   }
   const OWN_CO = /tech ?transpire|true ?lean/i;
@@ -260,6 +264,13 @@
       for (const e of X.meetings.get(zid) || []) {
         const day = ctDay(e.Start_DateTime);
         if (str(e.Meeting_Status) === 'Completed') add(day, 'Meeting', 'both', 'meeting', 'Zoho');
+      }
+      /* WhatsApp from the bot's WhatsApp notes in Zoho (Hemang's and Mack's chats; Dec 8, 2026). A message in a group
+         counts only when it is theirs or ours; a third party's message is neither. Phone-time messages carry a day only. */
+      for (const th of (X.wa && X.wa.get(zid)) || []) for (const m of th.msgs || []) {
+        if (m.side !== 'ours' && m.side !== 'theirs') continue;
+        const exact = /T/.test(str(m.at));
+        add(exact ? ctDay(m.at) : str(m.at).slice(0, 10), 'WhatsApp', m.side === 'ours' ? 'out' : 'in', 'msg', 'WhatsApp note', exact ? m.at : null);
       }
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;
@@ -468,10 +479,22 @@
     const lev = stage === 'Met' && roleToAgree ? LEVERAGE['Met, role to agree'] : (LEVERAGE[stage] || 0.3);
     const score = Math.round(100 * (W.owed * owedV + W.stage * lev + W.fit * fitAll + W.overdue * overdue + W.timing * (timingWhy ? 1 : 0) + W.urgency * urgencyV + W.angles * RO.angles));
     const dormant = (sinceTouch == null || sinceTouch >= SET.dormantDays) && (['A', 'B'].includes(L.fit) || pr === '1');
+    /* Dec 8, 2026 (Hemang, after the Sushil & TT call): how they reacted, read by Claude in the daily run from their own
+       words (fn_drafts mood), and a 1-day pause after we write. Unhappy holds the next move; happy ranks a little higher;
+       anyone we wrote to in the last day with nothing back rests. A reply owed is never held or rested. */
+    const dr = zid && X.drafts ? X.drafts.get(zid) || null : null;
+    const mood = dr && ['happy', 'neutral', 'unhappy'].includes(dr.mood) ? { key: dr.mood, quote: str(dr.mood_quote), day: str(dr.mood_date) } : null;
+    const lastSent = touches.find((x) => x.dir === 'out' && (x.kind === 'msg' || x.kind === 'email')) || null;
+    const sentMs = lastSent ? (lastSent.at ? Date.parse(lastSent.at) : Date.parse(lastSent.day + 'T12:00:00Z')) : NaN;
+    const nowMs = Math.min(Date.now(), Date.parse(today + 'T23:59:59-06:00'));
+    const resting = Number.isFinite(sentMs) && nowMs - sentMs < SET.pauseHours * 3600e3 && !(newestMsg && newestMsg.dir === 'in' && newestMsg.day >= lastSent.day && newestMsg !== lastSent)
+      ? { until: sentMs + SET.pauseHours * 3600e3, ch: lastSent.ch } : null;
+    const held = Boolean(mood && mood.key === 'unhappy');
+    const scoreM = Math.min(100, score + (mood && mood.key === 'happy' ? SET.happyBoost : 0));
 
     return { f, zid, name: f.name, company: f.company, owner: f.owner || null, priority: pr, touches, lastTouch, lastIn, lastOut, meetDays, lastMeet,
       warmth, intros, agreement: ag, signed, stage, owed, liOwed, noteItem, cadence, sinceTouch, due, fit: L.fit || null, commercial: com,
-      score, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions, urgent,
+      score: scoreM, mood, resting, held, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions, urgent,
       roles: RO.roles, roleFixes: RO.fixes, angles: RO.angles, needsRole: RO.qa, deals, clientDeals: RO.clientDeals };
   }
 
@@ -542,7 +565,7 @@
 
     /* the best next move, one per person, only when nothing above is owed to them. Before a meeting the move builds the
        relationship; after one it follows the role they are pursued for (Hemang, Dec 7, 2026). */
-    if (!out.some((a) => a.group === 'commit') && !r.f.dnc && r.stage !== 'Not a fit') {
+    if (!out.some((a) => a.group === 'commit') && !r.f.dnc && r.stage !== 'Not a fit' && !r.held && !r.resting) {
       const move = (type, text, why, group, extra) => add(Object.assign({ group: group || 'advance', type, key: 'move:' + r.zid + ':' + type, text, why, age: 0, score: r.score, move: true, reasons: reasonChips(r) }, extra || {}));
       const quiet = r.sinceTouch == null ? 'no contact on record' : `last contact ${r.sinceTouch} days ago (${r.lastTouch.ch})`;
       const theirMove = r.owed && r.owed.who === 'theirs';
@@ -587,6 +610,7 @@
   function reasonChips(r) {
     const c = [];
     if (r.owed && r.owed.who === 'ours') c.push('Our move');
+    if (r.mood && r.mood.key === 'happy') c.push('Reacted well');
     if (r.fit) c.push('LinkedIn grade ' + r.fit);
     else if (r.priority) c.push('P' + r.priority);
     if (r.dormant) c.push(r.sinceTouch == null ? 'Never contacted' : `Dormant ${r.sinceTouch} days`);
@@ -1075,7 +1099,7 @@
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const IDS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook',
-    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts', 'fn_tg_matches'];
+    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts', 'fn_tg_matches', 'wa_threads'];
   const TICK_KEY = 'cc-fn-today-ticks-v1';
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';

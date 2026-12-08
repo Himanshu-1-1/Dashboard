@@ -414,3 +414,35 @@ test('introGraph: chains across groups, reach downstream, branch both ways, dupl
   assert.deepEqual(G2.roots.map((n) => n.id), ['k']);
   assert.deepEqual([...G2.up('c')].sort(), ['a', 'h', 'k']);
 });
+
+/* Dec 8, 2026: WhatsApp from the bot's notes, Claude's read of their reaction, and the 1-day pause. */
+const waX = (msgs, over = {}) => X(Object.assign({ wa: new Map([['1', [{ zid: '1', internal: false, msgs }]]]) }, over));
+test('a WhatsApp message from them with nothing back is a reply owed on WhatsApp', () => {
+  const r = T.readFounder(founder(), waX([{ at: '2026-12-01T15:00:00Z', side: 'ours', t: 'hi' }, { at: '2026-12-03T15:00:00Z', side: 'theirs', t: 'thanks' }]), E, TODAY);
+  assert.equal(r.owed.who, 'ours');
+  assert.equal(r.owed.ch, 'WhatsApp');
+  assert.equal(r.stage, 'Two-way');
+});
+test('a third party in a WhatsApp group is neither side; a phone-time day counts as that day', () => {
+  const r = T.readFounder(founder(), waX([{ at: '2026-12-02', side: 'ours', t: 'hello' }, { at: '2026-12-04T15:00:00Z', side: 'other', t: 'noise' }]), E, TODAY);
+  assert.equal(r.lastTouch.day, '2026-12-02');
+  assert.equal(r.lastTouch.ch, 'WhatsApp');
+  assert.equal(r.owed, null);
+});
+test('our message in the last day rests the person: no next move until the day has passed', () => {
+  const r = T.readFounder(founder(), waX([{ at: '2026-12-07T20:00:00Z', side: 'ours', t: 'quick note' }]), E, TODAY);
+  assert.ok(r.resting);
+  assert.equal(T.actionsOf(r, E, TODAY).filter((a) => a.move).length, 0);
+  const old = T.readFounder(founder(), waX([{ at: '2026-11-01T20:00:00Z', side: 'ours', t: 'quick note' }]), E, TODAY);
+  assert.equal(old.resting, null);
+});
+test('an unhappy reaction holds the next move; a happy one ranks higher', () => {
+  const d = (mood) => ({ drafts: new Map([['1', { zid: '1', kind_row: 'draft', mood, mood_quote: 'q', mood_date: '2026-11-20' }]]) });
+  const base = T.readFounder(founder(), X(), E, TODAY);
+  const sad = T.readFounder(founder(), X(d('unhappy')), E, TODAY);
+  assert.equal(sad.held, true);
+  assert.equal(T.actionsOf(sad, E, TODAY).filter((a) => a.move).length, 0);
+  const glad = T.readFounder(founder(), X(d('happy')), E, TODAY);
+  assert.ok(glad.score > base.score);
+  assert.equal(T.readFounder(founder(), X(d('none')), E, TODAY).mood, null);
+});
