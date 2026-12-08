@@ -232,7 +232,7 @@
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'res_candidates', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
+  const sig = () => ['res_people', 'res_candidates', 'res_firms', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();
@@ -251,6 +251,8 @@
     }));
     /* Their company's Zoho Account (Partners tab, Dec 4, 2026): what the firm offers and its industry. A founder whose
        title says only "Founder" is placed through it. Found through their Zoho contact's Account, else by company name. */
+    const firmWeb = new Map();
+    rowsOf('res_firms').forEach((f) => { const k = normCo(f.co); if (k && !firmWeb.has(k)) firmWeb.set(k, f); });
     const accById = new Map();
     const accByName = new Map();
     rowsOf('account_caps').forEach((a) => {
@@ -308,6 +310,14 @@
       };
       const acc = (z && z.account_id && accById.get(String(z.account_id))) || (r.c && accByName.get(normCo(r.c))) || null;
       if (acc) { p.acct = acc.name; p.acctId = acc.id; p.firm = acc.skills; p.fcaps = acc.caps.join(';'); p.coInd = acc.ind; }
+      /* Web research on the employer (Hemang, Dec 9, 2026; dataset res_firms): fills in only what Zoho leaves
+         empty. A large employer gives the industry alone. */
+      const fw = r.c && firmWeb.get(normCo(r.c));
+      if (fw) {
+        if (!p.ci && fw.ind) p.ci = fw.ind;
+        p.firmWhat = fw.what || null; p.firmUrl = fw.url || null;
+        if (!p.firm && !p.fcaps && fw.keys && fw.keys.length) p.firmKeys = fw.keys;
+      }
       p.track = trackOf(p, z, acc, T);
       /* Where they are (Hemang, Dec 4, 2026: from Zoho, filled going forward): the contact's Mailing address, else
          their company Account's Billing address. LinkedIn's export carries no location, so a person not in Zoho, or in
@@ -693,6 +703,7 @@
       const cand = p.grp === E.CAND_GROUP;
       role.append(el('span', null, p.position || (cand ? 'No resume in their folder' : 'No title on LinkedIn')));
       if (p.company) role.append(el('small', null, p.company));
+      if (p.firmWhat) { const fw = el('small', 'cc-res-loc', p.firmWhat); fw.title = 'What their employer does, from web research on the company' + (p.firmUrl ? ' (' + p.firmUrl + ')' : ''); role.append(fw); }
       if (cand && p.yrs != null) role.append(el('small', null, intF(p.yrs) + ' year' + (p.yrs === 1 ? '' : 's') + ' of experience, by their resume'));
       if (p.country || p.state) {
         const lo = el('small', 'cc-res-loc', [p.state, p.country].filter(Boolean).join(', ') + (p.locSrc === 'hq' ? ' (company HQ)' : ''));

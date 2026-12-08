@@ -492,6 +492,15 @@
     scanText([p.detail, p.gwhy, p.grefer].filter(Boolean).join(' . '), 'curated', found);
     /* What their firm offers, from the capability fields on their company's Zoho Account (the page passes it in). */
     scanText(String(p.firm || ''), 'firm', found);
+    /* What their employer does, from web research on the company (dataset res_firms; resources.js passes the skill
+       keys in). Used only where their Zoho Account says nothing, and never for a large employer, whose staff get the
+       industry alone: an analyst at a bank is not a banking service we can offer. */
+    (p.firmKeys || []).forEach((k) => {
+      if (!SKILL.has(k)) return;
+      const prev = found.get(k) || { key: k, srcs: {}, terms: new Set(), strong: false };
+      prev.srcs.firm = true; prev.strong = true; prev.web = true;
+      found.set(k, prev);
+    });
     /* Their own words, from calls, their messages and what their company told us (resources.js heardOf). */
     scanText(String(p.heard || ''), 'heard', found);
     /* A TLS candidate's resume keywords: what they have done, so a platform they name counts as strongly as in their
@@ -519,7 +528,7 @@
     const specific = [...found.values()].some((f) => f.srcs.title && [...f.terms].some((t) => !SOLO.has(t)));
     if (specific) found.forEach((f, k) => { if (f.srcs.title && !f.srcs.map && !f.srcs.curated && !f.srcs.resume && !f.srcs.firm && [...f.terms].every((t) => SOLO.has(t))) found.delete(k); });
     const skills = [...found.values()].filter((f) => f.strong || f.srcs.map || f.srcs.title)
-      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!(f.srcs.curated || f.srcs.resume), map: !!f.srcs.map, firm: !!f.srcs.firm, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
+      .map((f) => ({ key: f.key, title: !!f.srcs.title, company: !!f.srcs.company, curated: !!(f.srcs.curated || f.srcs.resume), map: !!f.srcs.map, firm: !!f.srcs.firm, web: !!f.web, heard: !!f.srcs.heard, strong: !!f.strong, terms: [...f.terms].slice(0, 4) }));
     const fcaps = String(p.fcaps || '').split(';').map((x) => x.trim()).filter(Boolean);
     const sen = seniorityOf(pos);
     return { skills, caps: capTags, fcaps, sen, recruiter: isRecruiter(pos), vague: !pos || IGNORE_TITLE.test(pos), func: functionsOf(skills, sen), ind: industriesOf(p, skills) };
@@ -752,7 +761,7 @@
       const cand = r.p.grp === CAND_GROUP;
       if (r.sk.title) out.push((cand ? 'Role on their resume says ' : 'Title says ') + r.sk.terms.slice(0, 2).map((t) => '“' + t + '”').join(', '));
       else if (r.sk.company) out.push('Company name points to ' + s.label.toLowerCase());
-      if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + ' (Zoho Account)');
+      if (r.sk.firm) out.push('Their firm offers ' + (r.sk.capOnly ? (s.cap || s.label) : s.label.toLowerCase()) + (r.sk.web ? ' (web research on the company' + (r.p.firmWhat ? ': ' + r.p.firmWhat : '') + ')' : ' (Zoho Account)'));
       if (r.sk.curated && !r.sk.map) out.push((cand ? 'Their resume lists ' : 'Our notes on them mention ') + s.label.toLowerCase());
       if (r.sk.heard) {
         const terms = r.sk.terms || [];

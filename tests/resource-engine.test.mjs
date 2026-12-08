@@ -188,3 +188,20 @@ test('a candidate flagged for checking ranks below an equal candidate who is not
   const r = E.search([cand('Flagged', { flag: 'check' }), cand('Clean', { mnda: true })], 'devops').rows.map((x) => x.p.name);
   assert.deepEqual(r, ['Clean', 'Flagged']);
 });
+
+test('web research on the employer places a founder whose title names nothing', () => {
+  const mk = (n, title, extra) => { const p = { name: n, position: title, company: 'Acme Co', ...extra }; p.c = E.classify(p); return p; };
+  const bare = mk('Bare', 'Founder');
+  assert.equal(bare.c.skills.length, 0);
+  const owner = mk('Owner', 'Founder', { firmKeys: ['video'], ci: 'media', firmWhat: 'Film production company' });
+  const staff = mk('Staff', 'Coordinator', { firmKeys: ['video'], ci: 'media' });
+  assert.ok(owner.c.skills.some((k) => k.key === 'video' && k.firm && k.web));
+  assert.ok(owner.c.ind.includes('media'));
+  const r = E.search([bare, owner, staff], 'video production').rows;
+  assert.equal(r[0].p, owner);
+  assert.equal(r[0].fit, 'firm');
+  assert.ok(E.whyOf(r[0]).some((w) => w.includes('web research on the company')));
+  assert.equal(r.find((x) => x.p === staff).fit, 'knows');
+  assert.ok(!r.some((x) => x.p === bare));
+  assert.equal(mk('X', 'Founder', { firmKeys: ['no-such-skill'] }).c.skills.length, 0);
+});
