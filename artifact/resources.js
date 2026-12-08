@@ -780,7 +780,9 @@
     return { strong: rows.length, warm: rows.filter((r) => r.p.warm && r.p.warm.band === 'warm').length };
   };
   const demandOf = (m) => {
-    const open = rowsOf('deals_tagged').filter((d) => d.kind === 'Client' && !/^closed/i.test(String(d.stage || '')));
+    /* Open client deals only (Hemang, Dec 9, 2026: never a deal we closed or lost). Won deals at a later stage
+       (Work completed, Amount settled) are left out too, whatever case Zoho spells them in. */
+    const open = rowsOf('deals_tagged').filter((d) => d.kind === 'Client' && !/^(closed|work completed|amount settled|closed completed|settled up)/i.test(String(d.stage_full || d.stage || '')) && !/^closed/i.test(String(d.stage || '')));
     const by = new Map();
     open.forEach((d) => {
       const c = E.classify({ position: [d.deal, d.deal_type, d.next_step].filter(Boolean).join(' . ') });

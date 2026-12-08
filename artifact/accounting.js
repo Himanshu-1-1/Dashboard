@@ -27,8 +27,9 @@
   const DELIVERY_RE = /\b(fixed\s+bid|placement\s+fee)\b/i;
   const ONGOING_RE = /\b(saas|time\s*&\s*material)\b/i;
   /* Zoho stages renamed Dec 8, 2026; a source still carrying the old names reads the same. */
-  const OLD_STAGE = { 'Closed Completed': 'Work completed', 'Settled Up': 'Amount settled' };
-  const canonStage = (st) => OLD_STAGE[st] || st;
+  /* Without regard to case: Zoho returns Work Completed and Amount Settled. */
+  const OLD_STAGE = { 'closed completed': 'Work completed', 'settled up': 'Amount settled', 'work completed': 'Work completed', 'amount settled': 'Amount settled' };
+  const canonStage = (st) => OLD_STAGE[String(st || '').trim().toLowerCase()] || st;
   const COMM_RE = /^(\d+(?:\.\d+)?)\s*%(?:\s+(?:on|of)\s+(?:the\s+)?(?:revenue|deal(?:\s+value)?|deal\s+amount|amount|contract(?:\s+value)?))?\.?$/i;
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const DAY_MS = 86400000;

@@ -326,9 +326,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
      entered Closed. A deal that skips Closed and lands straight in a later won stage keeps that row as its win. */
   /* Renamed in Zoho on Dec 8, 2026 (Hemang): Closed Completed is now Work completed and Settled Up is Amount settled.
      COQL returns the display name, so both spellings are read and the full stage is always given its new name. */
-  const WON_NAME = { 'Closed Completed': 'Work completed', 'Settled Up': 'Amount settled' };
-  const canonWon = (s) => WON_NAME[s] || s;
-  const WON_LATER = ['Work completed', 'Amount settled', 'Closed Completed', 'Settled Up'];
+  /* Matched without regard to case (found Dec 9, 2026): Zoho returns the display names as Work Completed and Amount
+     Settled, so an exact match on Work completed missed every such deal and it read as an open stage across the page. */
+  const WON_KEY = { 'closed completed': 'Work completed', 'settled up': 'Amount settled', 'work completed': 'Work completed', 'amount settled': 'Amount settled' };
+  const canonWon = (s) => WON_KEY[String(s || '').trim().toLowerCase()] || s;
+  const WON_LATER = { includes: (s) => Boolean(WON_KEY[String(s || '').trim().toLowerCase()]) };
   const isWonStage = (s) => s === 'Closed' || WON_LATER.includes(s);
   const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
   const withRows = (ds, rows) => (Array.isArray(ds) ? rows : { ...ds, data: { ...ds.data, data: rows } });
