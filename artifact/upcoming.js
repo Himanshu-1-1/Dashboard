@@ -29,17 +29,28 @@
   const intF = (n) => Number(n).toLocaleString('en-US');
   const scrub = (t) => String(t || '').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
 
-  const st = { seg: 'all' };
+  /* Collapsed on every visit (Hemang, Dec 9, 2026): the card is first on the tab and ran to a full screen. The title
+     and the count line stay; Show the meetings opens the list, and it stays as chosen for the visit. */
+  const st = { seg: 'all', open: false };
   const card = el('section', 'cc-card cc-up');
   card.id = 'b2-up';
   card.setAttribute('aria-labelledby', 'b2-up-title');
   const title = el('h2', null, 'Meetings today and coming up');
   title.id = 'b2-up-title';
+  const toggle = el('button', 'cc-up-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', 'b2-up-more');
+  const head = el('div', 'cc-up-head');
+  head.append(title, toggle);
   const sub = el('p', 'cc-b2-insight');
   const chips = el('div', 'cc-up-chips');
   const body = el('div', 'cc-up-body');
   const note = el('p', 'cc-up-note', 'Zoho meetings with a contact linked, and the team Outlook calendars, which are read for B2B partners only. A meeting booked through the other person’s calendar link shows once it reaches one of ours.');
-  card.append(title, sub, chips, body, note);
+  const more = el('div', 'cc-up-more');
+  more.id = 'b2-up-more';
+  more.append(chips, body, note);
+  card.append(head, sub, more);
+  toggle.addEventListener('click', () => { st.open = !st.open; render(); });
 
   const build = () => {
     const people = dataOf('qa_contact_rows');
@@ -99,6 +110,7 @@
   const render = () => {
     const d = build();
     if (!d) {
+      toggle.hidden = true; more.hidden = true;
       sub.textContent = 'Loading the meetings from Zoho…';
       chips.replaceChildren(); body.replaceChildren(); note.hidden = true;
       return;
@@ -111,8 +123,13 @@
     const todayN = all.filter((r) => r.day === d.today).length;
     const left = all.filter((r) => r.day === d.today && !r.past).length;
     sub.textContent = all.length
-      ? `${intF(todayN)} today${todayN && left !== todayN ? ` (${intF(left)} still to come)` : ''}, ${intF(all.length - todayN)} in the next ${AHEAD_DAYS} days. A name opens that person’s brief.`
+      ? `${intF(todayN)} today${todayN && left !== todayN ? ` (${intF(left)} still to come)` : ''}, ${intF(all.length - todayN)} in the next ${AHEAD_DAYS} days.${st.open ? ' A name opens that person’s brief.' : ''}`
       : `Nothing is booked today or in the next ${AHEAD_DAYS} days.`;
+    toggle.hidden = !all.length;
+    more.hidden = !st.open || !all.length;
+    toggle.setAttribute('aria-expanded', String(st.open));
+    toggle.textContent = st.open ? 'Hide the meetings' : `Show the ${intF(all.length)} meeting${all.length === 1 ? '' : 's'}`;
+    if (more.hidden) { chips.replaceChildren(); body.replaceChildren(); return; }
     chips.replaceChildren(...[['all', 'Everyone', all.length], ['b2b', 'B2B partners', b2b.length]].map(([k, label, n]) => {
       const c = el('button', 'cc-chip', `${label} (${intF(n)})`);
       c.type = 'button';
