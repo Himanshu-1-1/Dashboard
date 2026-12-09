@@ -510,17 +510,22 @@
         const ours = msgs.filter((m) => m.side === 'ours');
         if (!ours.length) return;
         const group = Boolean(t.group) || !t.one;
-        if (group && !(named && ours.some((m) => m.text && named.test(m.text)))) return;
+        const toThem = group ? ours.filter((m) => m.text && named && named.test(m.text)) : ours.filter((m) => m.text);
+        if (group && !toThem.length) return;
         const key = on + '|' + zid;
         if (!by.has(key)) by.set(key, []);
-        by.get(key).push({ on, chat: t.chat || '', group, msgs, them: first || z.name });
+        by.get(key).push({ on, chat: t.chat || '', group, msgs, them: first || z.name, line: toThem.length ? toThem[toThem.length - 1].text : null });
       });
     });
     waCache.src = rows; waCache.people = cache.by; waCache.by = by;
     return by;
   };
-  /* Our side's last worded WhatsApp message that day, for the one-line entry. */
+  /* The one-line entry: our side's last worded WhatsApp message to them that day. In a group chat that is the last
+     one naming them, since a later message in the same chat can be meant for someone else (Dec 9, 2026: a note of
+     thanks to a third person was shown as the follow-up). */
   const waLine = (it) => {
+    const lines = (it.wa || []).map((w) => w.line).filter(Boolean);
+    if (lines.length) return lines[lines.length - 1];
     const ours = (it.wa || []).flatMap((w) => w.msgs).filter((m) => m.side === 'ours' && m.text);
     return ours.length ? ours[ours.length - 1].text : null;
   };
