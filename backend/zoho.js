@@ -38,7 +38,7 @@ const KINDS = {
   contact_priority: { module: 'Contacts', field: 'Priority', label: 'Priority', value: (v, F) => { if (!F.priority.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the Priority values.'); return str(v); } },
   contact_li: { module: 'Contacts', field: 'LI_Connect', label: 'LI Connect', value: (v, F) => { if (v == null || v === '') return null; if (!F.li.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the LI Connect values.'); return str(v); } },
   contact_assigned: { module: 'Contacts', field: 'Assigned', label: 'Assigned', value: (v, F) => { if (v == null || v === '') return null; if (!F.assigned.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the Assigned names.'); return str(v); } },
-  contact_roles: { module: 'Contacts', field: 'Relationship_Type', label: 'Relationship Type', multi: true, value: (v, F) => {
+  contact_roles: { module: 'Contacts', field: 'Relationship_Type', label: 'Relationship Type', multi: true, known: (F) => F.roles, value: (v, F) => {
     if (!Array.isArray(v) || v.length > F.roles.length) throw new ChangeRefused(400, 'bad', 'Relationship Type needs a list of values.');
     const out = [...new Set(v.map(str))];
     if (out.some((x) => !F.roles.includes(x))) throw new ChangeRefused(400, 'bad', 'That is not one of the Relationship Type values.');
@@ -162,9 +162,11 @@ async function replay(env, who, key) {
 async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
   const spec = KINDS[kind];
   const F = fieldsFor(env);
-  const want = norm(spec, spec.value(value, F, now));
+  const asked = norm(spec, spec.value(value, F, now));
   const rec = await readRecord(env, now, spec, id);
   const cur = norm(spec, rec[spec.field]);
+  /* A multi-select is written whole. A value the dashboard cannot set (one outside its list) is kept as Zoho holds it. */
+  const want = spec.multi ? norm(spec, [...new Set([...asked, ...cur.filter((x) => !spec.known(F).includes(x))])]) : asked;
   const about = spec.who ? (rec.Who_Id && ZID_RE.test(str(rec.Who_Id.id)) ? str(rec.Who_Id.id) : null) : id;
   if (spec.past && !(Date.parse(str(rec.Start_DateTime)) <= now.getTime())) throw new ChangeRefused(409, 'bad', 'That meeting has not happened yet, so it cannot be marked Completed.');
   if (expect !== undefined && !same(norm(spec, expect), cur)) throw new ChangeRefused(409, 'moved', `${spec.label} changed in Zoho since the dashboard last loaded. Nothing was changed.`, { current: cur });

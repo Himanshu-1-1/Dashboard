@@ -1490,6 +1490,8 @@
       window.open(ZOHO + 'Potentials/create', '_blank', 'noopener');
       setTimeout(() => { b.textContent = 'Create deal'; }, 4000);
     }, 'Copy the deal’s details and open Zoho’s New Deal page; then run the Fill deal from dashboard bookmark there');
+    /* zoho-change.js reads this and, for a login that may change Zoho, offers to create the deal there directly */
+    try { const p = dealPayload(r, sig); if (r.zid) b.dataset.zdeal = JSON.stringify({ zid: String(r.zid), kind: (sig && sig.kind) || '', name: p.name, next: p.next, description: p.description }); } catch (e) { /* the copy path still works */ }
     return b;
   };
   const bookmarkHelp = () => {
@@ -1502,6 +1504,8 @@
   const GROUP_LABEL = { commit: 'We owe', advance: 'Move forward', warm: 'Keep warm', fix: 'Fix in Zoho' };
   const actionRow = (a, today, i) => {
     const li = el('li', 'cc-ft-item cc-ft-g-' + a.group);
+    /* a row that says what to fix in Zoho: zoho-change.js adds the button that makes that fix */
+    if (a.r && a.r.zid && (a.group === 'fix' || a.type === 'Set their role')) li.dataset.zfix = (a.type === 'Set their role' ? 'roles:' : 'any:') + a.r.zid;
     const key = a.key;
     const tickDay = ticks[key];
     const done = tickDay === today;

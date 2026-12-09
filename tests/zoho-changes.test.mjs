@@ -133,6 +133,19 @@ test('a record that changed in Zoho since the page loaded is left alone, and the
   assert.equal((await call('POST', '/changes', { body: { kind: 'contact_priority', id: '5000000000000000999', value: '1' } })).status, 404);
 });
 
+test('a Relationship Type value the dashboard cannot set is kept when the roles are written, and comes back on undo', async () => {
+  const { zoho, call } = setup();
+  zoho.Contacts[C1].Relationship_Type = ['Founder Network', 'Vendor'];
+  const r = await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client'], expect: ['Vendor', 'Founder Network'] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Client', 'Vendor']);
+  assert.deepEqual(r.json.change.old, ['Founder Network', 'Vendor']);
+  const same = await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client'] } });
+  assert.equal(same.json.unchanged, true);
+  assert.equal((await call('POST', '/changes/undo', { body: { id: r.json.change.id } })).status, 200);
+  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Founder Network', 'Vendor']);
+});
+
 test('roles, owner, task and meeting changes each write one field, and clearing works', async () => {
   const { zoho, seen, call } = setup({ CHANGE_ASSIGNED: 'Mack,Shruti,Hemang,Himanshu' });
   assert.equal((await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client', 'Founder Network', 'Client'], expect: ['Founder Network'] } })).status, 200);
