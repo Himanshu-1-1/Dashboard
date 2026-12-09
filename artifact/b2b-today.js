@@ -3012,7 +3012,7 @@
     /* The Chief of Staff bot's conversation notes: they wrote after our side had written (the engine's firstTwoWay,
        the same rule as New two-way conversations in Who we spoke with), so a reply sent on any channel the bot saw counts. */
     const ntBy = window.CC_NOTES && state(['contact_notes']) === 'ok'
-      ? window.CC_NOTES.firstTwoWay(rows('contact_notes').filter(window.CC_NOTES.isBotNote).map(window.CC_NOTES.parseNote)) : new Map();
+      ? window.CC_NOTES.firstTwoWay(rows('contact_notes').filter((r) => window.CC_NOTES.isBotNote(r)).map((r) => window.CC_NOTES.parseNote(r))) : new Map();
     if (state(['shruti_network']) === 'ok' && bySlug.size) {
       rows('shruti_network').forEach((r) => {
         const k = liKey(r.url || r.linkedin);
