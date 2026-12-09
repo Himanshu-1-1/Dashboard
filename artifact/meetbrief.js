@@ -7,25 +7,51 @@
      - at the top of the contact brief (search.js), for a person who has one;
      - under that person's row in Meetings today and coming up (upcoming.js asks for `node(zid, {compact: true})`).
    Layout, as in the sample document: the three-minute brief (nine questions), the detailed brief, then the action items
-   from earlier conversations grouped Overdue, Open and Completed with a score out of 10. Lines the teammate says aloud
+   from earlier conversations grouped Overdue, Open and Completed with a score out of 10, and after them anything more
+   than 45 days past its date as To close or re-date. Lines the teammate says aloud
    (the opening, the first question, the question that confirms an inferred reason) are set as speech, so what to say
    and what to know never read alike.
    Worked out here, not in the job: the meeting number (the days a meeting was held, as the contact brief counts them,
-   plus one), which actions are overdue today, and what needs attention first (the top overdue action, else what the
-   brief named, else the top open action). Nothing is written anywhere. */
+   and any day the job saw a recorded call or calendar entry with them that this page does not tie to them, plus one),
+   which actions are overdue today, and what needs attention first (the top overdue action, else what the brief named,
+   else the top open action; never an item more than 45 days past its date, which is clean-up). Nothing is written
+   anywhere. */
 (function (root) {
   const str = (v) => (v == null ? '' : String(v));
 
   /* ---------- rules (pure; tests/meetbrief-view.test.mjs) ---------- */
-  /* Overdue and Open by score, then the earliest due date; Completed by the most recent. Same order as the job's. */
+  /* Overdue and Open by score, then the earliest due date; Completed by the most recent. Same order as the job's.
+     An open item more than STALE_DAYS past its due date is clean-up (close it or give it a new date), oldest first,
+     as a task that far overdue is on B2B Today: it is never what to deal with first on a call. */
+  const STALE_DAYS = 45;
+  const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(str(v));
+  const addDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   function groupActions(actions, today) {
     const rank = (a, b) => (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || str(a.due || '9999').localeCompare(str(b.due || '9999')) || str(a.text).localeCompare(str(b.text));
     const list = Array.isArray(actions) ? actions : [];
+    const cut = isDay(today) ? addDays(today, -STALE_DAYS) : '';
+    const stale = (a) => a.state === 'open' && Boolean(a.due) && Boolean(cut) && a.due < cut;
     return {
-      overdue: list.filter((a) => a.state === 'open' && a.due && a.due < today).sort(rank),
+      overdue: list.filter((a) => a.state === 'open' && a.due && a.due < today && !stale(a)).sort(rank),
       open: list.filter((a) => a.state === 'open' && !(a.due && a.due < today)).sort(rank),
       done: list.filter((a) => a.state === 'done').sort((a, b) => str(b.done_on).localeCompare(str(a.done_on))),
+      stale: list.filter(stale).sort((a, b) => str(a.due).localeCompare(str(b.due)) || str(a.text).localeCompare(str(b.text))),
     };
+  }
+  /* The days a meeting was held: the contact brief's own days, and any day the job saw a recorded call, a team
+     calendar entry or a Zoho meeting marked Completed with this person that the page's count does not carry (a call
+     Fireflies ties to them by address, a calendar entry the page's datasets do not link). A Zoho meeting nobody marked
+     Completed adds nothing here, as on the rest of the page. isVoid(h): the team marked that day did not take place. */
+  function mergeHeld(pageDays, jobHeld, isVoid) {
+    const days = new Set((pageDays || []).filter(Boolean));
+    const extra = [];
+    (Array.isArray(jobHeld) ? jobHeld : []).forEach((h) => {
+      if (!h || !isDay(h.day) || days.has(h.day)) return;
+      if (!(h.rec || h.done || (h.cal || []).indexOf('Outlook') >= 0)) return;
+      if (isVoid && isVoid(h)) return;
+      days.add(h.day); extra.push(h.day);
+    });
+    return { days: [...days].sort(), extra: extra.sort() };
   }
   /* The upcoming meeting is number (days a meeting was held before its day) + 1. */
   function numberOf(heldDays, meetingDay) {
@@ -41,7 +67,7 @@
     if (g.open.length) return { tone: 'plain', kind: 'open', ...line(g.open[0]) };
     return null;
   }
-  const rules = { groupActions, numberOf, attentionOf };
+  const rules = { groupActions, numberOf, attentionOf, mergeHeld, STALE_DAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root || !root.document || !root.dash || root.CC_MEETBRIEF) return;
 
@@ -158,7 +184,7 @@
     li.append(score, body);
     return li;
   };
-  const countsText = (g) => [g.overdue.length ? `${g.overdue.length} overdue` : '', `${g.open.length} open`, `${g.done.length} completed`].filter(Boolean).join(', ');
+  const countsText = (g) => [g.overdue.length ? `${g.overdue.length} overdue` : '', `${g.open.length} open`, `${g.done.length} completed`, g.stale.length ? `${g.stale.length} to close or re-date` : ''].filter(Boolean).join(', ');
   const actionsOf = (row, brief, today) => {
     const g = groupActions(brief.actions, today);
     const box = el('div', 'cc-mb-acts');
@@ -170,6 +196,13 @@
       g[k].forEach((a) => ul.append(actionNode(brief, a, k)));
       box.append(ul);
     });
+    if (g.stale.length) {
+      box.append(el('h5', 'cc-mb-acthead cc-mb-acthead-stale', `To close or re-date (${g.stale.length})`));
+      box.append(el('p', 'cc-mb-note cc-mb-stalenote', `More than ${STALE_DAYS} days past the date on record, so not something to raise on the call. Close it where it is recorded if it was done, or give it a new date.`));
+      const ul = el('ul', 'cc-mb-actlist cc-mb-actlist-stale');
+      g.stale.forEach((a) => ul.append(actionNode(brief, a, 'stale')));
+      box.append(ul);
+    }
     box.append(el('p', 'cc-mb-note', 'Score out of 10 = value to us (0 to 4) + fit (0 to 3) + direct impact (0 to 3), proposed by Claude. Highest score first, then the earliest due date. Owners, due dates and what counts as completed come from the records.'));
     return { node: box, g };
   };
@@ -190,7 +223,10 @@
         ? `Upcoming interaction #${num.upcoming}. ${num.held ? plural(num.held, 'meeting') + ' held before it, the last on ' + dayF(num.last) : 'No meeting held before it'}${recs}.`
         : `${num.held ? plural(num.held, 'meeting') + ' held, the last on ' + dayF(num.last) : 'No meeting held on record'}${recs}.`);
     }
-    item(dl, 'Meeting interaction count', cnt, cnt && meta('Counted as the Meetings line of this person’s brief counts them: one per day, from Zoho, the team calendars and recordings.'));
+    const extra = num ? (num.extra || []).length : 0;
+    item(dl, 'Meeting interaction count', cnt, cnt && meta(extra
+      ? `One per day, from Zoho, the team calendars and recordings. ${plural(extra, 'day')} ${extra === 1 ? 'comes' : 'come'} from a recorded call or calendar entry the brief job read that the Meetings line of this person’s brief does not show.`
+      : 'Counted as the Meetings line of this person’s brief counts them: one per day, from Zoho, the team calendars and recordings.'));
     item(dl, 'Company and product', d.company && para(d.company));
     item(dl, 'Customers and ecosystem', d.ecosystem && para(d.ecosystem));
     item(dl, 'Current priority', d.priority && para(d.priority));
@@ -229,12 +265,14 @@
     box.setAttribute('aria-label', 'Meeting brief');
     const m = row.meeting;
     const facts = factsOf(zid);
-    const num = facts ? numberOf(facts.days, m ? m.day : null) : null;
+    const held = mergeHeld(facts ? facts.days : [], row.held, (h) => (typeof root.CC_MEET_VOID === 'function' ? root.CC_MEET_VOID(str(zid), h.day, { zoho: Boolean(h.done), fireflies: Boolean(h.rec) }) : null));
+    const num = facts || held.days.length ? numberOf(held.days, m ? m.day : null) : null;
+    if (num) num.extra = held.extra.filter((d) => !m || d < m.day);
 
     const head = el('header', 'cc-mb-head');
     const h = el(o.compact ? 'h4' : 'h3', 'cc-mb-title', m ? 'Meeting brief' : row.last_meeting ? `Meeting brief, after the ${dayF(row.last_meeting)} meeting` : 'Meeting brief');
     head.append(h);
-    if (num && m && (facts.exact || !o.compact)) {
+    if (num && m && (!facts || facts.exact || !o.compact)) {
       const badge = el('span', 'cc-mb-badge', 'Interaction #' + num.upcoming);
       badge.title = num.held ? `${plural(num.held, 'meeting')} held before this one, the last on ${dayF(num.last)}.` : 'No meeting held before this one on record.';
       head.append(badge);

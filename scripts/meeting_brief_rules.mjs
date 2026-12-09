@@ -11,6 +11,7 @@ export const AHEAD_DAYS = 7; /* the same window Meetings today and coming up sho
 export const KEEP_DAYS = 30; /* a brief stays published this long after the person's last meeting */
 export const USED_DAYS = 14; /* the brief used for a meeting is kept this long */
 export const DEFAULT_MINUTES = 60;
+export const STALE_DAYS = 45; /* an open item this far past its due date is clean-up, as on B2B Today (TASK_STALE) */
 
 export const str = (v) => (v == null ? '' : String(v));
 export const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, 16);
@@ -42,9 +43,36 @@ export function mergeMeetings(list) {
     if (m.mode && !r.mode) r.mode = m.mode === 'online' || m.mode === 'in_person' ? m.mode : null;
     if (m.place && !r.place && r.mode !== 'online') r.place = clean(m.place, 80);
     if (Number.isFinite(m.end) && m.end > m.t && (!r.end || m.end > r.end)) r.end = m.end;
+    if (m.done) r.done = true; /* Zoho Meeting Status Completed */
   }
-  for (const r of out) if (!r.end) r.end = r.t + DEFAULT_MINUTES * 60000;
+  for (const r of out) {
+    if (!r.end) r.end = r.t + DEFAULT_MINUTES * 60000;
+    /* Outlook adds a Teams link to every invite, so the calendar says online even for a meeting across a table.
+       A title that says in person is the organizer's own word and wins. */
+    if (saysInPerson(r.title)) r.mode = 'in_person';
+  }
   return out;
+}
+
+/* "In Person: ...", "in-person lunch"; never "not in person", and never a title that also says online or names a call app. */
+const IN_PERSON_RE = /\bin[\s-]person\b/i;
+const NOT_IN_PERSON_RE = /\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b/i;
+export const saysInPerson = (title) => IN_PERSON_RE.test(str(title)) && !NOT_IN_PERSON_RE.test(str(title));
+
+/* The days a meeting was held, as the job saw them: a team calendar entry that has started (Zoho or Outlook) or a
+   recorded call the person took part in. One row per Central-time day, so the page can add the days its own count
+   does not tie to the person. `before`: only what started before this moment counts (the meeting the brief is for). */
+export function heldDays(meetings, callTimes, nowMs, target) {
+  const by = new Map();
+  const put = (day) => { if (!by.has(day)) by.set(day, { day, cal: [], rec: false, done: false }); return by.get(day); };
+  for (const m of meetings || []) {
+    if (!m || m === target || !(m.t <= nowMs) || !m.day) continue;
+    const h = put(m.day);
+    (m.src || []).forEach((s) => { if (!h.cal.includes(s)) h.cal.push(s); });
+    if (m.done) h.done = true;
+  }
+  for (const at of callTimes || []) { const t = Date.parse(at); if (Number.isFinite(t) && t <= nowMs) put(ctDay(t)).rec = true; }
+  return [...by.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-120);
 }
 
 /* The meeting a brief prepares for is the first one that has not ended; with none, the brief is the update after the
@@ -75,7 +103,26 @@ const CAP = { stage: 170, who: 380, last_told: 340, why: 320, why_ask: 220, open
 const ids = (v) => [...new Set([].concat(v == null ? [] : v).map((x) => str(x).trim()).filter(Boolean))];
 const int = (v, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
 
-/* ctx: { records: Map(id -> {who, day, ch}), cands: Map(id -> {kind, status, due, done_on, owner, text}), first, name } */
+/* "Join the Dec 9 call", "Attend Tuesday's walkthrough on Dec 15": the meeting the brief prepares for, written up as
+   something to do. Dropped only when it names that meeting's own day and no Zoho task or recorded promise stands
+   behind it, so an agreed commitment is never lost and preparing or sending something for the meeting still shows. */
+const ATTEND_RE = /^(?:to\s+)?(?:join|attend|be (?:on|at|in)|show up (?:for|to|at)|turn up (?:for|to|at)|dial in(?:to)?|take part in)\b[^.;]*\b(?:call|meeting|session|walkthrough|lunch|coffee|breakfast|dinner|demo|review|intro|introduction|catch-?up|check-?in|sync)\b/i;
+const AND_MORE_RE = /\b(?:before|ahead of|prior to|in time for|and (?:send|share|bring|prepare|present|confirm|sign|review|walk))\b/i;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function namesDay(text, day) {
+  if (!isDay(day)) return false;
+  const [y, mo, d] = str(day).split('-').map(Number);
+  const name = MONTHS[mo - 1];
+  const re = new RegExp(`\\b(?:${name}|${name.slice(0, 3)})\\.?\\s+0?${d}(?:st|nd|rd|th)?(?!\\d)|\\b0?${mo}/0?${d}(?:/(?:${y}|${String(y).slice(2)}))?(?![\\d/])|\\b${day}\\b`, 'i');
+  return re.test(str(text));
+}
+export function isTheMeetingItself(text, cands, meetingDay) {
+  if (!meetingDay || !ATTEND_RE.test(str(text)) || AND_MORE_RE.test(str(text)) || !namesDay(text, meetingDay)) return false;
+  return !(cands || []).some((c) => c && (c.kind === 'task' || c.kind === 'commitment'));
+}
+
+/* ctx: { records: Map(id -> {who, day, ch}), cands: Map(id -> {kind, status, due, done_on, owner, text}), first, name,
+   meetingDay: the Central-time day of the meeting the brief is for, when one is booked } */
 export function validateActions(list, ctx) {
   const out = []; const seen = new Set(); const cited = new Set();
   const ownerOf = (raw, cands) => {
@@ -95,6 +142,7 @@ export function validateActions(list, ctx) {
     const src = ids(a.src).filter((id) => ctx.cands.has(id) || ctx.records.has(id));
     if (!src.length) continue; /* an action with nothing behind it is the model's own idea, not a commitment */
     const cands = src.map((id) => ctx.cands.get(id)).filter(Boolean);
+    if (isTheMeetingItself(text, cands, ctx.meetingDay)) continue; /* turning up to the call the brief is for is not an action item */
     const ev = ids(a.evidence).filter((id) => ctx.records.has(id) || (ctx.cands.has(id) && ctx.cands.get(id).status === 'done'));
     const doneCand = cands.find((c) => c.status === 'done');
     const done = str(a.state) === 'done' && Boolean(doneCand || ev.length);
@@ -122,14 +170,19 @@ export function validateActions(list, ctx) {
 }
 
 /* Overdue, Open and Completed as of a day: Overdue and Open by score then the earliest due date, Completed by the most
-   recent. The page runs the same function on the day it is opened, so an item turns overdue without a new run. */
+   recent. The page runs the same function on the day it is opened, so an item turns overdue without a new run.
+   An open item more than STALE_DAYS past its due date is clean-up (close it or give it a new date), oldest first:
+   a task nobody has touched since September is not what to deal with first on a call. */
 export function groupActions(actions, today) {
   const rank = (a, b) => (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || str(a.due || '9999').localeCompare(str(b.due || '9999')) || str(a.text).localeCompare(str(b.text));
   const list = Array.isArray(actions) ? actions : [];
+  const cut = isDay(today) ? addDays(today, -STALE_DAYS) : '';
+  const stale = (a) => a.state === 'open' && Boolean(a.due) && Boolean(cut) && a.due < cut;
   return {
-    overdue: list.filter((a) => a.state === 'open' && a.due && a.due < today).sort(rank),
+    overdue: list.filter((a) => a.state === 'open' && a.due && a.due < today && !stale(a)).sort(rank),
     open: list.filter((a) => a.state === 'open' && !(a.due && a.due < today)).sort(rank),
     done: list.filter((a) => a.state === 'done').sort((a, b) => str(b.done_on).localeCompare(str(a.done_on))),
+    stale: list.filter(stale).sort((a, b) => str(a.due).localeCompare(str(b.due)) || str(a.text).localeCompare(str(b.text))),
   };
 }
 

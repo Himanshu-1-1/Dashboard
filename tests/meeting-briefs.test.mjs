@@ -1,7 +1,7 @@
 // Rules for the meeting briefs (scripts/meeting_brief_rules.mjs), on synthetic rows only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bookingDomain, clean, freezeUsed, groupActions, mergeMeetings, pickTarget, validateActions, validateBrief, validateResearch, windowOf } from '../scripts/meeting_brief_rules.mjs';
+import { STALE_DAYS, bookingDomain, clean, freezeUsed, groupActions, heldDays, isTheMeetingItself, mergeMeetings, pickTarget, saysInPerson, validateActions, validateBrief, validateResearch, windowOf } from '../scripts/meeting_brief_rules.mjs';
 
 const T = (iso) => Date.parse(iso);
 const NOW = T('2026-12-09T15:00:00Z'); /* Wed, Dec 9, 2026, 9:00 AM Central */
@@ -139,4 +139,70 @@ test('the brief used for a meeting is the last one written before it started, se
   assert.equal(later['2026-12-09'].who, 'morning', 'a later brief never replaces it');
   assert.deepEqual(freezeUsed({}, { at: '2026-12-09T23:00:00Z', who: 'late' }, ms, T('2026-12-10T00:40:00Z')), {}, 'a brief written after the meeting started was not the one used');
   assert.deepEqual(freezeUsed({ '2026-11-01': morning }, null, [], NOW), {}, 'kept for two weeks');
+});
+
+test('a title that says in person wins over the calendar\'s online flag', () => {
+  const [m] = mergeMeetings([{ zid: '1', t: T('2026-12-10T17:00:00Z'), src: 'Outlook', title: 'In Person: Sam and Akhani LLC', mode: 'online' }]);
+  assert.equal(m.mode, 'in_person', 'Outlook adds a Teams link to every invite');
+  const [z] = mergeMeetings([{ zid: '1', t: T('2026-12-10T17:00:00Z'), src: 'Zoho', title: 'In-person lunch', mode: null, place: 'Southlake', done: true }]);
+  assert.deepEqual([z.mode, z.place, z.done], ['in_person', 'Southlake', true]);
+  assert.equal(mergeMeetings([{ zid: '1', t: T('2026-12-10T17:00:00Z'), src: 'Outlook', title: 'Weekly sync', mode: 'online' }])[0].mode, 'online');
+  assert.equal(saysInPerson('Teams call, not in person'), false);
+  assert.equal(saysInPerson('Moved online instead of in person'), false);
+  assert.equal(saysInPerson('Person of interest review'), false);
+  assert.equal(saysInPerson(''), false);
+});
+
+test('held days: calendar entries that have started and recorded calls, one row a day, never the meeting the brief is for', () => {
+  const target = { t: T('2026-12-15T14:30:00Z'), day: '2026-12-15', src: ['Outlook'] };
+  const meetings = [
+    { t: T('2026-11-20T16:00:00Z'), day: '2026-11-20', src: ['Zoho'] },
+    { t: T('2026-12-03T16:00:00Z'), day: '2026-12-03', src: ['Zoho', 'Outlook'], done: true },
+    { t: T('2026-12-12T16:00:00Z'), day: '2026-12-12', src: ['Outlook'] }, /* still ahead */
+    target,
+  ];
+  const held = heldDays(meetings, ['2026-12-03T16:05:00Z', '2026-12-01T20:00:00Z', '2026-12-20T20:00:00Z', 'not a time'], NOW, target);
+  assert.deepEqual(held, [
+    { day: '2026-11-20', cal: ['Zoho'], rec: false, done: false },
+    { day: '2026-12-01', cal: [], rec: true, done: false },
+    { day: '2026-12-03', cal: ['Zoho', 'Outlook'], rec: true, done: true },
+  ]);
+  /* a meeting under way is the target, so it is never held before itself */
+  const now2 = T('2026-12-15T14:45:00Z');
+  assert.ok(!heldDays(meetings, [], now2, target).some((h) => h.day === '2026-12-15'));
+  assert.deepEqual(heldDays([], [], NOW, null), []);
+});
+
+test('an open item more than 45 days past its date is clean-up, never overdue', () => {
+  assert.equal(STALE_DAYS, 45);
+  const list = [
+    { text: 'old intro', state: 'open', due: '2026-09-24', score: 6 }, { text: 'older', state: 'open', due: '2026-09-10', score: 2 },
+    { text: 'edge', state: 'open', due: '2026-10-26', score: 1 }, { text: 'just past', state: 'open', due: '2026-10-25', score: 9 },
+    { text: 'late', state: 'open', due: '2026-12-01', score: 5 }, { text: 'done long ago', state: 'done', done_on: '2026-09-01', due: null },
+  ];
+  const g = groupActions(list, '2026-12-10');
+  assert.deepEqual(g.overdue.map((a) => a.text), ['late', 'edge'], 'exactly 45 days overdue is still overdue');
+  assert.deepEqual(g.stale.map((a) => a.text), ['older', 'old intro', 'just past'], 'oldest first, whatever the score');
+  assert.equal(g.overdue.length + g.open.length + g.done.length + g.stale.length, list.length, 'every item is in exactly one group');
+  assert.deepEqual(groupActions(list, '2026-10-01').stale, [], 'it becomes clean-up with the calendar, not with a new run');
+});
+
+test('turning up to the meeting the brief is for is not an action item', () => {
+  const day = '2026-12-09';
+  assert.equal(isTheMeetingItself('Join the Dec 9, 4 PM Central call', [{ kind: 'note' }], day), true);
+  assert.equal(isTheMeetingItself('Attend the walkthrough on December 9th', [], day), true);
+  assert.equal(isTheMeetingItself('Join the Dec 9, 4 PM Central call', [{ kind: 'note' }, { kind: 'task' }], day), false, 'a Zoho task for it is an agreed commitment and stays');
+  assert.equal(isTheMeetingItself('Join the Dec 9 call', [{ kind: 'commitment' }], day), false);
+  assert.equal(isTheMeetingItself('Join the Dec 19 call', [], day), false, 'another day is another meeting');
+  assert.equal(isTheMeetingItself('Join the Dec 9 call and send the proposal', [], day), false, 'there is work in it');
+  assert.equal(isTheMeetingItself('Send the deck before the Dec 9 call', [], day), false);
+  assert.equal(isTheMeetingItself('Have the NDA signed before the Dec 9 call', [], day), false);
+  assert.equal(isTheMeetingItself('Join the Dec 9 call', [], null), false, 'with nothing booked there is no meeting to be');
+  const c = ctx(); c.meetingDay = '2026-12-09';
+  const out = validateActions([
+    { text: 'Join the Dec 9, 4 PM Central call', state: 'open', owner: 'Pat', src: ['a4'], v: 2, f: 2, i: 2 },
+    { text: 'Send the MNDA to Pat', state: 'open', owner: 'Mack', src: ['a1'], v: 3, f: 3, i: 2 },
+  ], c);
+  assert.ok(!out.some((a) => /^Join/.test(a.text)));
+  assert.ok(out.some((a) => a.text === 'Send the MNDA to Pat'));
 });

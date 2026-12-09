@@ -90,6 +90,11 @@
       r.past = r.t < now;
       r.brief = briefs.has(r.id);
       r.mb = Boolean(MB() && MB().has(r.id));
+      /* Outlook puts a Teams link on every invite, so the calendar says online even for a meeting across a table. A
+         title that says in person wins: this row's own Zoho title, or the title the brief job read on the team
+         calendars (this card never sees an Outlook subject), when the brief is for this same meeting. */
+      const bm = r.mb ? (MB().get(r.id) || {}).meeting : null;
+      if (saysInPerson(r.title) || (bm && bm.mode === 'in_person' && Math.abs(Date.parse(bm.at) - r.t) <= MERGE_MS)) r.mode = 'in_person';
     });
     rows.sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
     return { rows, today, now };
@@ -108,6 +113,9 @@
     if (r.z) s.dataset.cid = r.id;
     return s;
   };
+  const IN_PERSON_RE = /\bin[\s-]person\b/i;
+  const NOT_IN_PERSON_RE = /\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b/i;
+  const saysInPerson = (title) => IN_PERSON_RE.test(String(title || '')) && !NOT_IN_PERSON_RE.test(String(title || ''));
   const whereOf = (r) => (r.mode === 'online' ? 'Online' : r.mode === 'in_person' ? 'In person' + (r.place ? ', ' + scrub(r.place) : '') : 'Not said');
   const seenOf = (r) => r.src.map((s) => (s === 'Outlook' && r.cals.length ? 'Outlook (' + r.cals.map((c) => c + '@').join(', ') + ')' : s)).join(', ');
 
