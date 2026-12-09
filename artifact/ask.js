@@ -17,7 +17,7 @@
   'use strict';
   if (window.CC_ASK || !window.dash) return;
   /* The backend's address, known after its first deploy. While it is empty nothing mounts. */
-  const ASK_URL = '';
+  const ASK_URL = 'https://dash-ask.tls-dashboard.workers.dev';
   const base = () => String(window.CC_ASK_URL || ASK_URL || '').replace(/\/+$/, '');
   if (!base()) return;
 
