@@ -47,3 +47,64 @@ jobs:
           set -u
           k=$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $ASK_KEY" -H "anthropic-version: 2023-06-01" "https://api.anthropic.com/v1/models?limit=1")
           if [ "$k" = 200 ]; then echo "Anthropic key: ok"; else echo "Anthropic key: FAILED ($k)"; exit 1; fi
+
+  logins-and-zoho:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      USERS: ${{ secrets.DASH_USERS }}
+      ZW_ID: ${{ secrets.ZOHO_WRITE_CLIENT_ID }}
+      ZW_SECRET: ${{ secrets.ZOHO_WRITE_CLIENT_SECRET }}
+      ZW_REFRESH: ${{ secrets.ZOHO_WRITE_REFRESH_TOKEN }}
+      ZOHO_ACCOUNTS_URL: ${{ vars.ZOHO_ACCOUNTS_URL }}
+    steps:
+      - name: Personal logins secret
+        run: |
+          set -u
+          if [ -z "$USERS" ]; then echo "DASH_USERS: MISSING"; exit 0; fi
+          printf '%s' "$USERS" | python3 -c '
+          import json, sys
+          try:
+              o = json.loads(sys.stdin.read())
+          except Exception:
+              print("DASH_USERS: present, but NOT valid JSON"); sys.exit(0)
+          if not isinstance(o, dict):
+              print("DASH_USERS: present, but not a name-to-password object"); sys.exit(0)
+          vals = [v for v in o.values() if isinstance(v, str)]
+          print("DASH_USERS: present, %d people: %s" % (len(o), ", ".join(sorted(o))))
+          print("Every password 16+ characters: %s" % ("yes" if len(vals) == len(o) and all(len(v) >= 16 for v in vals) else "NO"))
+          print("All passwords different: %s" % ("yes" if len(set(vals)) == len(o) else "NO"))
+          '
+      - name: Zoho write connection (token refresh only, no CRM call)
+        run: |
+          set -u
+          say() { if [ -n "$2" ]; then echo "$1: present"; else echo "$1: MISSING"; fi; }
+          say ZOHO_WRITE_CLIENT_ID "$ZW_ID"
+          say ZOHO_WRITE_CLIENT_SECRET "$ZW_SECRET"
+          say ZOHO_WRITE_REFRESH_TOKEN "$ZW_REFRESH"
+          if [ -z "$ZW_ID" ] || [ -z "$ZW_SECRET" ] || [ -z "$ZW_REFRESH" ]; then echo "RESULT: Zoho write connection not ready"; exit 0; fi
+          acc="${ZOHO_ACCOUNTS_URL:-https://accounts.zoho.com}"
+          curl -s -X POST "${acc%/}/oauth/v2/token" \
+            --data-urlencode "grant_type=refresh_token" \
+            --data-urlencode "client_id=$ZW_ID" \
+            --data-urlencode "client_secret=$ZW_SECRET" \
+            --data-urlencode "refresh_token=$ZW_REFRESH" | python3 -c '
+          import json, sys
+          want = ["contacts.READ", "contacts.UPDATE", "tasks.READ", "tasks.UPDATE", "events.READ", "events.UPDATE", "deals.READ", "deals.CREATE", "deals.UPDATE"]
+          try:
+              r = json.loads(sys.stdin.read())
+          except Exception:
+              print("Zoho answered with something that is not JSON"); print("RESULT: Zoho write connection FAILED"); sys.exit(0)
+          if not r.get("access_token"):
+              print("Zoho refused the refresh: %s" % r.get("error", "no reason given")); print("RESULT: Zoho write connection FAILED"); sys.exit(0)
+          scope = str(r.get("scope", ""))
+          got = sorted(s.replace("ZohoCRM.modules.", "") for s in scope.replace(",", " ").split())
+          print("Token refresh: ok")
+          print("API domain: %s" % r.get("api_domain", "not stated"))
+          print("Scopes granted: %s" % (", ".join(got) or "not stated"))
+          missing = [w for w in want if w.lower() not in [g.lower() for g in got]]
+          extra = [g for g in got if g.lower() not in [w.lower() for w in want]]
+          print("Missing: %s" % (", ".join(missing) or "none"))
+          print("Beyond what was asked for: %s" % (", ".join(extra) or "none"))
+          print("RESULT: Zoho write connection %s" % ("ready" if not missing else "works, but scopes are missing"))
+          '
