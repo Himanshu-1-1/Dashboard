@@ -202,13 +202,20 @@ def classify_meeting_venue(rows):
                 row["Venue"] = venue[:80]
 
 
-# WhatsApp notes (the Chief of Staff bot files Hemang's and Mack's WhatsApp chats on the contact, Dec 8, 2026, titled
-# "WhatsApp: <chat> (<first> to <last>) [<thread>]", long chats split into "Part n of m"). The page never reads the raw
-# notes: they carry the bot's own overview, which names personal matters, and whole internal team chats. parse_wa_threads
-# keeps, per contact and thread, who wrote each message (our side, the contact themself, or someone else in a group)
-# and the newest messages' text with addresses, phone numbers and links removed.
+# WhatsApp notes (the Chief of Staff bot files Hemang's and Mack's WhatsApp chats on the contact, Dec 8, 2026). Two kinds
+# (the bot's contract of Dec 9, 2026). A history note, written once and never rewritten: title "WhatsApp: <chat>
+# (<first> to <last>) [<thread>]", long chats split into "Part n of m", body opening [WA-THREAD:<thread>:P<n>]. And one
+# note per chat per day for anything newer, updated in place through that day: title "WhatsApp: <chat>, <Mon D, YYYY>",
+# body opening [WA-DAY:<thread>:<YYYY-MM-DD>] (an IST day). The <thread> hash is the chat's in both, so a thread is its
+# history note plus every day note carrying its hash. Day notes are joined by hash alone, not by the record they sit
+# on: on Dec 9, 2026 two chats had their day notes on a different Contact than their history note. A day note whose
+# chat has no history note anywhere is held back, because only the history note says whether a chat is our own team's.
+# The page never reads the raw notes: they carry the bot's own overview, which names personal matters, and whole
+# internal team chats. parse_wa_threads keeps, per contact and thread, who wrote each message (our side, the contact
+# themself, or someone else in a group) and the newest messages' text with addresses, phone numbers and links removed.
 WA_QUERY = "select Note_Title, Note_Content, Parent_Id, Created_Time from Notes where Note_Title like 'WhatsApp:%' order by id asc"
 WA_TITLE = re.compile(r"^WhatsApp:\s*(.*?)\s*\((\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\)\s*\[([0-9a-f]+)\]")
+WA_MARK = re.compile(r"^\s*\[WA-(THREAD|DAY):([0-9a-f]+):[^\]\n]*\]")
 WA_LINE = re.compile(r"^(\d{4}-\d\d-\d\d) (\d\d:\d\d)(?::\d\d)? (UTC|phone time) \| ([^:\n]{1,80}?): ?(.*)$")
 WA_SYSTEM = re.compile(r"\b(added|joined|left|removed|changed (the )?(group|subject|icon)|created group|security code)\b", re.I)
 WA_TEAM = {"mack", "hemang", "shruti", "himanshu", "vansh", "pulkit", "meera", "bilal"}
@@ -254,21 +261,48 @@ def _wa_side(sender, person, one_to_one):
     return "theirs" if one_to_one else "other"
 
 
-def parse_wa_threads(notes, people):
-    """One row per (contact, thread). people: {record id: {First_Name, Last_Name, Phone, Mobile}}."""
-    threads = {}
+def _wa_lines(body):
+    """The message lines of one note: [day, HH:MM, exact, sender, text], continuation lines joined on."""
+    lines, cur = [], None
+    for line in body.split("\n"):
+        lm = WA_LINE.match(line)
+        if lm:
+            cur = [lm.group(1), lm.group(2), lm.group(3) == "UTC", lm.group(4), lm.group(5)]
+            lines.append(cur)
+        elif cur is not None and line.startswith("  "):
+            cur[4] += " " + line.strip()
+        elif not line.strip():
+            continue
+        else:
+            cur = None
+    return lines
+
+
+def parse_wa_threads(notes, people, stats=None):
+    """One row per (contact, thread). people: {record id: {First_Name, Last_Name, Phone, Mobile}}.
+    stats, when given, is filled with what was read: history and day notes, day notes joined to a thread, day notes
+    sitting on another record than their chat's history note, day notes held back, and notes that could not be read."""
+    threads, days = {}, {}
+    st = {"history": 0, "day": 0, "day_joined": 0, "day_elsewhere": 0, "day_held": 0, "unread": 0}
     for n in notes:
-        m = WA_TITLE.match(n.get("Note_Title") or "")
+        body = n.get("Note_Content") or ""
         parent = n.get("Parent_Id") or {}
         pid = parent.get("id")
-        if not m or not pid:
+        mark = WA_MARK.match(body)
+        if mark and mark.group(1) == "DAY":
+            st["day"] += 1
+            days.setdefault(mark.group(2), []).append((pid, _wa_lines(body)))
             continue
+        m = WA_TITLE.match(n.get("Note_Title") or "")
+        if not m or not pid:
+            st["unread"] += 1
+            continue
+        st["history"] += 1
         key = (pid, m.group(4))
         t = threads.setdefault(key, {"zid": pid, "mod": ((parent.get("module") or {}).get("api_name") or "Contacts"),
                                      "thread": m.group(4), "chat": _scrub(m.group(1))[:80], "first": m.group(2),
                                      "last": m.group(3), "group": False, "one": False, "internal": False,
                                      "cat": None, "_lines": [], "filed": n.get("Created_Time")})
-        body = n.get("Note_Content") or ""
         src = re.search(r"^Source: (.*)$", body, re.M)
         if src:
             t["group"] = "group chat" in src.group(1)
@@ -279,18 +313,26 @@ def parse_wa_threads(notes, people):
         rel = re.search(r"^Relationship: (.*)$", body, re.M)
         if rel and re.search(r"\binternal\b|our own team", rel.group(1), re.I):
             t["internal"] = True
-        cur = None
-        for line in body.split("\n"):
-            lm = WA_LINE.match(line)
-            if lm:
-                cur = [lm.group(1), lm.group(2), lm.group(3) == "UTC", lm.group(4), lm.group(5)]
-                t["_lines"].append(cur)
-            elif cur is not None and line.startswith("  "):
-                cur[4] += " " + line.strip()
-            elif not line.strip():
-                continue
-            else:
-                cur = None
+        t["_lines"].extend(_wa_lines(body))
+    holders = {}
+    for pid, h in threads:
+        holders.setdefault(h, set()).add(pid)
+    for h, items in days.items():
+        on = holders.get(h)
+        if not on:
+            st["day_held"] += len(items)
+            continue
+        st["day_joined"] += len(items)
+        st["day_elsewhere"] += sum(1 for pid, _ in items if pid not in on)
+        for pid in on:
+            for _, lines in items:
+                threads[(pid, h)]["_lines"].extend(list(x) for x in lines)
+    for t in threads.values():
+        seen_days = [x[0] for x in t["_lines"]]
+        if seen_days:
+            t["first"], t["last"] = min(t["first"], min(seen_days)), max(t["last"], max(seen_days))
+    if stats is not None:
+        stats.update(st)
     out = []
     for (pid, _), t in threads.items():
         person = people.get(pid)
@@ -496,9 +538,13 @@ def main():
 
     try:
         wa_notes, _ = run_query(api_domain, token, WA_QUERY, True)
-        wa = parse_wa_threads(wa_notes, wa_people(api_domain, token, wa_notes))
+        wa_st = {}
+        wa = parse_wa_threads(wa_notes, wa_people(api_domain, token, wa_notes), wa_st)
         datasets["wa_threads"] = {"status": "success", "data": {"data": wa, "info": {"count": len(wa), "more_records": False}}}
-        print(f"wa_threads: {len(wa)} threads from {len(wa_notes)} WhatsApp notes")
+        print(f"wa_threads: {len(wa)} threads from {len(wa_notes)} WhatsApp notes "
+              f"({wa_st['history']} history, {wa_st['day']} day notes: {wa_st['day_joined']} joined to a thread, "
+              f"{wa_st['day_elsewhere']} of them filed on another record than the history note, "
+              f"{wa_st['day_held']} held back with no history note; {wa_st['unread']} not readable)")
     except RuntimeError as err:
         failures.append(f"wa_threads: {err}")
 
