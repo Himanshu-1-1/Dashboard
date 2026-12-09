@@ -228,12 +228,31 @@
   /* Over more than one day: one line under the cards on how the totals are made. */
   const spanNote = el('p', 'cc-spk-span');
   spanNote.hidden = true;
+  /* How far the bot has read each LinkedIn inbox (Shruti, Dec 9, 2026 Sales Engine call: she stopped sending
+     screenshots because LinkedIn was said to update on its own, and her inbox had not been read for two days).
+     Dataset `b2b_coverage` from the Chief of Staff feed: the last Central-time day each account is fully logged. */
+  const covNote = el('p', 'cc-spk-cov');
+  covNote.hidden = true;
   const sug = el('div', 'cc-spk-sug');
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
   const calBox = el('div', 'cc-spk-cal');
   calBox.hidden = true;
-  card.append(head, bar, calBox, owners, stats, spanNote, sug, body);
+  card.append(head, bar, calBox, owners, stats, spanNote, covNote, sug, body);
+
+  const drawCov = (to) => {
+    const rows = (dataOf('b2b_coverage') || []).filter((r) => r && r.source === 'linkedin' && /^[a-z]+$/.test(String(r.account || '')))
+      .sort((a, b) => String(a.account).localeCompare(String(b.account)));
+    covNote.hidden = !rows.length || !to;
+    if (covNote.hidden) return;
+    const who = (a) => a.charAt(0).toUpperCase() + a.slice(1) + '’s';
+    const day = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? shortDay(d) : null);
+    const behind = rows.filter((r) => !day(r.through) || r.through < to).map((r) => who(r.account));
+    covNote.replaceChildren(el('b', null, 'LinkedIn read by the bot: '),
+      document.createTextNode(rows.map((r) => `${who(r.account)} through ${day(r.through) || 'no day yet'}`).join(', ') + '.'));
+    if (behind.length) covNote.append(document.createTextNode(' '), el('span', 'cc-spk-cov-warn',
+      `${behind.join(' and ')} LinkedIn ${behind.length === 1 ? 'is' : 'are'} not read through ${shortDay(to)} yet, so a message sent there since then is here only if a screenshot was shared.`));
+  };
 
   /* ---------- the period control ---------- */
   const drawBar = (per, since) => {
@@ -455,6 +474,80 @@
     box.append(foot);
     return box;
   };
+  /* ---------- WhatsApp ---------- */
+  /* Shruti, Dec 9, 2026 Sales Engine call: a follow-up sent on WhatsApp the day before was not in the list, because
+     this section read only the bot's conversation notes. Dataset `wa_threads` (the bot's WhatsApp notes in Zoho, one
+     row per thread per person; loader in follow-rank.js) is read too: a person counts on each Central-time day our
+     side wrote to them there. In a one-to-one chat any message from our side counts. In a group chat a message is
+     to everyone in it, and the bot files community and committee groups on the people in them, so a day counts
+     only when one of our messages that day names the person by first name. Internal team threads never count. A
+     message the phone recorded with no time zone is placed on the day it carries. The thread keeps its newest 40
+     messages, so only recent days can come from here. */
+  const waCache = { src: null, people: null, by: new Map() };
+  const waDays = () => {
+    const rows = dataOf('wa_threads');
+    if (!rows || !rows.length || !cache.by) return new Map();
+    if (waCache.src === rows && waCache.people === cache.by) return waCache.by;
+    const by = new Map();
+    rows.forEach((t) => {
+      if (!t || t.internal || !t.zid || (t.mod && t.mod !== 'Contacts') || !Array.isArray(t.msgs)) return;
+      const zid = String(t.zid);
+      const z = cache.by.get(zid);
+      if (!z) return;
+      const first = String(z.first || z.name || '').trim().split(/\s+/)[0].replace(/[^\p{L}\p{N}'-]/gu, '');
+      const named = first.length >= 3 ? new RegExp('(^|[^\\p{L}])' + first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}])', 'iu') : null;
+      const days = new Map();
+      t.msgs.forEach((m) => {
+        const at = String((m && m.at) || '');
+        const exact = m.exact != null ? Boolean(m.exact) : /T/.test(at);
+        const ms = exact ? Date.parse(at) : NaN;
+        const on = exact ? (Number.isFinite(ms) ? ctDay(ms) : null) : (/^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null);
+        if (!on) return;
+        if (!days.has(on)) days.set(on, []);
+        days.get(on).push({ side: m.side, by: m.by || null, text: m.t || null, t: exact ? ms : null });
+      });
+      days.forEach((msgs, on) => {
+        const ours = msgs.filter((m) => m.side === 'ours');
+        if (!ours.length) return;
+        const group = Boolean(t.group) || !t.one;
+        if (group && !(named && ours.some((m) => m.text && named.test(m.text)))) return;
+        const key = on + '|' + zid;
+        if (!by.has(key)) by.set(key, []);
+        by.get(key).push({ on, chat: t.chat || '', group, msgs, them: first || z.name });
+      });
+    });
+    waCache.src = rows; waCache.people = cache.by; waCache.by = by;
+    return by;
+  };
+  /* Our side's last worded WhatsApp message that day, for the one-line entry. */
+  const waLine = (it) => {
+    const ours = (it.wa || []).flatMap((w) => w.msgs).filter((m) => m.side === 'ours' && m.text);
+    return ours.length ? ours[ours.length - 1].text : null;
+  };
+  const waBlock = (w) => {
+    const box = el('div', 'cc-spk-fu-note');
+    box.append(el('p', 'cc-spk-fu-meta', ['WhatsApp', dayLabel(w.on)].concat(w.group ? ['Group chat' + (w.chat ? ': ' + scrub(w.chat) : '')] : ['One-to-one chat']).join(' · ')));
+    const ol = el('ol', 'cc-spk-msgs');
+    w.msgs.forEach((m) => {
+      const li = el('li', 'cc-spk-msg' + (m.side === 'ours' ? ' cc-spk-msg-ours' : ''));
+      const who = m.side === 'ours' ? m.by || 'Our side' : m.side === 'theirs' ? w.them : 'Someone else in the chat';
+      li.append(el('span', 'cc-spk-msg-who', who), el('span', 'cc-spk-msg-when', m.t != null ? timeFmt.format(new Date(m.t)) + ' CT' : 'Time not recorded'),
+        el('span', 'cc-spk-msg-text', m.text ? scrub(m.text) : 'A photo, file or other message with no words'));
+      ol.append(li);
+    });
+    box.append(ol, el('p', 'cc-spk-fu-src', 'From the Chief of Staff bot’s WhatsApp note in Zoho.'));
+    return box;
+  };
+  /* The name in a list opens that person's brief, like every name on the dashboard (Hemang, Dec 9, 2026); the rest of
+     the line still opens the notes behind the entry. Someone with no Zoho contact keeps a plain name. */
+  const whoNode = (it) => {
+    if (it.z && it.contactId && (!it.mod || it.mod === 'Contacts') && typeof window.CC_BRIEF === 'function') {
+      const b = btn('cc-spk-fu-name cc-spk-fu-brief', it.name, (e) => { e.preventDefault(); e.stopPropagation(); window.CC_BRIEF(String(it.contactId)); });
+      b.title = 'Open ' + it.name + '’s brief';
+      return cidOf(b, it.contactId, it.mod);
+    }
+    return cidOf(el('span', 'cc-spk-fu-name', it.name), it.contactId, it.mod);
+  };
   /* The bot dates a note by the conversation, and a LinkedIn note carries every message since the previous one, so the
      note behind a sheet entry can land a day or two either side of the day the sheet lists. Notes on that person within
      NEAR_DAYS of the sheet's day, nearest first (Hemang, Dec 2, 2026: entries read "no screenshot" when one was sent). */
@@ -526,15 +619,19 @@
       d.open = OPEN.has(it.key);
       d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
-      sm.append(cidOf(el('span', 'cc-spk-fu-name', it.name), it.contactId, it.mod));
-      /* The team's own words when the sheet has the entry, the note's sentence otherwise. */
-      const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ') : it.notes.map((n) => n.line).find(Boolean);
+      sm.append(whoNode(it));
+      const wa = it.wa || [];
+      /* The team's own words when the sheet has the entry, the note's sentence otherwise, else our WhatsApp message. */
+      const noted = it.notes.some((n) => n.out);
+      const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ')
+        : (noted || !wa.length ? it.notes.map((n) => n.line).find(Boolean) : null) || waLine(it) || it.notes.map((n) => n.line).find(Boolean);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
-      if (!it.notes.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      if (wa.length) sm.append(el('span', 'cc-spk-first', noted || it.sheet.length ? ' (also on WhatsApp)' : ' (WhatsApp)'));
+      if (!it.notes.length && !wa.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
-      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
+      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...(!it.notes.length && (it.sheet.length || !wa.length) ? [noShot(it)] : []));
       li.append(d);
       return li;
     };
@@ -549,13 +646,20 @@
   };
   /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries
      for them. An item exists where a note says our side sent something or the sheet lists the person. */
-  const itemsOf = (all, sheet) => {
+  const itemsOf = (all, sheet, wa) => {
     const items = new Map();
     const add = (on, key, base) => {
-      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], fu: null });
+      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], fu: null });
       return items.get(key);
     };
     all.forEach((n) => { if (n.out && isSheetDay(n.on)) add(n.on, n.on + '|' + personKey(n), n).notes.push(n); });
+    /* A WhatsApp message from our side is a follow-up like any other (Shruti, Dec 9, 2026 Sales Engine call). */
+    if (wa) wa.forEach((list, key) => {
+      const [on, zid] = key.split('|');
+      const z = cache.by ? cache.by.get(zid) || null : null;
+      if (!z || !isSheetDay(on)) return;
+      add(on, on + '|id:' + zid, { name: z.name, contactId: zid, z, owner: z.assigned || 'Not assigned' }).wa.push(...list);
+    });
     if (sheet) sheet.entries.forEach((r) => {
       const on = String(r.date).slice(0, 10);
       if (!isSheetDay(on)) return;
@@ -891,7 +995,7 @@
       d.open = OPEN.has(it.key);
       d.addEventListener('toggle', () => { if (d.open) OPEN.add(it.key); else OPEN.delete(it.key); sync(); });
       const sm = el('summary');
-      sm.append(cidOf(el('span', 'cc-spk-fu-name', it.name), it.contactId, it.mod));
+      sm.append(whoNode(it));
       const ffs = it.cal.filter((c) => c.ff && (c.ff.summary || c.ff.actions)).map((c) => c.ff);
       const ffLine = ffs.map((r) => (r.summary || '').split(/(?<=[.!?])\s+/)[0]).find(Boolean);
       const story = it.notes.map((n) => (n.exact ? n.logLine : (n.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0])).find(Boolean);
@@ -1003,6 +1107,7 @@
       owners.replaceChildren();
       stats.replaceChildren();
       spanNote.hidden = true;
+      covNote.hidden = true;
       sug.hidden = true;
       const loading = window.dash.data('contact_notes').status === 'loading' || window.dash.data('qa_contact_rows').status === 'loading';
       body.replaceChildren(el('p', 'cc-fail', loading ? 'Loading…'
@@ -1020,7 +1125,7 @@
     /* B2B partners only (Mack, Dec 6, 2026 Founder Network call: "उसके फॉलो-अप्स में सिर्फ B2B दिखाने हैं"). A sheet entry
        counts whatever the person's tags, because the sheet's column is Follow up B2B; everyone else our side wrote to
        that day is listed under the notes not counted, with the reason. */
-    const itemsAll = itemsOf(all, sheet);
+    const itemsAll = itemsOf(all, sheet, waDays());
     const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || segsOf(it).includes('b2b')));
     const notB2B = new Set([...itemsAll.keys()].filter((k) => !items.has(k)));
     const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
@@ -1092,6 +1197,8 @@
       spanNote.textContent = `Totals for ${intF(tr)} tracked ${tr === 1 ? 'day' : 'days'}, each against its daily goal times the days that carry one. Someone we wrote to on two days counts on both.`
         + (pending ? ` Follow-ups are written up to ${coveredTo ? shortDay(coveredTo) : 'no day yet'}, so ${intF(done)} of the ${intF(tr)} days count toward that goal so far.` : '');
     }
+
+    drawCov(per.empty ? null : p.to);
 
     /* Nothing under the cards until one is opened. */
     const when = per.empty ? 'in this period yet' : multi ? 'in these days' : 'this day';

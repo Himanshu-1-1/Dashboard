@@ -702,6 +702,10 @@
       if (colOf(heads, /^Days to mark Completed/) >= 0) tag = 'mark';
       else if (colOf(heads, /^Meeting Status/) >= 0 && colOf(heads, /^Meeting \(CT\)/) >= 0) tag = 'unmarked';
       else if (colOf(heads, /^Referral Partner Deal/) >= 0 && colOf(heads, /^Contact Name/) >= 0) tag = 'pm';
+      /* The two-way card's lists (B2B Today, Priority 3 panel): someone at Priority 3 with a reply on record is in a
+         two-way conversation, so the row offers Priority 1 (Dec 9, 2026 Sales Engine call: a list and one button,
+         with a person checking each one; nothing moves on its own). */
+      else if (colOf(heads, /^Reply on record/) >= 0 && colOf(heads, /^Priority/) >= 0) tag = 'tw';
     }
     tbl.dataset.zct = tag;
   };
@@ -741,6 +745,12 @@
         const p = person(zid);
         if (p) { lead = { t: 'deal', types: [RP_TYPE], name: `${p.name}${p.account ? ' (' + p.account + ')' : ''}: ${RP_TYPE}`.slice(0, 120), next: 'Send the referral partner agreement', description: `From B2B Deals Created on the dashboard, ${todayText()}. Met, with no Referral Partner deal in Zoho.` }; cell = miss.closest('td'); }
       }
+    } else if (tag === 'tw') {
+      /* The button sits in the reply cell, so the Priority cell still reads as a number when the table is sorted. */
+      const pc = tr.children[colOf(heads, /^Priority/)];
+      const rc = tr.children[colOf(heads, /^Reply on record/)];
+      const proof = one((rc || {}).textContent);
+      if (pc && rc && one(pc.textContent) === 'P3' && proof && !/^None found/.test(proof)) { lead = { t: 'priority', to: '1', why: 'Reply on record: ' + proof.slice(0, 200) }; cell = rc; }
     } else if (tag.startsWith('qa:')) { lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild; }
     if (lead && cell) rowBox((box) => cell.append(box), zid, lead);
   };

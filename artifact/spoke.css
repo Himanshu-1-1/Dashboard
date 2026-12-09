@@ -163,3 +163,12 @@
 .cc-spk-sug[hidden] { display: none; }
 .cc-spk-sugline { margin: 0; line-height: 1.6; }
 .cc-spk-sugnote { margin: 2px 0 0; color: var(--color-fg-muted); font-size: 0.88em; }
+
+/* A name in a list is a button that opens the brief; it keeps the look of the name it replaced. */
+button.cc-spk-fu-brief { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
+button.cc-spk-fu-brief:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+button.cc-spk-fu-brief:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 2px; }
+/* How far the bot has read each LinkedIn inbox. */
+.cc-spk-cov { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.5; max-width: 92ch; }
+.cc-spk-cov b { color: var(--color-fg); font-weight: 600; }
+.cc-spk-cov-warn { color: var(--color-warn); }

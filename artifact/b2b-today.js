@@ -1674,8 +1674,9 @@
   const rowOpens = (tr, id) => {
     if (!id) return tr;
     tr.classList.add('cc-b2-rowlink');
-    tr.title = 'Open the contact in Zoho CRM';
-    tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, select')) return; window.open(ZOHO + 'Contacts/' + id, '_blank', 'noopener'); });
+    /* Where the contact brief exists (public site), a row opens it, like the name in it (Hemang, Dec 9, 2026). */
+    tr.title = window.CC_BRIEF ? 'Open their brief' : 'Open the contact in Zoho CRM';
+    tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, select')) return; if (window.CC_BRIEF) window.CC_BRIEF(String(id)); else window.open(ZOHO + 'Contacts/' + id, '_blank', 'noopener'); });
     return tr;
   };
   const peopleById = () => new Map(rows('b2b_people').map((p) => [p.id, p]));
