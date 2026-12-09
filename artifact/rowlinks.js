@@ -17,7 +17,16 @@
 
    How: a MutationObserver on the whole document collects the nodes each redraw adds and decorates only those, batched
    to one pass a frame, so tooltips and hover redraws cost nothing. Lists that render before qa_contact_rows has loaded
-   get their LinkedIn half on the next data event. Public site only; loads last. Read-only. */
+   get their LinkedIn half on the next data event. Public site only; loads last. Read-only.
+
+   A name opens the brief (Hemang, Dec 9, 2026: with both icons beside every name, clicking the name anywhere should
+   open that person's brief). One click handler on the document, ahead of every other: a plain left click on a link
+   to a Zoho Contact whose text is that person's name opens `window.CC_BRIEF` in place of the Zoho tab; the Zoho icon
+   beside it is the way into Zoho. Left alone, so they still open Zoho: a link that does not read as the person's name
+   (Open in Zoho, a campaign label), a contact that is not in today's data, a click with Ctrl, Cmd, Shift or Alt or
+   the middle button (a new tab, as before), anything under `data-nobrief`, a link inside another dialog (a confirmation,
+   Ask Claude), and the partner view (`#cc-pv`), which is shown to a partner on a screen share and must never open our
+   notes on someone. */
 (() => {
   if (window.CC_ROWLINKS) return;
   window.CC_ROWLINKS = true;
@@ -39,19 +48,56 @@
   /* id -> profile URL, null for a contact with none; rebuilt only when the dataset object changes. */
   let srcRows = null;
   let byId = null;
+  let nameWords = null;
+  const wordsOf = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
   const index = () => {
     const d = D('qa_contact_rows');
     if (d.status !== 'ok' || !Array.isArray(d.data)) return null;
     if (d.data !== srcRows) {
       srcRows = d.data;
       byId = new Map();
+      nameWords = new Map();
       d.data.forEach((r) => {
         if (!r || !r.id) return;
         const u = String(r.linkedin || '').trim();
         byId.set(String(r.id), PROFILE_RE.test(u) ? withScheme(u) : null);
+        nameWords.set(String(r.id), new Set(wordsOf([r.first, r.last, r.name].filter(Boolean).join(' '))));
       });
     }
     return byId;
+  };
+
+  /* ---------- a name opens the brief ---------- */
+  const NOT_A_NAME = /\bzoho\b|\bcampaign\b|^(open|add|fix|set|create|view|see)\b/i;
+  const briefIdOf = (a) => {
+    if (!a || a.classList.contains('cc-rl-ico') || a.closest('.cc-rl, [data-nobrief], #cc-pv, dialog:not(.cc-fd-dlg)')) return null;
+    const m = String(a.getAttribute('href') || '').match(CONTACT_RE);
+    if (!m || typeof window.CC_BRIEF !== 'function' || !index() || !nameWords.has(m[1])) return null;
+    const text = nameOf(a);
+    if (NOT_A_NAME.test(text)) return null;
+    const known = nameWords.get(m[1]);
+    return wordsOf(text).some((w) => known.has(w)) ? m[1] : null;
+  };
+  document.addEventListener('click', (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+    const a = e.target && e.target.closest ? e.target.closest('a[href*="/tab/Contacts/"]') : null;
+    const id = briefIdOf(a);
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.CC_BRIEF(id);
+  }, true);
+  /* The tooltip says what the click now does. */
+  const NAME_LINK = 'a[href*="/tab/Contacts/"]:not([data-brief]):not(.cc-rl-ico)';
+  const retitle = (root) => {
+    const links = Array.from(root.querySelectorAll(NAME_LINK));
+    if (root.matches(NAME_LINK)) links.unshift(root);
+    links.forEach((a) => {
+      const id = briefIdOf(a);
+      if (!id) { if (nameWords) a.dataset.brief = '0'; return; }
+      a.dataset.brief = '1';
+      a.title = 'Open ' + nameOf(a) + '’s brief';
+    });
   };
 
   const icon = (paths, fill) => {
@@ -155,8 +201,8 @@
     obs.disconnect();
     try {
       const idx = index();
-      if (full) { full = false; pending.clear(); if (idx) fillUnknown(document.body, idx); scan(document.body); }
-      else { const roots = Array.from(pending); pending.clear(); roots.forEach(scan); }
+      if (full) { full = false; pending.clear(); if (idx) fillUnknown(document.body, idx); scan(document.body); retitle(document.body); }
+      else { const roots = Array.from(pending); pending.clear(); roots.forEach((r) => { scan(r); if (r.isConnected) retitle(r); }); }
     } finally { obs.observe(document.body, { childList: true, subtree: true }); }
   };
   const queue = () => { if (!queued) { queued = true; requestAnimationFrame(run); } };

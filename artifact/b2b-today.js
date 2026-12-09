@@ -873,6 +873,9 @@
           mark(t, 'outlook', m.cals);
         });
         (ff.get(p.id) || []).forEach((t) => { if (t <= now) mark(t, 'fireflies'); });
+        /* A meeting that did not take place never counts (marks.js on the public site; Dec 9, 2026). */
+        const V = window.CC_MEET_VOID;
+        if (V) held.forEach((h, d) => { if (V(p.id, d, h)) held.delete(d); });
         const list = [...held.values()].sort((x, y) => x.t - y.t);
         const days = list.map((h) => h.day);
         /* Every Central-time day on which Zoho already holds a meeting for this contact that isn't marked
@@ -949,13 +952,14 @@
       });
       const first = (a) => Math.min(...a);
       return [...days.values()].map((d) => {
-        const status = d.held.length ? 'held' : d.sched.length ? 'scheduled' : d.off.length ? 'cancelled' : 'unconfirmed';
-        const t = status === 'held' ? first(d.held) : status === 'scheduled' ? first(d.sched) : status === 'cancelled' ? first(d.off) : first(d.unconf);
+        const gone = d.held.length && window.CC_MEET_VOID && window.CC_MEET_VOID(d.id, d.day, { zoho: d.src.has('Zoho'), fireflies: d.src.has('Fireflies') });
+        const status = gone ? 'cancelled' : d.held.length ? 'held' : d.sched.length ? 'scheduled' : d.off.length ? 'cancelled' : 'unconfirmed';
+        const t = gone ? first(d.held) : status === 'held' ? first(d.held) : status === 'scheduled' ? first(d.sched) : status === 'cancelled' ? first(d.off) : first(d.unconf);
         const p = ppl.get(d.id);
         const order = ['Outlook', 'Zoho', 'Fireflies'];
         return {
           key: d.id + '|' + d.day, at: new Date(t).toISOString(), day: d.day, status,
-          seen: [...d.src].sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(', ') || (status === 'cancelled' ? 'Outlook (cancelled)' : status === 'unconfirmed' ? 'Zoho, not marked Completed' : ''),
+          seen: gone ? 'Did not take place' : [...d.src].sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(', ') || (status === 'cancelled' ? 'Outlook (cancelled)' : status === 'unconfirmed' ? 'Zoho, not marked Completed' : ''),
           cals: [...d.cals].sort().join(','),
           people: [{ id: d.id, name: p.name, account: p.account || null, account_id: p.account_id || null, priority: p.priority || null, assigned: own.get(d.id) || null }],
         };
@@ -1200,7 +1204,7 @@
           if (m.next) why.push('meeting scheduled');
           if (m.unmarked.length) why.push(`${m.unmarked.length} past meeting${m.unmarked.length === 1 ? '' : 's'} not marked Completed`);
           if (!m.n && !m.next && !m.unmarked.length && p.met > 0) why.push(`Zoho counts ${p.met} meeting${p.met === 1 ? '' : 's'}`);
-          if (why.length && !accOk) {
+          if (why.length && !accOk && !(window.CC_GAP_SKIP && window.CC_GAP_SKIP(p.id))) {
             out.push({
               kind: 'no_account', key: 'n' + p.id, id: p.id, name: p.name, priority: p.priority, why,
               account: p.account_id ? p.account : null, account_id: p.account_id || null, own_account: Boolean(p.account_id) && own(p.account),
@@ -1674,8 +1678,9 @@
   const rowOpens = (tr, id) => {
     if (!id) return tr;
     tr.classList.add('cc-b2-rowlink');
-    tr.title = 'Open the contact in Zoho CRM';
-    tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, select')) return; window.open(ZOHO + 'Contacts/' + id, '_blank', 'noopener'); });
+    /* Where the contact brief exists (public site), a row opens it, like the name in it (Hemang, Dec 9, 2026). */
+    tr.title = window.CC_BRIEF ? 'Open their brief' : 'Open the contact in Zoho CRM';
+    tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, select')) return; if (window.CC_BRIEF) window.CC_BRIEF(String(id)); else window.open(ZOHO + 'Contacts/' + id, '_blank', 'noopener'); });
     return tr;
   };
   const peopleById = () => new Map(rows('b2b_people').map((p) => [p.id, p]));

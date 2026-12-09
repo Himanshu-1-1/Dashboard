@@ -1,0 +1,88 @@
+/* Marks: small decisions the team makes on the dashboard that Zoho has no field for, shared by everyone who opens it.
+
+   Three kinds (Hemang, Dec 9, 2026, from that day's Sales Engine call):
+     meeting_void    ref "<Zoho contact id>|<Central-time day>": a meeting on a calendar that day did not take place
+                     (the partner did not join, or it was moved and the old entry stayed), so it must not count;
+     meeting_held    same ref: the page's own reading of that day's notes says the meeting was missed, and a person
+                     says it did happen. One day holds one or the other, never both;
+     noacct_dismiss  ref "<Zoho contact id>": leave this person off the "no Account" list.
+
+   Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
+   or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
+   set and clear is logged with who and when. Nothing here touches Zoho, and nothing is deleted from the log. Stored:
+   record ids, days and names of teammates; the optional note is cut to 160 characters with addresses and phone
+   numbers removed. */
+
+const str = (v) => (v == null ? '' : String(v));
+const TZ = 'America/Chicago';
+const ZID = '[0-9]{6,24}';
+const DAY = '\\d{4}-\\d{2}-\\d{2}';
+const KINDS = {
+  meeting_void: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_held' },
+  meeting_held: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_void' },
+  noacct_dismiss: { re: new RegExp(`^(${ZID})$`) },
+};
+const PER_DAY = 300;
+const LIST_MAX = 5000;
+
+export class MarkRefused extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+
+const ctDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const realDay = (s) => { const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+const cleanNote = (v) => str(v).replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, ' ').replace(/\+?\d[\d\s().-]{8,}\d/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+
+const check = (body, now) => {
+  const kind = str(body && body.kind);
+  const ref = str(body && body.ref);
+  const spec = Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : null;
+  if (!spec) throw new MarkRefused(400, 'bad', 'That is not something the dashboard can mark.');
+  const m = spec.re.exec(ref);
+  if (!m) throw new MarkRefused(400, 'bad', 'The mark is not tied to a record.');
+  if (spec.day && (!realDay(m[2]) || m[2] > ctDay(now))) throw new MarkRefused(400, 'bad', 'A meeting can be marked only on a day that has come.');
+  return { kind, ref, spec };
+};
+const allowed = (may) => { if (!may) throw new MarkRefused(403, 'forbidden', 'This login can look, and cannot mark anything.'); };
+
+export async function listMarks(env) {
+  const rows = await env.DB.prepare('SELECT kind, ref, by, at, note FROM marks ORDER BY at DESC LIMIT ?1').bind(LIST_MAX).all();
+  return (rows.results || []).map((r) => ({ kind: r.kind, ref: r.ref, by: r.by, at: r.at, note: r.note || null }));
+}
+
+export async function setMark(env, now, who, may, body) {
+  allowed(may);
+  const { kind, ref, spec } = check(body, now);
+  const at = now.toISOString();
+  const had = await env.DB.prepare('SELECT by, at, note FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref).first();
+  if (had) return { ok: true, repeated: true, mark: { kind, ref, by: had.by, at: had.at, note: had.note || null } };
+  const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM mark_log WHERE by = ?1 AND substr(at, 1, 10) = ?2').bind(who.name, at.slice(0, 10)).first();
+  if (today && Number(today.n) >= PER_DAY) throw new MarkRefused(429, 'limit', 'That is a lot of marks for one day. Try again tomorrow, or ask Hemang.');
+  const note = cleanNote(body.note);
+  const batch = [
+    env.DB.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, ref, who.name, at, note),
+    env.DB.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES (?1, ?2, ?3, ?4, 'set', ?5)").bind(kind, ref, who.name, at, note),
+  ];
+  /* A day is either "did not happen" or "did happen": setting one takes the other away. */
+  if (spec.other) {
+    const was = await env.DB.prepare('SELECT 1 AS one FROM marks WHERE kind = ?1 AND ref = ?2').bind(spec.other, ref).first();
+    if (was) batch.unshift(
+      env.DB.prepare('DELETE FROM marks WHERE kind = ?1 AND ref = ?2').bind(spec.other, ref),
+      env.DB.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES (?1, ?2, ?3, ?4, 'clear', NULL)").bind(spec.other, ref, who.name, at),
+    );
+  }
+  await env.DB.batch(batch);
+  return { ok: true, mark: { kind, ref, by: who.name, at, note } };
+}
+
+export async function clearMark(env, now, who, may, body) {
+  allowed(may);
+  const { kind, ref } = check(body, now);
+  const had = await env.DB.prepare('SELECT 1 AS one FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref).first();
+  if (!had) return { ok: true, repeated: true, kind, ref };
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref),
+    env.DB.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES (?1, ?2, ?3, ?4, 'clear', NULL)").bind(kind, ref, who.name, now.toISOString()),
+  ]);
+  return { ok: true, kind, ref };
+}
