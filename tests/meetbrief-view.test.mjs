@@ -28,3 +28,38 @@ test('the page groups actions exactly as the job does', () => {
   const acts = [{ text: 'b', state: 'open', due: '2026-12-04', score: 6 }, { text: 'a', state: 'open', due: '2026-12-01', score: 8 }, { text: 'c', state: 'open', due: null, score: null }, { text: 'd', state: 'done', done_on: '2026-11-21' }, { text: 'e', state: 'done', done_on: '2026-12-02' }];
   assert.deepEqual(R.groupActions(acts, '2026-12-09'), jobGroup(acts, '2026-12-09'));
 });
+
+test('an item more than 45 days past its date never leads the brief', () => {
+  const acts = [{ text: 'Intro meeting from September', state: 'open', due: '2026-09-24', score: 6, owner: 'Our side' }, { text: 'Send the brief', state: 'open', due: null, score: 7, owner: 'Mack' }];
+  const a = R.attentionOf({ actions: acts, attention: '' }, '2026-12-10');
+  assert.deepEqual([a.kind, a.text], ['open', 'Send the brief']);
+  const b = R.attentionOf({ actions: acts, attention: 'Their Dec 8 question is unanswered.' }, '2026-12-10');
+  assert.equal(b.kind, 'named');
+  assert.equal(R.attentionOf({ actions: [acts[0]], attention: '' }, '2026-12-10'), null, 'clean-up alone is nothing to raise on the call');
+  const g = R.groupActions(acts, '2026-12-10');
+  assert.deepEqual([g.overdue.length, g.stale.length, g.open.length], [0, 1, 1]);
+  assert.deepEqual(g, jobGroup(acts, '2026-12-10'), 'the page and the job agree');
+  assert.equal(R.STALE_DAYS, 45);
+});
+
+test('the interaction number adds the days the job saw that the page does not tie to the person', () => {
+  /* a recorded call the page's count missed */
+  const a = R.mergeHeld([], [{ day: '2026-12-03', cal: [], rec: true, done: false }], null);
+  assert.deepEqual(a, { days: ['2026-12-03'], extra: ['2026-12-03'] });
+  assert.equal(R.numberOf(a.days, '2026-12-15').upcoming, 2);
+  /* a day the page already has is not counted twice; a Zoho meeting nobody marked Completed adds nothing */
+  const b = R.mergeHeld(['2026-11-20', '2026-12-03'], [
+    { day: '2026-12-03', cal: ['Outlook'], rec: true, done: false },
+    { day: '2026-11-25', cal: ['Zoho'], rec: false, done: false },
+    { day: '2026-11-27', cal: ['Zoho'], rec: false, done: true },
+    { day: '2026-12-01', cal: ['Outlook'], rec: false, done: false },
+    { day: 'soon', cal: ['Outlook'], rec: true },
+  ], null);
+  assert.deepEqual(b.days, ['2026-11-20', '2026-11-27', '2026-12-01', '2026-12-03']);
+  assert.deepEqual(b.extra, ['2026-11-27', '2026-12-01']);
+  /* a day the team marked did not take place stays out */
+  const c = R.mergeHeld([], [{ day: '2026-12-01', cal: ['Outlook'], rec: false, done: false }, { day: '2026-12-03', cal: [], rec: true, done: false }], (h) => h.day === '2026-12-01');
+  assert.deepEqual(c.days, ['2026-12-03']);
+  /* a row written before the job published held days counts as before */
+  assert.deepEqual(R.mergeHeld(['2026-12-02'], undefined, null), { days: ['2026-12-02'], extra: [] });
+});

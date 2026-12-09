@@ -41,6 +41,9 @@
 .cc-mb-acts { display: grid; gap: 6px; }
 .cc-mb-acthead { margin: 6px 0 0; font-size: 13px; font-weight: 600; }
 .cc-mb-acthead-overdue { color: var(--color-bad); }
+.cc-mb-acthead-stale { color: var(--color-fg-muted); margin-top: 12px; }
+.cc-mb-stalenote { margin: 2px 0 6px; }
+.cc-mb-actlist-stale .cc-mb-acttext { color: var(--color-fg-muted); }
 .cc-mb-actnone { margin: 0; }
 .cc-mb-actlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .cc-mb-act { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; background: var(--color-panel); }
