@@ -13,6 +13,17 @@ ASK_PRICE_IN = "2"
 ASK_PRICE_OUT = "10"
 ASK_ORIGINS = "https://himanshu-1-1.github.io"
 ASK_ALLOW_TEAM = "1"
+# Who may change Zoho from the dashboard (first names as in DASH_USERS). Anyone else, and the shared login, can only look.
+CHANGE_ALLOW = "Mack,Shruti,Hemang,Himanshu"
+CHANGE_PER_DAY = "300"
+# The names the Assigned picklist holds in Zoho. Add a name here only after it exists there.
+CHANGE_ASSIGNED = "Mack,Shruti,Hemang"
+ZOHO_ACCOUNTS_URL = "https://accounts.zoho.com"
+ZOHO_API_DOMAIN = "https://www.zohoapis.com"
+# With the REFRESH_GH_TOKEN secret set, a change asks GitHub to rebuild the site, at most once every REFRESH_MIN_GAP minutes.
+REFRESH_REPO = "Himanshu-1-1/Dashboard"
+REFRESH_WORKFLOW = "refresh.yml"
+REFRESH_MIN_GAP = "5"
 
 [[d1_databases]]
 binding = "DB"

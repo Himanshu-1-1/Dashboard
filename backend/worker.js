@@ -15,6 +15,8 @@
    be read the ask is refused, so a fault never spends money unchecked. The log keeps counts, never content. */
 import { VOICE } from './voice.mjs';
 
+import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
+
 const TZ = 'America/Chicago';
 const TEAM = 'Team';
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
@@ -233,22 +235,38 @@ async function ask(req, env, who, now) {
   return { ok: true, answer: noDashes(out.text), cut: out.cut, usage: used };
 }
 
-async function route(req, env, now) {
+async function route(req, env, now, ctx) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const set = settings(env);
   if (req.method === 'GET' && (path === '/' || path === '/health')) {
     let db = false;
     try { await env.DB.prepare('SELECT 1 AS one').first(); db = true; } catch (err) { db = false; }
-    return { ok: true, service: 'dash-ask', db, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team: str(env.ASK_ALLOW_TEAM) !== '0' && Boolean(env.ASK_TEAM_AUTH), key: Boolean(env.ANTHROPIC_API_KEY) };
+    return { ok: true, service: 'dash-ask', db, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team: str(env.ASK_ALLOW_TEAM) !== '0' && Boolean(env.ASK_TEAM_AUTH), key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   }
   const who = await identify(req, env);
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again to use Ask Claude.');
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set) };
+    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env) };
   }
   if (req.method === 'POST' && path === '/ask') return ask(req, env, who, now);
+  if (path === '/changes') {
+    if (req.method === 'GET') {
+      if (ctx) ctx.waitUntil(maybeRebuild(env, now, false).catch(() => 'failed'));
+      return { ok: true, changes: await listChanges(env, now, url.searchParams.get('since')), can_change: canChange(env, who) && zohoReady(env), options: changeOptions(env), now: now.toISOString() };
+    }
+    if (req.method === 'POST') {
+      const out = await makeChange(env, now, who, await readBody(req));
+      if (out.change && !out.repeated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
+      return out;
+    }
+  }
+  if (req.method === 'POST' && path === '/changes/undo') {
+    const out = await undoChange(env, now, who, await readBody(req));
+    if (ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
+    return out;
+  }
   if (path === '/drafts') {
     if (req.method === 'GET') {
       const rows = await env.DB.prepare('SELECT zid, text, by, at, how, ask, base_at FROM drafts ORDER BY at DESC LIMIT 2000').all();
@@ -276,14 +294,15 @@ async function route(req, env, now) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const c = cors(req, env);
     if (!c.ok) return json(403, { ok: false, code: 'origin', error: 'This page is not allowed to use Ask Claude.' }, {});
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: c.headers });
     try {
-      return json(200, await route(req, env, new Date()), c.headers);
+      return json(200, await route(req, env, new Date(), ctx), c.headers);
     } catch (err) {
       if (err instanceof Refuse) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }
   },

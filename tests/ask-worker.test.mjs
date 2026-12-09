@@ -39,7 +39,7 @@ test('health needs no sign-in and tells nothing private', async () => {
   const { call } = setup();
   const r = await call('GET', '/health', { user: null, auth: null });
   assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.json).sort(), ['cap_usd', 'db', 'key', 'model', 'ok', 'per_day', 'service', 'team']);
+  assert.deepEqual(Object.keys(r.json).sort(), ['cap_usd', 'db', 'key', 'model', 'ok', 'per_day', 'rebuild', 'service', 'team', 'zoho']);
   assert.equal(r.json.db, true);
 });
 

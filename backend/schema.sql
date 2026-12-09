@@ -36,3 +36,32 @@ CREATE TABLE IF NOT EXISTS draft_log (
   ask TEXT
 );
 CREATE INDEX IF NOT EXISTS draft_log_zid ON draft_log (zid, at);
+-- changes: every change made to Zoho from the dashboard, written before the call to Zoho and closed after it.
+-- Record ids and field values only; no names. old and new are JSON. state: pending | done | failed.
+CREATE TABLE IF NOT EXISTS changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT UNIQUE,
+  at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  user TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  module TEXT NOT NULL,
+  record TEXT NOT NULL,
+  about TEXT,
+  field TEXT NOT NULL,
+  old TEXT,
+  new TEXT,
+  state TEXT NOT NULL,
+  error TEXT,
+  undo_of INTEGER,
+  undone_by INTEGER
+);
+CREATE INDEX IF NOT EXISTS changes_at ON changes (at);
+CREATE INDEX IF NOT EXISTS changes_user_day ON changes (user, day);
+CREATE INDEX IF NOT EXISTS changes_record ON changes (record, at);
+-- kv: the current Zoho access token (an hour's life) and when a site rebuild was last asked for.
+CREATE TABLE IF NOT EXISTS kv (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL,
+  exp INTEGER NOT NULL
+);

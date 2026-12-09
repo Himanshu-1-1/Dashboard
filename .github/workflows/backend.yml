@@ -78,6 +78,10 @@ jobs:
         env:
           DASH_PASSCODE: ${{ secrets.DASH_PASSCODE }}
           ASK_ANTHROPIC_API_KEY: ${{ secrets.ASK_ANTHROPIC_API_KEY }}
+          ZOHO_WRITE_CLIENT_ID: ${{ secrets.ZOHO_WRITE_CLIENT_ID }}
+          ZOHO_WRITE_CLIENT_SECRET: ${{ secrets.ZOHO_WRITE_CLIENT_SECRET }}
+          ZOHO_WRITE_REFRESH_TOKEN: ${{ secrets.ZOHO_WRITE_REFRESH_TOKEN }}
+          REFRESH_GH_TOKEN: ${{ secrets.REFRESH_GH_TOKEN }}
         run: |
           set -euo pipefail
           file="$RUNNER_TEMP/ask-secrets.json"

@@ -1,0 +1,308 @@
+/* Changes to Zoho CRM from the dashboard. One record and one field at a time (or one new deal), made only for a
+   signed-in person who is allowed to, reread from Zoho right before writing, logged before and after, and undoable
+   from the log. No deletes and no bulk edits exist here. The Zoho connection lives in this backend only. */
+
+const str = (v) => (v == null ? '' : String(v));
+const ZID_RE = /^[0-9]{6,24}$/;
+const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TZ = 'America/Chicago';
+
+export class ChangeRefused extends Error {
+  constructor(status, code, message, extra) { super(message); this.status = status; this.code = code; this.extra = extra || null; }
+}
+
+/* The values each field may take. Zoho's API stores any text it is sent in a picklist, so these lists are the guard. */
+export const FIELDS = {
+  priority: ['1', '3', '5', '9', '11', '99'],
+  li: ['Requested', 'Connected', 'Email Required'],
+  assigned: ['Mack', 'Shruti', 'Hemang'],
+  roles: ['Founder Network', 'Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Advisor', 'Private Advisor', 'Introducer', 'Personal'],
+  dealTypes: ['Fixed Bid', 'Time & Material', 'SaaS', 'Placement Fee', 'Platform Solutions', 'Reseller/ Referral Partner', 'Platform Provider Agreement'],
+  branding: ['Tech Transpire', 'True Lean Solutions'],
+  dealStage: 'Identify',
+};
+
+const listFrom = (env, name, fallback) => {
+  const v = str(env[name]).split(',').map((s) => s.trim()).filter(Boolean);
+  return v.length ? v : fallback;
+};
+const fieldsFor = (env) => ({ ...FIELDS, assigned: listFrom(env, 'CHANGE_ASSIGNED', FIELDS.assigned) });
+
+const realDay = (s) => { if (!DAY_RE.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+const ctDay = (now) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+/* kind -> where it writes and what it accepts. `value` returns the value to send, or throws. */
+const KINDS = {
+  contact_priority: { module: 'Contacts', field: 'Priority', label: 'Priority', value: (v, F) => { if (!F.priority.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the Priority values.'); return str(v); } },
+  contact_li: { module: 'Contacts', field: 'LI_Connect', label: 'LI Connect', value: (v, F) => { if (v == null || v === '') return null; if (!F.li.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the LI Connect values.'); return str(v); } },
+  contact_assigned: { module: 'Contacts', field: 'Assigned', label: 'Assigned', value: (v, F) => { if (v == null || v === '') return null; if (!F.assigned.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the Assigned names.'); return str(v); } },
+  contact_roles: { module: 'Contacts', field: 'Relationship_Type', label: 'Relationship Type', multi: true, value: (v, F) => {
+    if (!Array.isArray(v) || v.length > F.roles.length) throw new ChangeRefused(400, 'bad', 'Relationship Type needs a list of values.');
+    const out = [...new Set(v.map(str))];
+    if (out.some((x) => !F.roles.includes(x))) throw new ChangeRefused(400, 'bad', 'That is not one of the Relationship Type values.');
+    return F.roles.filter((x) => out.includes(x));
+  } },
+  task_done: { module: 'Tasks', field: 'Status', label: 'Status', who: true, value: () => 'Completed' },
+  task_due: { module: 'Tasks', field: 'Due_Date', label: 'Due Date', who: true, value: (v, F, now) => {
+    const s = str(v); const today = ctDay(now);
+    if (!realDay(s)) throw new ChangeRefused(400, 'bad', 'That is not a real date.');
+    if (s < addDays(today, -366) || s > addDays(today, 731)) throw new ChangeRefused(400, 'bad', 'That date is too far from today.');
+    return s;
+  } },
+  meeting_done: { module: 'Events', field: 'Meeting_Status', label: 'Meeting Status', who: true, past: true, value: () => 'Completed' },
+};
+const DEAL = { module: 'Deals', field: 'create', label: 'New deal' };
+export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create'];
+
+const norm = (spec, v) => {
+  if (spec.multi) return (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(str).filter(Boolean).sort();
+  return v == null || v === '' ? null : str(v);
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/* ---------- who may change ---------- */
+export const canChange = (env, who) => Boolean(who && !who.team && listFrom(env, 'CHANGE_ALLOW', []).includes(who.name));
+export const zohoReady = (env) => Boolean(env.ZOHO_WRITE_CLIENT_ID && env.ZOHO_WRITE_CLIENT_SECRET && env.ZOHO_WRITE_REFRESH_TOKEN);
+const perDay = (env) => { const n = Number(env.CHANGE_PER_DAY); return Number.isFinite(n) && n > 0 ? Math.round(n) : 300; };
+
+/* ---------- Zoho ---------- */
+const accounts = (env) => (str(env.ZOHO_ACCOUNTS_URL) || 'https://accounts.zoho.com').replace(/\/+$/, '');
+const apiBase = (env) => (str(env.ZOHO_API_DOMAIN) || 'https://www.zohoapis.com').replace(/\/+$/, '') + '/crm/v8';
+let tokenMemo = null;
+
+async function accessToken(env, now, fresh) {
+  const t = now.getTime();
+  if (!fresh && tokenMemo && tokenMemo.exp > t + 60000) return tokenMemo.v;
+  if (!fresh) {
+    const row = await env.DB.prepare("SELECT v, exp FROM kv WHERE k = 'zoho_token'").first();
+    if (row && Number(row.exp) > t + 60000) { tokenMemo = { v: str(row.v), exp: Number(row.exp) }; return tokenMemo.v; }
+  }
+  let res; let body = null;
+  try {
+    res = await fetch(accounts(env) + '/oauth/v2/token', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: str(env.ZOHO_WRITE_CLIENT_ID), client_secret: str(env.ZOHO_WRITE_CLIENT_SECRET), refresh_token: str(env.ZOHO_WRITE_REFRESH_TOKEN) }).toString(),
+    });
+    body = await res.json();
+  } catch (err) { throw new ChangeRefused(502, 'zoho', 'Zoho could not be reached. Nothing was changed.'); }
+  if (!res.ok || !body || !body.access_token) throw new ChangeRefused(502, 'zoho', 'Zoho did not accept the dashboard’s connection. Nothing was changed. Tell Hemang.');
+  const secs = Number(body.expires_in); const exp = t + (Number.isFinite(secs) && secs > 120 ? secs : 3600) * 1000;
+  tokenMemo = { v: str(body.access_token), exp };
+  await env.DB.prepare("INSERT INTO kv (k, v, exp) VALUES ('zoho_token', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(tokenMemo.v, exp).run();
+  return tokenMemo.v;
+}
+
+async function zoho(env, now, method, path, payload) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const token = await accessToken(env, now, attempt === 1);
+    let res; let text = '';
+    try {
+      res = await fetch(apiBase(env) + path, { method, headers: { authorization: 'Zoho-oauthtoken ' + token, ...(payload ? { 'content-type': 'application/json' } : {}) }, body: payload ? JSON.stringify(payload) : undefined });
+      text = await res.text();
+    } catch (err) { throw new ChangeRefused(502, 'zoho', 'Zoho could not be reached. Check the record in Zoho before trying again.'); }
+    if (res.status === 401 && attempt === 0) continue;
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch (err) { body = null; }
+    return { status: res.status, body };
+  }
+  throw new ChangeRefused(502, 'zoho', 'Zoho did not accept the dashboard’s connection. Nothing was changed. Tell Hemang.');
+}
+
+async function readRecord(env, now, spec, id, extra) {
+  const fields = [spec.field === 'create' ? 'id' : spec.field, ...(spec.who ? ['Who_Id'] : []), ...(spec.past ? ['Start_DateTime'] : []), ...(extra || [])];
+  const r = await zoho(env, now, 'GET', `/${spec.module}/${id}?fields=${encodeURIComponent([...new Set(fields)].join(','))}`);
+  const rec = r.status === 200 && r.body && Array.isArray(r.body.data) ? r.body.data[0] : null;
+  if (!rec) throw new ChangeRefused(r.status === 204 || r.status === 404 || r.status === 400 ? 404 : 502, r.status >= 500 ? 'zoho' : 'gone', r.status >= 500 ? 'Zoho did not answer. Nothing was changed.' : 'That record is not in Zoho any more. Nothing was changed.');
+  return rec;
+}
+
+const zohoRow = (r) => (r.body && Array.isArray(r.body.data) ? r.body.data[0] : null);
+const zohoWhy = (row) => {
+  const code = str(row && row.code) || 'no reason given';
+  const at = row && row.details && row.details.api_name;
+  return at ? `${code} (${at})` : code;
+};
+
+/* ---------- the log ---------- */
+const rowOut = (r) => ({
+  id: Number(r.id), at: str(r.at), by: str(r.user), kind: str(r.kind), module: str(r.module), record: str(r.record), about: r.about == null ? null : str(r.about), field: str(r.field),
+  old: r.old == null ? null : JSON.parse(r.old), new: r.new == null ? null : JSON.parse(r.new), undo_of: r.undo_of == null ? null : Number(r.undo_of), undone_by: r.undone_by == null ? null : Number(r.undone_by),
+});
+const COLS = 'id, at, user, kind, module, record, about, field, old, new, undo_of, undone_by';
+
+async function begin(env, now, who, kind, spec, record, about, oldV, newV, key, undoOf) {
+  const r = await env.DB.prepare('INSERT INTO changes (key, at, day, user, kind, module, record, about, field, old, new, state, undo_of) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)')
+    .bind(key, now.toISOString(), ctDay(now), who.name, kind, spec.module, record, about, spec.field, oldV === undefined ? null : JSON.stringify(oldV), JSON.stringify(newV), 'pending', undoOf == null ? null : undoOf).run();
+  return Number(r.meta.last_row_id);
+}
+const finish = (env, id, state, error, record) => env.DB.prepare('UPDATE changes SET state = ?2, error = ?3, record = COALESCE(?4, record) WHERE id = ?1').bind(id, state, error || null, record || null).run();
+const loadChange = async (env, id) => { const r = await env.DB.prepare(`SELECT ${COLS}, state FROM changes WHERE id = ?1`).bind(id).first(); return r || null; };
+
+async function guard(env, now, who) {
+  if (!who || who.team) throw new ChangeRefused(403, 'who', 'Sign in with your own password to change Zoho. The shared login can only look.');
+  if (!canChange(env, who)) throw new ChangeRefused(403, 'who', 'Your login can look at the dashboard but not change Zoho.');
+  if (!zohoReady(env)) throw new ChangeRefused(503, 'zoho', 'The connection to Zoho is not set up yet.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM changes WHERE user = ?1 AND day = ?2').bind(who.name, ctDay(now)).first();
+  if (Number((n && n.n) || 0) >= perDay(env)) throw new ChangeRefused(429, 'limit', 'You have reached today’s limit for changes from the dashboard. Make the rest in Zoho.');
+}
+
+async function replay(env, who, key) {
+  if (key == null) return null;
+  if (!KEY_RE.test(key)) throw new ChangeRefused(400, 'bad', 'The request was not readable.');
+  const r = await env.DB.prepare(`SELECT ${COLS}, state FROM changes WHERE key = ?1`).bind(key).first();
+  if (!r) return null;
+  if (str(r.user) !== who.name) throw new ChangeRefused(409, 'bad', 'That request was already used.');
+  if (str(r.state) === 'done') return { ok: true, change: rowOut(r), repeated: true };
+  throw new ChangeRefused(409, 'again', str(r.state) === 'pending' ? 'That change did not finish. Check the record in Zoho before trying again.' : 'That change did not go through. Try again.');
+}
+
+/* ---------- one field on one record ---------- */
+async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
+  const spec = KINDS[kind];
+  const F = fieldsFor(env);
+  const want = norm(spec, spec.value(value, F, now));
+  const rec = await readRecord(env, now, spec, id);
+  const cur = norm(spec, rec[spec.field]);
+  const about = spec.who ? (rec.Who_Id && ZID_RE.test(str(rec.Who_Id.id)) ? str(rec.Who_Id.id) : null) : id;
+  if (spec.past && !(Date.parse(str(rec.Start_DateTime)) <= now.getTime())) throw new ChangeRefused(409, 'bad', 'That meeting has not happened yet, so it cannot be marked Completed.');
+  if (expect !== undefined && !same(norm(spec, expect), cur)) throw new ChangeRefused(409, 'moved', `${spec.label} changed in Zoho since the dashboard last loaded. Nothing was changed.`, { current: cur });
+  if (same(cur, want)) return { ok: true, unchanged: true, current: cur };
+  const logId = await begin(env, now, who, kind, spec, id, about, cur, want, key, undoOf);
+  let r;
+  try { r = await zoho(env, now, 'PUT', `/${spec.module}/${id}`, { data: [{ id, [spec.field]: want }] }); } catch (err) {
+    await finish(env, logId, 'pending', 'no answer from Zoho');
+    throw err;
+  }
+  const row = zohoRow(r);
+  if (!row || str(row.code) !== 'SUCCESS') {
+    await finish(env, logId, 'failed', zohoWhy(row).slice(0, 120));
+    throw new ChangeRefused(502, 'zoho', `Zoho refused the change: ${zohoWhy(row)}. Nothing was changed.`);
+  }
+  await finish(env, logId, 'done', null);
+  return { ok: true, change: rowOut(await loadChange(env, logId)) };
+}
+
+/* ---------- a new deal ---------- */
+const text = (v, max, what, min) => { const s = str(v).replace(/\s+/g, ' ').trim(); if (s.length > max) throw new ChangeRefused(400, 'bad', `${what} is too long.`); if (min && s.length < min) throw new ChangeRefused(400, 'bad', `${what} is missing.`); return s; };
+async function createDeal(env, now, who, value, key) {
+  const F = fieldsFor(env);
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const name = text(v.name, 120, 'The deal name', 3);
+  const types = Array.isArray(v.types) ? [...new Set(v.types.map(str))] : [];
+  if (!types.length || types.length > 3 || types.some((t) => !F.dealTypes.includes(t))) throw new ChangeRefused(400, 'bad', 'Pick the Deal Type.');
+  if (!F.branding.includes(str(v.branding))) throw new ChangeRefused(400, 'bad', 'Pick the Branding.');
+  const account = str(v.account_id); const contact = v.contact_id == null || v.contact_id === '' ? null : str(v.contact_id);
+  if (!ZID_RE.test(account)) throw new ChangeRefused(400, 'bad', 'A deal needs the company’s Account in Zoho.');
+  if (contact && !ZID_RE.test(contact)) throw new ChangeRefused(400, 'bad', 'The contact is not readable.');
+  const nextStep = text(v.next_step, 255, 'The next step'); const description = str(v.description).trim();
+  if (description.length > 2000) throw new ChangeRefused(400, 'bad', 'The description is too long.');
+  const twin = await env.DB.prepare("SELECT id, record, new FROM changes WHERE kind = 'deal_create' AND state IN ('done', 'pending') AND at >= ?1 ORDER BY id DESC LIMIT 200").bind(new Date(now.getTime() - 86400000).toISOString()).all();
+  const dup = (twin.results || []).find((r) => { try { const n = JSON.parse(r.new); return str(n.account_id) === account && str(n.name).toLowerCase() === name.toLowerCase(); } catch (err) { return false; } });
+  if (dup) throw new ChangeRefused(409, 'twin', 'A deal with that name was already created for this company today.', { record: str(dup.record) || null });
+  await readRecord(env, now, { module: 'Accounts', field: 'create' }, account);
+  if (contact) await readRecord(env, now, { module: 'Contacts', field: 'create' }, contact);
+  const made = { name, types: F.dealTypes.filter((t) => types.includes(t)), branding: str(v.branding), stage: F.dealStage, account_id: account, contact_id: contact, next_step: nextStep || null, description: description || null };
+  const logId = await begin(env, now, who, 'deal_create', DEAL, '', contact, undefined, made, key, null);
+  const data = { Deal_Name: name, Stage: made.stage, Deal_Type: made.types, Branding: made.branding, Account_Name: { id: account } };
+  if (contact) data.Contact_Name = { id: contact };
+  if (nextStep) data.Next_Step = nextStep;
+  if (description) data.Description = description;
+  let r;
+  try { r = await zoho(env, now, 'POST', '/Deals', { data: [data] }); } catch (err) {
+    await finish(env, logId, 'pending', 'no answer from Zoho');
+    throw err;
+  }
+  const row = zohoRow(r); const newId = row && row.details ? str(row.details.id) : '';
+  if (!row || str(row.code) !== 'SUCCESS' || !ZID_RE.test(newId)) {
+    await finish(env, logId, 'failed', zohoWhy(row).slice(0, 120));
+    throw new ChangeRefused(502, 'zoho', `Zoho refused the new deal: ${zohoWhy(row)}. Nothing was created.`);
+  }
+  await finish(env, logId, 'done', null, newId);
+  return { ok: true, change: rowOut(await loadChange(env, logId)) };
+}
+
+/* ---------- routes ---------- */
+export async function makeChange(env, now, who, body) {
+  await guard(env, now, who);
+  const kind = str(body.kind);
+  if (!CHANGE_KINDS.includes(kind)) throw new ChangeRefused(400, 'bad', 'That kind of change is not available from the dashboard.');
+  const key = body.key == null ? null : str(body.key);
+  const again = await replay(env, who, key);
+  if (again) return again;
+  if (kind === 'deal_create') return createDeal(env, now, who, body.value, key);
+  const id = str(body.id);
+  if (!ZID_RE.test(id)) throw new ChangeRefused(400, 'bad', 'The change is not tied to a record.');
+  return setField(env, now, who, kind, id, body.value, Object.prototype.hasOwnProperty.call(body, 'expect') ? body.expect : undefined, key, null);
+}
+
+export async function undoChange(env, now, who, body) {
+  await guard(env, now, who);
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id < 1) throw new ChangeRefused(400, 'bad', 'The request was not readable.');
+  const c = await loadChange(env, id);
+  if (!c || str(c.state) !== 'done') throw new ChangeRefused(404, 'gone', 'That change is not on record.');
+  if (str(c.kind) === 'deal_create') throw new ChangeRefused(400, 'bad', 'A deal created from here cannot be removed from here. Close it or delete it in Zoho.');
+  if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo. Make the change again instead.');
+  if (c.undone_by != null) throw new ChangeRefused(409, 'bad', 'That change was already undone.');
+  const spec = KINDS[str(c.kind)];
+  const made = JSON.parse(c.new); const before = c.old == null ? null : JSON.parse(c.old);
+  const rec = await readRecord(env, now, spec, str(c.record));
+  const cur = norm(spec, rec[spec.field]);
+  if (!same(cur, norm(spec, made))) throw new ChangeRefused(409, 'moved', `${spec.label} has changed in Zoho since then, so this cannot be undone from here.`, { current: cur });
+  const want = norm(spec, before);
+  const logId = await begin(env, now, who, str(c.kind), spec, str(c.record), c.about == null ? null : str(c.about), cur, want, null, id);
+  let r;
+  try { r = await zoho(env, now, 'PUT', `/${spec.module}/${str(c.record)}`, { data: [{ id: str(c.record), [spec.field]: want }] }); } catch (err) {
+    await finish(env, logId, 'pending', 'no answer from Zoho');
+    throw err;
+  }
+  const row = zohoRow(r);
+  if (!row || str(row.code) !== 'SUCCESS') {
+    await finish(env, logId, 'failed', zohoWhy(row).slice(0, 120));
+    throw new ChangeRefused(502, 'zoho', `Zoho refused the undo: ${zohoWhy(row)}. Nothing was changed.`);
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE changes SET state = 'done' WHERE id = ?1").bind(logId),
+    env.DB.prepare('UPDATE changes SET undone_by = ?2 WHERE id = ?1').bind(id, logId),
+  ]);
+  return { ok: true, change: rowOut(await loadChange(env, logId)), undid: id };
+}
+
+export async function listChanges(env, now, since) {
+  const floor = new Date(now.getTime() - 14 * 86400000).toISOString();
+  const t = Date.parse(str(since));
+  const from = Number.isFinite(t) && new Date(t).toISOString() > floor ? new Date(t).toISOString() : floor;
+  const rows = await env.DB.prepare(`SELECT ${COLS} FROM changes WHERE state = 'done' AND at >= ?1 ORDER BY id ASC LIMIT 2000`).bind(from).all();
+  return (rows.results || []).map(rowOut);
+}
+
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage }; };
+
+/* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
+export async function maybeRebuild(env, now, changed) {
+  const token = str(env.REFRESH_GH_TOKEN); const repo = str(env.REFRESH_REPO);
+  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return 'off';
+  const gapMs = (Number(env.REFRESH_MIN_GAP) > 0 ? Number(env.REFRESH_MIN_GAP) : 5) * 60000;
+  const t = now.getTime();
+  if (changed) await env.DB.prepare("INSERT INTO kv (k, v, exp) VALUES ('rebuild_due', '1', ?1) ON CONFLICT(k) DO UPDATE SET v = '1', exp = excluded.exp").bind(t).run();
+  const [due, last] = await env.DB.batch([
+    env.DB.prepare("SELECT v FROM kv WHERE k = 'rebuild_due'"),
+    env.DB.prepare("SELECT exp FROM kv WHERE k = 'rebuild_at'"),
+  ]);
+  if (!(due.results[0] && str(due.results[0].v) === '1')) return 'none';
+  if (last.results[0] && t - Number(last.results[0].exp) < gapMs) return 'wait';
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO kv (k, v, exp) VALUES ('rebuild_at', '1', ?1) ON CONFLICT(k) DO UPDATE SET exp = excluded.exp").bind(t),
+    env.DB.prepare("UPDATE kv SET v = '0' WHERE k = 'rebuild_due'"),
+  ]);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(str(env.REFRESH_WORKFLOW) || 'refresh.yml')}/dispatches`, {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'content-type': 'application/json', 'user-agent': 'dash-ask' }, body: JSON.stringify({ ref: str(env.REFRESH_REF) || 'main' }),
+    });
+    if (res.status === 204) return 'sent';
+  } catch (err) { /* falls through: put the flag back so the next request tries again */ }
+  await env.DB.prepare("UPDATE kv SET v = '1' WHERE k = 'rebuild_due'").run();
+  return 'failed';
+}
