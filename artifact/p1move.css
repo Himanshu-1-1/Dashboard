@@ -10,6 +10,7 @@
 .cc-p1m-field input:focus-visible, .cc-p1m-field select:focus-visible, .cc-p1m button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .cc-p1m-sub { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; font-size: 13px; }
 .cc-p1m-sub span { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-p1m-sub .cc-p1m-wait { flex-basis: 100%; color: var(--color-fg); }
 .cc-p1m-scroll { overflow-x: auto; padding: 2px; }
 .cc-p1m-flow { display: flex; align-items: stretch; min-width: 980px; }
 .cc-p1m-arrow { flex: 0 0 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; text-align: center; }
