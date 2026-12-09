@@ -18,6 +18,9 @@
      the day, else the value before the first later change, else today's Priority. History starts Oct 28, 2026
      (HISTORY_FROM), so the date picker stops there.
    - Movement on a day compares the end of the day before with the end of the day.
+   - A period (Hemang, Dec 9, 2026: yesterday, a week, a month or any range, through period.js) shows the stage totals
+     at the end of its last day and, on each arrow, everyone who made that move on any day in it. Someone who went
+     from Never Met to Met Twice in one week is on both arrows; a person is counted once per arrow.
    Read-only. Loaded after b2b-today.js, which defines mtg_people and p3_events. */
 (() => {
   const STAGES = [
@@ -70,41 +73,48 @@
     return { p1: true, stage: Math.min(4, n) };
   };
 
-  /* people: [{id, name, account, account_id, assigned, priority, start, days: [day...], next, sources}]. */
-  const build = (people, events, day, owner) => {
+  /* people: [{id, name, account, account_id, assigned, priority, start, days: [day...], next, sources}].
+     The stage totals are those at the end of `to`; the moves are every day's from `from` through `to`, each row
+     carrying the day it happened. from after to gives the totals alone. */
+  const buildRange = (people, events, from, to, owner) => {
     const hist = priorityIndex(events);
-    const prev = addDays(day, -1);
     const who = owner && owner !== 'All' ? (people || []).filter((p) => (p.assigned || NO_OWNER) === owner) : (people || []);
     const out = {
-      day, prev,
+      day: to, from, to, prev: addDays(from, -1), multi: from < to,
       close: STAGES.map(() => []),
       arrows: ARROWS.map(() => []),
       entered: STAGES.map(() => []),
       left: STAGES.map(() => []),
     };
+    /* one row a person in each list: the latest time they made that move */
+    const put = (list, row) => { const i = list.findIndex((r) => r.p === row.p); if (i < 0) list.push(row); else list[i] = row; };
     who.forEach((p) => {
       const h = hist.get(String(p.id));
-      const b = stateAt(p, h, day);
-      const a = stateAt(p, h, prev);
-      if (b && b.p1) out.close[b.stage].push({ p, since: b.stage ? p.days[b.stage - 1] : null });
-      const aIn = Boolean(a && a.p1);
-      const bIn = Boolean(b && b.p1);
-      if (aIn && bIn) {
-        if (b.stage > a.stage) out.arrows[b.stage].push({ p, from: a.stage, to: b.stage });
-        return;
-      }
-      if (!aIn && bIn) {
-        const how = a ? `Priority ${a.pr == null ? 'not set' : a.pr} to 1` : 'New in Zoho, Priority 1 by the end of the day';
-        (b.stage === 0 ? out.arrows[0] : out.entered[b.stage]).push({ p, to: b.stage, how });
-        return;
-      }
-      if (aIn && !bIn && b) {
-        const row = { p, from: a.stage, pr: b.pr };
-        if (b.pr === SIGNED && a.stage === 4) out.arrows[5].push(row); else out.left[a.stage].push(row);
+      const end = stateAt(p, h, to);
+      if (end && end.p1) out.close[end.stage].push({ p, since: end.stage ? p.days[end.stage - 1] : null });
+      if (from > to) return;
+      /* nothing can have moved before the person was in Zoho, so start there */
+      let day = p.start && p.start > from ? p.start : from;
+      let a = stateAt(p, h, addDays(day, -1));
+      for (; day <= to; day = addDays(day, 1)) {
+        const b = stateAt(p, h, day);
+        const aIn = Boolean(a && a.p1);
+        const bIn = Boolean(b && b.p1);
+        if (aIn && bIn) {
+          if (b.stage > a.stage) put(out.arrows[b.stage], { p, day, from: a.stage, to: b.stage });
+        } else if (!aIn && bIn) {
+          const how = a ? `Priority ${a.pr == null ? 'not set' : a.pr} to 1` : 'New in Zoho, Priority 1 by the end of the day';
+          put(b.stage === 0 ? out.arrows[0] : out.entered[b.stage], { p, day, to: b.stage, how });
+        } else if (aIn && !bIn && b) {
+          const row = { p, day, from: a.stage, pr: b.pr };
+          put(b.pr === SIGNED && a.stage === 4 ? out.arrows[5] : out.left[a.stage], row);
+        }
+        a = b;
       }
     });
     return out;
   };
+  const build = (people, events, day, owner) => buildRange(people, events, day, day, owner);
 
   const ownersOf = (people, events, day) => {
     const hist = priorityIndex(events);
@@ -121,7 +131,7 @@
     return { total, list };
   };
 
-  const API = { STAGES, ARROWS, HISTORY_FROM, NO_OWNER, priorityIndex, priorityAt, stateAt, build, ownersOf, addDays, ctDay };
+  const API = { STAGES, ARROWS, HISTORY_FROM, NO_OWNER, priorityIndex, priorityAt, stateAt, build, buildRange, ownersOf, addDays, ctDay };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.CC_P1MOVE) return;
@@ -139,7 +149,7 @@
   const rowsOf = (id) => (ok(id) ? dataOf(id).data || [] : []);
   const zlink = (module, id, text) => { const a = el('a', 'cc-zlink', text); a.href = ZOHO + module + '/' + id; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open in Zoho CRM'; return a; };
 
-  const st = { day: null, owner: 'All', sel: null };
+  const st = { per: { key: 'yesterday', from: null, to: null }, owner: 'All', sel: null };
   let root = null;
 
   /* Everyone the section can name: mtg_people (Priority 9 and 11 left out there), plus the rest of the B2B tag from
@@ -194,14 +204,20 @@
     const [kind, i] = sel.split(':');
     const k = Number(i);
     const prLabel = (pr) => (pr == null ? 'no Priority' : 'Priority ' + pr);
+    /* Over more than one day each row says when it happened, newest first. */
+    const when = d.multi ? `between ${dayF(d.from)} and ${dayF(d.to)}` : `on ${dayF(d.day)}`;
+    const moved = (rows, cols, cells) => {
+      const list = d.multi ? rows.slice().sort((x, y) => y.day.localeCompare(x.day) || String(x.p.name).localeCompare(String(y.p.name))) : rows;
+      return { cols: d.multi ? ['When', ...cols] : cols, rows: list.map((r) => ({ p: r.p, cells: d.multi ? [dayF(r.day), ...cells(r)] : cells(r) })) };
+    };
     if (kind === 'arrow') {
       const rows = d.arrows[k];
-      if (k === 0) return { title: `New to Priority 1: ${intF(rows.length)}`, note: `Joined Never Met on ${dayF(d.day)}.`, cols: ['What changed', 'Next meeting'], rows: rows.map((r) => ({ p: r.p, cells: [r.how, r.p.next ? timeF(r.p.next) : 'None booked'] })) };
-      if (k === 5) return { title: `Signed to Priority 99: ${intF(rows.length)}`, note: `Left Met 4+ Times on ${dayF(d.day)}.`, cols: ['What changed', 'Meetings held'], rows: rows.map((r) => ({ p: r.p, cells: ['Priority 1 to 99', intF(r.p.days.filter((x) => x <= d.day).length)] })) };
-      return { title: `${ARROWS[k]}: ${intF(rows.length)} moved from ${STAGES[k - 1].label} to ${STAGES[k].label}`, note: `Meeting held on ${dayF(d.day)}.`, cols: ['Evidence', 'Next meeting'], rows: rows.map((r) => ({ p: r.p, cells: [seenIn(r.p, d.day), r.p.next ? timeF(r.p.next) : 'None booked'] })) };
+      if (k === 0) return { title: `New to Priority 1: ${intF(rows.length)}`, note: `Joined Never Met ${when}.`, ...moved(rows, ['What changed', 'Next meeting'], (r) => [r.how, r.p.next ? timeF(r.p.next) : 'None booked']) };
+      if (k === 5) return { title: `Signed to Priority 99: ${intF(rows.length)}`, note: `Left Met 4+ Times ${when}.`, ...moved(rows, ['What changed', 'Meetings held'], (r) => ['Priority 1 to 99', intF(r.p.days.filter((x) => x <= r.day).length)]) };
+      return { title: `${ARROWS[k]}: ${intF(rows.length)} moved from ${STAGES[k - 1].label} to ${STAGES[k].label}`, note: `Meeting held ${when}.`, ...moved(rows, ['Evidence', 'Next meeting'], (r) => [seenIn(r.p, r.day), r.p.next ? timeF(r.p.next) : 'None booked']) };
     }
-    if (kind === 'in') return { title: `Entered Priority 1 at ${STAGES[k].label}: ${intF(d.entered[k].length)}`, note: `Already met before the Priority changed on ${dayF(d.day)}.`, cols: ['What changed', 'Last meeting'], rows: d.entered[k].map((r) => ({ p: r.p, cells: [r.how, dayF(r.p.days.filter((x) => x <= d.day).pop())] })) };
-    if (kind === 'out') return { title: `Left Priority 1 from ${STAGES[k].label}: ${intF(d.left[k].length)}`, note: `Priority changed on ${dayF(d.day)}.`, cols: ['Went to', 'Meetings held'], rows: d.left[k].map((r) => ({ p: r.p, cells: [prLabel(r.pr), intF(r.p.days.filter((x) => x <= d.day).length)] })) };
+    if (kind === 'in') return { title: `Entered Priority 1 at ${STAGES[k].label}: ${intF(d.entered[k].length)}`, note: `Already met before the Priority changed ${when}.`, ...moved(d.entered[k], ['What changed', 'Last meeting'], (r) => [r.how, dayF(r.p.days.filter((x) => x <= r.day).pop())]) };
+    if (kind === 'out') return { title: `Left Priority 1 from ${STAGES[k].label}: ${intF(d.left[k].length)}`, note: `Priority changed ${when}.`, ...moved(d.left[k], ['Went to', 'Meetings held'], (r) => [prLabel(r.pr), intF(r.p.days.filter((x) => x <= r.day).length)]) };
     const rows = d.close[k].slice().sort((x, y) => String(x.since || x.p.start).localeCompare(String(y.since || y.p.start)));
     return {
       title: `${STAGES[k].label}: ${intF(rows.length)} in stage at close`, note: `As of the end of ${dayF(d.day)}, longest in the stage first.`,
@@ -246,41 +262,51 @@
 
   const render = () => {
     if (!root) return;
-    const yesterday = addDays(todayCT(), -1);
-    if (!st.day || st.day > yesterday) st.day = yesterday;
-    if (st.day < HISTORY_FROM) st.day = HISTORY_FROM;
+    const today = todayCT();
+    const yesterday = addDays(today, -1);
+    const P = window.CC_PERIOD;
+    /* Yesterday, a week, a month or any range (period.js). Without that file it is yesterday alone. */
+    const asked = P && st.per.key !== 'custom' ? P.rangeOf(st.per.key, today, yesterday) : P && st.per.from && st.per.to ? { from: st.per.from, to: st.per.to } : { from: yesterday, to: yesterday };
+    const per = P ? P.fit(asked, HISTORY_FROM, yesterday) : { ...asked, empty: false };
+    st.per.from = per.from; st.per.to = per.to;
     if (!ok('mtg_people')) {
       const s = dataOf('mtg_people').status;
-      root.replaceChildren(el('p', 'cc-b2-insight', s === 'loading' ? 'Loading Priority 1 partners…' : 'Priority 1 partners did not load, so the day’s movement can’t be shown.'));
+      root.replaceChildren(el('p', 'cc-b2-insight', s === 'loading' ? 'Loading Priority 1 partners…' : 'Priority 1 partners did not load, so the movement can’t be shown.'));
       return;
     }
     const people = peopleOf();
     const histOk = ok('p3_events');
     const events = histOk ? rowsOf('p3_events') : [];
-    const owners = ownersOf(people, events, st.day);
+    const owners = ownersOf(people, events, per.to);
     /* Per-person logins: each visit opens on whoever signed in, when they own someone here. */
     if (!st.me && owners.list.length && window.CC_OWNER_DEFAULT) { st.me = true; const me = window.CC_OWNER_DEFAULT(owners.list.map(([o]) => o)); if (me) st.owner = me; }
     if (st.owner !== 'All' && !owners.list.some(([o]) => o === st.owner)) st.owner = 'All';
-    const d = build(people, events, st.day, st.owner);
+    /* A period with no finished day yet (this week on a Monday) shows the stage totals and no movement. */
+    const d = buildRange(people, events, per.empty ? addDays(per.to, 1) : per.from, per.to, st.owner);
+    if (per.empty) { d.from = per.to; d.multi = false; }
 
     const bar = el('div', 'cc-p1m-bar');
-    const yBtn = el('button', 'cc-go' + (st.day === yesterday ? ' cc-p1m-cur' : ''), 'Yesterday');
-    yBtn.type = 'button';
-    yBtn.setAttribute('aria-pressed', st.day === yesterday ? 'true' : 'false');
-    yBtn.addEventListener('click', () => { st.day = yesterday; render(); });
-    const dLab = el('label', 'cc-p1m-field'); dLab.append(el('span', null, 'Date'));
-    const dIn = el('input'); dIn.type = 'date'; dIn.value = st.day; dIn.min = HISTORY_FROM; dIn.max = yesterday;
-    dIn.addEventListener('change', () => { const v = dIn.value; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { st.day = v > yesterday ? yesterday : v < HISTORY_FROM ? HISTORY_FROM : v; render(); const n = root.querySelector('input[type="date"]'); if (n) n.focus(); } });
-    dLab.append(dIn);
+    if (P) {
+      bar.append(P.control({
+        id: 'p1m', key: st.per.key, from: per.from, to: per.to, min: HISTORY_FROM, max: yesterday,
+        onPreset: (key) => { st.per.key = key; st.sel = null; render(); },
+        onDates: (from, to) => { st.per = { key: P.keyOf({ from, to }, today, yesterday), from, to }; st.sel = null; render(); },
+      }));
+    }
     const oLab = el('label', 'cc-p1m-field'); oLab.append(el('span', null, 'CRM owner'));
     const oSel = el('select');
     [['All', `Everyone (${intF(owners.total)})`], ...owners.list.map(([o, n]) => [o, `${o} (${intF(n)})`])].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === st.owner) o.selected = true; oSel.append(o); });
-    oSel.addEventListener('change', () => { st.owner = oSel.value; render(); const n = root.querySelector('select'); if (n) n.focus(); });
+    oSel.dataset.part = 'owner';
+    oSel.addEventListener('change', () => { st.owner = oSel.value; render(); const n = root.querySelector('select[data-part="owner"]'); if (n) n.focus(); });
     oLab.append(oSel);
-    bar.append(yBtn, dLab, oLab);
+    bar.append(oLab);
 
     const sub = el('div', 'cc-p1m-sub');
-    sub.append(el('b', null, fullDayF(st.day)), el('span', null, 'Central Time · Stage totals at end of day · Select any number to drop its list down'));
+    const nDays = P ? P.daysIn(per) : 1;
+    sub.append(
+      el('b', null, d.multi ? `${P.label(per)} · ${intF(nDays)} days` : fullDayF(per.to)),
+      el('span', null, d.multi ? `Central Time · Stage totals at the end of ${dayF(per.to)} · Arrows count everyone who moved in these days · Select any number to drop its list down` : 'Central Time · Stage totals at end of day · Select any number to drop its list down'));
+    if (per.empty) sub.append(el('span', 'cc-p1m-wait', `${(P.PRESETS.find(([k]) => k === st.per.key) || ['', 'This period'])[1]} has no finished day yet, so nothing has moved. The stage totals are as of ${dayF(per.to)}.`));
 
     const flow = el('div', 'cc-p1m-flow');
     const arrow = (i) => {
@@ -317,12 +343,12 @@
       const head = el('div', 'cc-p1m-dethead');
       const close = el('button', 'cc-go', 'Close'); close.type = 'button'; close.addEventListener('click', () => pick(st.sel));
       head.append(el('h3', null, list.title), close);
-      det.append(head, el('p', 'cc-b2-insight', list.note), list.rows.length ? table(list) : el('p', 'cc-p1m-empty', 'Nobody on this day.'));
+      det.append(head, el('p', 'cc-b2-insight', list.note), list.rows.length ? table(list) : el('p', 'cc-p1m-empty', d.multi ? 'Nobody in these days.' : 'Nobody on this day.'));
     } else det.hidden = true;
 
     const moved = d.arrows.slice(1, 5).reduce((n, a) => n + a.length, 0);
     const note = el('p', 'cc-b2-insight cc-p1m-note',
-      `A number on an arrow is counted once: those partners left the stage on its left and entered the stage on its right (${intF(moved)} moved forward on ${dayF(st.day)}). `
+      `A number on an arrow is counted once: those partners left the stage on its left and entered the stage on its right (${intF(moved)} moved forward ${d.multi ? `between ${dayF(per.from)} and ${dayF(per.to)}; someone who moved two stages in that time is on both arrows` : `on ${dayF(per.to)}`}). `
       + 'A partner who entered Priority 1 already met, or left it from any stage, is counted on that stage’s card with where they went. '
       + 'Stages count days with a meeting held, from Zoho (Meeting Status Completed), the team’s Outlook calendars and Fireflies; a meeting logged late changes the day it happened. '
       + (histOk ? `Priority on a past day comes from Zoho’s Priority History, which starts ${dayF(HISTORY_FROM)}.` : 'Zoho’s Priority History did not load, so every day shows today’s Priority 1 partners and nobody is shown entering or leaving Priority 1.')
@@ -346,7 +372,7 @@
     if (title) {
       title.textContent = 'P1 Daily Pipeline Movement';
       const lede = title.parentNode && title.parentNode.querySelector('.cc-b2-insight');
-      if (lede) lede.textContent = 'Priority 1 partners by meetings held: where each stage stood when the day closed, who came in and who moved on. Who to talk to next is right above.';
+      if (lede) lede.textContent = 'Priority 1 partners by meetings held: where each stage stood when the day or period closed, who came in and who moved on. Who to talk to next is right above.';
     }
     root = el('div', 'cc-p1m');
     root.id = 'b2-p1m';

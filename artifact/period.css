@@ -1,0 +1,16 @@
+/* The period control (period.js): a preset drop-down with From and To dates, shared by "Who we spoke with recently"
+   and "P1 Daily Pipeline Movement". Every color is a page token, so it follows the page into dark mode. */
+.cc-period { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cc-period-field { display: inline-flex; align-items: center; gap: 6px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-period-field select, .cc-period-field input {
+  min-height: 34px; padding: 0 8px; font: inherit; font-size: 13px;
+  color: var(--color-fg); background: var(--color-bg);
+  border: 1px solid var(--color-border-line); border-radius: 8px; color-scheme: light dark;
+}
+.cc-period-field select { font-weight: 600; padding-right: 4px; }
+.cc-period-field select:focus-visible, .cc-period-field input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 560px) {
+  .cc-period { width: 100%; }
+  .cc-period-field { flex: 1 1 9rem; }
+  .cc-period-field select, .cc-period-field input { flex: 1; min-width: 0; }
+}

@@ -102,8 +102,9 @@
   const dayLabel = (s) => wdF.format(new Date(dayMs(s)));
   const shortDay = (s) => mdF.format(new Date(dayMs(s)));
 
-  /* Day only (Hemang, Dec 1, 2026: the Week and Month views were of no use and are gone). */
-  const periodOf = (anchor) => ({ from: anchor, to: anchor });
+  /* A day, a week, a month or any range (Hemang, Dec 9, 2026; period.js). This replaces the day-only rule of
+     Dec 1, 2026: the Week and Month views removed then were a chart and a log, where this is the same four cards
+     totaled over the days chosen, each against its goal times the tracked days in them. */
   const periodLabel = (anchor) => {
     const today = todayCT();
     if (anchor === today) return 'Today, ' + dayLabel(anchor);
@@ -113,7 +114,29 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { anchor: lastSheetDay(), moved: false, cal: false, calMonth: null, open: null, seg: 'all' };
+  const st = { per: { key: 'yesterday', from: null, to: null }, cal: false, calMonth: null, open: null, seg: 'all' };
+  /* The days on screen. The first preset is the latest tracked day (yesterday on most mornings, Friday on a Monday);
+     weeks and months run through the last day shown and keep their weekend days, since a meeting can fall on one.
+     empty: the period has no finished day yet (this week on a Monday). */
+  const periodNow = (min) => {
+    const P = window.CC_PERIOD;
+    const last = lastDay();
+    const home = lastSheetDay();
+    if (st.per.key === 'yesterday') return { from: home, to: home, empty: false };
+    if (st.per.key !== 'custom' && P) return P.fit(P.rangeOf(st.per.key, todayCT(), last), min, last);
+    const from = st.per.from || home;
+    const to = st.per.to && st.per.to >= from ? st.per.to : from;
+    return P ? P.fit({ from, to }, from === to ? null : min, last) : { from, to: to > last ? last : to, empty: false };
+  };
+  /* Which preset a range is, so the drop-down follows the arrows, the dates and the calendar. */
+  const keyFor = (r) => {
+    const home = lastSheetDay();
+    if (r.from === home && r.to === home) return 'yesterday';
+    const k = window.CC_PERIOD ? window.CC_PERIOD.keyOf(r, todayCT(), lastDay()) : 'custom';
+    return k === 'yesterday' ? 'custom' : k;
+  };
+  const setPer = (r) => { st.per = { key: keyFor(r), from: r.from, to: r.to }; };
+  const trackedIn = (from, to, ok) => { let c = 0; for (let d = from; d <= to; d = addDays(d, 1)) if (isSheetDay(d) && (!ok || ok(d))) c += 1; return c; };
 
   /* ---------- data ---------- */
   const dataOf = (id) => { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; };
@@ -198,46 +221,75 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: every B2B partner Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Step back through the days with the arrows.'));
+  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: every B2B partner Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Pick a day, a week, a month or any range; the arrows step back and forward.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
+  /* Over more than one day: one line under the cards on how the totals are made. */
+  const spanNote = el('p', 'cc-spk-span');
+  spanNote.hidden = true;
   const sug = el('div', 'cc-spk-sug');
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
   const calBox = el('div', 'cc-spk-cal');
   calBox.hidden = true;
-  card.append(head, bar, calBox, owners, stats, sug, body);
+  card.append(head, bar, calBox, owners, stats, spanNote, sug, body);
 
-  /* ---------- the day control ---------- */
-  const drawBar = () => {
+  /* ---------- the period control ---------- */
+  const drawBar = (per, since) => {
     bar.replaceChildren();
-    const back = btn('cc-spk-step', '', () => { st.anchor = sheetDayStep(st.anchor, -1); st.moved = true; render(); });
-    back.append(el('span', 'cc-spk-arrow', '‹'));
-    back.title = 'Back one day';
-    back.setAttribute('aria-label', 'Back one day');
+    const P = window.CC_PERIOD;
+    const last = lastDay();
+    const one = per.from === per.to;
+    const shape = one ? 'day' : P ? P.shapeOf(per, last) : 'span';
+    const unit = { day: 'day', week: 'week', month: 'month' }[shape];
+    /* One day steps by tracked day; a week or a month steps by its own length; any other range does not step. */
+    const stepTo = (dir) => {
+      if (shape === 'day') { const d = sheetDayStep(per.from, dir); return d > last ? null : { from: d, to: d }; }
+      return unit && P ? P.step(per, dir, last, since) : null;
+    };
+    const arrow = (dir, glyph, word) => {
+      const to = stepTo(dir);
+      const b = btn('cc-spk-step', '', () => { if (to) { setPer(to); render(); } });
+      b.append(el('span', 'cc-spk-arrow', glyph));
+      b.title = unit ? word + ' one ' + unit : 'Pick one day, a week or a month to step';
+      b.setAttribute('aria-label', b.title);
+      b.disabled = !to;
+      return b;
+    };
     /* Forward stops at the last day shown (yesterday, or today when the sheet import covers it). */
-    const next = sheetDayStep(st.anchor, 1);
-    const fwd = btn('cc-spk-step', '', () => { st.anchor = next; st.moved = true; render(); });
-    fwd.append(el('span', 'cc-spk-arrow', '›'));
-    fwd.title = 'Forward one day';
-    fwd.setAttribute('aria-label', 'Forward one day');
-    fwd.disabled = next > lastDay();
-    const now = el('p', 'cc-spk-period', periodLabel(st.anchor));
+    const back = arrow(-1, '‹', 'Back');
+    const fwd = arrow(1, '›', 'Forward');
+    const days = one ? 0 : trackedIn(per.from, per.to);
+    const now = el('p', 'cc-spk-period', per.empty
+      ? 'No finished day in this period yet'
+      : one ? periodLabel(per.from) : (P ? P.label(per) : dayLabel(per.from) + ' to ' + dayLabel(per.to)) + ' · ' + intF(days) + (days === 1 ? ' tracked day' : ' tracked days'));
     const home = lastSheetDay();
-    const reset = btn('cc-go cc-spk-reset', home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day', () => { st.anchor = home; st.moved = false; render(); });
-    reset.disabled = st.anchor === home;
     /* The month at a glance (Hemang, Dec 1, 2026): which tracked days reached the goal and which did not. */
     const calBtn = btn('cc-spk-step cc-spk-calbtn', '', () => {
       st.cal = !st.cal;
-      if (st.cal) st.calMonth = st.anchor.slice(0, 7);
+      if (st.cal) st.calMonth = per.to.slice(0, 7);
       render();
     });
     calBtn.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="13" height="11.5" rx="1.5"/><path d="M2.5 7.2h13M6 2v3M12 2v3"/><circle cx="6" cy="10" r=".8"/><circle cx="9" cy="10" r=".8"/><circle cx="12" cy="10" r=".8"/><circle cx="6" cy="12.6" r=".8"/><circle cx="9" cy="12.6" r=".8"/></svg>';
     calBtn.title = st.cal ? 'Close the calendar' : 'Show the month: which days reached the goal';
     calBtn.setAttribute('aria-label', calBtn.title);
     calBtn.setAttribute('aria-expanded', String(st.cal));
-    bar.append(back, fwd, calBtn, now, reset);
+    bar.append(back, fwd, calBtn);
+    if (P) {
+      bar.append(P.control({
+        id: 'spk', key: st.per.key, from: per.from, to: per.to, min: since || null, max: last,
+        first: home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day',
+        onPreset: (key) => { st.per = { key, from: per.from, to: per.to }; render(); },
+        onDates: (from, to) => { setPer({ from, to }); render(); },
+      }));
+    } else {
+      /* Without period.js: one day at a time, as before. */
+      const reset = btn('cc-go cc-spk-reset', 'Latest day', () => { st.per = { key: 'yesterday', from: null, to: null }; render(); });
+      reset.disabled = st.per.key === 'yesterday';
+      bar.append(reset);
+    }
+    bar.append(now);
   };
 
   /* ---------- pieces ---------- */
@@ -293,13 +345,13 @@
   };
   /* The notes that day that are not follow-ups, so nothing is dropped silently and a misread can be seen. */
   const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call (listed under Meetings)', other: 'Not a conversation (a CRM screen, report or internal chat)' };
-  const notCounted = (list) => {
+  const notCounted = (list, multi) => {
     const box = el('details', 'cc-spk-skip');
-    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + ' that day, not counted as follow-ups' + (list.some((n) => n.notB2B) ? ' (including follow-ups with people outside B2B)' : '')));
+    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + (multi ? ' in these days' : ' that day') + ', not counted as follow-ups' + (list.some((n) => n.notB2B) ? ' (including follow-ups with people outside B2B)' : '')));
     const ul = el('ul');
     list.forEach((n) => {
       const li = el('li');
-      li.append(nameNode(n), document.createTextNode(' — ' + (n.notB2B ? 'Not a B2B partner (only B2B partners count)' : NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
+      li.append(nameNode(n), document.createTextNode((multi ? ', ' + shortDay(n.on) : '') + ' — ' + (n.notB2B ? 'Not a B2B partner (only B2B partners count)' : NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
         el('span', 'cc-spk-skiptxt', scrub(n.exact ? n.logLine || '' : (n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
       ul.append(li);
     });
@@ -442,7 +494,16 @@
     }
     return box;
   };
-  const fuList = (title, entries, emptyText, onClose) => {
+  /* Over more than one day a list is cut into its days, newest first, each under its own date and count. */
+  const dayGroups = (entries, multi) => {
+    if (!multi) return [[null, entries]];
+    const m = new Map();
+    entries.slice().sort(byDayThen).forEach((it) => { if (!m.has(it.on)) m.set(it.on, []); m.get(it.on).push(it); });
+    return [...m];
+  };
+  const dayHead = (on, n) => el('h4', 'cc-spk-dayhead', dayLabel(on) + ' (' + intF(n) + ')');
+  const byDayThen = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
+  const fuList = (title, entries, emptyText, onClose, multi) => {
     const box = el('section', 'cc-spk-group cc-spk-drill');
     const head = el('div', 'cc-spk-fuhead');
     head.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
@@ -451,16 +512,15 @@
     if (onClose) tools.append(btn('cc-go cc-spk-close', 'Close', onClose));
     box.append(head);
     if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
-    const ul = el('ul', 'cc-spk-fu');
     /* Back to the plain list (Hemang, Dec 1, 2026): closes every open note. Disabled while none is open. */
     const reset = btn('cc-go cc-spk-fureset', 'Reset view', () => {
-      ul.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
+      box.querySelectorAll('.cc-spk-fu details[open]').forEach((d) => { d.open = false; });
       OPEN.clear();
       reset.disabled = true;
     });
-    const sync = () => { reset.disabled = !ul.querySelector('details[open]'); };
+    const sync = () => { reset.disabled = !box.querySelector('.cc-spk-fu > li > details[open]'); };
     tools.prepend(reset);
-    entries.forEach((it) => {
+    const row = (it) => {
       const li = el('li');
       const d = el('details');
       d.open = OPEN.has(it.key);
@@ -476,9 +536,14 @@
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
       d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...(it.notes.length ? it.notes.map(noteDetail) : [noShot(it)]));
       li.append(d);
-      ul.append(li);
+      return li;
+    };
+    dayGroups(entries, multi).forEach(([on, list]) => {
+      if (on) box.append(dayHead(on, list.length));
+      const ul = el('ul', 'cc-spk-fu');
+      list.forEach((it) => ul.append(row(it)));
+      box.append(ul);
     });
-    box.append(ul);
     reset.disabled = !entries.some((it) => OPEN.has(it.key));
     return box;
   };
@@ -804,7 +869,7 @@
     }
     return box;
   };
-  const mtList = (title, entries, emptyText, onClose) => {
+  const mtList = (title, entries, emptyText, onClose, multi) => {
     const box = el('section', 'cc-spk-group cc-spk-drill');
     const hd = el('div', 'cc-spk-fuhead');
     hd.append(el('h3', 'cc-spk-gtitle', title + ' (' + intF(entries.length) + ')'));
@@ -813,15 +878,14 @@
     if (onClose) tools.append(btn('cc-go cc-spk-close', 'Close', onClose));
     box.append(hd);
     if (!entries.length) { box.append(el('p', 'cc-empty', emptyText)); return box; }
-    const ul = el('ul', 'cc-spk-fu');
     const reset = btn('cc-go cc-spk-fureset', 'Reset view', () => {
-      ul.querySelectorAll('details[open]').forEach((d) => { d.open = false; });
+      box.querySelectorAll('.cc-spk-fu details[open]').forEach((d) => { d.open = false; });
       [...OPEN].filter((k) => k.startsWith('m|')).forEach((k) => OPEN.delete(k));
       reset.disabled = true;
     });
-    const sync = () => { reset.disabled = !ul.querySelector('details[open]'); };
+    const sync = () => { reset.disabled = !box.querySelector('.cc-spk-fu > li > details[open]'); };
     tools.prepend(reset);
-    entries.forEach((it) => {
+    const row = (it) => {
       const li = el('li');
       const d = el('details');
       d.open = OPEN.has(it.key);
@@ -840,9 +904,14 @@
          the exchanges around it follows (Hemang, Dec 2, 2026). */
       d.append(sm, ...ffs.map(ffBlock), ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []));
       li.append(d);
-      ul.append(li);
+      return li;
+    };
+    dayGroups(entries, multi).forEach(([on, list]) => {
+      if (on) box.append(dayHead(on, list.length));
+      const ul = el('ul', 'cc-spk-fu');
+      list.forEach((it) => ul.append(row(it)));
+      box.append(ul);
     });
-    box.append(ul);
     box.append(el('p', 'cc-spk-fu-src', 'Outlook and Fireflies cover B2B prospects only; for everyone else a meeting shows when it is in Zoho or the bot wrote it up.'));
     reset.disabled = !entries.some((it) => OPEN.has(it.key));
     return box;
@@ -855,7 +924,7 @@
      sheet's holidays are muted and carry no goal; days after the last one shown cannot be picked. Picking a day
      opens it below and closes the calendar. */
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const drawCal = (days, coveredTo, since, o) => {
+  const drawCal = (days, coveredTo, since, o, per) => {
     /* With the two-way card open the same calendar shows that measure (Hemang, Dec 2, 2026): new two-way
        conversations each day against 2, green at the goal and red under it. Otherwise follow-ups against 10. */
     const T = o ? o.target : DAILY_TARGET;
@@ -895,8 +964,8 @@
       const state = after ? 'later' : !tracked ? 'off' : before ? 'off' : pending ? 'pending' : n >= T ? 'met' : 'short';
       if (state === 'met') met += 1;
       if (state === 'short') short += 1;
-      const cell = btn('cc-spk-calday cc-spk-cal-' + state + (d === st.anchor ? ' cc-spk-cal-sel' : ''), '', () => {
-        st.anchor = d; st.moved = true; st.cal = false; render();
+      const cell = btn('cc-spk-calday cc-spk-cal-' + state + (per && !per.empty && d >= per.from && d <= per.to ? ' cc-spk-cal-sel' : ''), '', () => {
+        setPer({ from: d, to: d }); st.cal = false; render();
       });
       cell.append(el('span', 'cc-spk-calnum', String(Number(d.slice(8)))));
       if (state !== 'later' && (tracked || n)) cell.append(el('span', 'cc-spk-calcount', state === 'pending' ? '—' : String(n)));
@@ -924,13 +993,16 @@
     notesNow = all;
     const sheet = sheetOf();
     sheetUpto = sheet ? sheet.through : null;
-    if (!st.moved) st.anchor = lastSheetDay();
-    drawBar();
+    const since = all ? all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null) : null;
+    const per = periodNow(since);
+    st.per.from = per.from; st.per.to = per.to;
+    drawBar(per, since);
     if (!all) {
       calBox.hidden = true;
       body.hidden = false;
       owners.replaceChildren();
       stats.replaceChildren();
+      spanNote.hidden = true;
       sug.hidden = true;
       const loading = window.dash.data('contact_notes').status === 'loading' || window.dash.data('qa_contact_rows').status === 'loading';
       body.replaceChildren(el('p', 'cc-fail', loading ? 'Loading…'
@@ -938,7 +1010,9 @@
           : 'The conversation notes did not load, so this section cannot be drawn.'));
       return;
     }
-    const p = periodOf(st.anchor);
+    /* A period with no finished day holds no day at all, so every count is 0 and carries no goal. */
+    const p = per.empty ? { from: addDays(per.to, 1), to: per.to } : { from: per.from, to: per.to };
+    const multi = p.from < p.to;
     const inPeriod = all.filter((n) => n.on >= p.from && n.on <= p.to && isSheetDay(n.on));
 
     owners.replaceChildren();
@@ -956,15 +1030,16 @@
     /* A day the sheet covers is written up, whatever the bot has reached. */
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const days = daysOf(items);
-    const since = all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null);
     const byDate = (a, b) => String(b.on).localeCompare(String(a.on)) || String(a.name).localeCompare(String(b.name));
 
     /* The tally covers only days the bot has written up, so the goal and the count always describe the same days. */
     const upto = coveredTo && coveredTo < p.to ? coveredTo : p.to;
     const spoke = spokeIn(days, p.from, upto);
     /* A tracked day carries the goal once it is written up; a day still waiting on the bot carries none yet. */
-    const goal = isSheetDay(p.from) && !(coveredTo && p.from > coveredTo) && p.from <= lastDay() ? DAILY_TARGET : 0;
-    const pending = coveredTo != null && p.to > coveredTo && p.from <= lastDay();
+    /* Over a period the goal is the daily goal times the tracked days in it that carry one. */
+    const written = (d) => d <= lastDay() && !(coveredTo && d > coveredTo);
+    const goal = DAILY_TARGET * trackedIn(p.from, p.to, written);
+    const pending = !per.empty && coveredTo != null && p.to > coveredTo && p.from <= lastDay();
     const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const meetOn = meets.filter((it) => modeOf(it) === 'online');
     const meetIn = meets.filter((it) => modeOf(it) === 'inperson');
@@ -973,14 +1048,15 @@
     drawSug(all);
     /* A day the sheet's two-way column covers is written up whatever the notes have reached. */
     const twoSh = twoSheet();
-    const twoCovered = !!twoSh && p.from <= twoSh.through;
-    const twoDay = two.filter((it) => it.on >= p.from && it.on <= (twoCovered ? p.to : upto));
-    const twoGoal = twoCovered ? (isSheetDay(p.from) ? TWO_TARGET : 0) : goal;
+    const twoCovered = !!twoSh && !per.empty && p.to <= twoSh.through;
+    const twoOk = (d) => (twoSh && d <= twoSh.through && d <= lastDay()) || written(d);
+    const twoDay = two.filter((it) => it.on >= p.from && it.on <= p.to && ((twoSh && it.on <= twoSh.through) || it.on <= upto));
+    const twoGoal = TWO_TARGET * trackedIn(p.from, p.to, twoOk);
     if (st.open === 'two') {
       const byDay = new Map();
       two.forEach((it) => { if (!byDay.has(it.on)) byDay.set(it.on, new Set()); byDay.get(it.on).add(it.key); });
       const twoTo = twoSh && (!coveredTo || twoSh.through > coveredTo) ? (twoSh.through > lastDay() ? lastDay() : twoSh.through) : coveredTo;
-      drawCal(byDay, twoTo, since && since > TWO_START ? since : TWO_START, { target: TWO_TARGET, did: 'new two-way', name: 'New two-way conversations', unit: 'new two-way conversations' });
+      drawCal(byDay, twoTo, since && since > TWO_START ? since : TWO_START, { target: TWO_TARGET, did: 'new two-way', name: 'New two-way conversations', unit: 'new two-way conversations' }, per);
     } else if (st.open === 'meet_on' || st.open === 'meet_in') {
       /* The calendar follows the open meetings card (Hemang, Dec 9, 2026), as it does for the first two. */
       const mode = st.open === 'meet_on' ? 'online' : 'inperson';
@@ -992,27 +1068,39 @@
       });
       drawCal(byDay, lastDay(), TWO_START, mode === 'online'
         ? { target: MEET_ON_TARGET, did: 'online meetings', name: 'Online meetings', unit: 'online meetings' }
-        : { target: MEET_IN_TARGET, did: 'in-person meetings', name: 'In-person meetings', unit: 'in-person meeting' });
-    } else drawCal(days, coveredTo, since);
-    const meetGoal = isSheetDay(p.from) && p.from <= lastDay();
+        : { target: MEET_IN_TARGET, did: 'in-person meetings', name: 'In-person meetings', unit: 'in-person meeting' }, per);
+    } else drawCal(days, coveredTo, since, null, per);
+    /* Meetings come from calendars and recordings, so every tracked day up to the last one shown carries the goal. */
+    const meetDays = trackedIn(p.from, p.to, (d) => d <= lastDay());
     const unknownHint = meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null;
+    const noGoal = per.empty ? 'No finished day in this period yet' : multi ? 'No tracked day in these days' : 'No goal on a day the sheet does not track';
+    const waiting = 'Counted once the bot writes it up, to ' + (coveredTo ? shortDay(coveredTo) : 'no day') + ' so far';
     stats.replaceChildren(
-      goalStat(spoke, goal, pending ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track'),
-      goalStat(twoDay.length, twoGoal ? TWO_TARGET : 0, pending && !twoCovered ? 'Counted once the bot writes it up, to ' + shortDay(coveredTo) + ' so far' : 'No goal on a day the sheet does not track',
+      goalStat(spoke, goal, pending ? waiting : noGoal),
+      goalStat(twoDay.length, twoGoal, pending && !twoCovered ? waiting : noGoal,
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
-      goalStat(meetOn.length, meetGoal ? MEET_ON_TARGET : 0, 'No goal on a day the sheet does not track',
+      goalStat(meetOn.length, MEET_ON_TARGET * meetDays, noGoal,
         { key: 'meet_on', label: 'online meetings', target: MEET_ON_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
-      goalStat(meetIn.length, meetGoal ? MEET_IN_TARGET : 0, 'No goal on a day the sheet does not track',
+      goalStat(meetIn.length, MEET_IN_TARGET * meetDays, noGoal,
         { key: 'meet_in', label: 'in-person meetings', target: MEET_IN_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
     );
+    /* Over more than one day, say how the totals are made, once, under the cards. */
+    spanNote.hidden = !multi;
+    if (multi) {
+      const tr = trackedIn(p.from, p.to);
+      const done = trackedIn(p.from, p.to, written);
+      spanNote.textContent = `Totals for ${intF(tr)} tracked ${tr === 1 ? 'day' : 'days'}, each against its daily goal times the days that carry one. Someone we wrote to on two days counts on both.`
+        + (pending ? ` Follow-ups are written up to ${coveredTo ? shortDay(coveredTo) : 'no day yet'}, so ${intF(done)} of the ${intF(tr)} days count toward that goal so far.` : '');
+    }
 
     /* Nothing under the cards until one is opened. */
-    const empty = pending ? 'Nothing written up for this day yet.' : 'Nothing on record this day.';
+    const when = per.empty ? 'in this period yet' : multi ? 'in these days' : 'this day';
+    const empty = per.empty ? 'No finished day in this period yet.' : pending && !spoke ? (multi ? 'Nothing written up for these days yet.' : 'Nothing written up for this day yet.') : 'Nothing on record ' + when + '.';
     const close = () => { st.open = null; render(); };
     const base = rows;
     const shown = base.filter((it) => inSeg(it, st.seg));
     const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
-    const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list this day.';
+    const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list ' + when + '.';
     const head = { all: 'Followed up with', two: 'New two-way conversations', meet_on: 'Online meetings', meet_in: 'In-person meetings' }[st.open];
     if (st.open === 'meet_on' || st.open === 'meet_in') {
       const mine = st.open === 'meet_on' ? meetOn : meetIn;
@@ -1020,8 +1108,8 @@
       const mShown = mine.filter((it) => inSeg(it, st.seg));
       const unShown = meetUn.filter((it) => inSeg(it, st.seg));
       body.replaceChildren(segChips(mine.concat(meetUn)), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
-        st.seg === 'all' ? 'No ' + kind + ' meetings on record this day.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met ' + (kind === 'online' ? 'online' : 'in person') + ' this day.', close),
-      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null)] : []));
+        st.seg === 'all' ? 'No ' + kind + ' meetings on record ' + when + '.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met ' + (kind === 'online' ? 'online' : 'in person') + ' ' + when + '.', close, multi),
+      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null, multi)] : []));
     } else if (st.open === 'two') {
       /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
       let end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
@@ -1036,10 +1124,10 @@
       const sum = el('p', 'cc-spk-twosum', want
         ? `Since ${shortDay(TWO_START)}: ${intF(total)} new two-way ${total === 1 ? 'conversation' : 'conversations'} against a goal of ${intF(want)} (${TWO_TARGET} a tracked day, ${intF(tracked)} days), ${Math.round((total / want) * 100)}% of goal. ${twoSrc}`
         : twoSrc);
-      body.replaceChildren(sum, fuList(head, twoDay, pending && !twoCovered ? 'Nothing written up for this day yet.' : twoCovered ? 'The sheet lists no new B2B partner this day.' : 'No new B2B partner wrote back this day.', close));
+      body.replaceChildren(sum, fuList(head, twoDay, per.empty ? empty : pending && !twoCovered && !multi ? 'Nothing written up for this day yet.' : twoCovered ? 'The sheet lists no new B2B partner ' + when + '.' : 'No new B2B partner wrote back ' + when + '.', close, multi));
     } else if (head) {
       const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
-      body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close), ...(skip.length ? [notCounted(skip.sort(byDate))] : []));
+      body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close, multi), ...(skip.length ? [notCounted(skip.sort(byDate), multi)] : []));
     } else body.replaceChildren();
     body.hidden = !st.open;
   };
