@@ -239,6 +239,10 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   const unlocked = (bundle, raw32) => {
     lazyKey = raw32 || null;
+    /* What the Ask Claude backend takes as proof of an unlocked dashboard when nobody has signed in with their own
+       password: an HMAC under the data key, never the key itself. */
+    window.CC_TEAM_AUTH = raw32 ? crypto.subtle.importKey('raw', raw32, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+      .then((k) => crypto.subtle.sign('HMAC', k, new TextEncoder().encode('cc-ask-team-v1'))).then((sig) => toB64(new Uint8Array(sig))).catch(() => null) : null;
     Object.entries(bundle).forEach(([name, value]) => { if (/^__[A-Z0-9_]+__$/.test(name)) window[name] = value; });
     document.body.classList.remove('cc-locked');
     const gate = document.getElementById('cc-gate');
@@ -923,6 +927,7 @@ body.cc-locked .cc { display: none; }
   </header>
 
   <link rel="stylesheet" href="search.css">
+  <link rel="stylesheet" href="ask.css">
   <div class="cc-find" id="cc-find"></div>
 
   <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
@@ -6900,6 +6905,7 @@ dash.calc('attention', {
 <script src="partners.js"></script>
 <script src="fn-today.js"></script>
 <script src="rowlinks.js"></script>
+<script src="ask.js"></script>
 </main>
 </body>
 </html>

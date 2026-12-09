@@ -17,8 +17,10 @@
 import { constants, createCipheriv, createDecipheriv, createHmac, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { KDF } from './lock_kdf.mjs';
 
-export const KDF = { name: 'PBKDF2-SHA256', iterations: 600000, salt: 'campaign-command-center|Himanshu-1-1/Dashboard|v1' };
+export { KDF };
+
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
 const APPEND = new Set(['ff_summaries']);
 const FILES = ['data.js', 'boxbyte.js', 'courier.js', 'research.js', 'mail.js', 'cal.js', 'ff.js', 'linksync.js', 'p3.js'];
@@ -53,6 +55,7 @@ if ((process.env.DASH_USERS || '').trim()) {
   const seenPw = new Set();
   users.forEach((u) => {
     if (!NAME_RE.test(u.name)) fail('DASH_USERS has a name that is not letters and spaces (40 characters at most).');
+    if (u.name.toLowerCase() === 'team') fail('DASH_USERS cannot name a person Team: that name is the shared login.');
     if (typeof u.pw !== 'string' || [...u.pw].length < MIN_LENGTH) fail(`The password for ${u.name} in DASH_USERS must be at least ${MIN_LENGTH} characters.`);
     if (seenNames.has(u.name.toLowerCase())) fail(`DASH_USERS lists ${u.name} twice.`);
     if (seenPw.has(u.pw)) fail('Two people in DASH_USERS have the same password. Each person needs their own.');

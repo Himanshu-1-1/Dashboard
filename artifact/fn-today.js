@@ -1398,6 +1398,7 @@
     d.append(h);
     const ta = el('textarea', 'cc-ft-ta'); ta.value = (dr.subject ? 'Subject: ' + dr.subject + '\n\n' : '') + dr.message; ta.rows = Math.min(10, Math.max(4, Math.ceil(ta.value.length / 80) + 1)); ta.setAttribute('aria-label', (KIND_LABEL[dr.kind] || 'Suggested message') + ', editable');
     const cp = btn('cc-chip', 'Copy', () => { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); });
+    if (dr.zid) ta.dataset.zid = String(dr.zid); /* Ask Claude (ask.js) revises the draft for this contact */
     d.append(ta);
     if (dr.basis) d.append(el('p', 'cc-ft-sub', 'Based on: ' + dr.basis));
     if (dr.caution) d.append(el('p', 'cc-ft-sub cc-ft-warn', 'Check first: ' + dr.caution));
@@ -1582,6 +1583,7 @@
     loadFeed();
     const m = T.build({ model: base.model, d: feedObj ? Object.assign({}, base.d, { cos_feed: feedObj }) : base.d, today, E, notesApi: NOTES(), owner, role, scope });
     publishReview(m.review, m.feed.loaded);
+    window.CC_FN_MODEL = m; /* Ask Claude (ask.js) reads the people and next moves from here */
     introducedBy = new Map();
     for (const x of base.d.introductions || []) { const k = String(x.id || ''); if (!k || !x.Introduced_By_Contact) continue; if (!introducedBy.has(k)) introducedBy.set(k, []); introducedBy.get(k).push(x.Introduced_By_Contact); }
     ticks = Object.fromEntries(Object.entries(ticks).filter(([k, v]) => v === today || m.actions.some((a) => a.key === k)));

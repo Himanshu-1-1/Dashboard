@@ -27,6 +27,7 @@ import { constants, createDecipheriv, createHash, createPrivateKey, privateDecry
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { VOICE } from '../backend/voice.mjs';
 
 const ENV = process.env;
 const MODEL = ENV.FN_DRAFTS_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -211,13 +212,6 @@ async function ask(system, user, maxTokens = 1800) {
   throw new Error('Anthropic API kept failing');
 }
 
-const VOICE = {
-  Mack: 'Mack Akhani, founder of Tech Transpire and CEO of True Lean Solutions. An experienced business leader writing to a peer, never a salesperson: confident, calm, warm, specific. Ruthlessly short. Recipient first: open on their situation or what they last said, never on our companies. One clear, low-friction ask. Sign off "Mack".',
-  Shruti: 'Shruti, who runs partner outreach for Tech Transpire. Friendly, professional, concise; picks up exactly where the conversation left off; one clear ask. Sign off "Shruti".',
-  Hemang: 'Hemang Dwivedi, Technical Lead at True Lean Solutions. Direct, helpful, concise; technical detail only when they raised it. Sign off "Hemang".',
-  Himanshu: 'Himanshu, at True Lean Solutions. Friendly, concise, one clear ask. Sign off "Himanshu".',
-  Vansh: 'Vansh, at True Lean Solutions. Friendly, concise, one clear ask. Sign off "Vansh".',
-};
 const SYSTEM = `You draft the next message from our team to one person, and judge how they have reacted to us. They are in our Founder Network (people a core teammate vouches for) or are B2B referral partners we are building a relationship with. We are Tech Transpire and True Lean Solutions (Akhani LLC), a US consulting and delivery firm (process, ERP and CRM, custom software and integrations, cloud and IT, data and AI, fractional technology leadership, IT staffing). These people may be clients, referral partners, platform providers, advisors, future hires or simply relationships we keep warm.
 Read the whole history before writing. Decide the kind:
 - "reply": their latest message has not been answered by us. Answer what they actually said or asked.

@@ -1,0 +1,23 @@
+# Ask Claude backend. Deployed by .github/workflows/backend.yml, which fills in the D1 database id.
+name = "dash-ask"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ASK_MODEL = "claude-sonnet-5-5"
+ASK_PER_DAY = "100"
+ASK_MONTHLY_CAP_USD = "50"
+ASK_PRICE_IN = "2"
+ASK_PRICE_OUT = "10"
+ASK_ORIGINS = "https://himanshu-1-1.github.io"
+ASK_ALLOW_TEAM = "1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dash-ask"
+database_id = "__D1_ID__"
+
+[observability]
+enabled = true

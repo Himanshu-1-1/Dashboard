@@ -48,6 +48,8 @@ site/follow.js
 site/follow.css
 site/rowlinks.js
 site/rowlinks.css
+site/ask.js
+site/ask.css
 site/resource-engine.js
 site/resources.js
 site/resources.css
