@@ -168,6 +168,13 @@
       const list = (v) => [].concat(v || []).filter(Boolean).map((x) => clip(x, 220)).join(' / ');
       out.push(`Partner meeting brief, from their recorded calls: talked about: ${list(brief.talked_about || brief.talked) || 'n/a'}. Still open: ${list(brief.still_open) || 'nothing noted'}. Ask next: ${list(brief.ask_next) || 'nothing noted'}.`);
     }
+    /* the written meeting brief (meetbrief.js), so an answer agrees with what the team reads before the call; its
+       personal notes are left out, as everywhere Claude is asked */
+    const mb = window.CC_MEETBRIEF && typeof window.CC_MEETBRIEF.get === 'function' ? window.CC_MEETBRIEF.get(zid) : null;
+    if (mb && !mb.thin) {
+      const acts = (mb.actions || []).filter((a) => a.state === 'open').slice(0, 6).map((a) => `${clip(a.text, 120)}${a.owner ? ' (' + a.owner + ')' : ''}${a.due ? ', due ' + a.due : ''}`).join(' / ');
+      out.push(`Meeting brief on file (written ${dayOf(mb.at)}${mb.meeting ? ' for the meeting on ' + mb.meeting.day : ''}): ${clip(mb.stage, 200)} Why they are coming (${mb.why && mb.why.kind === 'stated' ? 'stated by them' : 'inferred'}): ${clip(mb.why && mb.why.text, 260) || 'not on record'}. Planned ask: ${clip(mb.ask, 260) || 'not written'}. Open action items: ${acts || 'none on record'}.`);
+    }
     const dr = index('fn_drafts', (r) => (r.kind_row === 'draft' ? r.zid : '')).get(zid);
     if (dr) out.push(`Suggested message on file (drafted ${dayOf(dr.at)} by the daily run, ${dr.channel} from ${dr.from}, ${str(dr.kind).replace('_', ' ')}): “${clipRaw((dr.subject ? 'Subject: ' + dr.subject + '\n' : '') + str(dr.message), 1500)}”${dr.basis ? ' Based on: ' + clip(dr.basis, 300) : ''}${dr.mood ? ` Their reaction to us, read from their own words: ${dr.mood}${dr.mood_quote ? ' (“' + clip(dr.mood_quote, 200) + '”' + (dr.mood_date ? ', ' + dr.mood_date : '') + ')' : ''}.` : ''}`);
     return { z, lines: out };

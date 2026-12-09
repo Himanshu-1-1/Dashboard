@@ -215,6 +215,7 @@
     return best;
   };
 
+  const hasMeetBrief = (id) => Boolean(window.CC_MEETBRIEF && window.CC_MEETBRIEF.has(id));
   const gather = (id) => {
     const z = byId.get(id);
     const b = { z, id };
@@ -306,7 +307,7 @@
     if (b.z.dnc) return { text: 'Do not contact: this record is marked Do Not Contact in Zoho.', tone: 'bad' };
     if (b.reply) return { text: `Reply to their ${b.reply.ch} of ${dayF(b.reply.at)}`, tone: 'now' };
     if (b.ag && b.ag.state === 'Out for signature') return { text: `Chase the signature on the referral agreement${b.ag.sent ? ` sent ${dayF(b.ag.sent)}` : ''}`, tone: 'now' };
-    if (b.next) return { text: `Prepare for ${atF(b.next)}${b.brief ? '; read their meeting brief below' : ''}`, tone: 'ok' };
+    if (b.next) return { text: `Prepare for ${atF(b.next)}${hasMeetBrief(b.id) ? '; read the meeting brief above' : b.brief ? '; read their meeting brief below' : ''}`, tone: 'ok' };
     if (b.ag && b.ag.state === 'Expired, not re-sent') return { text: 'Re-send the referral agreement; the last copy expired', tone: 'now' };
     if (overdue) return { text: `Close or re-date the overdue task: ${clip(overdue.Subject, 90)}`, tone: 'now' };
     const loose = b.openCommits.find((c) => !b.tasks.some((t) => sameWork(t.Subject, c.text)));
@@ -834,8 +835,9 @@
       parts.push(lat);
     }
 
-    /* The meeting brief, when the partner briefs hold one */
-    if (b.brief) {
+    /* The meeting brief, when the partner briefs hold one. A person with a written meeting brief (meetbrief.js, at the
+       top of this panel) does not get the older four-field one as well. */
+    if (b.brief && !hasMeetBrief(b.id)) {
       const sec = el('section', 'cc-fd-sec');
       sec.append(el('h3', null, 'Partner meeting brief'));
       const map = [['talked_about', 'Talked about'], ['still_open', 'Still open'], ['ask_next', 'Ask next'], ['drive_next', 'Drive the next meeting']];
@@ -1024,4 +1026,14 @@
   /* So another tab can open a person's brief by Zoho contact id (the Chief of Staff action items do, Nov 20, 2026).
      `cos.js` loads before this file, so it calls through this global at click time rather than holding a reference. */
   window.CC_BRIEF = (id) => { if (id) open(String(id)); };
+  /* The days a meeting was held with someone, counted the way this brief counts them (meetbrief.js numbers the upcoming
+     meeting from it, so the number can never disagree with the Meetings line here). */
+  window.CC_BRIEF_FACTS = (id) => {
+    index();
+    if (!byId || !byId.get(String(id))) return null;
+    const b = gather(String(id));
+    /* exact: nothing still to load can change the count (a B2B partner's days are already reconciled; anyone else's
+       wait on the Chief of Staff history for calendar and recorded meetings) */
+    return { days: b.days.map((d) => d.day), next: b.next || null, exact: Boolean(b.mtg) || feedState === 'ok' || feedState === 'none' };
+  };
 })();

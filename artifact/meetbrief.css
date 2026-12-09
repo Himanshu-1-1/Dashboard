@@ -1,0 +1,76 @@
+/* Meeting brief (artifact/meetbrief.js): at the top of the contact brief and under a row of Meetings today and coming up.
+   Only the page's own tokens, so dark mode follows. Facts are set plainly; lines to say aloud are set as speech. */
+.cc-mb { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius, 10px); background: color-mix(in oklab, var(--color-fg) 3%, var(--color-panel)); text-align: left; }
+.cc-mb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.cc-mb-title { margin: 0; font-size: 15px; font-weight: 600; }
+.cc-mb-badge { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; color: var(--color-panel); background: var(--color-fg); }
+.cc-mb-when { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.cc-mb-stage { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--color-fg-muted); }
+.cc-mb-flag { margin: 0; padding: 6px 10px; font-size: 12.5px; line-height: 1.45; border-radius: 8px; border-left: 3px solid var(--color-warn); background: color-mix(in oklab, var(--color-warn) 8%, var(--color-panel)); }
+.cc-mb-sub { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: var(--color-fg-muted); }
+
+/* a question on the left, the answer on the right; one column when narrow */
+.cc-mb-rows { display: grid; grid-template-columns: minmax(9.5rem, 12.5rem) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--color-border-line); }
+.cc-mb-rows > dt, .cc-mb-rows > dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--color-border-line); }
+.cc-mb-rows > dt { padding-right: 14px; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.cc-mb-rows > dd { display: grid; gap: 4px; font-size: 14px; line-height: 1.5; min-width: 0; }
+.cc-mb-p { margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
+.cc-mb-meta { display: block; font-size: 12px; line-height: 1.4; color: var(--color-fg-muted); }
+.cc-mb-none { color: var(--color-fg-muted); font-size: 13px; }
+
+/* something to say aloud */
+.cc-mb-say { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--color-fg); font-size: 15.5px; line-height: 1.45; max-width: 66ch; overflow-wrap: anywhere; }
+.cc-mb-say q { quotes: "“" "”"; }
+.cc-mb-qs q { quotes: "“" "”"; }
+
+.cc-mb-pill { display: inline-block; font-size: 11.5px; font-weight: 600; line-height: 1.5; padding: 0 8px; border-radius: 999px; border: 1px solid var(--color-border-line); vertical-align: 1px; }
+.cc-mb-pill-stated { border-color: var(--color-ok); background: color-mix(in oklab, var(--color-ok) 14%, var(--color-panel)); }
+.cc-mb-pill-inferred { border-color: var(--color-warn); background: color-mix(in oklab, var(--color-warn) 14%, var(--color-panel)); }
+.cc-mb-pill-overdue { border-color: var(--color-bad); background: color-mix(in oklab, var(--color-bad) 14%, var(--color-panel)); }
+
+.cc-mb-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+
+.cc-mb-fold { border-top: 1px solid var(--color-border-line); padding-top: 8px; }
+.cc-mb-rows + .cc-mb-fold, .cc-mb-fold + .cc-mb-fold { border-top: 0; padding-top: 0; }
+.cc-mb-fold > summary { cursor: pointer; font-size: 13.5px; font-weight: 600; padding: 4px 0; }
+.cc-mb-fold > summary:focus-visible, .cc-mb-open:focus-visible, .cc-mb-link:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 3px; }
+.cc-mb-fold[open] > summary { margin-bottom: 6px; }
+.cc-mb-used { display: grid; gap: 8px; padding-left: 12px; border-left: 2px solid var(--color-border-line); }
+
+/* action items */
+.cc-mb-acts { display: grid; gap: 6px; }
+.cc-mb-acthead { margin: 6px 0 0; font-size: 13px; font-weight: 600; }
+.cc-mb-acthead-overdue { color: var(--color-bad); }
+.cc-mb-actnone { margin: 0; }
+.cc-mb-actlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cc-mb-act { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; background: var(--color-panel); }
+.cc-mb-score { justify-self: start; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--color-fg); cursor: help; }
+.cc-mb-score-none { font-size: 11.5px; font-weight: 400; color: var(--color-fg-muted); border-color: var(--color-border-line); padding: 2px 6px; }
+.cc-mb-actbody { display: grid; gap: 3px; min-width: 0; }
+.cc-mb-acttext { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.cc-mb-actwhy { margin: 0; font-size: 13px; line-height: 1.45; }
+.cc-mb-note { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--color-fg-muted); max-width: 80ch; }
+
+.cc-mb-gaps { padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--color-warn); background: color-mix(in oklab, var(--color-warn) 6%, var(--color-panel)); }
+.cc-mb-gaphead { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
+.cc-mb-gaps .cc-mb-list { font-size: 13px; }
+
+.cc-mb-foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-fg-muted); overflow-wrap: anywhere; }
+.cc-mb-link { color: var(--color-fg); text-underline-offset: 3px; }
+.cc-mb-open { appearance: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--color-fg); background: none; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 3px 11px; cursor: pointer; }
+.cc-mb-open:hover { border-color: var(--color-fg); }
+
+/* under a row of Meetings today and coming up */
+.cc-mb-compact { margin: 2px 0 8px; }
+.cc-mb-compact .cc-mb-foot { font-size: 13px; color: var(--color-fg); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+@media (max-width: 640px) {
+  .cc-mb { padding: 12px; }
+  .cc-mb-rows { grid-template-columns: minmax(0, 1fr); }
+  .cc-mb-rows > dt { padding: 9px 0 0; border-bottom: 0; }
+  .cc-mb-rows > dd { padding-top: 3px; }
+  .cc-mb-act { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .cc-mb-badge { border: 1px solid; }
+}

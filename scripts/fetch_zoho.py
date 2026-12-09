@@ -407,6 +407,30 @@ def review_queries(days=120):
     }
 
 
+def brief_queries(back_days=400, task_days=180):
+    """Datasets for the meeting briefs (scripts/meeting_briefs.mjs), fetched with --set briefs.
+
+    Everyone can have a meeting booked, so this reads every contact (no email address or phone number), every
+    Meeting linked to a person from the last 400 days onward, the tasks on people (open ones, and those closed in the
+    last 180 days, so a finished commitment has its date), every deal, the bot's conversation notes, Zoho Sign
+    documents and the websites Zoho holds for companies. Never published on its own: the brief job reads it inside
+    the GitHub Actions run and seals only the briefs it wrote.
+    """
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=back_days)).strftime("%Y-%m-%dT00:00:00+00:00")
+    task_since = (now - timedelta(days=task_days)).strftime("%Y-%m-%dT00:00:00+00:00")
+    review = review_queries()
+    return {
+        "brief_people": {"sql": "select Full_Name, First_Name, Last_Name, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect from Contacts where id is not null order by id asc", "paged": True},
+        "brief_events": {"sql": f"select Event_Title, Venue, Start_DateTime, End_DateTime, Meeting_Status, Description, Who_Id from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
+        "brief_tasks": {"sql": f"select Subject, Due_Date, Status, Created_Time, Closed_Time, Who_Id from Tasks where (Who_Id is not null and (Status != 'Completed' or Closed_Time >= '{task_since}')) order by Created_Time asc", "paged": True},
+        "brief_accounts": {"sql": "select Account_Name, Website from Accounts where Website is not null order by id asc", "paged": True},
+        "review_deals": review["review_deals"],
+        "contact_notes": QUERIES["contact_notes"],
+        "sign_docs": QUERIES["sign_docs"],
+    }
+
+
 def run_query(api_domain, token, sql, paged):
     if not paged:
         rows, _ = coql(api_domain, token, sql)
@@ -511,10 +535,11 @@ def fetch_site_advisors():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="site/data.js", help="where to write the data file")
-    parser.add_argument("--set", default="site", choices=["site", "review"],
-                        help="site: every dataset the page reads; review: only what the deal-signal review reads")
+    parser.add_argument("--set", default="site", choices=["site", "review", "briefs"],
+                        help="site: every dataset the page reads; review: only what the deal-signal review reads; "
+                             "briefs: only what the meeting briefs read")
     args = parser.parse_args()
-    queries = review_queries() if args.set == "review" else QUERIES
+    queries = {"review": review_queries, "briefs": brief_queries}[args.set]() if args.set != "site" else QUERIES
 
     accounts_url = env("ZOHO_ACCOUNTS_URL", "https://accounts.zoho.com").rstrip("/")
     api_domain = env("ZOHO_API_DOMAIN", "https://www.zohoapis.com").rstrip("/")
@@ -533,6 +558,8 @@ def main():
         if name == "meetings":
             redact_unlinked_meetings(rows)
             classify_meeting_venue(rows)
+        if name == "brief_events":
+            classify_meeting_venue(rows)  # online or in person; the join link itself never leaves this process
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
 
@@ -555,9 +582,9 @@ def main():
         datasets["introductions"]["data"]["info"]["count"] = len(merged)
         print(f"introductions: {len(merged)} rows after merging both Introduced By fields")
 
-    if args.set == "review":
+    if args.set != "site":
         if failures:
-            sys.exit("Some review queries failed:\n  " + "\n  ".join(failures))
+            sys.exit(f"Some {args.set} queries failed:\n  " + "\n  ".join(failures))
         out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "datasets": datasets}
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as fh:
