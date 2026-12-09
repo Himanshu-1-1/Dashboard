@@ -1,0 +1,166 @@
+/* Meetings today and coming up (Shruti, Dec 9, 2026 Sales Engine call: one place on the dashboard to see what is
+   booked, so nobody has to go back to the calendar, with each name opening what to talk about). Public site only.
+
+   What: every meeting from the start of today (Central time) through the next AHEAD_DAYS = 7 days that the page can
+   tie to a Zoho contact, one row per person per meeting, grouped by day:
+     - a Zoho Meeting linked to a contact (dataset `meetings`), whoever they are;
+     - an uncancelled meeting on a team Outlook calendar (dataset `b2b_cal`), which is read for B2B partners only.
+   The same meeting seen in both (same person, starts within 15 minutes) is one row naming both sources. A meeting
+   earlier today stays on the list, marked, until the day ends. Chips: Everyone, B2B partners (the B2B tag).
+   The name opens the person's brief, where the next step, the partner meeting brief and Ask Claude are; the icons
+   beside it (rowlinks.js) open LinkedIn and Zoho. Times are Central, with India time in the tooltip.
+   Not seen: a meeting with nobody linked in Zoho, one with a non-B2B person that is only on Outlook, and one booked
+   through the other side's calendar link until it reaches a team calendar. The card says so.
+   Mounts first on B2B Today, under the training playbook link. Read-only. */
+(() => {
+  if (window.CC_UPCOMING || !window.dash) return;
+  window.CC_UPCOMING = true;
+
+  const AHEAD_DAYS = 7;
+  const MERGE_MS = 15 * 60 * 1000;
+  const CT = 'America/Chicago';
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const dataOf = (id) => { try { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; } catch (err) { return null; } };
+  const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: CT });
+  const dayMs = (s) => Date.parse(s + 'T12:00:00Z');
+  const addDays = (s, n) => new Date(dayMs(s) + n * 864e5).toISOString().slice(0, 10);
+  const timeF = (t, tz) => new Date(t).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+  const dayF = (s) => new Date(dayMs(s)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  const intF = (n) => Number(n).toLocaleString('en-US');
+  const scrub = (t) => String(t || '').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+
+  const st = { seg: 'all' };
+  const card = el('section', 'cc-card cc-up');
+  card.id = 'b2-up';
+  card.setAttribute('aria-labelledby', 'b2-up-title');
+  const title = el('h2', null, 'Meetings today and coming up');
+  title.id = 'b2-up-title';
+  const sub = el('p', 'cc-b2-insight');
+  const chips = el('div', 'cc-up-chips');
+  const body = el('div', 'cc-up-body');
+  const note = el('p', 'cc-up-note', 'Zoho meetings with a contact linked, and the team Outlook calendars, which are read for B2B partners only. A meeting booked through the other person’s calendar link shows once it reaches one of ours.');
+  card.append(title, sub, chips, body, note);
+
+  const build = () => {
+    const people = dataOf('qa_contact_rows');
+    const zoho = dataOf('meetings');
+    if (!people || !zoho) return null;
+    const by = new Map(people.map((r) => [String(r.id), r]));
+    const now = Date.now();
+    const today = ctDay(now);
+    const last = addDays(today, AHEAD_DAYS);
+    const rows = [];
+    const put = (id, t, src, x) => {
+      if (!id || !Number.isFinite(t)) return;
+      const day = ctDay(t);
+      if (day < today || day > last) return;
+      id = String(id);
+      let r = rows.find((q) => q.id === id && Math.abs(q.t - t) <= MERGE_MS);
+      if (!r) { r = { id, t, day, src: [], title: null, mode: null, place: null, cals: [], z: by.get(id) || null, name: x.name || null }; rows.push(r); }
+      if (!r.src.includes(src)) r.src.push(src);
+      if (x.title && !r.title) r.title = x.title;
+      if (x.mode && !r.mode) r.mode = x.mode;
+      if (x.place && !r.place) r.place = x.place;
+      (x.cals || []).forEach((c) => { if (c && !r.cals.includes(c)) r.cals.push(c); });
+      if (t < r.t) r.t = t;
+    };
+    zoho.forEach((m) => put(m.Who_Id_id, Date.parse(m.Start_DateTime), 'Zoho', { name: m.Who_Id || null, title: m.Event_Title ? scrub(m.Event_Title) : null, mode: m.Meet_Mode || null, place: m.Venue || null }));
+    (dataOf('b2b_cal') || []).forEach((r) => {
+      if (!r.at || r.cancelled === true || r.cancelled === 'true') return;
+      put(r.Zoho_Id, Date.parse(r.at), 'Outlook', { mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' ? r.place || null : null, cals: String(r.cals || '').split(',') });
+    });
+    const briefs = new Set((dataOf('b2b_briefs') || []).map((b) => String(b.zoho_id || '')));
+    rows.forEach((r) => {
+      r.name = (r.z && r.z.name) || r.name || 'Someone';
+      r.b2b = Boolean(r.z && Array.isArray(r.z.camps) && r.z.camps.includes('rp'));
+      r.past = r.t < now;
+      r.brief = briefs.has(r.id);
+    });
+    rows.sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
+    return { rows, today, now };
+  };
+
+  const nameNode = (r) => {
+    if (r.z && typeof window.CC_BRIEF === 'function') {
+      const b = el('button', 'cc-up-name', r.name);
+      b.type = 'button';
+      b.title = 'Open ' + r.name + '’s brief: what is on record, the next step and Ask Claude';
+      b.dataset.cid = r.id;
+      b.addEventListener('click', () => window.CC_BRIEF(r.id));
+      return b;
+    }
+    const s = el('span', 'cc-up-name-plain', r.name);
+    if (r.z) s.dataset.cid = r.id;
+    return s;
+  };
+  const whereOf = (r) => (r.mode === 'online' ? 'Online' : r.mode === 'in_person' ? 'In person' + (r.place ? ', ' + scrub(r.place) : '') : 'Not said');
+  const seenOf = (r) => r.src.map((s) => (s === 'Outlook' && r.cals.length ? 'Outlook (' + r.cals.map((c) => c + '@').join(', ') + ')' : s)).join(', ');
+
+  const render = () => {
+    const d = build();
+    if (!d) {
+      sub.textContent = 'Loading the meetings from Zoho…';
+      chips.replaceChildren(); body.replaceChildren(); note.hidden = true;
+      return;
+    }
+    note.hidden = false;
+    const all = d.rows;
+    const b2b = all.filter((r) => r.b2b);
+    if (st.seg === 'b2b' && !b2b.length) st.seg = 'all';
+    const shown = st.seg === 'b2b' ? b2b : all;
+    const todayN = all.filter((r) => r.day === d.today).length;
+    const left = all.filter((r) => r.day === d.today && !r.past).length;
+    sub.textContent = all.length
+      ? `${intF(todayN)} today${todayN && left !== todayN ? ` (${intF(left)} still to come)` : ''}, ${intF(all.length - todayN)} in the next ${AHEAD_DAYS} days. A name opens that person’s brief.`
+      : `Nothing is booked today or in the next ${AHEAD_DAYS} days.`;
+    chips.replaceChildren(...[['all', 'Everyone', all.length], ['b2b', 'B2B partners', b2b.length]].map(([k, label, n]) => {
+      const c = el('button', 'cc-chip', `${label} (${intF(n)})`);
+      c.type = 'button';
+      c.setAttribute('aria-pressed', String(st.seg === k));
+      c.disabled = !n && k !== 'all';
+      c.addEventListener('click', () => { st.seg = k; render(); });
+      return c;
+    }));
+    chips.hidden = !all.length;
+    if (!shown.length) { body.replaceChildren(); return; }
+    const days = [...new Set(shown.map((r) => r.day))];
+    body.replaceChildren(...days.map((day) => {
+      const list = shown.filter((r) => r.day === day);
+      const sec = el('div', 'cc-up-day');
+      const gap = Math.round((dayMs(day) - dayMs(d.today)) / 864e5);
+      sec.append(el('h3', 'cc-up-dayhead', `${gap === 0 ? 'Today, ' : gap === 1 ? 'Tomorrow, ' : ''}${dayF(day)} (${intF(list.length)})`));
+      const tbl = el('table', 'cc-tbl cc-up-tbl');
+      tbl.dataset.nosort = '1';
+      const thead = el('thead'); const hr = el('tr');
+      ['Time (CT)', 'Person', 'Company', 'Priority', 'CRM Owner', 'Where', 'Seen in'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+      thead.append(hr); tbl.append(thead);
+      const tb = el('tbody');
+      list.forEach((r) => {
+        const tr = el('tr', r.past ? 'cc-up-past' : null);
+        const when = el('td', 'cc-up-time', timeF(r.t, CT));
+        when.title = timeF(r.t, 'Asia/Kolkata') + ' IST';
+        if (r.past) when.append(el('span', 'cc-up-sub', 'earlier today'));
+        const who = el('td');
+        who.append(nameNode(r));
+        if (r.title) who.append(el('span', 'cc-up-sub', r.title.slice(0, 90)));
+        if (r.brief) who.append(el('span', 'cc-up-sub cc-up-ready', 'Meeting brief on file'));
+        const z = r.z || {};
+        tr.append(when, who, el('td', null, z.account || '—'), el('td', null, z.priority ? 'P' + z.priority : r.z ? 'Not set' : '—'), el('td', null, r.z ? z.assigned || 'Not assigned' : '—'), el('td', null, whereOf(r)), el('td', null, seenOf(r)));
+        tb.append(tr);
+      });
+      tbl.append(tb);
+      sec.append(tbl);
+      return sec;
+    }));
+  };
+
+  const mount = () => {
+    const anchor = document.querySelector('#b2-root .cc-b2-train') || null;
+    const rootEl = document.getElementById('b2-root');
+    if (!rootEl) return false;
+    if (anchor) anchor.after(card); else rootEl.prepend(card);
+    return true;
+  };
+  const start = () => { if (mount()) { render(); window.dash.onData(render); setInterval(() => { if (!document.hidden) render(); }, 5 * 60 * 1000); } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

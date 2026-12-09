@@ -125,6 +125,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       return out;
     },
     onData(fn) { listeners.push(fn); safe(fn); },
+    /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed). */
+    recalc() { if (raw) { cache = {}; runAll(); } },
     setLink(name) { try { history.replaceState(null, '', '#' + name); } catch (err) { /* ignore */ } },
     params: () => ({}),
     setParams() {},
@@ -929,6 +931,7 @@ body.cc-locked .cc { display: none; }
   <link rel="stylesheet" href="search.css">
   <link rel="stylesheet" href="ask.css">
   <link rel="stylesheet" href="zoho-change.css">
+  <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="activity.css">
   <div class="cc-find" id="cc-find"></div>
 
@@ -1128,7 +1131,7 @@ body.cc-locked .cc { display: none; }
     </article>
   </section>
 
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div></section>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div></section>
 
   <section class="cc-page" id="ref" role="tabpanel" aria-labelledby="tab-ref" hidden><link rel="stylesheet" href="partner-view.css">
     <p class="cc-intro">Which partner sent us which client, where each referred deal stands, and whether that partner's agreement is signed.</p>
@@ -6901,6 +6904,8 @@ dash.calc('attention', {
 <script src="period.js"></script>
 <script src="spoke.js"></script>
 <script src="p3check.js"></script>
+<script src="p3quiet.js"></script>
+<script src="upcoming.js"></script>
 <script src="p1move.js"></script>
 <script src="follow.js"></script>
 <script src="resource-engine.js"></script>
@@ -6910,6 +6915,7 @@ dash.calc('attention', {
 <script src="rowlinks.js"></script>
 <script src="ask.js"></script>
 <script src="zoho-change.js"></script>
+<script src="marks.js"></script>
 <script src="activity.js"></script>
 </main>
 </body>

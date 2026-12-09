@@ -1,0 +1,19 @@
+/* Marks (marks.js): the small buttons that take a meeting out of the counts or a person off the no-Account list. */
+.cc-mk-btn {
+  appearance: none; font: inherit; font-size: var(--cds-font-size-caption, 12px); font-weight: var(--cds-font-weight-medium, 500); line-height: 1.3;
+  cursor: pointer; white-space: nowrap; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--color-border-line); background: transparent; color: var(--color-fg);
+}
+.cc-mk-btn:hover { border-color: var(--color-fg); }
+.cc-mk-btn:disabled { opacity: .45; cursor: default; }
+.cc-mk-btn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-mk-err { color: var(--color-bad); font-size: var(--cds-font-size-caption, 12px); }
+.cc-mk-row { display: block; margin-top: 4px; }
+.cc-mk-fold { margin-top: 10px; }
+.cc-mk-fold > summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-mk-note { margin: 6px 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); max-width: 92ch; }
+.cc-mk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cc-mk-who { color: var(--color-fg-muted); }
+/* In Who we spoke with: a meeting that did not take place, and the line that carries its button. */
+.cc-spk-gone { color: var(--color-warn); }
+.cc-spk-mtact { margin: 6px 0 0; }

@@ -696,7 +696,7 @@
   const ctDay = (t) => dayFmt.format(new Date(t));
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
   const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
-  const meetingsIn = (all, from, to) => {
+  const meetingsIn = (all, from, to, withGone) => {
     const m = new Map();
     const now = Date.now();
     const add = (on, contactId, name) => {
@@ -751,7 +751,14 @@
       const key = n.on + '|' + (n.contactId ? 'id:' + n.contactId : 'name:' + String(n.name).toLowerCase());
       if (m.has(key)) add(n.on, n.contactId, n.name).notes.push(n);
     });
-    return [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
+    /* A meeting that did not take place is not a meeting (marks.js; Dec 9, 2026 Sales Engine call: a partner who never
+       joined showed as met). `gone` says why; such a day is returned only to the caller that lists them. */
+    const out = [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
+    out.forEach((it) => {
+      it.gone = window.CC_MEET_VOID && it.contactId
+        ? window.CC_MEET_VOID(it.contactId, it.on, { zoho: it.cal.some((c) => c.src === 'Zoho' && c.done), fireflies: it.cal.some((c) => c.src === 'Fireflies') }) : null;
+    });
+    return withGone ? out : out.filter((it) => !it.gone);
   };
   /* ---------- new two-way conversations ---------- */
   /* Hemang, Dec 2, 2026 (Mack's daily question to Shruti: which two new people did you start talking with): how many
@@ -1003,10 +1010,16 @@
       const line = ffLine || story || titled;
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       sm.append(el('span', 'cc-spk-first', ' (' + seenIn(it) + ')'));
+      const M = window.CC_MARKS;
+      if (it.gone) sm.append(el('span', 'cc-spk-first cc-spk-gone', ' (' + (M ? M.voidText(it.gone) : 'did not take place') + ')'));
       if (!it.notes.length && !ffs.length) sm.append(el('span', 'cc-spk-first', ' (no write-up)'));
+      /* Anyone who may change Zoho can say a meeting did not take place, or that it did (marks.js). */
+      const act = M && it.contactId ? M.meetingButtons(it.contactId, it.on, it.gone) : null;
+      const actRow = act ? el('p', 'cc-spk-mtact') : null;
+      if (actRow) actRow.append(act);
       /* The meeting is the latest conversation of its day, so Fireflies' summary of it leads and the bot's note on
          the exchanges around it follows (Hemang, Dec 2, 2026). */
-      d.append(sm, ...ffs.map(ffBlock), ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []));
+      d.append(sm, ...ffs.map(ffBlock), ...it.notes.map(noteDetail), ...(it.cal.length || !it.notes.length ? [calDetail(it)] : []), ...(actRow ? [actRow] : []));
       li.append(d);
       return li;
     };
@@ -1145,7 +1158,9 @@
     const written = (d) => d <= lastDay() && !(coveredTo && d > coveredTo);
     const goal = DAILY_TARGET * trackedIn(p.from, p.to, written);
     const pending = !per.empty && coveredTo != null && p.to > coveredTo && p.from <= lastDay();
-    const meets = meetingsIn(all, p.from, p.to).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const meetsAll = meetingsIn(all, p.from, p.to, true).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const meets = meetsAll.filter((it) => !it.gone);
+    const meetGone = meetsAll.filter((it) => it.gone);
     const meetOn = meets.filter((it) => modeOf(it) === 'online');
     const meetIn = meets.filter((it) => modeOf(it) === 'inperson');
     const meetUn = meets.filter((it) => modeOf(it) === 'unknown');
@@ -1177,7 +1192,9 @@
     } else drawCal(days, coveredTo, since, null, per);
     /* Meetings come from calendars and recordings, so every tracked day up to the last one shown carries the goal. */
     const meetDays = trackedIn(p.from, p.to, (d) => d <= lastDay());
-    const unknownHint = meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null;
+    /* A meeting that did not take place is named on the card of its own kind; one whose kind is not known, on both. */
+    const goneOf = (kind) => meetGone.filter((it) => { const k = modeOf(it); return k === kind || k === 'unknown'; });
+    const hintOf = (kind) => [meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, goneOf(kind).length ? intF(goneOf(kind).length) + ' did not take place' : null].filter(Boolean).join(' · ') || null;
     const noGoal = per.empty ? 'No finished day in this period yet' : multi ? 'No tracked day in these days' : 'No goal on a day the sheet does not track';
     const waiting = 'Counted once the bot writes it up, to ' + (coveredTo ? shortDay(coveredTo) : 'no day') + ' so far';
     stats.replaceChildren(
@@ -1185,9 +1202,9 @@
       goalStat(twoDay.length, twoGoal, pending && !twoCovered ? waiting : noGoal,
         { key: 'two', label: 'new two-way conversations', target: TWO_TARGET, cls: 'cc-spk-twostat' }),
       goalStat(meetOn.length, MEET_ON_TARGET * meetDays, noGoal,
-        { key: 'meet_on', label: 'online meetings', target: MEET_ON_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
+        { key: 'meet_on', label: 'online meetings', target: MEET_ON_TARGET, cls: 'cc-spk-meetstat', hint: hintOf('online') }),
       goalStat(meetIn.length, MEET_IN_TARGET * meetDays, noGoal,
-        { key: 'meet_in', label: 'in-person meetings', target: MEET_IN_TARGET, cls: 'cc-spk-meetstat', hint: unknownHint }),
+        { key: 'meet_in', label: 'in-person meetings', target: MEET_IN_TARGET, cls: 'cc-spk-meetstat', hint: hintOf('inperson') }),
     );
     /* Over more than one day, say how the totals are made, once, under the cards. */
     spanNote.hidden = !multi;
@@ -1216,7 +1233,9 @@
       const unShown = meetUn.filter((it) => inSeg(it, st.seg));
       body.replaceChildren(segChips(mine.concat(meetUn)), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
         st.seg === 'all' ? 'No ' + kind + ' meetings on record ' + when + '.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met ' + (kind === 'online' ? 'online' : 'in person') + ' ' + when + '.', close, multi),
-      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null, multi)] : []));
+      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null, multi)] : []),
+      ...(goneOf(st.open === 'meet_on' ? 'online' : 'inperson').filter((it) => inSeg(it, st.seg)).length
+        ? [mtList('Did not take place, not counted', goneOf(st.open === 'meet_on' ? 'online' : 'inperson').filter((it) => inSeg(it, st.seg)), '', null, multi)] : []));
     } else if (st.open === 'two') {
       /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
       let end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
@@ -1250,6 +1269,6 @@
   };
 
   window.CC_SPOKE = { render };
-  const start = () => { if (mount()) { render(); window.dash.onData(render); } };
+  const start = () => { if (mount()) { render(); window.dash.onData(render); document.addEventListener('cc-marks', render); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

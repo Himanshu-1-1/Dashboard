@@ -531,3 +531,38 @@ test('exact messages: an Unknown sender whose message ends on a teammate\'s sign
     const n = note(m); assert.equal(n.messages[0].ours, false, m); assert.equal(n.messages[0].unknown, true, m); assert.equal(n.logOurs, false, m);
   }
 });
+
+test('a note showing the meeting set for its day did not take place (Dec 9, 2026)', () => {
+  const ex = (body) => N.parseNote(xrow('m1', `Dec 8, 2026: Exact messages:\n${body}\nLogged from a shared screenshot. Next: We owe Pat a new time`));
+  assert.equal(N.missedMeeting(ex('Our side (Dec 8, 11:02 AM): "Hi Pat, good morning waiting for you on the call"\nPat Example (Dec 8, 4:17 PM): "Sorry, the call did not make it to my calendar."')), true);
+  assert.equal(N.missedMeeting(ex('Our side (Dec 8): "I will resend the invite for tomorrow"')), true);
+  assert.equal(N.missedMeeting(ex('Pat Example (Dec 8): "Can we reschedule to Thursday?"')), true);
+  assert.equal(N.missedMeeting(ex('Pat Example (Dec 8): "I couldn’t make it this morning, apologies."')), true);
+  const prose = (t) => N.parseNote(xrow('m2', `Dec 8, 2026: ${t}`));
+  assert.equal(N.missedMeeting(prose('Pat did not join the intro call. Next: We owe Pat a new invite.')), true);
+  assert.equal(N.missedMeeting(prose('Pat was a no-show today. Next: Waiting on Pat.')), true);
+  for (const t of [
+    'Shruti sent Pat a short message saying she will see him soon on the call. Next: Attend the call.',
+    'We met Pat on Teams for 30 minutes and agreed to send the deck. Next: We owe Pat the deck.',
+    'Pat thanked us for the call and asked us to resend the deck. Next: We owe Pat the deck.',
+    'Pat said the proposal did not make it past his partner. Next: Waiting on Pat.',
+  ]) assert.equal(N.missedMeeting(prose(t)), false, t);
+  assert.equal(N.missedMeeting(null), false);
+  const carried = N.parseNote(xrow('m3', 'Dec 9, 2026: Exact messages:\nOur side (Dec 8, 11:02 AM): "Hi Pat, waiting for you on the call"\nOur side (Dec 9, 9:00 AM): "See you at 4 today."\nLogged from Shruti\'s LinkedIn messages. Next: Waiting on Pat to join the 4 pm call on Dec 9'));
+  assert.deepEqual(N.missedDays(carried), ['2026-12-08'], 'yesterday’s message in today’s note marks yesterday, never today');
+  assert.equal(N.missedMeeting(prose('A call planned for last week was canceled and would be rescheduled with the same link. Pat and our side then confirmed a call for today at 4. Next: Join the call with Pat today at 4.')), false, 'a moved call that is on today is not missed');
+  const pj = prose('Pat did not join the intro call. Next: We owe Pat a new invite.');
+  assert.deepEqual(N.missedDays(pj), [pj.on], 'a prose note marks its own day');
+  assert.equal(N.missedMeeting(prose('Pat asked whether Sam has joined our team. Sam hasn’t joined yet. Next: Waiting on Pat.')), false);
+});
+
+test('the newest day each side wrote, per contact', () => {
+  const notes = [
+    xrow('l1', 'Oct 1, 2026: Exact messages:\nOur side (Oct 1): "Hi Pat, following up."\nLogged from a shared screenshot.', '2026-10-01T10:00:00-05:00', '9'),
+    xrow('l2', 'Sep 20, 2026: Exact messages:\nPat Example (Sep 20): "Talk soon."\nUnknown (Sep 25): "Thanks."\nLogged from a shared screenshot.', '2026-09-20T10:00:00-05:00', '9'),
+    xrow('l3', 'Oct 3, 2026: Mack sent Kim a follow-up message on LinkedIn. Next: Waiting on Kim.', '2026-10-03T10:00:00-05:00', '10'),
+  ].map((r) => N.parseNote(r));
+  const m = N.lastSides(notes);
+  assert.deepEqual(m.get('9'), { ours: '2026-10-01', theirs: '2026-09-20' }, 'an Unknown sender moves neither side');
+  assert.deepEqual(m.get('10'), { ours: '2026-10-03', theirs: null });
+});

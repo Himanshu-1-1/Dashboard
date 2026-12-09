@@ -117,5 +117,10 @@ jobs:
           bad=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H 'x-cc-auth: AAAA' -d '{"kind":"ping"}')
           [ "$bad" = "401" ] || { echo "::error::An ask with a wrong login was not refused (HTTP $bad)."; exit 1; }
           echo "A wrong login is refused: HTTP $bad"
+          # The marks (a meeting that did not take place, a person left off the no-Account list) answer, and the
+          # deploy check itself may not set one.
+          code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/marks.json" -w '%{http_code}' "$ASK_URL/marks" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          { [ "$code" = "200" ] && grep -q '"can_mark":false' "$RUNNER_TEMP/marks.json"; } || { echo "::error::The marks did not answer as expected (HTTP $code)."; exit 1; }
+          echo "Marks answer: HTTP $code"
           echo "Backend address: $ASK_URL"
           echo "Backend address: $ASK_URL" >> "$GITHUB_STEP_SUMMARY"

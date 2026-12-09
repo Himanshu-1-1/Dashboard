@@ -108,3 +108,23 @@ CREATE TABLE IF NOT EXISTS act_opens (
 );
 CREATE INDEX IF NOT EXISTS act_opens_day ON act_opens (day);
 CREATE INDEX IF NOT EXISTS act_opens_user_day ON act_opens (user, day);
+-- marks: decisions made on the dashboard that Zoho has no field for (a meeting that did not take place, a person left
+-- off the no-Account list). One row per mark; mark_log keeps every set and clear. Record ids, days and teammates' names.
+CREATE TABLE IF NOT EXISTS marks (
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  note TEXT,
+  PRIMARY KEY (kind, ref)
+);
+CREATE TABLE IF NOT EXISTS mark_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  what TEXT NOT NULL,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS mark_log_by_at ON mark_log (by, at);

@@ -552,6 +552,57 @@
     return out;
   }
 
+  /* The newest day each side wrote, per contact, read the same way as firstTwoWay: per message for an exact note, by
+     kind for a prose one, an Unknown sender counted for neither side. For "we wrote, nothing back since" checks. */
+  function lastSides(notes) {
+    const by = new Map();
+    const put = (id, side, on) => {
+      let e = by.get(id);
+      if (!e) { e = { ours: null, theirs: null }; by.set(id, e); }
+      if (on && (!e[side] || on > e[side])) e[side] = on;
+    };
+    for (const n of notes || []) {
+      if (!n || !n.contactId || !n.on) continue;
+      if (n.exact && n.messages) { for (const m of n.messages) if (!m.unknown) put(n.contactId, m.ours ? 'ours' : 'theirs', m.on || n.on); }
+      else if (isOutbound(n.kind)) put(n.contactId, 'ours', n.on);
+      else if (n.kind === 'theirs') { put(n.contactId, 'theirs', n.on); if (ourLine(n.story)) put(n.contactId, 'ours', n.on); }
+    }
+    return by;
+  }
+
+  /* A note that shows a meeting set for its day did not take place: someone did not join, it was moved, or the invite
+     is being sent again (Dec 9, 2026 Sales Engine call: a partner who never joined showed as met, because the old
+     calendar entry stayed when the call was booked again). Read over the messages of an exact note or the narrative
+     of a prose one, plus the next step. The page uses it only against a meeting that nothing else confirms (no
+     recording, not marked Completed in Zoho), and a person can overrule it either way. */
+  const MISSED_RE = new RegExp([
+    "\\bdid(?:n['’]?t| not) (?:join|show up|turn up|get on)\\b",
+    "\\b(?:call|meeting) (?:did(?:n['’]?t| not)) (?:take place|happen)\\b",
+    "\\b(?:could(?:n['’]?t| not)|can(?:['’]?t|not)|won['’]?t be able to|unable to|not able to) (?:make it|join|attend|make (?:the|our|today['’]?s) (?:call|meeting))\\b",
+    "\\bno[- ]show\\b",
+    "\\bmissed (?:the|our|today['’]?s|this morning['’]?s|this afternoon['’]?s) (?:call|meeting)\\b",
+    "\\bre-?sen[dt](?:ing)? (?:(?:you|him|her|them) )?(?:the |an? |a new )?(?:calendar )?(?:invite|invitation)\\b",
+    "\\bnew (?:calendar )?(?:invite|invitation)\\b",
+    "\\bre-?schedul\\w*",
+    "\\bwaiting (?:for|on) (?:you|him|her|them|[A-Z][a-z]+)(?: to join)? (?:on|in|at) (?:the|our) (?:call|meeting)\\b",
+    "\\b(?:call|meeting|invite|invitation) did(?:n['’]?t| not) make it (?:to|on(?:to)?) (?:my|his|her|their|the) calendar\\b",
+  ].join('|'), 'i');
+  /* A prose note that tells of an earlier call being moved and then of the call set for its own day ("was rescheduled
+     ... confirmed a call for today at 4") is about a meeting that is on, not one that was missed. */
+  const STILL_ON_RE = /\b(?:call|meeting)\b[^.]{0,40}\b(?:for|is|at) today\b|\bconfirmed\b[^.]{0,60}\btoday\b|\bjoin the (?:call|meeting)\b[^.]{0,40}\btoday\b/i;
+  /* The days a note shows a meeting was missed or moved: for an exact note the day of each message that says so (a
+     LinkedIn note carries every message since the last one, so yesterday's "waiting for you on the call" must not
+     void today's meeting), for a prose note and for the next step the note's own day. */
+  function missedDays(n) {
+    if (!n || !n.on) return [];
+    const days = new Set();
+    if (n.exact && n.messages) n.messages.forEach((m) => { if (MISSED_RE.test(str(m.text))) days.add(m.on || n.on); });
+    else if (MISSED_RE.test(str(n.story)) && !STILL_ON_RE.test(str(n.story) + ' ' + str(n.next))) days.add(n.on);
+    if (MISSED_RE.test(str(n.next))) days.add(n.on);
+    return [...days];
+  }
+  function missedMeeting(n) { return missedDays(n).length > 0; }
+
   /* For a transcript row and a source chip, so every view words them the same way. */
   const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const msgWhen = (m) => {
@@ -563,7 +614,7 @@
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
 
-  const api = { stripTags, firstTwoWay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { stripTags, firstTwoWay, lastSides, missedMeeting, missedDays, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

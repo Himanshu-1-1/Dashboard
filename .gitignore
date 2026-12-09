@@ -43,6 +43,11 @@ site/spoke.js
 site/spoke.css
 site/p3check.js
 site/p3check.css
+site/p3quiet.js
+site/upcoming.js
+site/upcoming.css
+site/marks.js
+site/marks.css
 site/p1move.js
 site/p1move.css
 site/follow-rank.js

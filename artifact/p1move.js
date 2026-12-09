@@ -180,7 +180,8 @@
     rowsOf('b2b_ff').forEach((r) => { if (r.held === true || r.held === 'true') mark(r.Zoho_Id, Date.parse(r.at), 'fireflies'); });
     rest.forEach((r) => {
       const id = String(r.id);
-      const src = [...(held.get(id) || new Map()).values()].sort((x, y) => x.day.localeCompare(y.day));
+      /* A meeting that did not take place never counts (marks.js), as in mtg_people. */
+      const src = [...(held.get(id) || new Map()).values()].filter((h) => !(window.CC_MEET_VOID && window.CC_MEET_VOID(id, h.day, h))).sort((x, y) => x.day.localeCompare(y.day));
       const days = src.map((h) => h.day);
       const created = ctDay(r.Created_Time);
       const start = created && days.length ? (created < days[0] ? created : days[0]) : created || days[0] || null;

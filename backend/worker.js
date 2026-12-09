@@ -17,6 +17,7 @@ import { VOICE } from './voice.mjs';
 
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
+import { MarkRefused, listMarks, setMark, clearMark } from './marks.js';
 
 const TZ = 'America/Chicago';
 const TEAM = 'Team';
@@ -304,6 +305,13 @@ async function route(req, env, now, ctx) {
     if (ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
     return out;
   }
+  /* Decisions Zoho has no field for (backend/marks.js): everyone signed in reads them, a named login allowed to
+     change Zoho sets and clears them. They need no Zoho connection. */
+  if (path === '/marks') {
+    if (req.method === 'GET') return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), now: now.toISOString() };
+    if (req.method === 'POST') return setMark(env, now, who, canChange(env, who), await readBody(req));
+  }
+  if (req.method === 'POST' && path === '/marks/clear') return clearMark(env, now, who, canChange(env, who), await readBody(req));
   if (path === '/drafts') {
     if (req.method === 'GET') {
       const rows = await env.DB.prepare('SELECT zid, text, by, at, how, ask, base_at FROM drafts ORDER BY at DESC LIMIT 2000').all();
@@ -338,7 +346,7 @@ export default {
     try {
       return json(200, await route(req, env, new Date(), ctx), c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }

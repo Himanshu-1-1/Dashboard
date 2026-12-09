@@ -706,6 +706,8 @@
          two-way conversation, so the row offers Priority 1 (Dec 9, 2026 Sales Engine call: a list and one button,
          with a person checking each one; nothing moves on its own). */
       else if (colOf(heads, /^Reply on record/) >= 0 && colOf(heads, /^Priority/) >= 0) tag = 'tw';
+      /* Connected at Priority 3 with no reply to our last message in 45+ days (p3quiet.js): the row offers Priority 9. */
+      else if (colOf(heads, /^Days with no reply/) >= 0 && colOf(heads, /^Next step/) >= 0) tag = 'quiet';
     }
     tbl.dataset.zct = tag;
   };
@@ -751,6 +753,9 @@
       const rc = tr.children[colOf(heads, /^Reply on record/)];
       const proof = one((rc || {}).textContent);
       if (pc && rc && one(pc.textContent) === 'P3' && proof && !/^None found/.test(proof)) { lead = { t: 'priority', to: '1', why: 'Reply on record: ' + proof.slice(0, 200) }; cell = rc; }
+    } else if (tag === 'quiet') {
+      const days = one((tr.children[colOf(heads, /^Days with no reply/)] || {}).textContent);
+      lead = { t: 'priority', to: '9', why: `No reply to our last message in ${days} days` }; cell = tr.children[colOf(heads, /^Next step/)];
     } else if (tag.startsWith('qa:')) { lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild; }
     if (lead && cell) rowBox((box) => cell.append(box), zid, lead);
   };
