@@ -6,7 +6,7 @@ name: Deploy the Ask Claude backend
 on:
   workflow_dispatch:
   push:
-    branches: [ask-preview]
+    branches: [main]
     paths:
       - 'backend/**'
       - 'scripts/lock_kdf.mjs'
