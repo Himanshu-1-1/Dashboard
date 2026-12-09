@@ -241,6 +241,49 @@
     return map;
   };
 
+  const MEET = { perDay: 3, from: '2026-11-01' };
+  const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const isWeekday = (d) => { const w = new Date(d + 'T12:00:00Z').getUTCDay(); return w !== 0 && w !== 6; };
+  const dowF = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  const meetingLines = () => {
+    const dnc = new Set(rowsOf('b2b_people').filter((p) => p.dnc).map((p) => str(p.id)));
+    const live = rowsOf('mt3_meetings').filter((m) => m && (m.status === 'held' || m.status === 'scheduled') && /^\d{4}-\d{2}-\d{2}$/.test(str(m.day)) && !dnc.has(str(m.key).split('|')[0]));
+    if (!live.length) return [];
+    const today = ctDay(Date.now());
+    if (!today) return [];
+    const dow = new Date(today + 'T12:00:00Z').getUTCDay();
+    const weekend = dow === 0 || dow === 6;
+    const mon = addDays(today, dow === 6 ? 2 : dow === 0 ? 1 : 1 - dow);
+    const week = [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET.from);
+    if (!week.length) return [];
+    const who = (list) => list.map((m) => { const pp = typeof m.people === 'string' ? parse(m.people) : m.people; const p = (Array.isArray(pp) ? pp[0] : null) || {}; return `${p.name || 'name not in the records'}${p.account ? ' (' + p.account + ')' : ''}`; }).join('; ');
+    const on = (d, s) => live.filter((m) => m.day === d && m.status === s);
+    let held = 0; let booked = 0;
+    const perDay = week.map((d) => {
+      const h = on(d, 'held'); const s = on(d, 'scheduled');
+      held += h.length; booked += s.length;
+      const parts = [];
+      if (d <= today) parts.push(`${intF(h.length)} held${h.length ? ' (' + who(h) + ')' : ''}`);
+      if (d >= today) parts.push(`${intF(s.length)} booked${s.length ? ' (' + who(s) + ')' : ''}`);
+      return `- ${dowF(d)}${d === today ? ', today' : ''}: ${parts.join(', ')}, target ${MEET.perDay}`;
+    });
+    const target = week.length * MEET.perDay;
+    const short = Math.max(0, target - held - booked);
+    const mStart = [today.slice(0, 7) + '-01', MEET.from].sort().pop();
+    const mEnd = addDays(addDays(today.slice(0, 7) + '-28', 4).slice(0, 7) + '-01', -1);
+    let dueByToday = 0; let dueMonth = 0;
+    for (let d = mStart; d <= mEnd; d = addDays(d, 1)) { if (!isWeekday(d)) continue; dueMonth += MEET.perDay; if (d <= today) dueByToday += MEET.perDay; }
+    const monthHeld = live.filter((m) => m.status === 'held' && m.day >= mStart && m.day <= today).length;
+    const monthName = new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long' });
+    return [
+      `PARTNER MEETINGS AGAINST THE TARGET (target: ${MEET.perDay} held each weekday with partners at Priority 1 or 99, so ${intF(MEET.perDay * 5)} a week; one meeting per partner per Central-time day; held means a recorded call, a past event on a team calendar, or a Zoho Meeting marked Completed; booked means one still ahead)`,
+      `${weekend ? 'Next week' : 'This week'} (week of ${dowF(mon)}): ${intF(held)} held, ${intF(booked)} booked ahead, target ${intF(target)}. ${short ? `${intF(short)} more to book to reach it.` : 'Held plus booked reaches the target.'}`,
+      ...perDay,
+      `${monthName} so far: ${intF(monthHeld)} held against ${intF(dueByToday)} due by today (${intF(dueMonth)} for the whole month).`,
+      '',
+    ];
+  };
+
   const b2bPack = (tab) => {
     const people = rowsOf('b2b_people').filter((p) => !p.dnc);
     if (!people.length) return null;
@@ -270,6 +313,7 @@
       return '- ' + bits.filter(Boolean).join(' | ');
     });
     const head = [
+      ...meetingLines(),
       'B2B REFERRAL PARTNER CAMPAIGN (contacts tagged for the campaign; Priority 9, 11 and Do Not Contact left out)',
       `People by Priority: P1 ${intF(count('1'))}, P3 ${intF(count('3'))}, P5 ${intF(count('5'))} (backlog, not listed below), P99 signed ${intF(count('99'))}.`,
       `CRM owners of the people listed: ${[...owners.entries()].sort((a, b) => b[1] - a[1]).map(([o, c]) => `${o} ${intF(c)}`).join(', ')}.`,
