@@ -65,3 +65,46 @@ CREATE TABLE IF NOT EXISTS kv (
   v TEXT NOT NULL,
   exp INTEGER NOT NULL
 );
+-- The activity log (backend/activity.js). Kept 90 days. No IP address, no search text, nothing a person typed.
+-- act_visits: one row per visit (a page open, or a return after 30 quiet minutes): who, when, device, browser, place.
+CREATE TABLE IF NOT EXISTS act_visits (
+  id TEXT PRIMARY KEY,
+  user TEXT NOT NULL,
+  day TEXT NOT NULL,
+  started TEXT NOT NULL,
+  last TEXT NOT NULL,
+  secs INTEGER NOT NULL DEFAULT 0,
+  device TEXT,
+  browser TEXT,
+  country TEXT,
+  region TEXT,
+  city TEXT
+);
+CREATE INDEX IF NOT EXISTS act_visits_day ON act_visits (day);
+-- act_views: active seconds per visit, Central-time day, tab and section.
+CREATE TABLE IF NOT EXISTS act_views (
+  visit TEXT NOT NULL,
+  user TEXT NOT NULL,
+  day TEXT NOT NULL,
+  tab TEXT NOT NULL,
+  section TEXT NOT NULL,
+  secs INTEGER NOT NULL DEFAULT 0,
+  last TEXT NOT NULL,
+  PRIMARY KEY (visit, day, tab, section)
+);
+CREATE INDEX IF NOT EXISTS act_views_day ON act_views (day);
+-- act_opens: a contact brief opened (ref = the Zoho contact id) or a list opened (label = its heading).
+CREATE TABLE IF NOT EXISTS act_opens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  visit TEXT NOT NULL,
+  user TEXT NOT NULL,
+  day TEXT NOT NULL,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  tab TEXT NOT NULL,
+  section TEXT,
+  ref TEXT,
+  label TEXT
+);
+CREATE INDEX IF NOT EXISTS act_opens_day ON act_opens (day);
+CREATE INDEX IF NOT EXISTS act_opens_user_day ON act_opens (user, day);

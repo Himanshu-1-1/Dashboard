@@ -16,6 +16,7 @@
 import { VOICE } from './voice.mjs';
 
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
+import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
 
 const TZ = 'America/Chicago';
 const TEAM = 'Team';
@@ -248,7 +249,11 @@ async function route(req, env, now, ctx) {
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again to use Ask Claude.');
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env) };
+    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who) };
+  }
+  if (path === '/activity') {
+    if (req.method === 'POST') return recordActivity(env, now, who, await readBody(req), req);
+    if (req.method === 'GET') return readActivity(env, now, who, url.searchParams);
   }
   if (req.method === 'POST' && path === '/ask') return ask(req, env, who, now);
   if (path === '/changes') {
@@ -301,7 +306,7 @@ export default {
     try {
       return json(200, await route(req, env, new Date(), ctx), c.headers);
     } catch (err) {
-      if (err instanceof Refuse) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }

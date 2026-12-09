@@ -24,6 +24,9 @@ ZOHO_API_DOMAIN = "https://www.zohoapis.com"
 REFRESH_REPO = "Himanshu-1-1/Dashboard"
 REFRESH_WORKFLOW = "refresh.yml"
 REFRESH_MIN_GAP = "5"
+# Who may read the activity log (first names as in DASH_USERS), and how many days it is kept.
+ACTIVITY_VIEWERS = "Hemang,Mack,Himanshu"
+ACTIVITY_KEEP_DAYS = "90"
 
 [[d1_databases]]
 binding = "DB"
