@@ -1,0 +1,125 @@
+name: Meeting briefs
+
+# Three times a day, writes the brief the team opens before a call (scripts/meeting_briefs.mjs): for everyone with a
+# meeting booked from two days back through the next seven days, Claude reads what is on record with them (Zoho, the
+# Chief of Staff feed, Fireflies summaries, the bot's conversation notes, WhatsApp threads, reviewed LinkedIn
+# conversations), looks the company up on the web, and writes the three-minute brief, the detailed brief and the scored
+# action items. A person goes back to the model only when their records changed or a new meeting is booked, so most runs
+# make few calls. The result is sealed for Meetings today and coming up and the contact brief (artifact/meetbrief.js).
+# Needs the ANTHROPIC_API_KEY secret; without it the run stops with a warning and the page shows no meeting briefs.
+on:
+  schedule:
+    - cron: "40 11 * * *"  # 5:40 AM Central in standard time (5:10 PM IST): before the day's first calls
+    - cron: "40 17 * * *"  # 11:40 AM Central: anything booked or received during the morning
+    - cron: "40 0 * * *"   # 6:40 PM Central: after the day's calls, once their recordings and notes are in
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # force-push the sealed result to the orphan briefs-snapshot branch
+  actions: write   # start the site build when a brief changed
+
+concurrency:
+  group: meeting-briefs
+  cancel-in-progress: false
+
+jobs:
+  briefs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        id: gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$ANTHROPIC_API_KEY" ] || missing="$missing ANTHROPIC_API_KEY"
+          [ -n "$MAIL_KEY" ] || missing="$missing MAIL_KEY"
+          [ -n "$ZOHO_REFRESH_TOKEN" ] || missing="$missing ZOHO_REFRESH_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::warning::Meeting briefs skipped: missing secret(s):$missing."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: "22"
+
+      - name: Pull the brief data from Zoho CRM
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: python scripts/fetch_zoho.py --set briefs --out "$RUNNER_TEMP/briefs.json"
+
+      - name: Collect the sealed sources
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          if git fetch --depth=1 origin cos-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:cos.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:cos.sealed.json" > "$in/cos.sealed.json"
+          else
+            echo "::warning::No cos-snapshot branch, so briefs see no emails, messages, call transcripts or team calendars."
+          fi
+          if git fetch --depth=1 origin ffsum-snapshot 2>/dev/null; then
+            for f in $(git ls-tree --name-only FETCH_HEAD parts/ | grep '\.sealed\.json$'); do
+              git show "FETCH_HEAD:$f" > "$in/ffsum-$(basename "$f")"
+            done
+          fi
+          for b in lidm shruti; do
+            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
+              git show "FETCH_HEAD:$b.sealed.json" > "$in/$b.sealed.json"
+            fi
+          done
+          # the briefs already written, so a person goes back to the model only when something changed
+          if git fetch --depth=1 origin briefs-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:briefs_state.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:briefs_state.sealed.json" > "$in/briefs_state.sealed.json"
+          fi
+
+      - name: Write the briefs
+        id: write
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}  # only for a key that is not scoped to a workspace
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          MEET_BRIEFS_MODEL: ${{ vars.MEET_BRIEFS_MODEL }}
+          MEET_BRIEFS_MAX_CALLS: ${{ vars.MEET_BRIEFS_MAX_CALLS }}
+          MEET_BRIEFS_WEB: ${{ vars.MEET_BRIEFS_WEB }}  # set to 0 to write briefs without the company lookup
+        run: node scripts/meeting_briefs.mjs --zoho "$RUNNER_TEMP/briefs.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
+
+      - name: Seal and push to briefs-snapshot
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pub="$RUNNER_TEMP/pub"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/briefs.sealed.json" meet_briefs="$RUNNER_TEMP/out/meet_briefs.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/briefs_state.sealed.json" meet_briefs_state="$RUNNER_TEMP/out/meet_briefs_state.json"
+          rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/briefs.json"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan briefs-snapshot
+          git add briefs.sealed.json briefs_state.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Meeting briefs $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" briefs-snapshot
+
+      - name: Rebuild the site
+        if: steps.gate.outputs.run == 'true' && steps.write.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main

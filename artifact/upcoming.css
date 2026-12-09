@@ -26,3 +26,9 @@
 .cc-up-note[hidden] { display: none; }
 /* p3quiet.js: the step cell holds the words and, for a login that may change Zoho, the button. */
 .cc-p3q-step { min-width: 16ch; }
+/* the three-minute brief under a row (meetbrief.js) */
+.cc-up-briefbtn { display: block; margin-top: 4px; appearance: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--color-fg); background: none; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+.cc-up-briefbtn:hover, .cc-up-briefbtn[aria-expanded="true"] { border-color: var(--color-fg); }
+.cc-up-briefbtn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-up-briefrow > td { padding: 0 0 4px; border-top: 0; white-space: normal; }
+

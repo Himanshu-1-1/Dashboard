@@ -7,8 +7,10 @@
      - an uncancelled meeting on a team Outlook calendar (dataset `b2b_cal`), which is read for B2B partners only.
    The same meeting seen in both (same person, starts within 15 minutes) is one row naming both sources. A meeting
    earlier today stays on the list, marked, until the day ends. Chips: Everyone, B2B partners (the B2B tag).
-   The name opens the person's brief, where the next step, the partner meeting brief and Ask Claude are; the icons
+   The name opens the person's brief, where the next step, the meeting brief and Ask Claude are; the icons
    beside it (rowlinks.js) open LinkedIn and Zoho. Times are Central, with India time in the tooltip.
+   A person with a written meeting brief (dataset `meet_briefs`, shown by meetbrief.js) has a Meeting brief button on
+   the row: it opens the three-minute brief under the row, and Open the full brief there goes to the person's brief.
    Not seen: a meeting with nobody linked in Zoho, one with a non-B2B person that is only on Outlook, and one booked
    through the other side's calendar link until it reaches a team calendar. The card says so.
    Mounts first on B2B Today, under the training playbook link. Read-only. */
@@ -31,7 +33,8 @@
 
   /* Collapsed on every visit (Hemang, Dec 9, 2026): the card is first on the tab and ran to a full screen. The title
      and the count line stay; Show the meetings opens the list, and it stays as chosen for the visit. */
-  const st = { seg: 'all', open: false };
+  const st = { seg: 'all', open: false, briefs: new Set() };
+  const MB = () => (window.CC_MEETBRIEF && typeof window.CC_MEETBRIEF.node === 'function' ? window.CC_MEETBRIEF : null);
   const card = el('section', 'cc-card cc-up');
   card.id = 'b2-up';
   card.setAttribute('aria-labelledby', 'b2-up-title');
@@ -86,6 +89,7 @@
       r.b2b = Boolean(r.z && Array.isArray(r.z.camps) && r.z.camps.includes('rp'));
       r.past = r.t < now;
       r.brief = briefs.has(r.id);
+      r.mb = Boolean(MB() && MB().has(r.id));
     });
     rows.sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
     return { rows, today, now };
@@ -122,8 +126,10 @@
     const shown = st.seg === 'b2b' ? b2b : all;
     const todayN = all.filter((r) => r.day === d.today).length;
     const left = all.filter((r) => r.day === d.today && !r.past).length;
+    const written = new Set(all.filter((r) => r.mb).map((r) => r.id)).size;
+    const peopleN = new Set(all.map((r) => r.id)).size;
     sub.textContent = all.length
-      ? `${intF(todayN)} today${todayN && left !== todayN ? ` (${intF(left)} still to come)` : ''}, ${intF(all.length - todayN)} in the next ${AHEAD_DAYS} days.${st.open ? ' A name opens that person’s brief.' : ''}`
+      ? `${intF(todayN)} today${todayN && left !== todayN ? ` (${intF(left)} still to come)` : ''}, ${intF(all.length - todayN)} in the next ${AHEAD_DAYS} days.${written ? ` Meeting briefs are written for ${intF(written)} of the ${intF(peopleN)} ${peopleN === 1 ? 'person' : 'people'}.` : ''}${st.open ? ' A name opens that person’s brief.' : ''}`
       : `Nothing is booked today or in the next ${AHEAD_DAYS} days.`;
     toggle.hidden = !all.length;
     more.hidden = !st.open || !all.length;
@@ -160,10 +166,29 @@
         const who = el('td');
         who.append(nameNode(r));
         if (r.title) who.append(el('span', 'cc-up-sub', r.title.slice(0, 90)));
-        if (r.brief) who.append(el('span', 'cc-up-sub cc-up-ready', 'Meeting brief on file'));
+        const key = r.id + '|' + r.t;
+        const shown = r.mb && st.briefs.has(key);
+        if (r.mb) {
+          const bb = el('button', 'cc-up-briefbtn', shown ? 'Hide the meeting brief' : 'Meeting brief');
+          bb.type = 'button';
+          bb.setAttribute('aria-expanded', String(shown));
+          bb.title = 'The three-minute brief for this meeting: who they are, what we last told them, how to open and what to ask for';
+          bb.addEventListener('click', () => { if (st.briefs.has(key)) st.briefs.delete(key); else st.briefs.add(key); render(); });
+          who.append(bb);
+        } else if (r.brief) who.append(el('span', 'cc-up-sub cc-up-ready', 'Meeting brief on file'));
         const z = r.z || {};
         tr.append(when, who, el('td', null, z.account || '—'), el('td', null, z.priority ? 'P' + z.priority : r.z ? 'Not set' : '—'), el('td', null, r.z ? z.assigned || 'Not assigned' : '—'), el('td', null, whereOf(r)), el('td', null, seenOf(r)));
         tb.append(tr);
+        if (shown) {
+          const n = MB().node(r.id, { compact: true });
+          if (n) {
+            const br = el('tr', 'cc-up-briefrow'); const td = el('td');
+            td.colSpan = 7;
+            td.append(n);
+            br.append(td);
+            tb.append(br);
+          }
+        }
       });
       tbl.append(tb);
       sec.append(tbl);
