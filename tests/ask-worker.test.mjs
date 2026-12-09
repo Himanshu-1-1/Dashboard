@@ -174,3 +174,58 @@ test('me reports the day’s count for the person asking', async () => {
   assert.equal(r.json.name, 'Ann');
   assert.equal(r.json.usage.day_used, 1);
 });
+
+test('an ask leaves room for thinking and bounds it; a ping does not think at all', async () => {
+  const { call, calls } = setup();
+  assert.equal((await call('POST', '/ask', { body: ASK })).status, 200);
+  assert.equal(calls[0].body.max_tokens, 8000);
+  assert.deepEqual(calls[0].body.output_config, { effort: 'medium' });
+  assert.equal(calls[0].body.thinking, undefined, 'thinking stays adaptive for a real question');
+  assert.equal((await call('POST', '/ask', { body: { kind: 'ping' } })).status, 200);
+  assert.deepEqual(calls[1].body.thinking, { type: 'between_tools' });
+  assert.deepEqual(calls[1].body.output_config, { effort: 'low' });
+});
+
+test('when the whole limit goes on thinking, it is asked again without thinking and both are costed', async () => {
+  const { call, calls, env, setReply } = setup();
+  setReply((body) => (body.thinking
+    ? { status: 200, json: { content: [{ type: 'text', text: 'Message Ann first.' }], usage: { input_tokens: 1000, output_tokens: 300 }, stop_reason: 'end_turn' } }
+    : { status: 200, json: { content: [{ type: 'thinking', thinking: '' }], usage: { input_tokens: 1000, output_tokens: 8000 }, stop_reason: 'max_tokens' } }));
+  const r = await call('POST', '/ask', { body: ASK });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.answer, 'Message Ann first.');
+  assert.equal(r.json.cut, false);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body.thinking, { type: 'between_tools' });
+  assert.deepEqual(calls[1].body.output_config, { effort: 'low' });
+  const row = await env.DB.prepare('SELECT tokens_in, tokens_out, micro_usd, ok FROM asks').first();
+  assert.deepEqual([row.tokens_in, row.tokens_out, row.ok], [2000, 8300, 1]);
+  assert.equal(row.micro_usd, 2000 * 2 + 8300 * 10);
+});
+
+test('an answer is never empty: with no text twice it says so, and what was spent is still counted', async () => {
+  const { call, calls, env, setReply } = setup();
+  setReply(() => ({ status: 200, json: { content: [], usage: { input_tokens: 500, output_tokens: 8000 }, stop_reason: 'max_tokens' } }));
+  const r = await call('POST', '/ask', { body: ASK });
+  assert.equal(r.status, 502);
+  assert.match(r.json.error.message || r.json.message || JSON.stringify(r.json), /did not write an answer/);
+  assert.equal(calls.length, 2);
+  const row = await env.DB.prepare('SELECT tokens_in, tokens_out, micro_usd, ok FROM asks').first();
+  assert.deepEqual([row.tokens_in, row.tokens_out, row.ok], [1000, 16000, 0]);
+  assert.equal(row.micro_usd, 1000 * 2 + 16000 * 10);
+  const me = await call('GET', '/me');
+  assert.equal(me.json.usage ? me.json.usage.day_used : me.json.day_used, 1, 'the failed ask still counts toward the day');
+});
+
+test('a model that refuses the effort or thinking fields is asked the plain way', async () => {
+  const { call, calls, setReply } = setup({ ASK_MODEL: 'some-older-model' });
+  setReply((body) => (body.output_config || body.thinking
+    ? { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'output_config: Extra inputs are not permitted' } } }
+    : { status: 200, json: { content: [{ type: 'text', text: 'Plain answer.' }], usage: { input_tokens: 10, output_tokens: 5 }, stop_reason: 'end_turn' } }));
+  const r = await call('POST', '/ask', { body: ASK });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.answer, 'Plain answer.');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.output_config, undefined);
+  assert.equal(calls[1].body.max_tokens, 8000);
+});

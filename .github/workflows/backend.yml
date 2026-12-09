@@ -109,6 +109,11 @@ jobs:
           code=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/ping.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"ping"}')
           echo "Signed-in test ask: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:j.answer,usage:j.usage}))' "$RUNNER_TEMP/ping.json")"
           [ "$code" = "200" ] || { echo "::error::A signed-in ask did not go through."; exit 1; }
+          # A real question on made-up records: the model thinks before it answers, so this proves an answer comes back with text.
+          code=$(curl -sS --max-time 120 -o "$RUNNER_TEMP/q.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"insights","ask":"Which of these two made-up partners replied most recently? One short sentence.","context":"Test Partner A | Priority 1 | last reply Dec 1\nTest Partner B | Priority 1 | last reply Dec 5","screen":"Deploy check"}')
+          echo "Test question: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:String(j.answer||"").slice(0,200),cut:j.cut}))' "$RUNNER_TEMP/q.json")"
+          [ "$code" = "200" ] || { echo "::error::A real question did not get an answer."; exit 1; }
+          node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!String(j.answer||"").trim()){console.log("::error::The answer to a real question came back empty.");process.exit(1)}' "$RUNNER_TEMP/q.json"
           bad=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H 'x-cc-auth: AAAA' -d '{"kind":"ping"}')
           [ "$bad" = "401" ] || { echo "::error::An ask with a wrong login was not refused (HTTP $bad)."; exit 1; }
           echo "A wrong login is refused: HTTP $bad"

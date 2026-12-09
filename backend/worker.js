@@ -23,7 +23,17 @@ const TEAM = 'Team';
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 const ZID_RE = /^[0-9]{6,24}$/;
 const MAX = { body: 700000, context: 180000, ask: 2000, text: 8000, turns: 6, turn: 6000, screen: 120 };
-const KINDS = { draft: 1000, person: 1500, insights: 1500, ping: 8 };
+/* What each kind of ask may spend. Claude Sonnet 5.5 thinks before it answers unless told not to, and that thinking
+   counts toward max_tokens (Dec 9, 2026: Shruti's first question over 617 partners came back with no answer at the
+   old limit of 1,500, every token of it spent on thinking). So each kind has room for the thinking and the answer,
+   an effort level that bounds the thinking, and `direct` for a kind that needs none. An answer that still comes back
+   with no text is asked again once with the thinking off (see askClaude). */
+const KINDS = {
+  draft: { max: 4000, effort: 'low' },
+  person: { max: 6000, effort: 'medium' },
+  insights: { max: 8000, effort: 'medium' },
+  ping: { max: 32, effort: 'low', direct: true },
+};
 const API = 'https://api.anthropic.com/v1/messages';
 
 const enc = new TextEncoder();
@@ -141,11 +151,14 @@ function readDraft(text) {
 }
 
 /* ---------- Claude ---------- */
-async function callClaude(env, set, system, messages, maxTokens) {
+/* One request. `k` is the kind's {max, effort, direct}; `plain` leaves out the effort and thinking fields, for a
+   model that does not take them. */
+async function callClaude(env, set, system, messages, k, plain) {
+  const extra = plain ? {} : { output_config: { effort: k.effort }, ...(k.direct ? { thinking: { type: 'between_tools' } } : {}) };
   const send = () => fetch(str(env.ASK_API) || API, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: set.model, max_tokens: maxTokens, system, messages }),
+    body: JSON.stringify({ model: set.model, max_tokens: k.max, system, messages, ...extra }),
   }).catch(() => null);
   let res = await send();
   if (!res || res.status === 429 || res.status >= 500) {
@@ -160,6 +173,8 @@ async function callClaude(env, set, system, messages, maxTokens) {
     if (res.status === 401 || res.status === 403) throw new Refuse(502, 'model', 'The Claude API key was refused. Tell Hemang.');
     if (res.status === 429 || res.status === 529) throw new Refuse(502, 'model', 'Claude is busy right now. Try again in a minute.');
     if (/credit|billing/i.test(JSON.stringify(data || {}))) throw new Refuse(502, 'model', 'The Claude account has reached its spend limit. Tell Hemang.');
+    /* a model set in ASK_MODEL that does not take the effort or thinking fields: ask it the plain way */
+    if (res.status === 400 && !plain && /effort|output_config|thinking/i.test(JSON.stringify(data || {}))) return callClaude(env, set, system, messages, k, true);
     throw new Refuse(502, 'model', `Claude returned an error (${type}). Try again.`);
   }
   const text = (Array.isArray(data.content) ? data.content : []).filter((c) => c && c.type === 'text').map((c) => str(c.text)).join('').trim();
@@ -168,8 +183,20 @@ async function callClaude(env, set, system, messages, maxTokens) {
   const tokensOut = Number(u.output_tokens || 0);
   return { text, tokensIn, tokensOut, cut: data.stop_reason === 'max_tokens' };
 }
+/* Ask, and never hand back nothing: when the whole limit went on thinking and no answer was written, ask once more
+   with the thinking off. Both requests are costed. `spent` carries the tokens out even when the ask fails. */
+async function askClaude(env, set, system, messages, k, spent) {
+  const add = (o) => { spent.tokensIn += o.tokensIn; spent.tokensOut += o.tokensOut; };
+  let out = await callClaude(env, set, system, messages, k);
+  add(out);
+  if (!out.text && out.cut && !k.direct) {
+    out = await callClaude(env, set, system, messages, { ...k, effort: 'low', direct: true });
+    add(out);
+  }
+  if (!out.text) throw new Refuse(502, 'model', 'Claude did not write an answer this time. Ask again, or ask about fewer people at once.');
+  return { text: out.text, cut: out.cut };
+}
 
-/* ---------- drafts everyone shares ---------- */
 const draftRow = (r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), how: str(r.how), ask: r.ask == null ? null : str(r.ask), base_at: r.base_at == null ? null : str(r.base_at) });
 async function saveDraft(env, zid, text, who, how, ask, baseAt, nowIso) {
   await env.DB.batch([
@@ -220,9 +247,14 @@ async function ask(req, env, who, now) {
   } catch (err) { throw new Refuse(503, 'busy', 'The usage log could not be written, so the ask was not sent. Try again.'); }
 
   const system = `${BASE(who, ctParts(now).long)}\n${TASK[kind](who, d, clip(body.screen, MAX.screen))}`;
-  const out = await callClaude(env, set, system, buildMessages(body, kind), KINDS[kind]);
-  const micro = Math.round(out.tokensIn * set.priceIn + out.tokensOut * set.priceOut);
-  try { await env.DB.prepare('UPDATE asks SET tokens_in = ?1, tokens_out = ?2, micro_usd = ?3, ok = 1 WHERE id = ?4').bind(out.tokensIn, out.tokensOut, micro, rowId).run(); } catch (err) { /* the ask is answered; the count row already stands */ }
+  /* What was spent is written down whether or not an answer came back, so the monthly budget sees every token. */
+  const spent = { tokensIn: 0, tokensOut: 0 };
+  const cost = () => Math.round(spent.tokensIn * set.priceIn + spent.tokensOut * set.priceOut);
+  const book = async (ok) => { try { await env.DB.prepare('UPDATE asks SET tokens_in = ?1, tokens_out = ?2, micro_usd = ?3, ok = ?4 WHERE id = ?5').bind(spent.tokensIn, spent.tokensOut, cost(), ok, rowId).run(); } catch (err) { /* the count row already stands */ } };
+  let out;
+  try { out = await askClaude(env, set, system, buildMessages(body, kind), KINDS[kind], spent); } catch (err) { if (spent.tokensIn || spent.tokensOut) await book(0); throw err; }
+  const micro = cost();
+  await book(1);
 
   const used = usageView({ ...u, dayUsed: u.dayUsed + 1, monthMicro: u.monthMicro + micro }, set);
   if (kind === 'draft') {
