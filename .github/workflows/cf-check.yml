@@ -1,6 +1,6 @@
-name: Check Cloudflare secrets
+name: Check backend secrets
 
-# Confirms the Cloudflare deploy secrets are present and work. Prints pass or fail only, never a value.
+# Confirms the Cloudflare deploy secrets and the Ask Claude key are present and work. Prints pass or fail only, never a value.
 on:
   workflow_dispatch:
   push:
@@ -41,3 +41,9 @@ jobs:
           [ "$w" = 200 ] && echo "Workers access on this account: ok" || echo "Workers access on this account: FAILED ($w)"
           [ "$d" = 200 ] && echo "D1 access on this account: ok" || echo "D1 access on this account: FAILED ($d)"
           if { [ "$u" = 200 ] || [ "$a" = 200 ]; } && [ "$w" = 200 ] && [ "$d" = 200 ]; then echo "RESULT: ready to deploy"; else echo "RESULT: not ready"; exit 1; fi
+      - name: Anthropic key works
+        if: ${{ env.ASK_KEY != '' }}
+        run: |
+          set -u
+          k=$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $ASK_KEY" -H "anthropic-version: 2023-06-01" "https://api.anthropic.com/v1/models?limit=1")
+          if [ "$k" = 200 ]; then echo "Anthropic key: ok"; else echo "Anthropic key: FAILED ($k)"; exit 1; fi
