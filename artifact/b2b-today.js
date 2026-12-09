@@ -3200,6 +3200,8 @@
     const counts = new Map();
     list.forEach((r) => counts.set(ownerOf(r), (counts.get(ownerOf(r)) || 0) + 1));
     const owners = [...counts.keys()].sort((a, b) => (a === NO_OWNER) - (b === NO_OWNER) || counts.get(b) - counts.get(a) || a.localeCompare(b));
+    /* Per-person logins (public site): the first time a box has people, it opens on whoever signed in. */
+    if (list.length && !box.dataset.me && window.CC_OWNER_DEFAULT) { box.dataset.me = '1'; const me = window.CC_OWNER_DEFAULT(owners); if (me) cur = me; }
     const now = cur !== 'All' && !counts.has(cur) ? 'All' : cur;
     box.replaceChildren();
     if (!list.length) return now;

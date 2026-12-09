@@ -203,6 +203,8 @@
     const inPri = (p) => (st.pri === 'all' ? true : p.priority === st.pri);
     const base = b.people.filter(inPri);
     const owners = [...new Set(base.map((p) => p.owner).filter(Boolean))].sort((x, y) => base.filter((p) => p.owner === y).length - base.filter((p) => p.owner === x).length);
+    /* Per-person logins: each visit opens on whoever signed in, when they own someone here. */
+    if (!st.me && owners.length && window.CC_OWNER_DEFAULT) { st.me = true; const me = window.CC_OWNER_DEFAULT(owners); if (me) st.owner = me; }
     if (st.owner && st.owner !== '-' && !owners.includes(st.owner)) st.owner = '';
     const inOwner = (p) => (!st.owner ? true : st.owner === '-' ? !p.owner : p.owner === st.owner);
     const scoped = base.filter(inOwner);

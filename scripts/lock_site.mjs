@@ -3,6 +3,9 @@
 //
 //   DASH_PASSCODE=... node scripts/lock_site.mjs site
 //
+// With DASH_USERS (a JSON object, name -> that person's own password) each person unlocks with their own password,
+// which also tells the page who they are; DASH_PASSCODE then stays as the master key nobody types.
+//
 // Reads site/data.js and, when present, site/boxbyte.js, site/courier.js, site/research.js, site/mail.js, site/cal.js, site/ff.js,
 // site/linksync.js and site/p3.js (each sets one window.__NAME__ = {...}), plus any site/*.sealed.json written by scripts/seal.mjs (opened with the MAIL_KEY
 // secret, the RSA private key, and served to the page as window.__SEALED__.datasets), encrypts them together with
@@ -11,7 +14,7 @@
 // (name -> base64 gzip of JSON, for example the Chief of Staff feed): each is written as its own <name>.lock.json under the same
 // passcode key, listed in the bundle as window.__LAZY__, and fetched by the page only when a tab asks for it (CC_LAZY).
 // Node standard library only.
-import { constants, createCipheriv, createDecipheriv, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
+import { constants, createCipheriv, createDecipheriv, createHmac, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -20,6 +23,13 @@ export const KDF = { name: 'PBKDF2-SHA256', iterations: 600000, salt: 'campaign-
 const APPEND = new Set(['ff_summaries']);
 const FILES = ['data.js', 'boxbyte.js', 'courier.js', 'research.js', 'mail.js', 'cal.js', 'ff.js', 'linksync.js', 'p3.js'];
 const MIN_LENGTH = 16;
+/* Per-person logins (Hemang, Dec 9, 2026). DASH_USERS is a JSON object, name -> that person's own password. Each
+   person's password wraps the data key, so typing it both unlocks the data and says who they are. Everyone uses one
+   salt, so the page derives once and tries each entry. The page opens every CRM owner filter on the person's first
+   name when it is one of that filter's owners. `auth` is what the Ask Claude backend checks: an HMAC of the name
+   under a key only the build and the backend hold, so nobody can make another person's. */
+const USER_SALT = 'campaign-command-center|Himanshu-1-1/Dashboard|users|v1';
+const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 
 const fail = (msg) => {
   console.error('::error::' + msg);
@@ -31,6 +41,26 @@ if (!dir) fail('usage: node scripts/lock_site.mjs <site dir>');
 const passcode = process.env.DASH_PASSCODE || '';
 if (!passcode) fail('DASH_PASSCODE is not set. Add it as a GitHub Actions secret; the site is not published without it.');
 if ([...passcode].length < MIN_LENGTH) fail(`DASH_PASSCODE must be at least ${MIN_LENGTH} characters.`);
+
+let users = null;
+if ((process.env.DASH_USERS || '').trim()) {
+  let parsed;
+  try { parsed = JSON.parse(process.env.DASH_USERS); } catch (err) { fail('DASH_USERS is not valid JSON. It must look like {"Mack":"<password>","Shruti":"<password>"}.'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) fail('DASH_USERS must be a JSON object of name -> password.');
+  users = Object.entries(parsed).map(([name, pw]) => ({ name: String(name).trim(), pw }));
+  if (!users.length || users.length > 20) fail('DASH_USERS needs between 1 and 20 people.');
+  const seenNames = new Set();
+  const seenPw = new Set();
+  users.forEach((u) => {
+    if (!NAME_RE.test(u.name)) fail('DASH_USERS has a name that is not letters and spaces (40 characters at most).');
+    if (typeof u.pw !== 'string' || [...u.pw].length < MIN_LENGTH) fail(`The password for ${u.name} in DASH_USERS must be at least ${MIN_LENGTH} characters.`);
+    if (seenNames.has(u.name.toLowerCase())) fail(`DASH_USERS lists ${u.name} twice.`);
+    if (seenPw.has(u.pw)) fail('Two people in DASH_USERS have the same password. Each person needs their own.');
+    if (u.pw === passcode) fail(`The password for ${u.name} in DASH_USERS is the same as DASH_PASSCODE. It must be different.`);
+    seenNames.add(u.name.toLowerCase());
+    seenPw.add(u.pw);
+  });
+}
 
 const bundle = {};
 let lazyParts = {};
@@ -123,10 +153,26 @@ if (Object.keys(lazyFiles).length) bundle.__LAZY__ = lazyFiles;
 const iv = randomBytes(12);
 const cipher = createCipheriv('aes-256-gcm', key, iv);
 const body = Buffer.concat([cipher.update(JSON.stringify(bundle), 'utf8'), cipher.final(), cipher.getAuthTag()]);
-writeFileSync(join(dir, 'data.lock.json'), JSON.stringify({
+const lockFile = {
   v: 1, kdf: KDF.name, iterations: KDF.iterations, salt: Buffer.from(KDF.salt, 'utf8').toString('base64'),
   iv: iv.toString('base64'), data: body.toString('base64'),
-}));
+};
+if (users) {
+  const authKey = createHmac('sha256', Buffer.from(passcode, 'utf8')).update('cc-ask-auth-v1').digest();
+  lockFile.user_salt = Buffer.from(USER_SALT, 'utf8').toString('base64');
+  lockFile.users = users.map((u) => {
+    const kek = pbkdf2Sync(Buffer.from(u.pw, 'utf8'), Buffer.from(USER_SALT, 'utf8'), KDF.iterations, 32, 'sha256');
+    const uiv = randomBytes(12);
+    const uc = createCipheriv('aes-256-gcm', kek, uiv);
+    const payload = JSON.stringify({
+      name: u.name, key: key.toString('base64'),
+      auth: createHmac('sha256', authKey).update(u.name).digest('base64'),
+    });
+    return { iv: uiv.toString('base64'), data: Buffer.concat([uc.update(payload, 'utf8'), uc.final(), uc.getAuthTag()]).toString('base64') };
+  }).sort((x, y) => x.data.localeCompare(y.data));
+  console.log(`Per-person logins: ${users.length} people.`);
+}
+writeFileSync(join(dir, 'data.lock.json'), JSON.stringify(lockFile));
 
 for (const name of [...FILES, ...sealedFiles]) rmSync(join(dir, name), { force: true });
 const indexPath = join(dir, 'index.html');

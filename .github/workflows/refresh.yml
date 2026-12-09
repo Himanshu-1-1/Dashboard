@@ -123,6 +123,7 @@ jobs:
       - name: Lock the data behind the team passcode
         env:
           DASH_PASSCODE: ${{ secrets.DASH_PASSCODE }}
+          DASH_USERS: ${{ secrets.DASH_USERS }}
           MAIL_KEY: ${{ secrets.MAIL_KEY }}
         run: |
           # Encrypts data.js, boxbyte.js, courier.js and research.js into data.lock.json and deletes the readable

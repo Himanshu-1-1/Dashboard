@@ -211,6 +211,32 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
     return lazyCache[name];
   };
+  /* Per-person logins: data.lock.json may carry `users`, the data key wrapped under each person's own password
+     (scripts/lock_site.mjs). Typing it unlocks the data and says who is here: window.CC_USER {name, auth} and
+     window.CC_ME, the first name the CRM owner filters open on. */
+  const openUser = async (pass, lock) => {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+    const kek = await crypto.subtle.importKey('raw', await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(lock.user_salt), iterations: lock.iterations }, base, 256), 'AES-GCM', false, ['decrypt']);
+    for (const u of lock.users) {
+      try {
+        const who = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(u.iv) }, kek, b64(u.data))));
+        if (who && who.name && who.key) return who;
+      } catch (err) { /* not this person's entry */ }
+    }
+    return null;
+  };
+  const signIn = (who) => {
+    window.CC_USER = who ? { name: who.name, auth: who.auth || null } : null;
+    window.CC_ME = who ? String(who.name).split(' ')[0] : null;
+    const lockBtn = document.getElementById('cc-lock');
+    if (lockBtn) { lockBtn.textContent = who ? `${who.name} · Lock this device` : 'Lock this device'; lockBtn.title = who ? `Signed in as ${who.name}. Forget this device.` : 'Forget the passcode on this device'; }
+  };
+  /* The owner a CRM owner filter opens on: the signed-in person's first name when it is one of `names`, else null. */
+  window.CC_OWNER_DEFAULT = (names) => {
+    const me = window.CC_ME ? window.CC_ME.toLowerCase() : null;
+    if (!me) return null;
+    return (names || []).find((n) => String(n || '').split(' ')[0].toLowerCase() === me) || null;
+  };
   const unlocked = (bundle, raw32) => {
     lazyKey = raw32 || null;
     Object.entries(bundle).forEach(([name, value]) => { if (/^__[A-Z0-9_]+__$/.test(name)) window[name] = value; });
@@ -228,24 +254,35 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const remember = document.getElementById('cc-gate-remember');
     const msg = document.getElementById('cc-gate-msg');
     const btn = form.querySelector('button[type="submit"]');
+    const hasUsers = Array.isArray(lock.users) && lock.users.length > 0 && Boolean(lock.user_salt);
+    if (hasUsers) {
+      const lede = document.getElementById('cc-gate-lede');
+      const label = form.querySelector('label[for="cc-gate-pass"]');
+      if (lede) lede.textContent = 'This dashboard holds contact and pipeline data, so it’s locked. Enter your own password to open it.';
+      if (label) label.textContent = 'Your password';
+    }
     gate.hidden = false;
     input.focus();
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pass = input.value;
-      if (!pass) { msg.textContent = 'Enter the passcode.'; return; }
+      if (!pass) { msg.textContent = hasUsers ? 'Enter your password.' : 'Enter the passcode.'; return; }
       btn.disabled = true;
       msg.textContent = 'Unlocking…';
       try {
-        const raw32 = await deriveKey(pass, lock);
+        const who = hasUsers ? await openUser(pass, lock) : null;
+        const raw32 = who ? b64(who.key) : await deriveKey(pass, lock);
         const bundle = await openLock(raw32, lock);
-        if (remember.checked) store.set({ salt: lock.salt, iterations: lock.iterations, key: toB64(raw32) });
+        const keep = { salt: lock.salt, iterations: lock.iterations, key: toB64(raw32) };
+        if (who) keep.user = { name: who.name, auth: who.auth || null };
+        if (remember.checked) store.set(keep);
         else store.clear();
         input.value = '';
         msg.textContent = '';
+        signIn(who);
         unlocked(bundle, raw32);
       } catch (err) {
-        msg.textContent = 'That passcode didn’t unlock the data. Check it and try again.';
+        msg.textContent = hasUsers ? 'That password didn’t unlock the data. Check it and try again.' : 'That passcode didn’t unlock the data. Check it and try again.';
         input.select();
       } finally {
         btn.disabled = false;
@@ -269,8 +306,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       return;
     }
     const saved = store.get();
-    if (saved && saved.key && saved.salt === lock.salt && saved.iterations === lock.iterations) {
-      try { const k = b64(saved.key); unlocked(await openLock(k, lock), k); return; } catch (err) { store.clear(); }
+    /* Once people have their own passwords, a device remembered from the shared passcode has no name on it, so it
+       asks once more and the person signs in as themselves. */
+    const needsName = Array.isArray(lock.users) && lock.users.length > 0 && !(saved && saved.user && saved.user.name);
+    if (saved && saved.key && saved.salt === lock.salt && saved.iterations === lock.iterations && !needsName) {
+      try { const k = b64(saved.key); const bundle = await openLock(k, lock); signIn(saved.user || null); unlocked(bundle, k); return; } catch (err) { store.clear(); }
     }
     showGate(lock);
   };
@@ -416,7 +456,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 <div class="cc-gate" id="cc-gate" hidden>
   <form class="cc-gate-card" id="cc-gate-form">
     <h1>Campaign Command Center</h1>
-    <p>This dashboard holds contact and pipeline data, so it’s locked. Enter the team passcode to open it.</p>
+    <p id="cc-gate-lede">This dashboard holds contact and pipeline data, so it’s locked. Enter the team passcode to open it.</p>
     <input type="text" name="username" value="Campaign Command Center" autocomplete="username" hidden>
     <label for="cc-gate-pass">Passcode</label>
     <input id="cc-gate-pass" name="password" type="password" autocomplete="current-password" spellcheck="false">

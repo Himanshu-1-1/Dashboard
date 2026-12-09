@@ -258,6 +258,8 @@
     const histOk = ok('p3_events');
     const events = histOk ? rowsOf('p3_events') : [];
     const owners = ownersOf(people, events, st.day);
+    /* Per-person logins: each visit opens on whoever signed in, when they own someone here. */
+    if (!st.me && owners.list.length && window.CC_OWNER_DEFAULT) { st.me = true; const me = window.CC_OWNER_DEFAULT(owners.list.map(([o]) => o)); if (me) st.owner = me; }
     if (st.owner !== 'All' && !owners.list.some(([o]) => o === st.owner)) st.owner = 'All';
     const d = build(people, events, st.day, st.owner);
 
