@@ -39,6 +39,9 @@
   const CAMP = { b2b: 'B2B', fn: 'Founder Network', icp: 'ICP', mc: 'Medical Courier', none: 'No campaign' };
   /* someone carrying the B2B tag is worked on B2B Today whatever else they are */
   const campOf = (z) => { const c = (z && z.camps) || []; return c.includes('rp') ? 'b2b' : c.includes('fn') ? 'fn' : c.includes('icp') ? 'icp' : c.includes('mc') ? 'mc' : 'none'; };
+  /* every label a person carries, for display: someone in the B2B campaign who is also Founder Network shows both
+     (Hemang, Dec 10, 2026). Which list they are worked on is still campOf: the B2B tag wins. */
+  const campsOf = (z, camp) => { const c = (z && z.camps) || []; return c.includes('rp') && c.includes('fn') ? ['b2b', 'fn'] : [camp || campOf(z)]; };
   const NOTE_NOW = ['urgent', 'soon'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* a plain day as words, with the year only when it is not this one */
@@ -140,7 +143,7 @@
     };
   }
 
-  const api = { dayOf, isMine, campOf, firstName, CAMP, KIND_RANK };
+  const api = { dayOf, isMine, campOf, campsOf, firstName, CAMP, KIND_RANK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (!root) return;
   root.CC_MYDAY = api;
@@ -270,6 +273,8 @@
     return hues[camp];
   };
   const pill = (camp) => { const p = el('span', 'cc-md-camp', CAMP[camp] || CAMP.none); const h = hueOf(camp); if (h) p.style.setProperty('--cc-md-hue', h); return p; };
+  /* one label per campaign the person is in: B2B and Founder Network both show when they carry both */
+  const pills = (camp, z) => { const w = el('span', 'cc-md-camps'); campsOf(z, camp).forEach((k) => w.append(pill(k))); return w; };
   const nameCell = (r) => {
     const td = el('td', 'cc-md-who');
     const known = people().has(r.zid);
@@ -483,7 +488,7 @@
             b.setAttribute('aria-expanded', String(open));
             bc.append(b);
           } else bc.append(el('span', 'cc-md-dim', 'Not written yet'));
-          tr.append(tm, who, (() => { const c = el('td'); if (m.z) c.append(pill(m.camp)); else c.textContent = 'Not in Zoho'; return c; })(), el('td', null, m.z ? m.owner || 'Not assigned' : '\u2014'), el('td', null, U ? U.whereOf(m) : ''), bc);
+          tr.append(tm, who, (() => { const c = el('td'); if (m.z) c.append(pills(m.camp, m.z)); else c.textContent = 'Not in Zoho'; return c; })(), el('td', null, m.z ? m.owner || 'Not assigned' : '\u2014'), el('td', null, U ? U.whereOf(m) : ''), bc);
           tb.append(tr);
           if (MB && st.briefs.has(key)) {
             const dr = el('tr', 'cc-days-row'); const c = el('td'); c.colSpan = 6;
@@ -528,7 +533,7 @@
         if (r.urgent) what.append(' ', el('span', 'cc-md-urgent', 'Urgent'));
         const under = [r.why, r.also.length ? `${plural(r.also.length, 'more thing', 'more things')} open with them` : ''].filter(Boolean).join(' · ');
         if (under) what.append(el('small', null, under));
-        return [nameCell(r), (() => { const c = el('td'); c.append(pill(r.camp)); return c; })(), what, el('td', null, sinceF(r.since, g.now)), el('td', null, r.owner || 'Not assigned'), actCell(r, key)];
+        return [nameCell(r), (() => { const c = el('td'); c.append(pills(r.camp, people().get(r.zid))); return c; })(), what, el('td', null, sinceF(r.since, g.now)), el('td', null, r.owner || 'Not assigned'), actCell(r, key)];
       }, (r) => 'o:' + r.key));
       if (d.owed.length > SHOW) owe.body.append(moreBar(d.owed, 'allOwed', d.owed.length));
     }
@@ -545,7 +550,7 @@
         const what = el('td', 'cc-md-what');
         what.append(el('b', null, r.what || 'Follow up'));
         if (r.why) what.append(el('small', null, r.why));
-        return [el('td', null, String(d.next.indexOf(r) + 1)), nameCell(r), (() => { const c = el('td'); c.append(pill(r.camp)); return c; })(), what, el('td', null, String(Math.round(r.score))), el('td', null, r.owner || 'Not assigned'), actCell(r, key)];
+        return [el('td', null, String(d.next.indexOf(r) + 1)), nameCell(r), (() => { const c = el('td'); c.append(pills(r.camp, people().get(r.zid))); return c; })(), what, el('td', null, String(Math.round(r.score))), el('td', null, r.owner || 'Not assigned'), actCell(r, key)];
       }, (r) => 'n:' + r.zid));
       if (d.next.length > SHOW) nxt.body.append(moreBar(d.next, 'allNext', d.next.length));
       const links = el('p', 'cc-md-links');
@@ -568,7 +573,7 @@
       ['Person', 'Campaign', 'What to fix', 'Why', 'CRM owner'].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
       const th = el('thead'); th.append(hr); t.append(th);
       const tb = el('tbody');
-      d.fixes.slice(0, 200).forEach((r) => { const tr = el('tr'); tr.append(nameCell(r), (() => { const c = el('td'); c.append(pill(r.camp)); return c; })(), el('td', 'cc-md-what', r.what), el('td', 'cc-md-why', r.why || ''), el('td', null, r.owner || 'Not assigned')); tb.append(tr); });
+      d.fixes.slice(0, 200).forEach((r) => { const tr = el('tr'); tr.append(nameCell(r), (() => { const c = el('td'); c.append(pills(r.camp, people().get(r.zid))); return c; })(), el('td', 'cc-md-what', r.what), el('td', 'cc-md-why', r.why || ''), el('td', null, r.owner || 'Not assigned')); tb.append(tr); });
       t.append(tb); wrap.append(t); det.append(wrap);
       if (d.fixes.length > 200) det.append(el('p', 'cc-md-sub', `The first 200 of ${intF(d.fixes.length)}. Quality Assurance lists them all.`));
       fix.body.append(det);

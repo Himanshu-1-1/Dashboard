@@ -24,6 +24,8 @@
   const SRC = { telegram: 'Telegram', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
   const SRC_ORDER = ['telegram', 'whatsapp', 'm365_mail', 'fireflies', 'zoho_activity', 'recording'];
   const CAMP = { rp: 'B2B', icp: 'ICP', fn: 'Founder Network', mc: 'Medical Courier', none: '' };
+  /* someone in the B2B campaign who is also Founder Network is labelled as both (Hemang, Dec 10, 2026) */
+  const campText = (r) => { const c = (r && r.camps) || []; return c.includes('rp') && c.includes('fn') ? 'B2B and Founder Network' : CAMP[r && r.camp] || ''; };
   /* Priority order for ranking equal matches: live prospects first, restricted records last. */
   const PRI_RANK = { 1: 0, 99: 1, 3: 2, 5: 3, 11: 8, 9: 9 };
 
@@ -509,7 +511,7 @@
       const line = [r.title, r.account].filter(Boolean).join(' · ');
       const tags = el('span', 'cc-fd-hitmeta');
       if (line) tags.append(el('span', null, line));
-      if (CAMP[r.camp]) tags.append(el('span', 'cc-fd-camp', CAMP[r.camp]));
+      if (campText(r)) tags.append(el('span', 'cc-fd-camp', campText(r)));
       if (r.priority) tags.append(el('span', 'cc-fd-pri', 'P' + r.priority));
       li.append(top, tags);
       li.addEventListener('mousedown', (e) => { e.preventDefault(); open(r.id); });
@@ -678,7 +680,7 @@
     const title = el('div', 'cc-fd-title');
     title.append(el('h2', null, z.name));
     if (z.dnc) title.append(el('span', 'cc-fd-flag', 'Do not contact'));
-    if (CAMP[z.camp]) title.append(el('span', 'cc-fd-camp', CAMP[z.camp]));
+    if (campText(z)) title.append(el('span', 'cc-fd-camp', campText(z)));
     if (z.priority) title.append(el('span', 'cc-fd-pri', 'Priority ' + z.priority));
     head.append(title);
     const sub = el('p', 'cc-fd-sub');

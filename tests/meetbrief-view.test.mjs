@@ -63,3 +63,12 @@ test('the interaction number adds the days the job saw that the page does not ti
   /* a row written before the job published held days counts as before */
   assert.deepEqual(R.mergeHeld(['2026-12-02'], undefined, null), { days: ['2026-12-02'], extra: [] });
 });
+
+test('a Founder Network person’s brief says Mack may know more, whether or not they are also in B2B', () => {
+  assert.equal(R.fnNoteOf({ camps: ['fn'] }).label, 'Founder Network');
+  assert.equal(R.fnNoteOf({ camps: ['fn', 'rp'] }).label, 'Founder Network and B2B');
+  assert.match(R.fnNoteOf({ camps: ['fn'] }).text, /^Mack may know more about them/);
+  assert.equal(R.fnNoteOf({ camps: ['rp'] }), null, 'B2B alone gets no note');
+  assert.equal(R.fnNoteOf({ camps: [] }), null);
+  assert.equal(R.fnNoteOf(null), null, 'someone not in the build gets no note');
+});

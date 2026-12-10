@@ -32,6 +32,7 @@
 .cc-md-why { max-width: 48ch; color: var(--color-fg-muted); }
 .cc-md-urgent { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--color-bad); color: var(--color-bad); font-size: var(--cds-font-size-caption, 12px); }
 .cc-md-camp { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 8px; border-radius: 999px; border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption, 12px); }
+.cc-md-camps { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .cc-md-camp::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-md-hue, var(--color-fg-muted)); }
 .cc-md-acts { white-space: nowrap; }
 .cc-md-acts .cc-md-sent { display: inline-flex; margin-left: 6px; white-space: normal; vertical-align: middle; }

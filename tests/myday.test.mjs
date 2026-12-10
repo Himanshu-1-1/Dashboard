@@ -107,3 +107,13 @@ test('a step-in is Mack’s own row, and the B2B owner keeps hers for the same p
   assert.deepEqual(M.dayOf({ owner: 'Shruti', b2b, fn: fnS, notes: [], queue: [], people, now: NOW }).owed.map((r) => r.kind), ['Reply owed'], 'and the step-in is not on her day');
   assert.deepEqual(M.dayOf({ owner: 'Mack', b2b, fn: fnS, notes: [], queue: [], people, now: NOW }).owed.map((r) => r.kind), ['Step in']);
 });
+
+test('someone in B2B and Founder Network is labelled as both, and still worked on B2B', () => {
+  assert.deepEqual(M.campsOf({ camps: ['fn', 'rp'] }), ['b2b', 'fn']);
+  assert.equal(M.campOf({ camps: ['fn', 'rp'] }), 'b2b', 'the B2B tag still decides the list');
+  assert.deepEqual(M.campsOf({ camps: ['fn'] }), ['fn']);
+  assert.deepEqual(M.campsOf({ camps: ['rp', 'icp'] }), ['b2b']);
+  assert.deepEqual(M.campsOf({ camps: [] }, 'b2b'), ['b2b'], 'a row keeps the label its list gave it');
+  assert.deepEqual(M.campsOf({ camps: ['fn', 'rp'] }, 'fn'), ['b2b', 'fn'], 'a step-in row on a B2B person shows both');
+  assert.deepEqual(M.campsOf(null), ['none']);
+});

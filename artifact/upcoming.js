@@ -112,7 +112,9 @@
       r.name = (r.z && r.z.name) || r.name || 'Someone';
       r.b2b = Boolean(r.z && Array.isArray(r.z.camps) && r.z.camps.includes('rp'));
       r.fn = Boolean(r.z && !r.b2b && Array.isArray(r.z.camps) && r.z.camps.includes('fn'));
-      r.camp = r.b2b ? 'B2B' : r.fn ? 'Founder Network' : r.z && (r.z.camps || []).includes('icp') ? 'ICP' : r.z && (r.z.camps || []).includes('mc') ? 'Medical Courier' : r.z ? 'No campaign' : 'Not in Zoho';
+      /* in both: shown as both, and listed under both chips (Hemang, Dec 10, 2026); r.fn stays Founder Network only */
+      r.fnAny = Boolean(r.z && Array.isArray(r.z.camps) && r.z.camps.includes('fn'));
+      r.camp = r.b2b && r.fnAny ? 'B2B and Founder Network' : r.b2b ? 'B2B' : r.fn ? 'Founder Network' : r.z && (r.z.camps || []).includes('icp') ? 'ICP' : r.z && (r.z.camps || []).includes('mc') ? 'Medical Courier' : r.z ? 'No campaign' : 'Not in Zoho';
       r.guests = r.guests.filter((g) => g !== r.name);
       /* said the way Hemang asked: an internal call, and who from outside is on it today */
       const all = [r.name].concat(r.guests);
@@ -217,7 +219,7 @@
     note.hidden = false;
     const all = d.rows;
     const b2b = all.filter((r) => r.b2b);
-    const seg = { all, b2b, fn: all.filter((r) => r.fn), nz: all.filter((r) => !r.z) };
+    const seg = { all, b2b, fn: all.filter((r) => r.fnAny), nz: all.filter((r) => !r.z) };
     if (!seg[st.seg] || (st.seg !== 'all' && !seg[st.seg].length)) st.seg = 'all';
     const shown = seg[st.seg];
     const todayN = all.filter((r) => r.day === d.today).length;
