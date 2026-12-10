@@ -38,7 +38,11 @@
   const MET = ['Never met', 'Met once', 'Met twice', 'Met three times', 'Met 4+ times'];
   const PRI = [['1', 'Priority 1'], ['3', 'Priority 3'], ['99', 'Signed (99)'], ['all', 'All three']];
 
-  const st = { pri: load(PRI_KEY) || '1', owner: load(OWNER_KEY) || '', met: 'all', open: new Set(), all: false };
+  /* Never messaged (Hemang, Dec 10, 2026): people our side has never written to on any channel this list reads, the
+     ones whose Last from us reads Never. It combines with the meeting chips, so Never met plus Never messaged is
+     everyone still untouched. */
+  const MSG = [['all', 'Any messages'], ['never', 'Never messaged'], ['some', 'Messaged before']];
+  const st = { pri: load(PRI_KEY) || '1', owner: load(OWNER_KEY) || '', met: 'all', msg: 'all', open: new Set(), all: false };
 
   /* ---------- the card ---------- */
   const card = el('section', 'cc-card cc-fu');
@@ -214,7 +218,10 @@
     if (st.owner && st.owner !== '-' && !owners.includes(st.owner)) st.owner = '';
     const inOwner = (p) => (!st.owner ? true : st.owner === '-' ? !p.owner : p.owner === st.owner);
     const scoped = base.filter(inOwner);
-    const ranked = F.rank(scoped.filter((p) => st.met === 'all' || p.met === Number(st.met)), now);
+    const wrote = (p) => Number.isFinite(F.ms(p.lastOurs)) && F.ms(p.lastOurs) > 0;
+    const inMsg = (p) => (st.msg === 'all' ? true : st.msg === 'never' ? !wrote(p) : wrote(p));
+    const inMet = (p) => st.met === 'all' || p.met === Number(st.met);
+    const ranked = F.rank(scoped.filter((p) => inMet(p) && inMsg(p)), now);
 
     chips.replaceChildren(
       ...PRI.map(([k, lab]) => chip(lab, st.pri === k, () => { st.pri = k; save(PRI_KEY, k); st.all = false; render(); }, b.people.filter((p) => (k === 'all' ? true : p.priority === k)).length)),
@@ -223,8 +230,11 @@
       ...owners.map((o) => chip(o, st.owner === o, () => { st.owner = o; save(OWNER_KEY, o); render(); }, base.filter((p) => p.owner === o).length)),
       ...(base.some((p) => !p.owner) ? [chip('Not assigned', st.owner === '-', () => { st.owner = '-'; save(OWNER_KEY, '-'); render(); }, base.filter((p) => !p.owner).length)] : []),
       el('span', 'cc-fu-sep'),
-      chip('Any meetings', st.met === 'all', () => { st.met = 'all'; render(); }),
-      ...MET.map((lab, i) => chip(lab, st.met === String(i), () => { st.met = String(i); render(); }, scoped.filter((p) => p.met === i).length)),
+      chip('Any meetings', st.met === 'all', () => { st.met = 'all'; st.all = false; render(); }),
+      ...MET.map((lab, i) => chip(lab, st.met === String(i), () => { st.met = String(i); st.all = false; render(); }, scoped.filter((p) => p.met === i && inMsg(p)).length)),
+      el('span', 'cc-fu-sep'),
+      /* each row of chips counts what the other row's choice leaves, so a count is what selecting it will show */
+      ...MSG.map(([k, lab]) => chip(lab, st.msg === k, () => { st.msg = k; st.all = false; render(); }, k === 'all' ? undefined : scoped.filter((p) => inMet(p) && (k === 'never' ? !wrote(p) : wrote(p))).length)),
     );
 
     const g = (band) => ranked.filter((r) => r.band === band);
