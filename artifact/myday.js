@@ -44,6 +44,7 @@
   /* a plain day as words, with the year only when it is not this one */
   const dayWords = (day, thisYear) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(day)); if (!m) return str(day); const y = thisYear || String(new Date().getUTCFullYear()); return `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}${m[1] !== y ? ', ' + m[1] : ''}`; };
   const CLEANUP = ['Close in Zoho', 'Update Zoho'];
+  const STEP_IN_OWNER = 'Mack';
 
   /* One person's day from the lists the page already holds.
        b2b       ranked rows of the B2B follow-up order (follow-rank.js `rank`)
@@ -58,24 +59,31 @@
     const who = people || new Map();
     const t0 = Number.isFinite(now) ? now : Date.now();
     const owed = new Map();
-    const put = (row) => {
-      const had = owed.get(row.zid);
-      if (!had) { owed.set(row.zid, Object.assign({ also: [] }, row)); return; }
+    const put = (row, as) => {
+      const key = as || row.zid;
+      const had = owed.get(key);
+      if (!had) { owed.set(key, Object.assign({ also: [], key }, row)); return; }
       /* one row per person: the more pressing thing leads, the other rides along */
       const lead = rankOf(row.kind) < rankOf(had.kind) ? row : had;
       const other = lead === row ? had : row;
       const also = [...had.also, ...(row.also || [])];
       if (other.what && other.what !== lead.what && !also.includes(other.what)) also.push(other.what);
-      owed.set(row.zid, Object.assign({}, lead, { also, draft: lead.draft || other.draft || null }));
+      owed.set(key, Object.assign({}, lead, { key, also, draft: lead.draft || other.draft || null }));
     };
     (b2b || []).filter((r) => r.band === 'Reply owed').forEach((r) => put({
       zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), kind: 'Reply owed',
       what: r.theirsLabel ? `Reply on ${str(r.theirsLabel).replace(/\s*\(.*$/, '')}` : 'Reply to their message', why: r.reach ? r.reach.why : '', since: Number.isFinite(r.lastTheirs) ? r.lastTheirs : null, draft: r.draft || null,
     }));
-    ((fn && fn.commits) || []).filter((a) => a && a.r && a.r.zid && a.type !== 'Prepare').forEach((a) => put({
-      zid: str(a.r.zid), name: a.r.name, company: a.r.company || '', camp: 'fn', owner: firstName(a.owner || a.r.owner), priority: str(a.r.priority || ''), kind: a.type,
-      what: a.text, why: a.why || '', since: Number.isFinite(a.age) ? t0 - a.age * DAY : null, next: a.next || '',
-    }));
+    ((fn && fn.commits) || []).filter((a) => a && a.r && a.r.zid && a.type !== 'Prepare').forEach((a) => {
+      /* A step-in is Mack's move on someone Shruti works in the B2B campaign (Founder Network Today, With Shruti for
+         B2B): it is his row whoever the CRM owner is, and it never merges with, or takes the place of, the B2B
+         owner's own row for that person. */
+      const stepIn = a.type === 'Step in';
+      put({
+        zid: str(a.r.zid), name: a.r.name, company: a.r.company || '', camp: 'fn', owner: stepIn ? STEP_IN_OWNER : firstName(a.owner || a.r.owner), priority: str(a.r.priority || ''), kind: a.type,
+        what: a.text, why: a.why || '', since: Number.isFinite(a.age) ? t0 - a.age * DAY : null, next: a.next || '',
+      }, stepIn ? 'stepin:' + str(a.r.zid) : null);
+    });
     (queue || []).filter((a) => a && a.type === 'Reply' && a.id).forEach((a) => {
       const z = who.get(str(a.id)) || {};
       put({ zid: str(a.id), name: a.name || z.name, company: a.account || z.account || '', camp: campOf(z) === 'none' ? 'b2b' : campOf(z), owner: firstName(z.assigned), priority: str(z.priority || ''), kind: 'Reply owed',
@@ -94,7 +102,7 @@
     const owedAll = [...owed.values()].sort(byOwed);
 
     const nextAll = [];
-    const taken = new Set(owed.keys());
+    const taken = new Set([...owed.values()].filter((r) => r.kind !== 'Step in').map((r) => r.zid));
     (b2b || []).filter((r) => r.band === 'Ready' && !taken.has(str(r.id))).forEach((r) => nextAll.push({
       zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), score: Number(r.score) || 0,
       what: r.draft && r.draft.kind === 'reconnect' ? 'Reconnect' : 'Follow up', why: r.reach ? r.reach.why : '', reaction: r.reaction ? r.reaction.label : '', draft: r.draft || null,
@@ -422,7 +430,7 @@
     [meet, owe, nxt, fix].forEach((c) => { c.c.hidden = false; });
 
     /* the bot's full history, in the background, once we know this person has Founder Network rows */
-    if (g.fn && d.fnPeople && !st.fnTried && root.CC_FN_DAY && root.CC_FN_DAY.feed() === 'idle') { st.fnTried = true; root.setTimeout(() => { try { root.CC_FN_DAY.loadFeed(); } catch (err) { /* the rows stand on what is loaded */ } }, 1200); }
+    if (g.fn && d.fnPeople && !st.fnTried && root.CC_FN_DAY && root.CC_FN_DAY.feed() === 'idle') { st.fnTried = true; root.setTimeout(() => { try { root.CC_FN_DAY.loadFeed(); } catch (err) { /* the rows stand on what is loaded */ } }, 2500); }
 
     const whose = owner === '-' ? 'Nobody assigned' : owner || 'Everyone';
     const chip = (label, val, n) => { const b = btn('cc-chip', n == null ? label : `${label} (${intF(n)})`, () => { st.owner = val; st.picked = true; st.allOwed = false; st.allNext = false; render(); }); b.setAttribute('aria-pressed', String(owner === val)); return b; };
@@ -510,7 +518,7 @@
         const under = [r.why, r.also.length ? `${plural(r.also.length, 'more thing', 'more things')} open with them` : ''].filter(Boolean).join(' · ');
         if (under) what.append(el('small', null, under));
         return [nameCell(r), (() => { const c = el('td'); c.append(pill(r.camp)); return c; })(), what, el('td', null, sinceF(r.since, g.now)), el('td', null, r.owner || 'Not assigned'), actCell(r, key)];
-      }, (r) => 'o:' + r.zid));
+      }, (r) => 'o:' + r.key));
       if (d.owed.length > SHOW) owe.body.append(moreBar(d.owed, 'allOwed', d.owed.length));
     }
 

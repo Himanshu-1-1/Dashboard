@@ -97,3 +97,13 @@ test('it works before Founder Network is built, and with nothing at all', () => 
   const empty = M.dayOf({ owner: '', now: NOW });
   assert.deepEqual([empty.owed.length, empty.next.length, empty.fixes.length, empty.meetings.length, empty.owners.length], [0, 0, 0, 0, 0]);
 });
+
+test('a step-in is Mack’s own row, and the B2B owner keeps hers for the same person', () => {
+  const fnS = { commits: [{ r: { zid: '102', name: 'Bo Ready', company: 'Beta', owner: 'Shruti Rao', priority: '3' }, owner: 'Shruti Rao', type: 'Step in', text: 'Step back in: they have gone quiet with Shruti', why: 'nothing from them for 40 days', age: 40 }], moves: [], fixes: [] };
+  const all = M.dayOf({ owner: '', b2b, fn: fnS, notes: [], queue: [], people, now: NOW });
+  const step = all.owed.find((r) => r.kind === 'Step in');
+  assert.deepEqual([step.zid, step.owner, step.key], ['102', 'Mack', 'stepin:102']);
+  assert.ok(all.next.some((r) => r.zid === '102' && r.owner === 'Shruti'), 'she still has him in her list to message next');
+  assert.deepEqual(M.dayOf({ owner: 'Shruti', b2b, fn: fnS, notes: [], queue: [], people, now: NOW }).owed.map((r) => r.kind), ['Reply owed'], 'and the step-in is not on her day');
+  assert.deepEqual(M.dayOf({ owner: 'Mack', b2b, fn: fnS, notes: [], queue: [], people, now: NOW }).owed.map((r) => r.kind), ['Step in']);
+});
