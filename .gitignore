@@ -68,3 +68,6 @@ site/resources.js
 site/resources.css
 site/partners.js
 site/partners.css
+site/health.js
+site/health.css
+site/*.bin

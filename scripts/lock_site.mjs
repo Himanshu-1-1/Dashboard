@@ -18,7 +18,8 @@
 //   data.<hash>.bin           the data: AES-256-GCM over the gzip of the bundle's JSON, raw bytes, no base64.
 //   <name>.<hash>.bin         each `lazy` part of a sealed file (name -> base64 gzip of JSON, for example the Chief of
 //                             Staff feed), encrypted the same way, listed in the bundle as window.__LAZY__ and fetched
-//                             by the page only when something asks for it (CC_LAZY).
+//                             by the page only when something asks for it (CC_LAZY). The feed is cut by month into
+//                             <name>-<YYYY-MM>.<hash>.bin files plus a head (SPLIT below).
 // A part's IV is derived from its content (HMAC under the data key), so the same content gives the same bytes and
 // the same file name on every build: the page keeps each part in the browser's cache by name and downloads it again
 // only when it has changed. Different content gives a different IV, so an IV is never used for two messages.
@@ -26,7 +27,7 @@
 import { constants, createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { KDF } from './lock_kdf.mjs';
 
 export { KDF };
@@ -164,11 +165,37 @@ const lockPart = (name, gz) => {
   writeFileSync(join(dir, file), enc);
   return { file, iv: piv.toString('base64'), bytes: enc.length };
 };
+/* A lazy part that is one long dated list is cut by month (Dec 10, 2026). The Chief of Staff feed is 24 MB and
+   changes every hour, but only in its newest month: cut this way, a device that already holds the older months
+   downloads the head and the current month, a few MB, and nothing else. Items before 2025 go by year. The page
+   puts the list back together in the order given here (CC_LAZY); a list that would not come back in its original
+   order is left whole. */
+const SPLIT = { cos_feed: { list: 'items', by: 'at', min: 1000 } };
+const splitKey = (v) => { const d = String(v || ''); return !/^\d{4}-\d{2}/.test(d) ? '0000' : d < '2025-01' ? d.slice(0, 4) : d.slice(0, 7); };
+const splitLazy = (name, gz) => {
+  const rule = SPLIT[name];
+  if (!rule) return null;
+  let obj;
+  try { obj = JSON.parse(gunzipSync(gz).toString('utf8')); } catch (err) { return null; }
+  const list = obj && obj[rule.list];
+  if (!Array.isArray(list) || list.length < rule.min) return null;
+  const groups = new Map();
+  list.forEach((it) => { const k = splitKey(it && it[rule.by]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
+  const keys = [...groups.keys()].sort().reverse();
+  /* Newest month first, each month in its own order, must be the list as it came. */
+  let i = 0;
+  for (const k of keys) for (const it of groups.get(k)) { if (it !== list[i]) return null; i += 1; }
+  const head = lockPart(name, gzipSync(Buffer.from(JSON.stringify({ ...obj, [rule.list]: [] }), 'utf8'), { level: 9 }));
+  const parts = keys.map((k) => ({ key: k, n: groups.get(k).length, ...lockPart(`${name}-${k}`, gzipSync(Buffer.from(JSON.stringify(groups.get(k)), 'utf8'), { level: 9 })) }));
+  return { split: rule.list, head, parts };
+};
 /* Lazy parts: the page fetches, decrypts and gunzips each on demand. */
 const lazyFiles = {};
 for (const [name, gz] of Object.entries(lazyParts)) {
-  lazyFiles[name] = lockPart(name, gz);
-  console.log(`Locked lazy part ${name} into ${lazyFiles[name].file} (${lazyFiles[name].bytes} bytes).`);
+  const cut = splitLazy(name, gz);
+  lazyFiles[name] = cut || lockPart(name, gz);
+  if (cut) console.log(`Locked lazy part ${name} in ${cut.parts.length + 1} files by month (${cut.head.bytes + cut.parts.reduce((n, x) => n + x.bytes, 0)} bytes; the newest, ${cut.parts[0].key}, is ${cut.parts[0].bytes}).`);
+  else console.log(`Locked lazy part ${name} into ${lazyFiles[name].file} (${lazyFiles[name].bytes} bytes).`);
 }
 if (Object.keys(lazyFiles).length) bundle.__LAZY__ = lazyFiles;
 const plain = Buffer.from(JSON.stringify(bundle), 'utf8');

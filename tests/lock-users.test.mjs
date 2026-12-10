@@ -88,3 +88,82 @@ test('a weak, repeated or malformed DASH_USERS stops the build', () => {
     assert.equal(l, null, bad);
   }
 });
+
+/* The Chief of Staff feed, cut by month in the lock step. Sealed here the way scripts/seal.mjs seals, with a key
+   pair made for the test. */
+const { generateKeyPairSync, publicEncrypt, randomBytes, createCipheriv, constants } = await import('node:crypto');
+const { gzipSync } = await import('node:zlib');
+const { rmSync } = await import('node:fs');
+const PAIR = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const sealTo = (file, body) => {
+  const dataKey = randomBytes(32); const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', dataKey, iv);
+  const enc = Buffer.concat([c.update(JSON.stringify(body), 'utf8'), c.final(), c.getAuthTag()]);
+  writeFileSync(file, JSON.stringify({ v: 1, alg: 'RSA-OAEP-256+A256GCM', key: publicEncrypt({ key: PAIR.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, dataKey).toString('base64'), iv: iv.toString('base64'), data: enc.toString('base64') }));
+};
+const feedOf = (tweak) => {
+  const items = [];
+  for (let i = 0; i < 1300; i += 1) {
+    const month = ['2026-12', '2026-11', '2026-10', '2025-03', '2024-07', '2023-01'][Math.min(5, Math.floor(i / 220))];
+    items.push({ id: 'i' + i, at: `${month}-${String(28 - (i % 20)).padStart(2, '0')}T10:00:00Z`, text: 'synthetic ' + i + (i === 5 ? tweak : '') });
+  }
+  items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  items.push({ id: 'undated', at: '', text: 'no date' });
+  return { v: 1, built_at: '2026-12-09T14:00:00Z', people: [{ id: 'p1' }], items, commitments: [], meetings: [] };
+};
+const lockFeed = (tweak) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lockfeed-'));
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"datasets":{"x":[1]}};');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const feed = feedOf(tweak);
+  sealTo(join(dir, 'cos.sealed.json'), { sealed_at: '2026-12-09T14:05:00Z', datasets: { y: [2] }, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
+  const run = spawnSync(process.execPath, [SCRIPT, dir], { env: { PATH: process.env.PATH, DASH_PASSCODE: MASTER, MAIL_KEY: PAIR.privateKey.export({ type: 'pkcs8', format: 'pem' }) }, encoding: 'utf8' });
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8'));
+  Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  return { run, l, dir, feed };
+};
+const openFile = async (raw, dir, part) => JSON.parse(gunzipSync(Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(part.iv) }, await aes(raw), readFileSync(join(dir, part.file))))).toString('utf8'));
+
+test('the feed is cut by month, comes back whole and in order, and says when it was sealed', async () => {
+  const { run, l, dir, feed } = lockFeed('');
+  assert.equal(run.status, 0, run.stderr);
+  const raw = await derive(MASTER, l.salt, l.iterations);
+  const bundle = await openData(raw, l);
+  assert.deepEqual(bundle.__SEALED__.datasets.y, [2]);
+  assert.deepEqual(bundle.__SEALED__.datasets.build_sources, [{ file: 'cos.sealed.json', sealed_at: '2026-12-09T14:05:00Z', datasets: ['y'], lazy: ['cos_feed'] }]);
+  const entry = bundle.__LAZY__.cos_feed;
+  assert.equal(entry.split, 'items');
+  assert.deepEqual(entry.parts.map((x) => x.key), ['2026-12', '2026-11', '2026-10', '2025-03', '2024', '2023', '0000'], 'newest first, years before 2025, undated last');
+  const head = await openFile(raw, dir, entry.head);
+  assert.deepEqual(head.items, []);
+  assert.deepEqual(head.people, [{ id: 'p1' }]);
+  const back = [];
+  for (const part of entry.parts) back.push(...await openFile(raw, dir, part));
+  assert.deepEqual(back, feed.items, 'every item, in the order the feed had them');
+  assert.ok(!existsSync(join(dir, 'cos.sealed.json')), 'the sealed file is not published');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a change in one month renames only that month’s file', () => {
+  const a = lockFeed('');
+  const b = lockFeed(' edited');
+  const names = (x) => readdirSync(x.dir).filter((f) => /^cos_feed/.test(f)).sort();
+  const na = names(a); const nb = names(b);
+  assert.equal(na.length, 8);
+  const changed = na.filter((f) => !nb.includes(f));
+  assert.equal(changed.length, 1);
+  assert.match(changed[0], /^cos_feed-2026-12\./, 'item 5 is a December item');
+});
+
+test('a feed that is not in date order is left in one file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lockfeed-'));
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"datasets":{"x":[1]}};');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const feed = feedOf(''); feed.items.reverse();
+  sealTo(join(dir, 'cos.sealed.json'), { datasets: {}, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
+  const run = spawnSync(process.execPath, [SCRIPT, dir], { env: { PATH: process.env.PATH, DASH_PASSCODE: MASTER, MAIL_KEY: PAIR.privateKey.export({ type: 'pkcs8', format: 'pem' }) }, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const entry = (await openData(await derive(MASTER, l.salt, l.iterations), l)).__LAZY__.cos_feed;
+  assert.ok(!entry.parts && /^cos_feed\.[0-9a-f]{16}\.bin$/.test(entry.file));
+});

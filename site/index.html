@@ -277,7 +277,17 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         const files = window.__LAZY__ || {};
         if (files[name] && typeof files[name] === 'object') {
           if (!lazyKey) throw new Error('The data is locked.');
-          return openPart(lazyKey, files[name], null);
+          const entry = files[name];
+          if (!Array.isArray(entry.parts)) return openPart(lazyKey, entry, null);
+          /* Cut by month in the lock step: the head, then every month, six at a time, put back in the order listed.
+             Months this device already holds come from its cache, so a new feed costs the head and the newest month. */
+          const head = await openPart(lazyKey, entry.head, null);
+          const lists = new Array(entry.parts.length);
+          let next = 0;
+          const worker = async () => { for (;;) { const i = next; next += 1; if (i >= entry.parts.length) return; lists[i] = await openPart(lazyKey, entry.parts[i], null); } };
+          await Promise.all(Array.from({ length: Math.min(6, entry.parts.length) }, worker));
+          head[entry.split] = [].concat(...lists);
+          return head;
         }
         if (files[name]) {
           if (!lazyKey) throw new Error('The data is locked.');
@@ -426,7 +436,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     showGate(lock);
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [] };
+  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -1046,6 +1056,7 @@ body.cc-locked .cc { display: none; }
   <link rel="stylesheet" href="zoho-change.css">
   <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="activity.css">
+  <link rel="stylesheet" href="health.css">
   <div class="cc-find" id="cc-find"></div>
 
   <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
@@ -7033,6 +7044,7 @@ dash.calc('attention', {
 <script src="zoho-change.js"></script>
 <script src="marks.js"></script>
 <script src="activity.js"></script>
+<script src="health.js"></script>
 </main>
 </body>
 </html>

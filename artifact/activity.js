@@ -28,7 +28,7 @@
   const TAB_RE = /^[a-z][a-z0-9-]{0,23}$/;
   const SECTION_SEL = '.cc-card, section, article';
   /* the dialog on top wins; listed top-most first */
-  const DIALOGS = [['cc-zc-confirm', 'Change in Zoho'], ['cc-zc-dlg', 'Change in Zoho'], ['cc-act-dlg', 'Activity log'], ['cc-ask-dlg', 'Ask Claude'], ['cc-fd-dlg', 'Contact brief'], ['cc-fx-drawer', 'Person profile']];
+  const DIALOGS = [['cc-zc-confirm', 'Change in Zoho'], ['cc-zc-dlg', 'Change in Zoho'], ['cc-act-dlg', 'Activity log'], ['cc-health-dlg', 'Data health'], ['cc-ask-dlg', 'Ask Claude'], ['cc-fd-dlg', 'Contact brief'], ['cc-fx-drawer', 'Person profile']];
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -145,7 +145,7 @@
      expanded. It is named by its own heading, else by the control that opened it. A chip that only filters a card
      reveals nothing new and is not counted. */
   let click = null;
-  const NO_LIST = '#cc-find, .cc-act-dlg, .cc-ask-dlg, .cc-ask-brief, .cc-ask-draft, .cc-zc-confirm, .cc-zc-dlg, .cc-zc-brief, #cc-gate';
+  const NO_LIST = '#cc-find, .cc-act-dlg, .cc-health-dlg, #cc-health, .cc-ask-dlg, .cc-ask-brief, .cc-ask-draft, .cc-zc-confirm, .cc-zc-dlg, .cc-zc-brief, #cc-gate';
   const HEAD_SEL = 'h2, h3, h4, h5';
   const titleText = (h) => one(h.textContent).slice(0, 120);
   const ctlLabel = (ctl) => {

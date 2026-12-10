@@ -1,0 +1,45 @@
+/* Data health: the indicator top right on every tab, and the list it opens (artifact/health.js).
+   Colors are the page's own tokens; the state is always said in words, the dot only repeats it. */
+.cc-health {
+  position: fixed; top: 6px; right: 16px; z-index: 45;
+  display: inline-flex; align-items: center; gap: 7px;
+  font: inherit; font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-caption, 12px); font-weight: var(--cds-font-weight-medium, 500); line-height: 1.2;
+  padding: 5px 11px 5px 9px; border: 1px solid var(--color-border-line); border-radius: 999px;
+  background: var(--color-panel); color: var(--color-fg); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .10);
+}
+.cc-health:hover { border-color: var(--color-fg-muted); }
+.cc-health:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-health-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-ok); flex: none; }
+.cc-health-warn { border-color: var(--color-warn); }
+.cc-health-warn .cc-health-dot { background: var(--color-warn); }
+.cc-health-bad { border-color: var(--color-bad); color: var(--color-bad); }
+.cc-health-bad .cc-health-dot { background: var(--color-bad); }
+body.cc-locked .cc-health { display: none; }
+@media (max-width: 640px) { .cc-health { top: auto; bottom: 16px; left: 16px; right: auto; } }
+@media print { .cc-health { display: none; } }
+
+.cc-health-dlg { padding: 0; border: 0; background: transparent; width: 100%; max-width: min(72rem, 96vw); max-height: 92vh; color: var(--color-fg); }
+.cc-health-dlg::backdrop { background: rgba(20, 18, 14, .45); backdrop-filter: blur(2px); }
+.cc-health-dlg > * { font-family: var(--font-anthropic-sans); }
+.cc-health-top, .cc-health-body { background: var(--color-panel); padding-inline: var(--cds-pad-lg, 24px); }
+.cc-health-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 18px 6px; border: 1px solid var(--color-border-line); border-bottom: 0; border-radius: var(--cds-radius, 12px) var(--cds-radius, 12px) 0 0; }
+.cc-health-top h2 { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-heading, 20px); }
+.cc-health-close { font: inherit; font-size: var(--cds-font-size-caption, 12px); padding: 5px 12px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg); cursor: pointer; }
+.cc-health-close:hover { border-color: var(--color-fg-muted); }
+.cc-health-close:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-health-body { padding-block: 6px 20px; border: 1px solid var(--color-border-line); border-top: 0; border-radius: 0 0 var(--cds-radius, 12px) var(--cds-radius, 12px); overflow: auto; max-height: calc(92vh - 70px); }
+.cc-health-lede { margin: 0 0 12px; max-width: 80ch; color: var(--color-fg-muted); font-size: var(--cds-font-size-body, 14px); line-height: 1.5; }
+.cc-health-wrap { overflow-x: auto; }
+.cc-health-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption, 12px); line-height: 1.45; }
+.cc-health-table th { text-align: left; font-weight: var(--cds-font-weight-medium, 500); color: var(--color-fg-muted); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.cc-health-table td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.cc-health-table tr:last-child td { border-bottom: 0; }
+.cc-health-src { font-weight: var(--cds-font-weight-medium, 500); min-width: 14rem; }
+.cc-health-table td:nth-child(2), .cc-health-table td:nth-child(3), .cc-health-table td:nth-child(4) { white-space: nowrap; }
+.cc-health-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); }
+.cc-health-pill-ok { border-color: var(--color-ok); color: var(--color-ok); }
+.cc-health-pill-behind { border-color: var(--color-warn); background: var(--color-warn); color: var(--color-bg); }
+.cc-health-zoho .cc-health-pill-behind { border-color: var(--color-bad); background: var(--color-bad); }
+.cc-health-pill-unknown, .cc-health-pill-info { color: var(--color-fg-muted); }
+.cc-health-table small { color: var(--color-fg-muted); }
+.cc-health-foot { margin: 12px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
