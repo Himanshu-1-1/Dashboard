@@ -267,6 +267,6 @@
     return F.waClear(item, waMemo.idx, Date.now());
   };
   window.CC_FOLLOW_VIEW = { render, people: () => { const b = build(); return b ? F.rank(b.people, Date.now()) : null; } };
-  const start = () => { if (mount()) { render(); window.dash.onData(render); } };
+  const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

@@ -233,7 +233,7 @@
   const start = () => {
     if (!window.dash || !mount()) return false;
     render();
-    window.dash.onData(render);
+    window.dash.onData(render, 'today');
     document.addEventListener('cc-p3-owner', () => render());
     return true;
   };

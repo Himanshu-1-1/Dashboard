@@ -211,6 +211,6 @@
     if (anchor) anchor.after(card); else rootEl.prepend(card);
     return true;
   };
-  const start = () => { if (mount()) { render(); window.dash.onData(render); setInterval(() => { if (!document.hidden) render(); }, 5 * 60 * 1000); } };
+  const start = () => { if (mount()) { window.dash.onData(render, 'today'); setInterval(() => { if (!document.hidden && window.dash.activeTab() === 'today') render(); }, 5 * 60 * 1000); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

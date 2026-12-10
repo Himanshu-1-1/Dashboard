@@ -753,7 +753,7 @@
   const ensure = () => {
     if (loadState === 'loading' || loadState === 'ok' || loadState === 'none') return;
     if (typeof window.CC_LAZY !== 'function') { loadState = 'none'; loadMsg = 'The Chief of Staff feed is on the passcode-locked public dashboard only.'; draw(); return; }
-    loadState = 'loading'; loadMsg = 'Loading the Chief of Staff feed (about 10 MB, once per visit)…'; draw();
+    loadState = 'loading'; loadMsg = 'Loading the Chief of Staff feed (a large file: downloaded once, then kept on this device until it changes)…'; draw();
     window.CC_LAZY('cos_feed').then((feed) => {
       if (!feed || !Array.isArray(feed.items)) {
         loadState = 'none';

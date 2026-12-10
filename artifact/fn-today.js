@@ -2561,7 +2561,7 @@
     body.append(el('p', 'cc-ft-foot', 'Read-only: every change is made in Zoho. The classic views (reconnect list, client or partner, Action Center, directory, Pipeline, Activity, Data quality, Sources, Targets and rules) are one click away at the top.'));
   };
 
-  dash.onData(draw);
+  dash.onData(draw, 'fn');
   /* fn.js builds #fnx-root on its own data event; wait for it once if this loads first */
   if (!fx()) { const mo = new MutationObserver(() => { if (fx()) { mo.disconnect(); draw(); } }); mo.observe(sec, { childList: true, subtree: true }); }
   draw();
