@@ -455,3 +455,26 @@ test('a WhatsApp thank-you after our message is contact, never a reply owed; a q
   const ask = T.readFounder(founder(), waX([{ at: '2026-11-27T13:00:00Z', side: 'ours', t: 'Sent the file' }, { at: '2026-11-27T17:00:00Z', side: 'theirs', t: 'Thanks, can you please review when you get a chance?' }]), E, TODAY);
   assert.equal(ask.owed.ch, 'WhatsApp');
 });
+
+test('a message a teammate marked as sent is a touch from our side and answers a reply owed', () => {
+  const dg = new Map([['1', { last: { m365_mail: { at: '2026-12-03T15:00:00Z', dir: 'inbound' } } }]]);
+  const owed = T.readFounder(founder(), X({ digest: dg }), E, TODAY);
+  assert.equal(owed.owed.who, 'ours');
+  const sent = new Map([['1', [{ zid: '1', day: '2026-12-05', by: 'Mack', channel: 'Call', exact: true, t: Date.parse('2026-12-05T18:00:00Z') }]]]);
+  const r = T.readFounder(founder(), X({ digest: dg, sent }), E, TODAY);
+  assert.ok(!r.owed || r.owed.who !== 'ours');
+  assert.ok(T.touchesOf(founder(), X({ digest: dg, sent }), TODAY).some((t) => t.dir === 'out' && t.ch === 'Call' && /Marked sent by Mack/.test(t.src)));
+});
+
+test('a step a conversation note says we owe, at urgent or soon, is a commitment in the queue', () => {
+  const item = (priority) => new Map([['1', [{ id: 'n1', contactId: '1', direction: 'ours', priority, next: 'We owe Pat the case studies', on: '2026-12-05', age: 2 }]]]);
+  for (const pri of ['urgent', 'soon']) {
+    const acts = T.actionsOf(T.readFounder(founder(), X({ noteItems: item(pri) }), E, TODAY), E, TODAY);
+    const step = acts.find((a) => a.type === 'We owe a step');
+    assert.ok(step, pri + ' reaches the queue');
+    assert.equal(step.group, 'commit');
+    assert.equal(step.reasons[0], pri === 'urgent' ? 'Urgent' : 'Soon');
+  }
+  const back = T.actionsOf(T.readFounder(founder(), X({ noteItems: item('backlog') }), E, TODAY), E, TODAY);
+  assert.ok(!back.some((a) => a.type === 'We owe a step'), 'an old backlog step is not chased as a commitment');
+});

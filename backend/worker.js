@@ -17,7 +17,8 @@ import { VOICE } from './voice.mjs';
 
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
-import { MarkRefused, listMarks, setMark, clearMark } from './marks.js';
+import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
+import { PrefRefused, readPrefs, setPref } from './prefs.js';
 
 const TZ = 'America/Chicago';
 const TEAM = 'Team';
@@ -282,7 +283,12 @@ async function route(req, env, now, ctx) {
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again to use Ask Claude.');
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who) };
+    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), prefs: await readPrefs(env, who) };
+  }
+  /* A person's own settings (backend/prefs.js): any named login, never the shared one. */
+  if (path === '/prefs') {
+    if (req.method === 'GET') return { ok: true, prefs: await readPrefs(env, who) };
+    if (req.method === 'POST') return setPref(env, now, who, await readBody(req));
   }
   if (path === '/activity') {
     if (req.method === 'POST') return recordActivity(env, now, who, await readBody(req), req);
@@ -308,7 +314,7 @@ async function route(req, env, now, ctx) {
   /* Decisions Zoho has no field for (backend/marks.js): everyone signed in reads them, a named login allowed to
      change Zoho sets and clears them. They need no Zoho connection. */
   if (path === '/marks') {
-    if (req.method === 'GET') return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), now: now.toISOString() };
+    if (req.method === 'GET') return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, now: now.toISOString() };
     if (req.method === 'POST') return setMark(env, now, who, canChange(env, who), await readBody(req));
   }
   if (req.method === 'POST' && path === '/marks/clear') return clearMark(env, now, who, canChange(env, who), await readBody(req));
@@ -346,7 +352,7 @@ export default {
     try {
       return json(200, await route(req, env, new Date(), ctx), c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }

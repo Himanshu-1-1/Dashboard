@@ -98,6 +98,10 @@
     const wa = rowsOf('wa_threads').filter((t) => t && !t.internal && t.one && !t.group && (!t.mod || t.mod === 'Contacts'));
     if (wa.length) used.push('one-to-one WhatsApp');
     wa.forEach((t) => { put(t.zid, 'ours', t.last_ours, 'WhatsApp'); put(t.zid, 'theirs', t.last_theirs, 'WhatsApp'); });
+    /* a message a teammate marked as sent on a channel nothing above reads (marks.js) */
+    const sent = window.CC_SENT ? window.CC_SENT.all() : [];
+    if (sent.length) used.push('messages the team marked as sent');
+    sent.forEach((m) => put(m.zid, 'ours', m.day + 'T18:00:00Z', m.channel + ', marked sent'));
     return { by, used, liAsOf };
   };
 

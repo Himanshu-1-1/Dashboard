@@ -1,0 +1,57 @@
+/* My day (myday.js): one person's day from the lists the dashboard already works out. The page's own tokens only. */
+.cc-md-root { display: grid; gap: var(--cds-gap-md, 16px); }
+.cc-md-hero { display: grid; gap: 10px; }
+.cc-md-headrow { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.cc-md-titlebox { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.cc-md-titlebox h2 { margin: 0; }
+.cc-md-date { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-md-verdict { margin: 0; max-width: 96ch; line-height: 1.5; }
+.cc-md-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cc-md-chipnote { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); margin-left: 4px; }
+.cc-md-start { display: grid; gap: 2px; justify-items: end; text-align: right; }
+.cc-md-start .cc-md-sub { max-width: 44ch; }
+.cc-md-startlab { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); display: inline-flex; align-items: center; gap: 6px; }
+.cc-md-startsel { font: inherit; font-size: var(--cds-font-size-caption, 12px); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); }
+.cc-md-startsel:focus-visible, .cc-md-name:focus-visible, .cc-md-go:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-md-startnote { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); min-height: 1.2em; }
+.cc-md-card > h2 { margin: 0 0 2px; }
+.cc-md-sub { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; max-width: 96ch; }
+.cc-md-body { display: grid; gap: 10px; margin-top: 10px; }
+.cc-md-body:empty { display: none; }
+.cc-md-warn { color: var(--color-warn); }
+.cc-md-loading { font-style: italic; }
+.cc-md-dim { color: var(--color-fg-muted); }
+.cc-md-wrap { overflow-x: auto; }
+.cc-md-tbl td { vertical-align: top; }
+.cc-md-tbl small { display: block; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.4; }
+.cc-md-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--color-fg); text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-md-name:hover { text-decoration-color: currentColor; }
+.cc-md-name-plain { font-weight: 600; }
+.cc-md-what { max-width: 56ch; }
+.cc-md-what b { font-weight: 600; }
+.cc-md-why { max-width: 48ch; color: var(--color-fg-muted); }
+.cc-md-urgent { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--color-bad); color: var(--color-bad); font-size: var(--cds-font-size-caption, 12px); }
+.cc-md-camp { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 8px; border-radius: 999px; border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption, 12px); }
+.cc-md-camp::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-md-hue, var(--color-fg-muted)); }
+.cc-md-acts { white-space: nowrap; }
+.cc-md-acts .cc-md-sent { display: inline-flex; margin-left: 6px; white-space: normal; vertical-align: middle; }
+/* the picker wraps inside its cell instead of widening the table */
+.cc-md-acts .cc-sent-pick { max-width: 300px; }
+.cc-md-acts:has(.cc-sent-pick) { white-space: normal; }
+.cc-md-acts:has(.cc-sent-pick) .cc-md-sent { display: flex; margin: 6px 0 0; }
+.cc-md-draft { display: grid; gap: 6px; max-width: 80ch; padding: 6px 0; }
+.cc-md-draft .cc-chip { justify-self: start; }
+.cc-md-dhead { margin: 0; }
+.cc-md-past td { color: var(--color-fg-muted); }
+.cc-md-fold > summary, .cc-md-how > summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-md-fold[open] > summary { margin-bottom: 8px; }
+.cc-md-how { display: grid; gap: 6px; }
+.cc-md-how[open] > summary { margin-bottom: 6px; }
+.cc-md-how .cc-md-sub + .cc-md-sub { margin-top: 6px; }
+.cc-md-links { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.cc-md-go { appearance: none; font: inherit; font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; justify-self: start; }
+.cc-md-go:hover { text-decoration-color: currentColor; }
+.cc-md-target:empty { display: none; }
+@media (max-width: 720px) {
+  .cc-md-start { justify-items: start; text-align: left; }
+}

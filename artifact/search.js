@@ -176,6 +176,7 @@
   /* ---------- the Chief of Staff feed (loaded on first open) ---------- */
   let feed = null;
   let feedState = 'idle';
+  let draftOpen = null; /* the contact whose draft is unfolded */
   let feedMsg = '';
   const feedIndex = { byZoho: new Map(), items: new Map(), commits: new Map(), notes: new Map(), meets: new Map() };
   const indexFeed = () => {
@@ -295,6 +296,10 @@
     if (b.li && b.li.reply_needed && b.li.last_in && agoDays(b.li.last_in) <= 120) waits.push({ ch: 'LinkedIn message', at: b.li.last_in });
     if (b.lastIn && agoDays(b.lastIn.at) <= REPLY_DAYS && b.lastIn.src !== 'zoho_activity' && !(b.lastOut && String(b.lastOut.at) > String(b.lastIn.at))) waits.push({ ch: SRC[b.lastIn.src] === 'Email' ? 'email' : `${SRC[b.lastIn.src] || b.lastIn.src} message`, at: b.lastIn.at });
     waits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    /* A teammate marked a message as sent on a channel nothing here reads (marks.js): whatever came before it is answered. */
+    b.sent = (window.CC_SENT ? window.CC_SENT.of(b.id)[0] : null) || null;
+    const answered = (w) => Boolean(b.sent && b.sent.t > Date.parse(w.at));
+    while (waits.length && answered(waits[0])) waits.shift();
     b.reply = !b.next && waits.length && (!b.last || ctDay(waits[0].at) > b.last) ? waits[0] : null;
     return b;
   };
@@ -765,6 +770,9 @@
     if (!z.dnc) {
       const d = draftFor(b);
       const det = el('details', 'cc-fd-draft');
+      /* stays as the person left it when the brief redraws (a mark or a change in Zoho redraws it) */
+      det.open = draftOpen === String(b.id);
+      det.addEventListener('toggle', () => { if (det.open) draftOpen = String(b.id); else if (draftOpen === String(b.id)) draftOpen = null; });
       const sm = el('summary', null, `Draft ${/^[aeiou]/i.test(d.channel) ? 'an' : 'a'} ${d.channel.replace(/^Email$/, 'email')}`);
       det.append(sm);
       const body = el('div', 'cc-fd-draftbody');
@@ -786,6 +794,8 @@
         const a = el('a', 'cc-fd-go', 'Open LinkedIn ↗'); a.href = d.to; a.target = '_blank'; a.rel = 'noopener'; row.append(a);
       }
       row.append(el('span', 'cc-fd-dim', 'Nothing is sent from here — copy it into your mail or LinkedIn.'));
+      /* "I sent it" (marks.js) mounts here: a shared mark, never a Zoho note */
+      const sentSlot = el('span', 'cc-fd-sentslot'); sentSlot.dataset.sentZid = String(b.id); row.append(sentSlot);
       body.append(row);
       det.append(body);
       next.append(det);

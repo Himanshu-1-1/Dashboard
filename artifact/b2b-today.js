@@ -2249,7 +2249,7 @@
         const lab = el('label');
         const txt = el('span');
         txt.append(document.createTextNode(`${typeLabel(a)}: `), link('Contacts', a.id, a.name), document.createTextNode(`. ${a.action}`));
-        lab.append(a.wa ? el('span', 'cc-pill', `WhatsApp, ${a.wa.day}${a.wa.by ? ' by ' + a.wa.by : ''}`) : box(a, true), txt);
+        lab.append(a.wa ? el('span', 'cc-pill', `${a.wa.via || 'WhatsApp'}, ${a.wa.day}${a.wa.by ? ' by ' + a.wa.by : ''}`) : box(a, true), txt);
         li.append(lab);
         ul.append(li);
       });

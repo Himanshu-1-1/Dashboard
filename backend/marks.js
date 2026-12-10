@@ -1,11 +1,16 @@
 /* Marks: small decisions the team makes on the dashboard that Zoho has no field for, shared by everyone who opens it.
 
-   Three kinds (Hemang, Dec 9, 2026, from that day's Sales Engine call):
+   Kinds (the first three: Hemang, Dec 9, 2026, from that day's Sales Engine call):
      meeting_void    ref "<Zoho contact id>|<Central-time day>": a meeting on a calendar that day did not take place
                      (the partner did not join, or it was moved and the old entry stayed), so it must not count;
      meeting_held    same ref: the page's own reading of that day's notes says the meeting was missed, and a person
                      says it did happen. One day holds one or the other, never both;
-     noacct_dismiss  ref "<Zoho contact id>": leave this person off the "no Account" list.
+     noacct_dismiss  ref "<Zoho contact id>": leave this person off the "no Account" list;
+     sent            ref "<Zoho contact id>|<Central-time day>" (Hemang, Dec 10, 2026): a teammate says they wrote to
+                     this person that day on a channel the dashboard does not read, or has not read yet. The mark
+                     holds who, the day and the channel (one of CHANNELS), never what was said, and it can be set
+                     only for the last SENT_BACK days. It is never written to Zoho: Zoho's record of a conversation
+                     comes from the source itself, through the bot.
 
    Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
    or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
@@ -21,7 +26,12 @@ const KINDS = {
   meeting_void: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_held' },
   meeting_held: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_void' },
   noacct_dismiss: { re: new RegExp(`^(${ZID})$`) },
+  sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true },
 };
+export const CHANNELS = ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'];
+export const SENT_BACK = KINDS.sent.back;
+/* Sent marks are read for this many days; the meeting and no-Account marks are read for as long as they stand. */
+const SENT_KEEP_DAYS = 120;
 const PER_DAY = 300;
 const LIST_MAX = 5000;
 
@@ -40,25 +50,33 @@ const check = (body, now) => {
   if (!spec) throw new MarkRefused(400, 'bad', 'That is not something the dashboard can mark.');
   const m = spec.re.exec(ref);
   if (!m) throw new MarkRefused(400, 'bad', 'The mark is not tied to a record.');
-  if (spec.day && (!realDay(m[2]) || m[2] > ctDay(now))) throw new MarkRefused(400, 'bad', 'A meeting can be marked only on a day that has come.');
+  if (spec.day && (!realDay(m[2]) || m[2] > ctDay(now))) throw new MarkRefused(400, 'bad', 'Only a day that has come can be marked.');
+  if (spec.back && m[2] < ctDay(new Date(now.getTime() - spec.back * 86400000))) throw new MarkRefused(400, 'bad', `That day is more than ${spec.back} days back, which is too far to mark now.`);
   return { kind, ref, spec };
+};
+const channelOf = (v) => {
+  const want = str(v).trim().toLowerCase();
+  const hit = CHANNELS.find((c) => c.toLowerCase() === want);
+  if (!hit) throw new MarkRefused(400, 'bad', 'Say how it was sent: ' + CHANNELS.join(', ') + '.');
+  return hit;
 };
 const allowed = (may) => { if (!may) throw new MarkRefused(403, 'forbidden', 'This login can look, and cannot mark anything.'); };
 
 export async function listMarks(env) {
-  const rows = await env.DB.prepare('SELECT kind, ref, by, at, note FROM marks ORDER BY at DESC LIMIT ?1').bind(LIST_MAX).all();
+  const from = ctDay(new Date(Date.now() - SENT_KEEP_DAYS * 86400000));
+  const rows = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE kind <> 'sent' OR substr(ref, instr(ref, '|') + 1) >= ?2 ORDER BY at DESC LIMIT ?1").bind(LIST_MAX, from).all();
   return (rows.results || []).map((r) => ({ kind: r.kind, ref: r.ref, by: r.by, at: r.at, note: r.note || null }));
 }
 
 export async function setMark(env, now, who, may, body) {
   allowed(may);
   const { kind, ref, spec } = check(body, now);
+  const note = spec.channel ? channelOf(body.note) : cleanNote(body.note);
   const at = now.toISOString();
   const had = await env.DB.prepare('SELECT by, at, note FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref).first();
   if (had) return { ok: true, repeated: true, mark: { kind, ref, by: had.by, at: had.at, note: had.note || null } };
   const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM mark_log WHERE by = ?1 AND substr(at, 1, 10) = ?2').bind(who.name, at.slice(0, 10)).first();
   if (today && Number(today.n) >= PER_DAY) throw new MarkRefused(429, 'limit', 'That is a lot of marks for one day. Try again tomorrow, or ask Hemang.');
-  const note = cleanNote(body.note);
   const batch = [
     env.DB.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, ref, who.name, at, note),
     env.DB.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES (?1, ?2, ?3, ?4, 'set', ?5)").bind(kind, ref, who.name, at, note),

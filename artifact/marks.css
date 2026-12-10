@@ -17,3 +17,12 @@
 /* In Who we spoke with: a meeting that did not take place, and the line that carries its button. */
 .cc-spk-gone { color: var(--color-warn); }
 .cc-spk-mtact { margin: 6px 0 0; }
+/* "I sent it": a message a teammate wrote on a channel the dashboard does not read. */
+.cc-sent { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--cds-font-size-caption, 12px); }
+.cc-sent-line { margin: 8px 0 0; }
+.cc-sent-done { color: var(--color-ok); font-weight: var(--cds-font-weight-medium, 500); }
+.cc-sent-was, .cc-sent-lab { color: var(--color-fg-muted); }
+.cc-sent-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--color-border-line); border-radius: 10px; }
+.cc-sent-day { font: inherit; font-size: var(--cds-font-size-caption, 12px); padding: 2px 6px; border-radius: 6px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); }
+.cc-sent-cancel { border-style: dashed; color: var(--color-fg-muted); }
+.cc-fd-sentslot { display: inline-flex; }

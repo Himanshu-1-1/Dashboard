@@ -1,0 +1,20 @@
+/* Path to target (target.js): where the 90-day campaign stands and what would close the gap. */
+.cc-tg { display: grid; gap: 10px; }
+.cc-tg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cc-tg-head h2 { margin: 0; }
+.cc-tg-pill { display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid currentColor; font-size: var(--cds-font-size-caption, 12px); font-weight: var(--cds-font-weight-medium, 500); }
+.cc-tg-ok { color: var(--color-ok); }
+.cc-tg-bad { color: var(--color-bad); }
+.cc-tg-info { color: var(--color-fg); }
+.cc-tg-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.cc-tg-fig { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: 10px; background: var(--color-bg); }
+.cc-tg-big { font-size: 1.5rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.cc-tg-small { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-tg-line { margin: 0; max-width: 96ch; line-height: 1.55; }
+.cc-tg-dim { color: var(--color-fg-muted); }
+.cc-tg-h { margin: 4px 0 0; font-size: var(--cds-font-size-body, 14px); font-weight: var(--cds-font-weight-medium, 500); }
+.cc-tg-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 96ch; line-height: 1.55; }
+.cc-tg-note { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); max-width: 96ch; line-height: 1.5; }
+.cc-tg-go { appearance: none; font: inherit; color: var(--color-fg); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-tg-go:hover { text-decoration-color: currentColor; }
+.cc-tg-go:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
