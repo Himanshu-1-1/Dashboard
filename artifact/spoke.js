@@ -529,6 +529,14 @@
     const ours = (it.wa || []).flatMap((w) => w.msgs).filter((m) => m.side === 'ours' && m.text);
     return ours.length ? ours[ours.length - 1].text : null;
   };
+  /* A follow-up a teammate marked as sent (marks.js): who, the channel and when it was marked. Never the words. */
+  const markedLine = (m) => `${m.by} wrote to them on ${m.channel === 'In person' ? 'a visit in person' : m.channel === 'Other' ? 'another channel' : m.channel === 'Call' ? 'a call' : m.channel}`;
+  const markedBlock = (m) => {
+    const box = el('div', 'cc-spk-fu-note');
+    box.append(el('p', 'cc-spk-fu-meta', ['Marked sent', dayLabel(m.day), m.channel, 'by ' + m.by].join(' · ')));
+    box.append(el('p', 'cc-spk-fu-src', `${m.by} marked this on the dashboard${stampF(m.at) ? ' ' + stampF(m.at) : ''}. Nothing here read the message itself, so it counts on the team’s word; once the bot files a note for that day it shows beside this.`));
+    return box;
+  };
   const waBlock = (w) => {
     const box = el('div', 'cc-spk-fu-note');
     box.append(el('p', 'cc-spk-fu-meta', ['WhatsApp', dayLabel(w.on)].concat(w.group ? ['Group chat' + (w.chat ? ': ' + scrub(w.chat) : '')] : ['One-to-one chat']).join(' · ')));
@@ -633,10 +641,14 @@
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
       if (wa.length) sm.append(el('span', 'cc-spk-first', noted || it.sheet.length ? ' (also on WhatsApp)' : ' (WhatsApp)'));
-      if (!it.notes.length && !wa.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      const marked = it.marked || [];
+      const onlyMarked = marked.length && !noted && !it.sheet.length && !wa.length;
+      if (onlyMarked && !line) sm.append(document.createTextNode(' — ' + markedLine(marked[0])));
+      if (marked.length) sm.append(el('span', 'cc-spk-first', onlyMarked ? ' (marked sent, no note yet)' : ' (also marked sent)'));
+      if (!it.notes.length && !wa.length && !marked.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
-      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...(!it.notes.length && (it.sheet.length || !wa.length) ? [noShot(it)] : []));
+      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...marked.map(markedBlock), ...(!it.notes.length && (it.sheet.length || (!wa.length && !marked.length)) ? [noShot(it)] : []));
       li.append(d);
       return li;
     };
@@ -651,10 +663,10 @@
   };
   /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries
      for them. An item exists where a note says our side sent something or the sheet lists the person. */
-  const itemsOf = (all, sheet, wa) => {
+  const itemsOf = (all, sheet, wa, sent) => {
     const items = new Map();
     const add = (on, key, base) => {
-      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], fu: null });
+      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], marked: [], fu: null });
       return items.get(key);
     };
     all.forEach((n) => { if (n.out && isSheetDay(n.on)) add(n.on, n.on + '|' + personKey(n), n).notes.push(n); });
@@ -664,6 +676,13 @@
       const z = cache.by ? cache.by.get(zid) || null : null;
       if (!z || !isSheetDay(on)) return;
       add(on, on + '|id:' + zid, { name: z.name, contactId: zid, z, owner: z.assigned || 'Not assigned' }).wa.push(...list);
+    });
+    /* A message a teammate marked as sent on a channel nothing here reads (marks.js, Hemang, Dec 10, 2026) is a
+       follow-up on the day it names: who, the day and the channel, on the team's word, with no note behind it. */
+    if (sent) sent.forEach((m) => {
+      const z = cache.by ? cache.by.get(String(m.zid)) || null : null;
+      if (!z || !isSheetDay(m.day)) return;
+      add(m.day, m.day + '|id:' + m.zid, { name: z.name, contactId: String(m.zid), z, owner: z.assigned || 'Not assigned' }).marked.push(m);
     });
     if (sheet) sheet.entries.forEach((r) => {
       const on = String(r.date).slice(0, 10);
@@ -1143,13 +1162,16 @@
     /* B2B partners only (Mack, Dec 6, 2026 Founder Network call: "उसके फॉलो-अप्स में सिर्फ B2B दिखाने हैं"). A sheet entry
        counts whatever the person's tags, because the sheet's column is Follow up B2B; everyone else our side wrote to
        that day is listed under the notes not counted, with the reason. */
-    const itemsAll = itemsOf(all, sheet, waDays());
+    const itemsAll = itemsOf(all, sheet, waDays(), window.CC_SENT ? window.CC_SENT.all() : null);
     const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || segsOf(it).includes('b2b')));
     const notB2B = new Set([...itemsAll.keys()].filter((k) => !items.has(k)));
     const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
     /* Not counted: notes about someone our side sent nothing to that day and the sheet does not list. */
     const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n))).map((n) => (notB2B.has(n.on + '|' + personKey(n)) && n.out ? Object.assign({}, n, { notB2B: true }) : n));
-    const notesTo = all.reduce((m, n) => (n.on && n.on <= lastDay() && (!m || n.on > m) ? n.on : m), null);
+    /* The newest day anything was written up: a note the bot filed, or a message a teammate marked as sent (a marked
+       day is the team's own record of it, so it carries the goal and its marks count without waiting for a note). */
+    const notesTo = [...all.map((n) => n.on), ...(window.CC_SENT ? window.CC_SENT.all().filter((m) => isSheetDay(m.day)).map((m) => m.day) : [])]
+      .reduce((m, on) => (on && on <= lastDay() && (!m || on > m) ? on : m), null);
     /* A day the sheet covers is written up, whatever the bot has reached. */
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const days = daysOf(items);

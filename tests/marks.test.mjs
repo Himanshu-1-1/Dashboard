@@ -25,7 +25,7 @@ const setup = () => {
     return { status: res.status, json: await res.json() };
   };
   const rows = (table) => env.DB.sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
-  return { call, rows };
+  return { call, rows, env };
 };
 
 test('a named login marks a meeting as not having happened, everyone reads it, and a repeat changes nothing', async () => {
@@ -80,4 +80,38 @@ test('a mark needs a known kind, a record id, and for a meeting a real day that 
     { kind: 'meeting_void', ref: C1 }, { kind: 'meeting_void', ref: `${C1}|2026-02-31` }, { kind: 'meeting_void', ref: `${C1}|${shift(2)}` }, { kind: '__proto__', ref: C1 }, {},
   ]) assert.equal((await call('POST', '/marks', { body })).status, 400, JSON.stringify(body));
   assert.equal(rows('marks').length, 0);
+});
+
+test('a sent mark holds who, the day and the channel, only for the last week, and never free text', async () => {
+  const { call, rows } = setup();
+  const ref = `${C1}|${shift(-1)}`;
+  const a = await call('POST', '/marks', { body: { kind: 'sent', ref, note: 'linkedin' } });
+  assert.equal(a.status, 200);
+  assert.deepEqual([a.json.mark.by, a.json.mark.note], ['Shruti', 'LinkedIn']);
+  assert.equal((await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${today}`, note: 'Told him about pricing, 214-555-0100' } })).status, 400, 'anything but a channel is refused');
+  assert.equal((await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${today}` } })).status, 400, 'a channel is required');
+  assert.equal((await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${shift(-8)}`, note: 'Email' } })).status, 400, 'too far back');
+  assert.equal((await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${shift(1)}`, note: 'Email' } })).status, 400, 'not a day ahead');
+  assert.equal((await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${shift(-7)}`, note: 'Call' } })).status, 200, 'seven days back is the edge');
+  assert.equal((await call('POST', '/marks', { user: 'Team', body: { kind: 'sent', ref: `${C1}|${today}`, note: 'Email' } })).status, 403);
+  assert.equal((await call('POST', '/marks', { user: 'Devjet', body: { kind: 'sent', ref: `${C1}|${today}`, note: 'Email' } })).status, 403);
+  const seen = await call('GET', '/marks', { user: 'Devjet' });
+  assert.deepEqual(seen.json.marks.filter((m) => m.kind === 'sent').map((m) => m.note).sort(), ['Call', 'LinkedIn']);
+  assert.ok(seen.json.channels.includes('WhatsApp'));
+  assert.equal(seen.json.sent_back, 7);
+  /* a sent mark leaves the meeting marks on the same day alone, and undo is a logged clear */
+  await call('POST', '/marks', { body: { kind: 'meeting_void', ref } });
+  assert.equal(rows('marks').filter((r) => r.ref === ref).length, 2);
+  assert.equal((await call('POST', '/marks/clear', { user: 'Mack', body: { kind: 'sent', ref } })).status, 200);
+  assert.deepEqual(rows('marks').filter((r) => r.ref === ref).map((r) => r.kind), ['meeting_void']);
+  assert.ok(rows('mark_log').some((r) => r.kind === 'sent' && r.what === 'clear' && r.by === 'Mack'));
+});
+
+test('sent marks older than the reading window are not listed, other marks always are', async () => {
+  const { call, env } = setup();
+  env.DB.sqlite.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?, ?, ?, ?, ?)').run('sent', `${C1}|${shift(-200)}`, 'Shruti', new Date().toISOString(), 'Email');
+  env.DB.sqlite.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?, ?, ?, ?, ?)').run('meeting_void', `${C1}|${shift(-200)}`, 'Shruti', new Date().toISOString(), null);
+  env.DB.sqlite.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?, ?, ?, ?, ?)').run('sent', `${C1}|${shift(-30)}`, 'Shruti', new Date().toISOString(), 'Email');
+  const seen = await call('GET', '/marks');
+  assert.deepEqual(seen.json.marks.map((m) => [m.kind, m.ref]).sort(), [['meeting_void', `${C1}|${shift(-200)}`], ['sent', `${C1}|${shift(-30)}`]]);
 });

@@ -149,7 +149,21 @@
     return hit ? { at: hit.at, day: str(hit.raw).slice(0, 10), exact: hit.exact, by: hit.by, chat: hit.group ? hit.chat : '' } : null;
   }
 
-  const api = { SET, isAck, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, waClear };
+  /* The same for a message a teammate marked as sent on a channel the dashboard does not read (marks.js, kind `sent`):
+     `list` is that person's marks, each { t, day, exact, by, channel }. A mark made the day it names carries its own
+     time; one made for an earlier day compares by day, like a phone-time WhatsApp message. */
+  function sentClear(item, list, now) {
+    if (!item || !list || !list.length || !SET.waClears.includes(item.type)) return null;
+    let ref = NaN;
+    if (item.in_at) ref = ms(item.in_at);
+    else if (item.task_created) ref = Date.parse(str(item.task_created) + 'T00:00:00-06:00');
+    if (!Number.isFinite(ref)) ref = now - SET.pauseHours * H;
+    const refDay = new Date(ref).toISOString().slice(0, 10);
+    const hit = list.find((m) => (m.exact ? m.t > ref : str(m.day) >= refDay));
+    return hit ? { at: hit.t, day: str(hit.day), exact: Boolean(hit.exact), by: str(hit.by), chat: '', via: str(hit.channel || 'Other') + ', marked sent' } : null;
+  }
+
+  const api = { SET, isAck, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, waClear, sentClear };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

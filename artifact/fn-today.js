@@ -219,6 +219,8 @@
       site: siteIndex(d.site_advisors),
       wa: by((d.wa_threads || []).filter((r) => !r.internal), (r) => r.zid),
       drafts: new Map((d.fn_drafts || []).filter((r) => r.kind_row === 'draft' && r.zid).map((r) => [str(r.zid), r])),
+      /* messages a teammate marked as sent on a channel nothing here reads (marks.js; the view passes them in) */
+      sent: by(d.sent_marks, (r) => r.zid),
     };
   }
   const OWN_CO = /tech ?transpire|true ?lean/i;
@@ -274,6 +276,7 @@
         const ack = m.side === 'theirs' && Boolean(FR && FR.isAck(m.t));
         add(exact ? ctDay(m.at) : str(m.at).slice(0, 10), 'WhatsApp', m.side === 'ours' ? 'out' : 'in', ack ? 'ack' : 'msg', 'WhatsApp note', exact ? m.at : null);
       }
+      for (const m of (X.sent && X.sent.get(zid)) || []) add(str(m.day), str(m.channel || 'Other'), 'out', 'msg', 'Marked sent by ' + str(m.by), m.exact ? new Date(m.t).toISOString() : null);
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;
         if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot', 'out', 'msg', 'Conversation note');
@@ -535,8 +538,11 @@
     } else if (r.liOwed) {
       add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'] });
     }
-    if (r.noteItem && r.noteItem.direction === 'ours' && ['Urgent', 'Soon'].includes(r.noteItem.priority)) {
-      add({ group: 'commit', type: 'We owe a step', key: 'note:' + r.noteItem.id, text: str(r.noteItem.next), why: `From the conversation note of ${fmtDay(r.noteItem.on)}`, age: r.noteItem.age || daysBetween(r.noteItem.on, today) || 0, reasons: [r.noteItem.priority, 'Chief of Staff note'] });
+    /* The notes engine names its priorities in lower case (urgent, soon). This test compared them capitalized until
+       Dec 10, 2026, so a step a note says we owe never reached the queue. */
+    const notePri = r.noteItem ? str(r.noteItem.priority).toLowerCase() : '';
+    if (r.noteItem && r.noteItem.direction === 'ours' && ['urgent', 'soon'].includes(notePri)) {
+      add({ group: 'commit', type: 'We owe a step', key: 'note:' + r.noteItem.id, text: str(r.noteItem.next), why: `From the conversation note of ${fmtDay(r.noteItem.on)}`, age: r.noteItem.age || daysBetween(r.noteItem.on, today) || 0, reasons: [notePri === 'urgent' ? 'Urgent' : 'Soon', 'Chief of Staff note'] });
     }
     for (const a of f.actions || []) {
       if (a.status === 'Done') continue;
@@ -1573,7 +1579,31 @@
   const loadFeed = () => {
     if (feedState !== 'idle' || typeof window.CC_LAZY !== 'function') return;
     feedState = 'loading';
-    Promise.resolve().then(() => window.CC_LAZY('cos_feed')).then((f) => { feedObj = f; feedState = f ? 'ok' : 'failed'; draw(); }).catch(() => { feedState = 'failed'; draw(); });
+    /* The history can be asked for from My day while this tab is closed: draw here only when it is the open tab. */
+    const landed = () => {
+      if (typeof dash.activeTab !== 'function' || dash.activeTab() === 'fn' || dash.activeTab() == null) draw(); else if (typeof dash.stale === 'function') dash.stale('fn');
+      try { document.dispatchEvent(new Event('cc-fn-feed')); } catch (e) { /* nobody is waiting */ }
+    };
+    Promise.resolve().then(() => window.CC_LAZY('cos_feed')).then((f) => { feedObj = f; feedState = f ? 'ok' : 'failed'; landed(); }).catch(() => { feedState = 'failed'; landed(); });
+  };
+  /* My day (myday.js) reads the same model without this tab being opened: everyone in the Founder Network who is not
+     in the B2B campaign, every role, whatever this tab's own chips say. Built once per data, history and set of
+     sent marks. `loadFeed` fetches the bot's full history in the background; `cc-fn-feed` says when it has landed. */
+  let dayMemo = { key: null, model: null };
+  window.CC_FN_DAY = {
+    feed: () => feedState,
+    loadFeed: () => loadFeed(),
+    draftOf: (zid) => aiDraftOf(zid),
+    model: () => {
+      const base = getBase();
+      if (!base) return null;
+      const today = E.ctDay(new Date());
+      const key = [base, feedObj, window.CC_SENT ? window.CC_SENT.rev() : 0, today, NOTES()];
+      if (dayMemo.key && dayMemo.key.every((x, i) => x === key[i])) return dayMemo.model;
+      const model = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: window.CC_SENT ? window.CC_SENT.all() : [] }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner: '', role: '', scope: 'fn' });
+      dayMemo = { key, model };
+      return model;
+    },
   };
   const draw = () => {
     const base = getBase();
@@ -1585,7 +1615,8 @@
     if (!base) { body.append(el('p', 'cc-ft-sub', 'Loading the Founder Network from Zoho and the imported sources…')); return; }
     const today = E.ctDay(new Date());
     loadFeed();
-    const m = T.build({ model: base.model, d: feedObj ? Object.assign({}, base.d, { cos_feed: feedObj }) : base.d, today, E, notesApi: NOTES(), owner, role, scope });
+    const sentMarks = window.CC_SENT ? window.CC_SENT.all() : [];
+    const m = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: sentMarks }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner, role, scope });
     publishReview(m.review, m.feed.loaded);
     window.CC_FN_MODEL = m; /* Ask Claude (ask.js) reads the people and next moves from here */
     introducedBy = new Map();

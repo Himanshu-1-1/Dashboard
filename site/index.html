@@ -327,6 +327,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     window.CC_ME = who ? String(who.name).split(' ')[0] : null;
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) { lockBtn.textContent = who ? `${who.name} · Lock this device` : 'Lock this device'; lockBtn.title = who ? `Signed in as ${who.name}. Forget this device.` : 'Forget the passcode on this device'; }
+    /* said before the data is handed to the page, so the opening tab is chosen before anything is drawn (myday.js) */
+    try { document.dispatchEvent(new CustomEvent('cc-signin', { detail: { name: who ? who.name : null } })); } catch (err) { /* the page opens on its usual tab */ }
   };
   /* The owner a CRM owner filter opens on: the signed-in person's first name when it is one of `names`, else null. */
   window.CC_OWNER_DEFAULT = (names) => {
@@ -1060,6 +1062,7 @@ body.cc-locked .cc { display: none; }
   <div class="cc-find" id="cc-find"></div>
 
   <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
+    <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
     <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
     <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
     <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Partners</button>
@@ -1077,6 +1080,8 @@ body.cc-locked .cc { display: none; }
     <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
     <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
   </nav>
+
+  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><div class="cc-md-root" id="md-root"></div></section>
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
@@ -3696,6 +3701,8 @@ dash.calc('attention', {
     dash.tabShown(id);
     drawSized();
   };
+  /* My day (myday.js) opens the tab a person chose, without writing it into the address. */
+  dash.showTab = (id) => show(id, false);
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => show(t.dataset.tab, true));
     t.addEventListener('keydown', (e) => {
@@ -7043,6 +7050,8 @@ dash.calc('attention', {
 <script src="ask.js"></script>
 <script src="zoho-change.js"></script>
 <script src="marks.js"></script>
+<script src="target.js"></script>
+<script src="myday.js"></script>
 <script src="activity.js"></script>
 <script src="health.js"></script>
 </main>

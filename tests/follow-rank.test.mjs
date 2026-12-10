@@ -132,3 +132,21 @@ test('Claude finding no message from them gives way to the reviewed LinkedIn sta
   assert.equal(F.reactionOf({ mood: 'none' }).label, 'No reply on record');
   assert.equal(F.reactionOf({ mood: 'happy', liStatus: 'declined' }).label, 'Happy');
 });
+
+test('a message a teammate marked as sent does a queue item, by time when marked that day and by day when marked later', () => {
+  const sameDay = [{ t: Date.parse('2026-12-08T15:00:00Z'), day: '2026-12-08', exact: true, by: 'Shruti', channel: 'Call' }];
+  const done = F.sentClear({ type: 'Reply', id: '1', in_at: '2026-12-08T11:00:00Z' }, sameDay, NOW);
+  assert.deepEqual([done.by, done.via, done.day], ['Shruti', 'Call, marked sent', '2026-12-08']);
+  assert.equal(F.sentClear({ type: 'Reply', id: '1', in_at: '2026-12-08T16:00:00Z' }, sameDay, NOW), null, 'their message came after the marked one');
+  const later = [{ t: Date.parse('2026-12-07T05:59:00Z'), day: '2026-12-06', exact: false, by: 'Mack', channel: 'Text' }];
+  assert.ok(F.sentClear({ type: 'Follow-up', id: '1', in_at: '2026-12-06T20:00:00Z' }, later, NOW), 'a day-only mark counts on its own day');
+  assert.equal(F.sentClear({ type: 'Follow-up', id: '1', in_at: '2026-12-07T09:00:00Z' }, later, NOW), null);
+  assert.equal(F.sentClear({ type: 'Close in Zoho', id: '1' }, sameDay, NOW), null, 'clean-up items are never done by a message');
+  assert.equal(F.sentClear({ type: 'Reply', id: '1' }, [], NOW), null);
+});
+
+test('a marked-sent message rests the person for a day like any message from us', () => {
+  const sentAt = NOW - 2 * 36e5;
+  const r = F.rank([{ id: 'a', name: 'Owed then answered', lastOurs: sentAt, lastTheirs: dAgo(1), biz: {} }], NOW);
+  assert.equal(r[0].band, 'Resting');
+});

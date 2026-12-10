@@ -122,5 +122,9 @@ jobs:
           code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/marks.json" -w '%{http_code}' "$ASK_URL/marks" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
           { [ "$code" = "200" ] && grep -q '"can_mark":false' "$RUNNER_TEMP/marks.json"; } || { echo "::error::The marks did not answer as expected (HTTP $code)."; exit 1; }
           echo "Marks answer: HTTP $code"
+          # A person's own settings (the tab the dashboard opens on) answer for a named login.
+          code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/prefs.json" -w '%{http_code}' "$ASK_URL/prefs" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          { [ "$code" = "200" ] && grep -q '"prefs":' "$RUNNER_TEMP/prefs.json"; } || { echo "::error::The settings did not answer as expected (HTTP $code)."; exit 1; }
+          echo "Settings answer: HTTP $code"
           echo "Backend address: $ASK_URL"
           echo "Backend address: $ASK_URL" >> "$GITHUB_STEP_SUMMARY"

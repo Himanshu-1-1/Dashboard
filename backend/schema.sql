@@ -128,3 +128,11 @@ CREATE TABLE IF NOT EXISTS mark_log (
   note TEXT
 );
 CREATE INDEX IF NOT EXISTS mark_log_by_at ON mark_log (by, at);
+-- prefs: settings a person keeps against their own login (which tab the dashboard opens on). One row per person per key.
+CREATE TABLE IF NOT EXISTS prefs (
+  user TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (user, key)
+);

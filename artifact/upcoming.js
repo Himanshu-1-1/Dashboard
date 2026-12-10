@@ -119,6 +119,8 @@
   const whereOf = (r) => (r.mode === 'online' ? 'Online' : r.mode === 'in_person' ? 'In person' + (r.place ? ', ' + scrub(r.place) : '') : 'Not said');
   const seenOf = (r) => r.src.map((s) => (s === 'Outlook' && r.cals.length ? 'Outlook (' + r.cals.map((c) => c + '@').join(', ') + ')' : s)).join(', ');
 
+  /* My day (myday.js) lists today's meetings from the same rows. */
+  window.CC_UPCOMING = { build: () => build(), whereOf: (r) => whereOf(r), seenOf: (r) => seenOf(r) };
   const render = () => {
     const d = build();
     if (!d) {

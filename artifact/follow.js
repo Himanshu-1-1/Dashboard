@@ -77,6 +77,9 @@
     const ppl = dataOf('b2b_people');
     if (!ppl) return null;
     const src = ['b2b_people', 'mtg_people', 'b2b_mail_people', 'b2b_li_people', 'qa_contact_rows', 'li_twoway', 'shruti_network', 'mack_network', 'introductions', 'deals_tagged', 'contact_notes', 'wa_threads', 'fn_drafts'].map(dataOf);
+    /* messages a teammate marked as sent on a channel nothing here reads (marks.js); a change to them rebuilds the list */
+    const SENT = window.CC_SENT || null;
+    src.push(SENT ? SENT.rev() : 0);
     if (memo && memo.src.every((x, i) => x === src[i])) return memo.out;
     const [, mtgR, mailR, liR, qaR, twR, snR, mnR, inR, dealR, notesR, waR, drR] = src;
     const by = (rows, k) => new Map((rows || []).map((r) => [str(k(r)), r]));
@@ -108,6 +111,8 @@
       }
       const wo = wa.ours.get(id); const wt = wa.theirs.get(id);
       if (wo && wo[0]) put(ours, wo[0].raw, `WhatsApp (${wo[0].by || 'ours'})`);
+      const sm = SENT ? SENT.of(id)[0] : null;
+      if (sm) put(ours, sm.t, `${sm.channel} (${sm.by}, marked sent)`);
       const wReal = wt ? wt.find((x) => !x.ack) : null;
       if (wReal) put(theirs, wReal.raw, 'WhatsApp');
       const ack = wt && wt[0] && wt[0].ack && (!wReal || wt[0].at > wReal.at) ? wt[0] : null;
@@ -258,13 +263,14 @@
     anchor.before(card);
     return true;
   };
-  /* Today's queue on B2B Today asks this whether a WhatsApp message from our side has done an item (b2b-today.js queueSplit). */
+  /* Today's queue on B2B Today asks this whether a WhatsApp message from our side, or one a teammate marked as sent, has done an item (b2b-today.js queueSplit). */
   let waMemo = { src: null, idx: null };
   window.CC_WA_CLEAR = (item) => {
     const rows = window.dash ? dataOf('wa_threads') : null;
-    if (!rows || !rows.length) return null;
-    if (rows !== waMemo.src) waMemo = { src: rows, idx: F.waIndex(rows) };
-    return F.waClear(item, waMemo.idx, Date.now());
+    if (rows && rows.length && rows !== waMemo.src) waMemo = { src: rows, idx: F.waIndex(rows) };
+    const now = Date.now();
+    return (rows && rows.length ? F.waClear(item, waMemo.idx, now) : null)
+      || (window.CC_SENT && item && item.id ? F.sentClear(item, window.CC_SENT.of(item.id), now) : null);
   };
   window.CC_FOLLOW_VIEW = { render, people: () => { const b = build(); return b ? F.rank(b.people, Date.now()) : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };

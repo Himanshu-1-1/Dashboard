@@ -17,6 +17,8 @@
    "No Account" check on B2B Today (b2b_account_gaps), so the same people stop reading red every day. This file adds
    a Dismiss button to each row of that list and, under the section, who was dismissed, by whom, and Restore.
 
+   Sent on a channel nothing reads: see the section below (`window.CC_SENT`, the "I sent it" button).
+
    Who: everyone signed in sees the marks and what they do; only a named login that may change Zoho can set or clear
    one. Nothing here changes Zoho. When marks arrive or change, `dash.recalc()` works the derived values out again.
    A backend that does not answer leaves the page working on the notes rule alone. Undo: drop this file and its
@@ -65,6 +67,8 @@
     state.sig = sig; state.can = can;
     if (changed && typeof dash.recalc === 'function') dash.recalc();
     else if (canChanged) { queue(); document.dispatchEvent(new Event('cc-marks')); }
+    /* the "I sent it" controls already on the page follow the marks without waiting for a redraw */
+    try { if (typeof refresh === 'function') refresh(); } catch (err) { /* they are redrawn with their rows */ }
   };
   const load = (force) => {
     if (state.loading) return state.loading;
@@ -74,6 +78,9 @@
       return call('GET', '/marks').then((j) => {
         marks.clear();
         (Array.isArray(j.marks) ? j.marks : []).forEach((m) => { if (m && m.kind && m.ref) marks.set(key(m.kind, m.ref), { kind: str(m.kind), ref: str(m.ref), by: str(m.by), at: str(m.at), note: m.note || null }); });
+        if (Array.isArray(j.channels) && j.channels.length) sentMeta.channels = j.channels.map(str);
+        if (Number(j.sent_back) > 0) sentMeta.back = Number(j.sent_back);
+        rev += 1;
         state.loaded = true; state.at = Date.now();
         settle(Boolean(j.can_mark) && id.user !== 'Team');
       });
@@ -85,11 +92,13 @@
     const other = kind === 'meeting_void' ? 'meeting_held' : kind === 'meeting_held' ? 'meeting_void' : null;
     if (other) marks.delete(key(other, str(ref)));
     if (j.mark) marks.set(key(kind, str(ref)), { kind, ref: str(ref), by: str(j.mark.by), at: str(j.mark.at), note: j.mark.note || null });
+    rev += 1;
     settle(state.can);
   };
   const clear = async (kind, ref) => {
     await call('POST', '/marks/clear', { kind, ref: str(ref) });
     marks.delete(key(kind, str(ref)));
+    rev += 1;
     settle(state.can);
   };
   /* A button that saves a mark: it waits while the request runs and says so beside itself when it fails. */
@@ -192,10 +201,118 @@
     sec.append(fold);
   };
 
+  /* ---------- sent, on a channel the dashboard does not read ---------- */
+  /* Hemang, Dec 10, 2026: a teammate who has written to someone where nothing captures it (a call, a text, an email
+     from a personal address, a LinkedIn message the scan has not reached) says so with one button, so the person
+     stops reading as owed and the follow-up counts. The mark is who, the day and the channel: never the words, and
+     never a Zoho note, because Zoho's record of a conversation comes from the source itself through the bot.
+     `window.CC_SENT` is read by the follow-up order (follow.js), Today's queue (through CC_WA_CLEAR), Who we spoke
+     with (spoke.js), the 45-day quiet list (p3quiet.js), Founder Network Today, the contact brief and My day. A mark
+     made on the day it names carries its own time; one made for an earlier day stands at the end of that day. */
+  const sentMeta = { channels: ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'], back: 7 };
+  const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const ctDay = (d) => dayFmt.format(d);
+  const shiftDay = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const dayWords = (day) => { const t = ctDay(new Date()); return day === t ? 'today' : day === shiftDay(t, -1) ? 'yesterday' : new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
+  let rev = 0;
+  let sentMemo = { rev: -1, by: new Map(), all: [] };
+  const sentIdx = () => {
+    if (sentMemo.rev === rev) return sentMemo;
+    const by = new Map(); const all = [];
+    listOf('sent').forEach((m) => {
+      const cut = m.ref.indexOf('|');
+      const zid = m.ref.slice(0, cut); const day = m.ref.slice(cut + 1);
+      const at = Date.parse(m.at);
+      const exact = Number.isFinite(at) && ctDay(new Date(at)) === day;
+      const row = { zid, day, by: m.by, channel: m.note || 'Other', at: m.at, exact, t: exact ? at : Date.parse(shiftDay(day, 1) + 'T05:59:00Z') };
+      all.push(row);
+      if (!by.has(zid)) by.set(zid, []);
+      by.get(zid).push(row);
+    });
+    by.forEach((list) => list.sort((a, b) => b.t - a.t));
+    all.sort((a, b) => b.t - a.t);
+    sentMemo = { rev, by, all };
+    return sentMemo;
+  };
+  const sentOf = (zid) => sentIdx().by.get(str(zid)) || [];
+  const sentOn = (zid, day) => sentOf(zid).find((m) => m.day === day) || null;
+  const pick = { zid: null, day: null };
+  const refresh = () => { document.querySelectorAll('.cc-sent[data-zid]').forEach((box) => fill(box)); };
+  function fill(box) {
+    const zid = box.dataset.zid;
+    const today = ctDay(new Date());
+    const last = sentOf(zid)[0] || null;
+    const recent = last && last.day >= shiftDay(today, -1) ? last : null;
+    box.replaceChildren();
+    if (recent) {
+      box.append(el('span', 'cc-sent-done', `Marked sent ${dayWords(recent.day)} · ${recent.channel} · by ${recent.by}`));
+      if (state.can) box.append(' ', actBtn('Undo', 'Take this mark away for everyone.', () => clear('sent', zid + '|' + recent.day)));
+      return;
+    }
+    if (!state.can) return;
+    if (pick.zid !== zid) {
+      const b = el('button', 'cc-mk-btn cc-sent-open', 'I sent it');
+      b.type = 'button';
+      b.title = 'Say you wrote to them on a channel the dashboard does not read. Everyone sees it; nothing is written to Zoho.';
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = zid; pick.day = today; refresh(); });
+      box.append(b);
+      if (last) box.append(el('span', 'cc-sent-was', ` Last marked ${dayWords(last.day)} (${last.channel}, ${last.by})`));
+      return;
+    }
+    const row = el('span', 'cc-sent-pick');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'How and when it was sent');
+    const sel = el('select', 'cc-sent-day');
+    sel.setAttribute('aria-label', 'The day it was sent');
+    for (let i = 0; i <= sentMeta.back; i += 1) { const d = shiftDay(today, -i); const o = el('option', null, i === 0 ? 'Today' : i === 1 ? 'Yesterday' : dayWords(d)); o.value = d; sel.append(o); }
+    sel.value = pick.day && pick.day >= shiftDay(today, -sentMeta.back) ? pick.day : today;
+    sel.addEventListener('change', () => { pick.day = sel.value; });
+    sel.addEventListener('click', (e) => e.stopPropagation());
+    row.append(el('span', 'cc-sent-lab', 'Sent'), sel, el('span', 'cc-sent-lab', 'on'));
+    sentMeta.channels.forEach((c) => row.append(actBtn(c, null, () => { const day = sel.value; pick.zid = null; return set('sent', zid + '|' + day, c); })));
+    const cancel = el('button', 'cc-mk-btn cc-sent-cancel', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = null; refresh(); });
+    row.append(cancel);
+    box.append(row);
+  }
+  /* The control for one person: the button, the small picker it opens, or who marked it and Undo. */
+  const sentControl = (zid) => {
+    const box = el('span', 'cc-sent');
+    box.dataset.zid = str(zid);
+    box.addEventListener('click', (e) => e.stopPropagation());
+    fill(box);
+    return box;
+  };
+  /* Under every suggested message (Founder Network Today, the B2B follow-up list) and wherever a file leaves a slot
+     for it (`data-sent-zid`: the contact brief, My day). */
+  const mountSent = () => {
+    document.querySelectorAll('textarea.cc-ft-ta[data-zid]:not([data-sent]), textarea.cc-fu-ta[data-zid]:not([data-sent])').forEach((ta) => {
+      ta.dataset.sent = '1';
+      if (!/^\d{6,24}$/.test(ta.dataset.zid || '') || !ta.parentElement) return;
+      const line = el('p', 'cc-sent-line');
+      line.append(sentControl(ta.dataset.zid));
+      ta.parentElement.append(line);
+    });
+    document.querySelectorAll('[data-sent-zid]:not([data-sent])').forEach((slot) => {
+      slot.dataset.sent = '1';
+      if (/^\d{6,24}$/.test(slot.dataset.sentZid || '')) slot.append(sentControl(slot.dataset.sentZid));
+    });
+  };
+  window.CC_SENT = {
+    of: sentOf, on: sentOn, all: () => sentIdx().all, rev: () => rev, can: () => state.can,
+    channels: () => sentMeta.channels.slice(), back: () => sentMeta.back,
+    set: (zid, day, channel) => set('sent', str(zid) + '|' + str(day), channel), clear: (zid, day) => clear('sent', str(zid) + '|' + str(day)),
+    control: sentControl,
+  };
+
   /* ---------- start ---------- */
   let queued = false;
   const scan = () => { queued = false; try { mountNa(); } catch (err) { /* the list still works without the buttons */ } };
   function queue() { if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(scan); } }
+  let sentQueued = false;
+  const scanSent = () => { sentQueued = false; try { mountSent(); } catch (err) { /* a suggested message still works without the button */ } };
+  const queueSent = () => { if (!sentQueued) { sentQueued = true; (window.requestAnimationFrame || setTimeout)(scanSent); } };
   window.CC_MARKS = { can: () => state.can, loaded: () => state.loaded, get, list: listOf, set, clear, reload: () => load(true), voidText, meetingButtons };
   const start = () => {
     /* On a remembered device the data can arrive before this file has loaded, and the meeting counts are then already
@@ -204,6 +321,9 @@
     load(false);
     const sec = document.getElementById('b2-na');
     if (sec) new MutationObserver(queue).observe(sec, { childList: true, subtree: true });
+    /* the whole page: suggested messages and the slots for "I sent it" are drawn on several tabs and in the brief */
+    new MutationObserver(queueSent).observe(document.body, { childList: true, subtree: true });
+    queueSent();
     setInterval(() => { if (!document.hidden) load(false); }, 60000);
     if (typeof dash.onData === 'function') dash.onData(() => { queue(); if (!state.loaded) load(false); });
   };
