@@ -67,7 +67,12 @@
     if (g.open.length) return { tone: 'plain', kind: 'open', ...line(g.open[0]) };
     return null;
   }
-  const rules = { groupActions, numberOf, attentionOf, mergeHeld, STALE_DAYS };
+  /* Founder Network people are the ones a core teammate vouches for, and most of them are Mack's own relationships,
+     so what he knows about them is often not on record anywhere this brief reads. The brief says so (Hemang,
+     Dec 10, 2026), whether or not the person is also in the B2B campaign. `z` is their qa_contact_rows row. */
+  const FN_NOTE = 'Mack may know more about them than we have on record, so check with him before the meeting.';
+  const fnNoteOf = (z) => (z && Array.isArray(z.camps) && z.camps.includes('fn') ? { label: z.camps.includes('rp') ? 'Founder Network and B2B' : 'Founder Network', text: FN_NOTE } : null);
+  const rules = { groupActions, numberOf, attentionOf, mergeHeld, fnNoteOf, STALE_DAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root || !root.document || !root.dash || root.CC_MEETBRIEF) return;
 
@@ -103,6 +108,14 @@
     return byZid;
   };
   const get = (zid) => rows().get(str(zid)) || null;
+  let pplMemo = { src: null, map: new Map() };
+  const personOf = (zid) => {
+    let d;
+    try { d = root.dash.data('qa_contact_rows'); } catch (err) { d = null; }
+    const list = d && d.status === 'ok' ? d.data || [] : null;
+    if (list !== pplMemo.src) pplMemo = { src: list, map: new Map((list || []).map((r) => [str(r.id), r])) };
+    return pplMemo.map.get(str(zid)) || null;
+  };
   const has = (zid) => rows().has(str(zid));
   const count = () => rows().size;
 
@@ -288,6 +301,12 @@
     } else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
     if (row.stage) box.append(el('p', 'cc-mb-stage', row.stage));
 
+    const fnNote = row.nz ? null : fnNoteOf(personOf(zid));
+    if (fnNote) {
+      const p = el('p', 'cc-mb-flag cc-mb-flag-fn');
+      p.append(el('span', 'cc-mb-pill', fnNote.label), document.createTextNode(' ' + fnNote.text));
+      box.append(p);
+    }
     if (row.nz) box.append(el('p', 'cc-mb-flag', 'Not a Zoho Contact, so this is written from the company and whatever the Chief of Staff bot holds. Add them in Zoho to keep their record.'));
     if (row.thin) box.append(el('p', 'cc-mb-flag', 'A new booking with nothing on record yet, so this is the standard opening for someone we do not know. Claude was not asked to write it.'));
     if (row.stale) box.append(el('p', 'cc-mb-flag', 'New records have arrived since this was written. It is rewritten on the next run.'));

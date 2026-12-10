@@ -97,7 +97,7 @@
       let p = people.get(s.key);
       if (!p) {
         const z = s.z || null;
-        p = { key: s.key, zid: z ? s.zid : null, pid: s.pid, name: s.name || 'Someone', company: s.company || '', camp: z ? campOf(z) : 'nz', owner: z ? firstName(z.assigned) : '', priority: z ? z.priority || '' : '', nz: !z, lead: !z && s.lead, why: '', flags: [] };
+        p = { key: s.key, zid: z ? s.zid : null, pid: s.pid, name: s.name || 'Someone', company: s.company || '', camp: z ? campOf(z) : 'nz', both: Boolean(z && (z.camps || []).includes('rp') && (z.camps || []).includes('fn')), owner: z ? firstName(z.assigned) : '', priority: z ? z.priority || '' : '', nz: !z, lead: !z && s.lead, why: '', flags: [] };
         people.set(s.key, p);
       }
       p.flags.push(f);
@@ -353,7 +353,7 @@
       const act = el('td', 'cc-ms-act');
       if (p.zid && known.has(p.zid)) { const slot = el('span', 'cc-ms-sent'); slot.dataset.sentZid = p.zid; act.append(slot); }
       const owner = el('td', null, p.nz ? '—' : p.owner || 'Not assigned');
-      tr.append(nameCell(p, known.has(p.zid)), el('td', null, CAMP[p.camp] || ''), owner, what, act);
+      tr.append(nameCell(p, known.has(p.zid)), el('td', null, p.both ? 'B2B and Founder Network' : CAMP[p.camp] || ''), owner, what, act);
       tb.append(tr);
     });
     t.append(tb); wrap.append(t);

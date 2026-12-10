@@ -7,6 +7,7 @@
 .cc-mb-when { margin: 0; font-size: 13.5px; line-height: 1.45; }
 .cc-mb-stage { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--color-fg-muted); }
 .cc-mb-flag { margin: 0; padding: 6px 10px; font-size: 12.5px; line-height: 1.45; border-radius: 8px; border-left: 3px solid var(--color-warn); background: color-mix(in oklab, var(--color-warn) 8%, var(--color-panel)); }
+.cc-mb-flag-fn { border-left-color: var(--color-fg-muted); background: color-mix(in oklab, var(--color-fg) 5%, var(--color-panel)); }
 .cc-mb-sub { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: var(--color-fg-muted); }
 
 /* a question on the left, the answer on the right; one column when narrow */
