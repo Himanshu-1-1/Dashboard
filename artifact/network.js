@@ -1034,5 +1034,5 @@
     if (part === 'zoho') { const t = [...h.querySelectorAll('.cc-mn-scopetab')][2]; if (t) t.click(); }
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  dash.onData(() => { nets.mn.draw(); nets.sn.draw(); drawTogether(); show(); });
+  dash.onData(() => { nets.mn.draw(); nets.sn.draw(); drawTogether(); show(); }, 'mn');
 })();

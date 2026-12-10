@@ -792,8 +792,11 @@
     drawChecks();
     drawPlan(dupes.filter((g) => g.level !== 'shared'), checks);
   };
-  dash.onData(drawAll);
-  window.addEventListener('cc-fn-review', () => { if (state(['qa_contact_rows', 'qa_checks']) === 'ok') drawAll(); });
+  dash.onData(drawAll, 'qa');
+  window.addEventListener('cc-fn-review', () => {
+    if (dash.activeTab() !== 'qa') { dash.stale('qa'); return; }
+    if (state(['qa_contact_rows', 'qa_checks']) === 'ok') drawAll();
+  });
   /* Founder Network Today's Open on Quality Assurance: show that check, all campaigns */
   window.addEventListener('cc-qa-open', (e) => {
     const id = e && e.detail && e.detail.id; if (!id) return;

@@ -4810,5 +4810,11 @@
     pfNote.textContent = `${intF(total)} contacts carry the “May 2026 - 100 B2B” tag. Each sits in exactly one group by its current Zoho Priority, so the groups add up to the total.${p99 && !p99.list.length ? ' No contact is at Priority 99 yet: set it on signed partners in Zoho and they move here at the next refresh.' : ''} Other campaign figures on this tab leave Priority 9 and 11 out.`;
   };
 
-  dash.onData(draw);
+  /* The freshness line and the Reload button sit outside the tab, so they follow every data event; the tab itself is
+     drawn only while it is open (the data layer runs a listener registered for a tab when that tab is shown). */
+  dash.onData(() => {
+    try { drawFresh(); } catch (e) { /* freshness must never stop the page */ }
+    try { drawReload(); } catch (e) { /* nor the reload button */ }
+  });
+  dash.onData(draw, 'today');
 })();

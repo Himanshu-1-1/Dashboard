@@ -385,7 +385,7 @@
   const start = () => {
     if (!window.dash || !mount()) return false;
     render();
-    window.dash.onData(render);
+    window.dash.onData(render, 'today');
     return true;
   };
   if (!start()) {

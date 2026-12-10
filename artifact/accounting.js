@@ -375,7 +375,7 @@
   window.CC_ACCT = { render };
   const start = () => {
     if (!mount()) return;
-    dash.onData(render);
+    dash.onData(render, 'deals');
     jump();
     window.addEventListener('hashchange', jump);
   };

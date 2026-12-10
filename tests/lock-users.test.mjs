@@ -2,11 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { webcrypto as wc } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lock_site.mjs');
 const MASTER = 'synthetic-master-passcode-1';
@@ -19,7 +20,9 @@ const lock = (env) => {
   writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
   const run = spawnSync(process.execPath, [SCRIPT, dir], { env: { PATH: process.env.PATH, DASH_PASSCODE: MASTER, ...env }, encoding: 'utf8' });
   const file = join(dir, 'data.lock.json');
-  return { run, lock: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null };
+  const l = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  if (l) Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  return { run, lock: l, dir };
 };
 const derive = async (pass, salt, iterations) => {
   const base = await wc.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
@@ -33,7 +36,13 @@ const openUser = async (pass, l) => {
   }
   return null;
 };
-const openData = async (raw, l) => JSON.parse(new TextDecoder().decode(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(l.iv) }, await aes(raw), b64(l.data))));
+/* As the page does: the short check first, then the data file the header names (gzip of JSON, raw bytes). */
+const openData = async (raw, l) => {
+  const key = await aes(raw);
+  await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(l.check.iv) }, key, b64(l.check.data));
+  const body = readFileSync(join(l.dir, l.core.file));
+  return JSON.parse(gunzipSync(Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(l.core.iv) }, key, body))).toString('utf8'));
+};
 
 test('each person opens the data with their own password and is named by it', async () => {
   const { run, lock: l } = lock({ DASH_USERS: JSON.stringify(USERS) });
@@ -51,10 +60,25 @@ test('each person opens the data with their own password and is named by it', as
   assert.deepEqual((await openData(await derive(MASTER, l.salt, l.iterations), l)).__DASH_DATA__.datasets.x, [1, 2, 3]);
 });
 
-test('without DASH_USERS the lock file is as it was', () => {
-  const { run, lock: l } = lock({});
+test('without DASH_USERS the header carries no people, and never the data itself', async () => {
+  const { run, lock: l, dir } = lock({});
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(Object.keys(l).sort(), ['data', 'iterations', 'iv', 'kdf', 'salt', 'v']);
+  assert.deepEqual(Object.keys(l).sort(), ['built_at', 'check', 'core', 'iterations', 'kdf', 'salt', 'v']);
+  assert.equal(l.v, 2);
+  assert.match(l.core.file, /^data\.[0-9a-f]{16}\.bin$/);
+  assert.equal(readFileSync(join(dir, l.core.file)).length, l.core.bytes);
+  assert.ok(!existsSync(join(dir, 'data.js')), 'the readable file is gone');
+  assert.deepEqual((await openData(await derive(MASTER, l.salt, l.iterations), l)).__DASH_DATA__.datasets.x, [1, 2, 3]);
+  await assert.rejects(async () => openData(await derive('some-other-passcode-xx', l.salt, l.iterations), l), 'a wrong passcode fails on the check');
+});
+
+test('the same data gives the same file on every build, so a device keeps its copy', () => {
+  const a = lock({});
+  const b = lock({});
+  assert.equal(a.lock.core.file, b.lock.core.file);
+  assert.equal(a.lock.core.iv, b.lock.core.iv);
+  assert.notEqual(a.lock.check.iv, b.lock.check.iv, 'the check is fresh each build');
+  assert.deepEqual(readdirSync(a.dir).filter((f) => f.endsWith('.bin')), [a.lock.core.file]);
 });
 
 test('a weak, repeated or malformed DASH_USERS stops the build', () => {

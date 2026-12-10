@@ -1274,6 +1274,6 @@
   };
 
   window.CC_SPOKE = { render };
-  const start = () => { if (mount()) { render(); window.dash.onData(render); document.addEventListener('cc-marks', render); } };
+  const start = () => { if (mount()) { window.dash.onData(render, 'today'); document.addEventListener('cc-marks', () => { if (window.dash.activeTab() === 'today') render(); else window.dash.stale('today'); }); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

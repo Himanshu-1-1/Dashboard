@@ -95,7 +95,17 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   let loadError = null;
   let cache = {};
   const safe = (fn) => { try { fn(); } catch (err) { console.error(err); } };
-  const runAll = () => listeners.forEach(safe);
+  /* Only the open tab is drawn (Hemang, Dec 10, 2026: load what is used first, the rest later). A listener registered
+     with a tab id, or a list of them, runs when data arrives only while one of those tabs is open; otherwise it is
+     marked and runs the moment its tab is opened (tabShown). A listener with no tab runs every time, as before.
+     TAB_NEEDS: a tab that reads what another tab's drawing publishes draws that one too (Quality Assurance reads
+     the Founder Network review). */
+  let activeTab = null;
+  const TAB_NEEDS = { qa: ['fn'] };
+  const tabsOf = (l) => (Array.isArray(l.tab) ? l.tab : [l.tab]);
+  const due = (l) => !l.tab || activeTab == null || tabsOf(l).includes(activeTab) || (TAB_NEEDS[activeTab] || []).some((t) => tabsOf(l).includes(t));
+  const runOne = (l) => { l.dirty = false; safe(l.fn); };
+  const runAll = () => listeners.forEach((l) => { if (due(l)) runOne(l); else l.dirty = true; });
   window.dash = {
     colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'],
     loader(id, def) { loaders[id] = def; },
@@ -124,7 +134,19 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       cache[id] = out;
       return out;
     },
-    onData(fn) { listeners.push(fn); safe(fn); },
+    onData(fn, tab) {
+      const l = { fn, tab: tab || null, dirty: false };
+      listeners.push(l);
+      if (due(l)) runOne(l); else l.dirty = true;
+    },
+    /* The tab now open: draw whatever waited for it. */
+    tabShown(id) {
+      activeTab = id;
+      listeners.forEach((l) => { if (l.dirty && due(l)) runOne(l); });
+    },
+    activeTab: () => activeTab,
+    /* Something a tab shows has changed outside a data event: draw it now when it is open, else when it is opened. */
+    stale(tab) { listeners.forEach((l) => { if (l.tab && tabsOf(l).includes(tab)) { if (due(l)) runOne(l); else l.dirty = true; } }); },
     /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed). */
     recalc() { if (raw) { cache = {}; runAll(); } },
     setLink(name) { try { history.replaceState(null, '', '#' + name); } catch (err) { /* ignore */ } },
@@ -176,24 +198,87 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(lock.salt), iterations: lock.iterations }, base, 256);
     return new Uint8Array(bits);
   };
-  const openLock = async (raw32, lock) => {
-    const key = await crypto.subtle.importKey('raw', raw32, 'AES-GCM', false, ['decrypt']);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.iv) }, key, b64(lock.data));
+  const aesKey = (raw32) => crypto.subtle.importKey('raw', raw32, 'AES-GCM', false, ['decrypt']);
+  const gunzipJson = async (bytes) => {
+    if (typeof DecompressionStream !== 'function') { const e = new Error('This browser can’t unpack the data (it needs DecompressionStream). Update the browser and reload.'); e.say = e.message; throw e; }
+    const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(text);
+  };
+  /* Encrypted parts (lock format 2, scripts/lock_site.mjs): the data and each lazy part are separate binary files
+     named by their own content. A part is kept in the browser's cache under that name, so it is downloaded once and
+     read from the device afterwards, until a build changes it and its name with it. Only ciphertext is ever stored. */
+  const PART_CACHE = 'cc-data-v2';
+  const mbF = (n) => (n / 1048576).toFixed(1);
+  const partStore = async () => { try { return window.caches ? await caches.open(PART_CACHE) : null; } catch (err) { return null; } };
+  const downloadPart = async (part, say, fresh) => {
+    let res;
+    try { res = await fetch(part.file, fresh ? { cache: 'reload' } : undefined); } catch (err) { const e = new Error('The data didn’t download. Check the connection and try again.'); e.say = e.message; throw e; }
+    if (!res.ok) { const e = new Error(`The data didn’t download (${part.file}, HTTP ${res.status}). Reload in a minute.`); e.say = e.message; throw e; }
+    if (!res.body || !part.bytes || !say) return res.arrayBuffer();
+    const out = new Uint8Array(part.bytes);
+    const reader = res.body.getReader();
+    let got = 0;
+    let spill = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!spill && got + value.length <= out.length) out.set(value, got);
+      else { spill = spill || [out.slice(0, got)]; spill.push(value); }
+      got += value.length;
+      say(`${mbF(Math.min(got, part.bytes))} of ${mbF(part.bytes)} MB`);
+    }
+    if (spill) return new Blob(spill).arrayBuffer();
+    return got === out.length ? out.buffer : out.slice(0, got).buffer;
+  };
+  const fetchPart = async (part, say, fresh) => {
+    const store = await partStore();
+    if (store && !fresh) {
+      try {
+        const hit = await store.match(part.file);
+        if (hit) { const buf = await hit.arrayBuffer(); if (!part.bytes || buf.byteLength === part.bytes) return buf; }
+      } catch (err) { /* read it from the network instead */ }
+    }
+    const buf = await downloadPart(part, say, fresh);
+    if (store) {
+      try {
+        await store.put(part.file, new Response(buf.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } }));
+        const family = part.file.split('.')[0] + '.';
+        (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (n.startsWith(family) && n !== part.file) store.delete(req); });
+      } catch (err) { /* no room, or a private window: the part is simply downloaded again next time */ }
+    }
+    return buf;
+  };
+  const openPart = async (raw32, part, say) => {
+    const key = await aesKey(raw32);
+    const open = async (fresh) => gunzipJson(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(part.iv) }, key, await fetchPart(part, say, fresh))));
+    try { return await open(false); } catch (err) {
+      if (err && err.say) throw err;
+      /* A damaged copy, in the cache or on the way: fetch it once more, past every cache. */
+      try { return await open(true); } catch (err2) { const e = new Error('The data arrived damaged. Reload the page.'); e.say = err2 && err2.say ? err2.say : e.message; throw e; }
+    }
+  };
+  /* Opens the lock with a 32-byte key. A wrong key fails on the short check, before anything large is fetched; any
+     later failure carries `say`, the words to show, so it is never reported as a wrong password. */
+  const openLock = async (raw32, lock, say) => {
+    if (lock.core) {
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.check.iv) }, await aesKey(raw32), b64(lock.check.data));
+      return openPart(raw32, lock.core, say);
+    }
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.iv) }, await aesKey(raw32), b64(lock.data));
     return JSON.parse(new TextDecoder().decode(plain));
   };
   /* Lazy parts (window.__LAZY__, written by lock_site.mjs): big files a tab fetches only when opened, under the same passcode key.
      Run locally without the lock, CC_LAZY reads <name>.json.gz next to the page instead (gitignored, never deployed). */
   let lazyKey = null;
   const lazyCache = {};
-  const gunzipJson = async (bytes) => {
-    if (typeof DecompressionStream !== 'function') throw new Error('This browser can’t unpack the file (it needs DecompressionStream).');
-    const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    return JSON.parse(text);
-  };
   window.CC_LAZY = (name) => {
     if (!lazyCache[name]) {
       lazyCache[name] = (async () => {
         const files = window.__LAZY__ || {};
+        if (files[name] && typeof files[name] === 'object') {
+          if (!lazyKey) throw new Error('The data is locked.');
+          return openPart(lazyKey, files[name], null);
+        }
         if (files[name]) {
           if (!lazyKey) throw new Error('The data is locked.');
           const res = await fetch(files[name], { cache: 'no-store' });
@@ -239,7 +324,14 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (!me) return null;
     return (names || []).find((n) => String(n || '').split(' ')[0].toLowerCase() === me) || null;
   };
+  const loading = (text) => {
+    const box = document.getElementById('cc-loading');
+    if (!box) return;
+    box.hidden = !text;
+    if (text) document.getElementById('cc-loading-msg').textContent = text;
+  };
   const unlocked = (bundle, raw32) => {
+    loading(null);
     lazyKey = raw32 || null;
     /* What the Ask Claude backend takes as proof of an unlocked dashboard when nobody has signed in with their own
        password: an HMAC under the data key, never the key itself. */
@@ -278,7 +370,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       try {
         const who = hasUsers ? await openUser(pass, lock) : null;
         const raw32 = who ? b64(who.key) : await deriveKey(pass, lock);
-        const bundle = await openLock(raw32, lock);
+        const bundle = await openLock(raw32, lock, (t) => { msg.textContent = 'Loading the data… ' + t; });
         const keep = { salt: lock.salt, iterations: lock.iterations, key: toB64(raw32) };
         if (who) keep.user = { name: who.name, auth: who.auth || null };
         if (remember.checked) store.set(keep);
@@ -288,7 +380,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         signIn(who);
         unlocked(bundle, raw32);
       } catch (err) {
-        msg.textContent = hasUsers ? 'That password didn’t unlock the data. Check it and try again.' : 'That passcode didn’t unlock the data. Check it and try again.';
+        msg.textContent = err && err.say ? err.say : hasUsers ? 'That password didn’t unlock the data. Check it and try again.' : 'That passcode didn’t unlock the data. Check it and try again.';
         input.select();
       } finally {
         btn.disabled = false;
@@ -297,14 +389,14 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   const gateOrLoad = async () => {
     const lockBtn = document.getElementById('cc-lock');
-    if (lockBtn) lockBtn.addEventListener('click', () => { store.clear(); location.reload(); });
+    if (lockBtn) lockBtn.addEventListener('click', async () => { store.clear(); try { if (window.caches) await caches.delete(PART_CACHE); } catch (err) { /* ignore */ } location.reload(); });
     if (window.__DASH_DATA__) { document.body.classList.remove('cc-locked'); load(); return; }
     let lock = null;
     try {
       const res = await fetch('data.lock.json', { cache: 'no-store' });
       if (res.ok) lock = await res.json();
     } catch (err) { /* file:// or offline: fall through to the no-data banner */ }
-    if (!lock || !lock.data) { document.body.classList.remove('cc-locked'); load(); return; }
+    if (!lock || !(lock.data || (lock.core && lock.check))) { document.body.classList.remove('cc-locked'); load(); return; }
     if (!window.crypto || !crypto.subtle) {
       document.body.classList.remove('cc-locked');
       loadError = 'This browser can’t unlock the data (it needs a secure https page).';
@@ -316,7 +408,20 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
        asks once more and the person signs in as themselves. */
     const needsName = Array.isArray(lock.users) && lock.users.length > 0 && !(saved && saved.user && saved.user.name);
     if (saved && saved.key && saved.salt === lock.salt && saved.iterations === lock.iterations && !needsName) {
-      try { const k = b64(saved.key); const bundle = await openLock(k, lock); signIn(saved.user || null); unlocked(bundle, k); return; } catch (err) { store.clear(); }
+      try {
+        const k = b64(saved.key);
+        /* A remembered device used to show a blank page until the data arrived; now it says what it is doing. */
+        loading('Loading the data…');
+        const bundle = await openLock(k, lock, (t) => loading('Loading the data… ' + t));
+        signIn(saved.user || null);
+        unlocked(bundle, k);
+        return;
+      } catch (err) {
+        loading(null);
+        /* A failed download is not a wrong key: the device stays remembered and the gate says what happened. */
+        if (err && err.say) { showGate(lock); document.getElementById('cc-gate-msg').textContent = err.say + ' Then enter your password again.'; return; }
+        store.clear();
+      }
     }
     showGate(lock);
   };
@@ -440,8 +545,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (json && json.datasets) {
       raw = { ...json, datasets: mergeDatasets([{ name: 'data.js', datasets: json.datasets }, ...extras.map(([name, src]) => ({ name, datasets: src && src.datasets }))]) };
       cache = {};
-      runAll();
+      /* Stamped before the listeners run, so the freshness line they draw (with the data's age) is what stays. */
       stamp('Data from Zoho CRM as of ' + when(json.generated_at) + '.');
+      runAll();
     } else {
       loadError = loadError || 'data.js not found';
       cache = {};
@@ -470,6 +576,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     <button type="submit">Unlock</button>
     <p class="cc-gate-msg" id="cc-gate-msg" role="status" aria-live="polite"></p>
   </form>
+</div>
+<div class="cc-gate" id="cc-loading" hidden>
+  <div class="cc-gate-card">
+    <h1>Campaign Command Center</h1>
+    <p id="cc-loading-msg" role="status" aria-live="polite">Loading the data…</p>
+  </div>
 </div>
 <style>
 .cc { display: grid; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); color: var(--color-fg); }
@@ -3570,6 +3682,7 @@ dash.calc('attention', {
     tabs.forEach((t) => { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
     pages.forEach((p) => { p.hidden = p.id !== id; });
     if (link) dash.setLink(id);
+    dash.tabShown(id);
     drawSized();
   };
   tabs.forEach((t, i) => {
@@ -6885,7 +6998,8 @@ dash.calc('attention', {
     Object.keys(DRILLS).forEach(drawDrill);
     drawTables();
   }
-  dash.onData(redrawAll);
+  /* The tabs this script draws. The others are drawn by their own files, each registered for its own tab. */
+  dash.onData(redrawAll, ['overview', 'rp', 'ref', 'icp', 'fn', 'mc', 'bb', 'deals', 'wi', 'pipeline']);
 })();
 </script>
 

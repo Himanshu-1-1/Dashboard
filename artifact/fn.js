@@ -978,5 +978,5 @@
     if (focusId) { const i = body.querySelector('input.' + focusId.split(' ')[0]); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
     foot.textContent = 'Read-only: make every change in Zoho. Private to this dashboard.';
   };
-  dash.onData(render);
+  dash.onData(render, 'fn');
 })();

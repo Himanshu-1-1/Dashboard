@@ -772,6 +772,6 @@
   };
 
   window.CC_C90 = { render };
-  const start = () => { if (mount()) dash.onData(render); };
+  const start = () => { if (mount()) dash.onData(render, 'deals'); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

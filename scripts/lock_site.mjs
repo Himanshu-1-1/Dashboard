@@ -8,15 +8,25 @@
 //
 // Reads site/data.js and, when present, site/boxbyte.js, site/courier.js, site/research.js, site/mail.js, site/cal.js, site/ff.js,
 // site/linksync.js and site/p3.js (each sets one window.__NAME__ = {...}), plus any site/*.sealed.json written by scripts/seal.mjs (opened with the MAIL_KEY
-// secret, the RSA private key, and served to the page as window.__SEALED__.datasets), encrypts them together with
-// AES-256-GCM under a key derived from the passcode (PBKDF2-SHA256), writes site/data.lock.json, deletes the readable files and removes their <script> tags from
-// site/index.html. The page decrypts in the browser after the passcode is entered. A sealed file may also carry `lazy` parts
-// (name -> base64 gzip of JSON, for example the Chief of Staff feed): each is written as its own <name>.lock.json under the same
-// passcode key, listed in the bundle as window.__LAZY__, and fetched by the page only when a tab asks for it (CC_LAZY).
+// secret, the RSA private key, and served to the page as window.__SEALED__.datasets), gzips them together and encrypts the result with
+// AES-256-GCM under a key derived from the passcode (PBKDF2-SHA256), deletes the readable files and removes their <script> tags from
+// site/index.html. The page decrypts in the browser after the passcode is entered.
+//
+// What it writes (format 2, Dec 10, 2026):
+//   data.lock.json            a small header: the key derivation, a short `check` that proves a password before anything
+//                             large is downloaded, the per-person entries, and `core`, which names the data file.
+//   data.<hash>.bin           the data: AES-256-GCM over the gzip of the bundle's JSON, raw bytes, no base64.
+//   <name>.<hash>.bin         each `lazy` part of a sealed file (name -> base64 gzip of JSON, for example the Chief of
+//                             Staff feed), encrypted the same way, listed in the bundle as window.__LAZY__ and fetched
+//                             by the page only when something asks for it (CC_LAZY).
+// A part's IV is derived from its content (HMAC under the data key), so the same content gives the same bytes and
+// the same file name on every build: the page keeps each part in the browser's cache by name and downloads it again
+// only when it has changed. Different content gives a different IV, so an IV is never used for two messages.
 // Node standard library only.
-import { constants, createCipheriv, createDecipheriv, createHmac, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
+import { constants, createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, pbkdf2Sync, privateDecrypt, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { KDF } from './lock_kdf.mjs';
 
 export { KDF };
@@ -67,6 +77,8 @@ if ((process.env.DASH_USERS || '').trim()) {
 
 const bundle = {};
 let lazyParts = {};
+/* When each sealed source was written (dataset build_sources): the page's data-health indicator reads it. */
+const buildSources = [];
 for (const name of FILES) {
   const path = join(dir, name);
   if (!existsSync(path)) {
@@ -124,6 +136,7 @@ if (sealedFiles.length) {
           if (lazy[name]) fail(`lazy part ${name} appears in more than one sealed file`);
           lazy[name] = Buffer.from(String(b64), 'base64');
         }
+        buildSources.push({ file: f, sealed_at: opened.sealed_at ? String(opened.sealed_at) : null, datasets: Object.keys(opened.datasets || {}), lazy: Object.keys(opened.lazy || {}) });
         console.log(`Opened ${f}: ${[...Object.keys(opened.datasets || {}), ...Object.keys(opened.lazy || {}).map((n) => n + ' (lazy)')].join(', ')} (sealed ${opened.sealed_at || 'at an unknown time'}).`);
       } catch (err) {
         console.log(`::warning::${f} could not be opened (${err.message}); the site goes out without it.`);
@@ -135,30 +148,39 @@ if (sealedFiles.length) {
       sealed[name] = [...byKey.values()];
       console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
     }
+    if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
     if (Object.keys(sealed).length) bundle.__SEALED__ = { datasets: sealed };
     lazyParts = lazy;
   }
 }
 
 const key = pbkdf2Sync(Buffer.from(passcode, 'utf8'), Buffer.from(KDF.salt, 'utf8'), KDF.iterations, 32, 'sha256');
-/* Lazy parts: gzip bytes encrypted under the passcode key, one file each; the page fetches, decrypts and gunzips on demand. */
+/* One encrypted part: gzip bytes in, raw ciphertext and tag out, named by its own hash. */
+const lockPart = (name, gz) => {
+  const piv = createHmac('sha256', key).update('cc-part-iv-v2|' + name + '|').update(gz).digest().subarray(0, 12);
+  const c = createCipheriv('aes-256-gcm', key, piv);
+  const enc = Buffer.concat([c.update(gz), c.final(), c.getAuthTag()]);
+  const file = `${name}.${createHash('sha256').update(enc).digest('hex').slice(0, 16)}.bin`;
+  writeFileSync(join(dir, file), enc);
+  return { file, iv: piv.toString('base64'), bytes: enc.length };
+};
+/* Lazy parts: the page fetches, decrypts and gunzips each on demand. */
 const lazyFiles = {};
 for (const [name, gz] of Object.entries(lazyParts)) {
-  const liv = randomBytes(12);
-  const lc = createCipheriv('aes-256-gcm', key, liv);
-  const enc = Buffer.concat([lc.update(gz), lc.final(), lc.getAuthTag()]);
-  const file = `${name}.lock.json`;
-  writeFileSync(join(dir, file), JSON.stringify({ v: 1, enc: 'gzip-json', iv: liv.toString('base64'), data: enc.toString('base64') }));
-  lazyFiles[name] = file;
-  console.log(`Locked lazy part ${name} into ${file} (${enc.length} bytes).`);
+  lazyFiles[name] = lockPart(name, gz);
+  console.log(`Locked lazy part ${name} into ${lazyFiles[name].file} (${lazyFiles[name].bytes} bytes).`);
 }
 if (Object.keys(lazyFiles).length) bundle.__LAZY__ = lazyFiles;
-const iv = randomBytes(12);
-const cipher = createCipheriv('aes-256-gcm', key, iv);
-const body = Buffer.concat([cipher.update(JSON.stringify(bundle), 'utf8'), cipher.final(), cipher.getAuthTag()]);
+const plain = Buffer.from(JSON.stringify(bundle), 'utf8');
+const core = lockPart('data', gzipSync(plain, { level: 9 }));
+const civ = randomBytes(12);
+const cc = createCipheriv('aes-256-gcm', key, civ);
 const lockFile = {
-  v: 1, kdf: KDF.name, iterations: KDF.iterations, salt: Buffer.from(KDF.salt, 'utf8').toString('base64'),
-  iv: iv.toString('base64'), data: body.toString('base64'),
+  v: 2, kdf: KDF.name, iterations: KDF.iterations, salt: Buffer.from(KDF.salt, 'utf8').toString('base64'),
+  /* A few bytes under the data key: the page opens them to tell a wrong password from a failed download. */
+  check: { iv: civ.toString('base64'), data: Buffer.concat([cc.update('cc-lock-check-v2', 'utf8'), cc.final(), cc.getAuthTag()]).toString('base64') },
+  core: { ...core, enc: 'gzip-json' },
+  built_at: new Date().toISOString(),
 };
 if (users) {
   const authKey = createHmac('sha256', Buffer.from(passcode, 'utf8')).update('cc-ask-auth-v1').digest();
@@ -184,4 +206,4 @@ const stripped = html.replace(/^[ \t]*<script src="(?:data|boxbyte|courier|resea
 writeFileSync(indexPath, stripped);
 const left = FILES.filter((f) => stripped.includes(`src="${f}"`));
 if (left.length) fail('index.html still loads ' + left.join(', '));
-console.log(`Locked ${Object.keys(bundle).join(', ')} into data.lock.json (${body.length} bytes).`);
+console.log(`Locked ${Object.keys(bundle).join(', ')} into ${core.file} (${plain.length} bytes of JSON, ${core.bytes} sent).`);
