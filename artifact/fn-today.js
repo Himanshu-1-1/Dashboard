@@ -2140,6 +2140,8 @@
     if (!m.missed.length) mg.append(el('p', 'cc-ft-sub', 'Nobody we have spoken with is in scope.'));
     ms.append(mg, el('p', 'cc-ft-sub', 'Followed up but not on record? Post it in the Founder Network Telegram group with the date and their full name; no screenshot needed.'));
     body.append(ms);
+    /* Possibly missed (missed.js): what this queue does not show, for Founder Network people */
+    if (window.CC_MISSED && typeof window.CC_MISSED.card === 'function') body.append(window.CC_MISSED.card('fn'));
 
     /* 3. who we followed up with, day by day, like Shruti's log on B2B Today */
     const lg = card('ft-log', 'Who we followed up with', ['Everyone in scope our side wrote to, called or met on the day: emails and messages from the Chief of Staff history, conversation notes, LinkedIn exports, recorded calls and meetings. The Founder Network chips at the top decide who is in it.',

@@ -115,3 +115,21 @@ test('sent marks older than the reading window are not listed, other marks alway
   const seen = await call('GET', '/marks');
   assert.deepEqual(seen.json.marks.map((m) => [m.kind, m.ref]).sort(), [['meeting_void', `${C1}|${shift(-200)}`], ['sent', `${C1}|${shift(-30)}`]]);
 });
+
+test('a Possibly missed flag can be marked not needed: one flag, for everyone, and only by a named login', async () => {
+  const { call } = setup();
+  const ref = `ask:z:${C1}:ab12cd34ef`;
+  const set = await call('POST', '/marks', { body: { kind: 'missed_skip', ref } });
+  assert.equal(set.status, 200);
+  const other = await call('POST', '/marks', { body: { kind: 'missed_skip', ref: `met:p:01ABCDEF:2026-12-01` } });
+  assert.equal(other.status, 200);
+  const list = await call('GET', '/marks', { user: 'Mack' });
+  assert.deepEqual(list.json.marks.filter((m) => m.kind === 'missed_skip').map((m) => m.ref).sort(), [ref, 'met:p:01ABCDEF:2026-12-01'].sort());
+  assert.equal(list.json.marks.find((m) => m.ref === ref).by, 'Shruti');
+  for (const bad of ['ask:', 'nope:z:1:2', 'ask:z:<script>', 'ask:' + 'x'.repeat(120)]) {
+    const r = await call('POST', '/marks', { body: { kind: 'missed_skip', ref: bad } });
+    assert.equal(r.status, 400, bad);
+  }
+  const team = await call('POST', '/marks', { user: 'Team', body: { kind: 'missed_skip', ref } });
+  assert.equal(team.status, 403);
+});

@@ -288,6 +288,7 @@
     } else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
     if (row.stage) box.append(el('p', 'cc-mb-stage', row.stage));
 
+    if (row.nz) box.append(el('p', 'cc-mb-flag', 'Not a Zoho Contact, so this is written from the company and whatever the Chief of Staff bot holds. Add them in Zoho to keep their record.'));
     if (row.thin) box.append(el('p', 'cc-mb-flag', 'A new booking with nothing on record yet, so this is the standard opening for someone we do not know. Claude was not asked to write it.'));
     if (row.stale) box.append(el('p', 'cc-mb-flag', 'New records have arrived since this was written. It is rewritten on the next run.'));
 
@@ -297,7 +298,8 @@
     if (o.compact) {
       const foot = el('p', 'cc-mb-foot');
       foot.append(document.createTextNode((row.actions || []).length ? `Action items: ${countsText(g)}. ` : 'No action items on record. '));
-      if (typeof root.CC_BRIEF === 'function') {
+      /* someone who is not a Zoho Contact has no contact brief to open; their rows show the whole brief instead */
+      if (typeof root.CC_BRIEF === 'function' && !/^p:/.test(str(zid))) {
         const b = el('button', 'cc-mb-open', 'Open the full brief');
         b.type = 'button';
         b.title = 'The detailed brief, the action items with their scores, and everything else on record';

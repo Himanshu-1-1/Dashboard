@@ -29,6 +29,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { KDF } from './lock_kdf.mjs';
+import { deriveAll, rowsOf } from './feed_derive.mjs';
 
 export { KDF };
 
@@ -148,6 +149,21 @@ if (sealedFiles.length) {
       parts.sort((a, b) => a.at.localeCompare(b.at)).forEach((p) => p.rows.forEach((r) => byKey.set(r.key, r)));
       sealed[name] = [...byKey.values()];
       console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
+    }
+    /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who is on the team calendars and who
+       wrote last, for every Zoho Contact and for people not in Zoho, so no page has to download the feed to know. */
+    if (lazy.cos_feed && !sealed.cal_all && !sealed.touch_all) {
+      try {
+        const feedObj = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8'));
+        const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+        const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
+        const d = deriveAll(feedObj, contacts, Date.now());
+        sealed.cal_all = d.cal_all;
+        sealed.touch_all = d.touch_all;
+        console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}).`);
+      } catch (err) {
+        console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
+      }
     }
     if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
     if (Object.keys(sealed).length) bundle.__SEALED__ = { datasets: sealed };

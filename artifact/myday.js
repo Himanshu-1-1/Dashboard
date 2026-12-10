@@ -244,6 +244,9 @@
   const meet = card('md-meet', 'Meetings today');
   const owe = card('md-owed', 'We owe');
   const nxt = card('md-next', 'Message next');
+  /* Possibly missed (missed.js) draws itself into this slot */
+  const missed = el('div', 'cc-md-missed');
+  missed.id = 'md-missed';
   const target = el('div', 'cc-md-target');
   target.id = 'md-target';
   const fix = card('md-fix', 'Fix in Zoho');
@@ -253,10 +256,11 @@
     'Whose day: the CRM owner, which is Assigned on the contact in Zoho. It opens on whoever signed in; the chips switch to anyone else or to everyone.',
     'We owe: a reply (their message is newer than anything from us, within 30 days) from the B2B follow-up order, Founder Network Today and Today’s queue, and a step a conversation note says is ours at Urgent or Soon. One row per person, the most pressing thing first: replies newest first, then steps oldest first.',
     'Message next: people ready for a message in the B2B follow-up order and the next moves on Founder Network Today, in one list by score. Anyone we wrote to in the last day rests, anyone with a meeting booked is prepared for instead, and anyone unhappy is held.',
+    'Possibly missed: what none of the lists above shows. Someone outside the two campaigns who wrote last, a question of theirs nobody answered, something we said we would do, a meeting with nothing after it. Not needed hides that one flag for everyone.',
     'I sent it: marks that you wrote to them on a channel nothing here reads. Everyone sees it, the person stops reading as owed, and it counts as a follow-up. It is kept on the dashboard and never written to Zoho.',
     'Nothing is sent from this page and nothing on it changes Zoho, except through the confirmed Change in Zoho steps in a person’s brief.',
   ].forEach((t) => how.append(el('p', 'cc-md-sub', t)));
-  mount.append(hero, meet.c, owe.c, nxt.c, target, fix.c, how);
+  mount.append(hero, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
 
   /* the campaign's own color, read off its tab so the label and the tab can never disagree; the word always shows */
   const HUE_TAB = { b2b: 'tab-today', fn: 'tab-fn', icp: 'tab-icp', mc: 'tab-mc' };
@@ -428,6 +432,10 @@
     const owner = st.owner == null ? '' : st.owner;
     const d = owner ? dayOf({ owner, b2b: g.b2b, fn: g.fn, notes: g.notes, queue: g.queue, toMark: g.toMark, meetings: g.meetings, people: g.people, now: g.now }) : everyone;
     [meet, owe, nxt, fix].forEach((c) => { c.c.hidden = false; });
+    /* whose day this is and who is already under We owe, for Possibly missed (missed.js) */
+    const mdKey = owner + '|' + d.owed.map((r) => r.zid).join(',');
+    root.CC_MYDAY_STATE = { owner, owed: new Set(d.owed.map((r) => r.zid)) };
+    if (st.mdKey !== mdKey) { st.mdKey = mdKey; root.setTimeout(() => document.dispatchEvent(new CustomEvent('cc-md-state')), 0); }
 
     /* the bot's full history, in the background, once we know this person has Founder Network rows */
     if (g.fn && d.fnPeople && !st.fnTried && root.CC_FN_DAY && root.CC_FN_DAY.feed() === 'idle') { st.fnTried = true; root.setTimeout(() => { try { root.CC_FN_DAY.loadFeed(); } catch (err) { /* the rows stand on what is loaded */ } }, 2500); }
@@ -463,7 +471,9 @@
           const tm = el('td', null, timeFmt.format(new Date(m.t)));
           tm.title = istFmt.format(new Date(m.t)) + ' IST';
           if (m.past) tm.append(el('small', null, 'earlier today'));
-          const who = nameCell({ zid: m.id, name: m.name, company: m.z ? m.z.account : '' });
+          const who = nameCell({ zid: m.z ? m.id : '', name: m.name, company: m.z ? m.z.account : (m.nz && m.nz.org) || '' });
+          if (!m.z) who.append(el('small', 'cc-md-nz', m.nz && m.nz.group ? 'None of them is in Zoho' : m.nz && m.nz.lead ? 'A Lead, not a Contact' : 'Not in Zoho'));
+          if (m.kind) who.append(el('small', 'cc-md-kind', m.kind));
           const key = 'mb:' + m.id;
           const bc = el('td');
           if (MB && MB.has(m.id)) {
@@ -472,13 +482,13 @@
             b.setAttribute('aria-expanded', String(open));
             bc.append(b);
           } else bc.append(el('span', 'cc-md-dim', 'Not written yet'));
-          tr.append(tm, who, (() => { const c = el('td'); c.append(pill(m.camp)); return c; })(), el('td', null, m.owner || 'Not assigned'), el('td', null, U ? U.whereOf(m) : ''), bc);
+          tr.append(tm, who, (() => { const c = el('td'); if (m.z) c.append(pill(m.camp)); else c.textContent = 'Not in Zoho'; return c; })(), el('td', null, m.z ? m.owner || 'Not assigned' : '\u2014'), el('td', null, U ? U.whereOf(m) : ''), bc);
           tb.append(tr);
           if (MB && st.briefs.has(key)) {
             const dr = el('tr', 'cc-days-row'); const c = el('td'); c.colSpan = 6;
-            const n = MB.node(m.id, { compact: true });
+            const n = MB.node(m.id, { compact: Boolean(m.z) });
             if (n) c.append(n);
-            if (typeof root.CC_BRIEF === 'function') c.append(btn('cc-go', 'Open the full brief', () => root.CC_BRIEF(m.id)));
+            if (m.z && typeof root.CC_BRIEF === 'function') c.append(btn('cc-go', 'Open the full brief', () => root.CC_BRIEF(m.id)));
             dr.append(c); tb.append(dr);
           }
         });

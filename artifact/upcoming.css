@@ -32,3 +32,5 @@
 .cc-up-briefbtn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .cc-up-briefrow > td { padding: 0 0 4px; border-top: 0; white-space: normal; }
 
+.cc-up-nz { display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid var(--color-warn); border-radius: 999px; color: var(--color-warn); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.cc-up-kind { color: var(--color-fg); font-weight: 600; }

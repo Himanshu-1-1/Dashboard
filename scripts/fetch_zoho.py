@@ -401,6 +401,10 @@ def review_queries(days=120):
         "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
         "fn_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id.Relationship_Type like '%Founder Network%' and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         "contact_notes": QUERIES["contact_notes"],
+        # Every contact, to tell which Contact a person in the Chief of Staff feed is and which campaign they are in
+        # (scripts/missed_read.mjs, Hemang, Dec 10, 2026: follow-ups we may be missing with people outside the two
+        # campaigns). Addresses are used only for that match; they never go into a prompt or a published row.
+        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Tag, Priority, DO_NOT_CONTACT from Contacts where id is not null order by id asc", "paged": True},
         # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
         # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
         "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},
@@ -422,6 +426,9 @@ def brief_queries(back_days=400, task_days=180):
     review = review_queries()
     return {
         "brief_people": {"sql": "select Full_Name, First_Name, Last_Name, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect from Contacts where id is not null order by id asc", "paged": True},
+        # Addresses, read apart from brief_people and used only to tell which Contact a calendar guest is
+        # (scripts/feed_derive.mjs matchPeople). They never go into a record, a prompt or a published row.
+        "brief_emails": {"sql": "select Email, Personal_Email from Contacts where ((Email is not null) or (Personal_Email is not null)) order by id asc", "paged": True},
         "brief_events": {"sql": f"select Event_Title, Venue, Start_DateTime, End_DateTime, Meeting_Status, Description, Who_Id from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         "brief_tasks": {"sql": f"select Subject, Due_Date, Status, Created_Time, Closed_Time, Who_Id from Tasks where (Who_Id is not null and (Status != 'Completed' or Closed_Time >= '{task_since}')) order by Created_Time asc", "paged": True},
         "brief_accounts": {"sql": "select Account_Name, Website from Accounts where Website is not null order by id asc", "paged": True},
