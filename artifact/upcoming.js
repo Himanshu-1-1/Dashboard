@@ -148,6 +148,31 @@
         gone.add(drop);
       });
     });
+    /* The bot's second copy of someone, under the address a booking used ("Klieber at 3s-success.com"), on the same
+       meeting as their own Zoho row: the same person when the address is at that Contact's company and its mailbox
+       name reads as theirs (the rule of scripts/feed_derive.mjs, sameAsContact, for meetings the feed lists apart). */
+    const an = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
+    const FREE = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
+    const same = (shown, z) => {
+      const m = /^(\S+) at ((?:[\w-]+\.)+[\w-]+)$/.exec(String(shown || '')); if (!m || FREE.test(m[2])) return false;
+      const domain = m[2].toLowerCase(); const core = an(domain.split('.').slice(0, -1).join('.')); const l = an(m[1]);
+      const co = an(String(z.account || '').replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/gi, ' '));
+      const mine = [z.raw_email, z.email, z.email2].map((e) => String(e || '').toLowerCase().split('@')[1]).filter(Boolean);
+      if (!(mine.includes(domain) || (core.length >= 4 && co.length >= 4 && (co.includes(core) || core.includes(co))))) return false;
+      const w = nk(z.name).split(' '); const first = an(w[0]); const last = w.length > 1 ? an(w[w.length - 1]) : '';
+      return Boolean(l) && ((last.length >= 3 && l.includes(last)) || (first.length >= 3 && l.startsWith(first)) || (first && (l === first[0] || (last && l === first[0] + last[0]))));
+    };
+    rows.forEach((r) => {
+      if (r.z || !r.nz || r.nz.group || gone.has(r)) return;
+      const hits = rows.filter((q) => q.z && !gone.has(q) && Math.abs(q.t - r.t) <= MERGE_MS && same(r.name, q.z));
+      if (hits.length !== 1) return;
+      const keep = hits[0];
+      r.src.forEach((x) => { if (!keep.src.includes(x)) keep.src.push(x); });
+      r.cals.forEach((x) => { if (!keep.cals.includes(x)) keep.cals.push(x); });
+      if (!keep.mode && r.mode) keep.mode = r.mode;
+      gone.add(r);
+    });
+    rows.forEach((r) => { r.guests = r.guests.filter((g) => ![...gone].some((x) => x.name === g && !x.z)); });
     if (gone.size) { for (let i = rows.length - 1; i >= 0; i -= 1) if (gone.has(rows[i])) rows.splice(i, 1); rows.forEach((r) => { r.guests = r.guests.filter((g) => nk(g) !== nk(r.name)); }); }
     rows.sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
     return { rows, today, now };
