@@ -1,0 +1,145 @@
+/* Possibly missed rules (artifact/missed.js), on synthetic rows only. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const M = require('../artifact/missed.js');
+
+const NOW = Date.parse('2026-12-10T18:00:00Z');
+const dAgo = (d) => new Date(NOW - d * 864e5).toISOString();
+const contacts = [
+  { id: '1', name: 'Ann Outside', account: 'Acme', assigned: 'Mack Akhani', priority: '5', camps: [] },
+  { id: '2', name: 'Bo Partner', account: 'Beta', assigned: 'Shruti Rao', priority: '1', camps: ['rp'] },
+  { id: '3', name: 'Cy Founder', account: 'Gamma', assigned: '', priority: '3', camps: ['fn'] },
+  { id: '4', name: 'Di Blocked', account: 'Delta', assigned: '', priority: '1', camps: [], dnc: true },
+  { id: '5', name: 'Ed Nine', account: 'Eps', assigned: '', priority: '9', camps: ['rp'] },
+  { id: '6', name: 'Fay Client', account: 'ClientCo', account_id: 'A9', assigned: '', priority: '', camps: [] },
+  { id: '7', name: 'Gus Intro', account: 'Zeta', assigned: '', priority: '5', camps: [] },
+  { id: '8', name: 'Hal Team', account: 'Tech Transpire', assigned: '', priority: '', camps: [] },
+  { id: '9', name: 'Ivy Low', account: 'Iota', assigned: 'Shruti Rao', priority: '5', camps: ['rp'] },
+];
+const touch = (key, o) => Object.assign({ key, zid: key.startsWith('z:') ? key.slice(2) : null, pid: key.startsWith('p:') ? key.slice(2) : null, name: '', org: '', rel: 'unknown', lead: false, promises: [] }, o);
+const run = (extra) => M.flagsOf(Object.assign({ now: NOW, contacts }, extra));
+const kinds = (people, key) => { const p = people.find((x) => x.key === key); return p ? p.flags.map((f) => f.kind) : []; };
+
+test('a reply is flagged only where no other list shows it, and a thank-you is not a reply owed', () => {
+  const people = run({ touch: [
+    touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send the pricing for the pilot?' }, out: { at: dAgo(9), ch: 'Email', by: 'Mack' } }),
+    touch('z:2', { in: { at: dAgo(2), ch: 'Email', text: 'Can we talk Friday?' } }), /* B2B Priority 1: on the follow-up list already */
+    touch('z:3', { in: { at: dAgo(2), ch: 'Email', text: 'Can we talk Friday?' } }), /* Founder Network: on its own queue */
+    touch('z:9', { in: { at: dAgo(2), ch: 'LinkedIn', text: 'Is the referral fee the same for renewals?' } }), /* B2B Priority 5: on no list */
+    touch('z:4', { in: { at: dAgo(1), ch: 'Email', text: 'Any update?' } }), /* Do Not Contact */
+    touch('z:5', { in: { at: dAgo(1), ch: 'Email', text: 'Any update?' } }), /* Priority 9 */
+    touch('z:8', { in: { at: dAgo(1), ch: 'Email', text: 'Any update?' } }), /* our own company */
+    touch('z:7', { in: { at: dAgo(1), ch: 'Email', text: 'Thanks so much!' } }),
+  ] });
+  assert.deepEqual(kinds(people, 'z:1'), ['reply']);
+  assert.deepEqual(kinds(people, 'z:9'), ['reply']);
+  for (const k of ['z:2', 'z:3', 'z:4', 'z:5', 'z:8', 'z:7']) assert.deepEqual(kinds(people, k), [], k);
+  const ann = people.find((p) => p.key === 'z:1');
+  assert.equal(ann.owner, 'Mack');
+  assert.equal(ann.flags[0].key, `reply:z:1:${new Date(NOW - 3 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })}`);
+  assert.equal(people.find((p) => p.key === 'z:9').camp, 'b2b');
+});
+
+test('our later message, a meeting after it, a booked meeting or an old message clear a reply', () => {
+  const people = run({ touch: [
+    touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send pricing?' }, out: { at: dAgo(1), ch: 'WhatsApp', by: 'Mack' } }),
+    touch('z:7', { in: { at: dAgo(40), ch: 'Email', text: 'Could you send pricing?' } }),
+    touch('z:9', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send pricing?' }, next: new Date(NOW + 864e5).toISOString() }),
+  ] });
+  assert.equal(people.length, 0);
+  /* an "I sent it" mark is a message from us */
+  const marked = run({ touch: [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send pricing?' } })], sent: [{ zid: '1', t: NOW - 36e5, channel: 'Call', by: 'Mack' }] });
+  assert.equal(marked.length, 0);
+});
+
+test('met with nothing since, a promise the bot holds open, and an ask to come back later', () => {
+  const people = run({ touch: [
+    touch('z:1', { held: dAgo(10), out: { at: dAgo(20), ch: 'Email', by: 'Mack' }, promises: [{ id: 'c-77', at: dAgo(10), text: 'Send the case study', by: 'Mack' }, { id: 'c-old', at: dAgo(90), text: 'Old one', by: 'Mack' }] }),
+    touch('z:2', { held: dAgo(10), out: { at: dAgo(4), ch: 'Email', by: 'Shruti' } }), /* we wrote after the meeting */
+    touch('z:9', { held: dAgo(1) }), /* too soon */
+    touch('z:7', { in: { at: dAgo(20), ch: 'Email', text: 'Busy until then, please reach out in January.' }, out: { at: dAgo(25), ch: 'Email', by: 'Mack' } }),
+    touch('z:3', { promises: [{ id: 'c-fn', at: dAgo(3), text: 'Intro to Sam', by: 'Mack' }] }), /* Founder Network Today lists its own promises */
+  ] });
+  assert.deepEqual(kinds(people, 'z:1'), ['promise', 'met']);
+  assert.equal(people.find((p) => p.key === 'z:1').flags[0].key, 'promise:c-77');
+  assert.deepEqual(kinds(people, 'z:2'), []);
+  assert.deepEqual(kinds(people, 'z:9'), []);
+  assert.deepEqual(kinds(people, 'z:7'), ['later']);
+  assert.deepEqual(kinds(people, 'z:3'), []);
+});
+
+test('Claude’s read: open questions and things we said, for campaign people too; answered since the read is dropped', () => {
+  const drafts = [{ zid: '2', at: dAgo(1), open: [{ who: 'them', what: 'Asked for the referral agreement in Word', quote: 'can you send it as a Word file', date: '2026-12-01', k: 'abc123' }, { who: 'us', what: 'Said we would share two case studies', quote: 'I will send two case studies', date: '2026-11-28', k: 'def456' }] }];
+  let people = run({ touch: [touch('z:2', { in: { at: dAgo(12), ch: 'Email', text: 'x' }, out: { at: dAgo(5), ch: 'Email', by: 'Shruti' } })], drafts });
+  assert.deepEqual(kinds(people, 'z:2'), ['ask', 'said']);
+  assert.ok(people[0].flags.every((f) => f.claude));
+  assert.equal(people[0].flags[0].key, 'ask:z:2:abc123');
+  /* we wrote after the read: the question waits for the next read, what we said still stands */
+  people = run({ touch: [touch('z:2', { out: { at: new Date(NOW - 3600e3).toISOString(), ch: 'Email', by: 'Shruti' } })], drafts });
+  assert.deepEqual(kinds(people, 'z:2'), ['said']);
+  /* a person with a read and no touch row still shows */
+  people = run({ touch: [], drafts });
+  assert.deepEqual(kinds(people, 'z:2'), ['ask', 'said']);
+});
+
+test('someone not in Zoho shows only when judged worth it; before a read, only by the bot’s own label', () => {
+  const t = [
+    touch('p:10', { name: 'Ravi K', org: 'Iconflux', rel: 'partner', in: { at: dAgo(2), ch: 'Email', text: 'Shall we extend the pilot?' } }),
+    touch('p:11', { name: 'Job Seeker', rel: 'unknown', in: { at: dAgo(2), ch: 'Email', text: 'Please find my resume attached. Any openings?' } }),
+    touch('p:12', { name: 'Lee Lead', rel: 'unknown', lead: true, in: { at: dAgo(2), ch: 'Email', text: 'Do you build courier apps?' } }),
+    touch('p:13', { name: 'Vera Vendor', rel: 'partner', in: { at: dAgo(2), ch: 'Email', text: 'Would you like a demo of our tool?' } }),
+  ];
+  let people = run({ touch: t });
+  assert.deepEqual(people.map((p) => p.key).sort(), ['p:10', 'p:12', 'p:13']);
+  assert.equal(people.find((p) => p.key === 'p:12').lead, true);
+  assert.ok(people.every((p) => p.nz && p.camp === 'nz' && !p.zid));
+  /* the read overrules the label both ways */
+  people = run({ touch: t, reads: [
+    { kind_row: 'run', at: dAgo(0) },
+    { kind_row: 'read', key: 'p:11', at: dAgo(0), relevant: false, label: 'applicant', why: 'A job application.', open: [] },
+    { kind_row: 'read', key: 'p:13', at: dAgo(0), relevant: false, label: 'vendor_pitch', why: 'Selling to us.', open: [] },
+    { kind_row: 'read', key: 'p:12', at: dAgo(0), relevant: true, label: 'prospect', why: 'Asked whether we build courier apps.', open: [] },
+  ] });
+  assert.deepEqual(people.map((p) => p.key).sort(), ['p:10', 'p:12']);
+  assert.equal(people.find((p) => p.key === 'p:12').why, 'Asked whether we build courier apps.');
+});
+
+test('Not needed hides that one flag only; a newer message from the same person is a new flag', () => {
+  const day = (d) => new Date(NOW - d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  const skip = new Set([`reply:z:1:${day(3)}`, 'promise:c-77']);
+  let people = run({ skipped: (k) => skip.has(k), touch: [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send pricing?' }, promises: [{ id: 'c-77', at: dAgo(3), text: 'Send it', by: 'Mack' }, { id: 'c-78', at: dAgo(2), text: 'Call back', by: 'Mack' }] })] });
+  assert.deepEqual(kinds(people, 'z:1'), ['promise']);
+  assert.equal(people[0].flags[0].key, 'promise:c-78');
+  people = run({ skipped: (k) => skip.has(k), touch: [touch('z:1', { in: { at: dAgo(1), ch: 'Email', text: 'Following up on pricing, any news?' } })] });
+  assert.deepEqual(kinds(people, 'z:1'), ['reply']);
+  /* every key fits the backend's pattern for the mark */
+  const re = /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/;
+  const all = run({ touch: [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Pricing?' }, held: dAgo(8), promises: [{ id: 'c 9/x', at: dAgo(3), text: 'y', by: '' }] }), touch('p:10', { rel: 'client', in: { at: dAgo(20), ch: 'Email', text: 'circle back in Q1' } })],
+    drafts: [{ zid: '1', at: dAgo(5), open: [{ who: 'us', what: 'w', quote: 'q', date: '2026-12-01', k: 'a1b2c3d4e5' }] }], intros: [{ id: '7', Introduced_By_Contact: 'Ketul', Created_Time: dAgo(30) }] });
+  for (const p of all) for (const f of p.flags) assert.match(f.key, re);
+});
+
+test('introduced and never contacted; a client company gone quiet; order and owner', () => {
+  const people = run({
+    touch: [touch('z:6', { out: { at: dAgo(50), ch: 'Email', by: 'Hemang' } }), touch('z:1', { in: { at: dAgo(2), ch: 'Email', text: 'A question for you?' } })],
+    intros: [{ id: '7', Introduced_By_Contact: 'Ketul Thakker', Created_Time: dAgo(30) }, { id: '1', Introduced_By_Contact: 'Ketul Thakker', Created_Time: dAgo(30) }, { id: '4', Introduced_By_Contact: 'X', Created_Time: dAgo(30) }],
+    deals: [{ stage: 'Closed', account_id: 'A9', account: 'ClientCo', contact_id: '6' }, { stage: 'Identify', account_id: 'A1', account: 'Acme' }],
+  });
+  assert.deepEqual(people.map((p) => p.key), ['z:1', 'z:7', 'z:6']);
+  assert.deepEqual(kinds(people, 'z:1'), ['reply', 'intro']); /* no message from us and no meeting: still never contacted */
+  assert.deepEqual(kinds(people, 'z:7'), ['intro']);
+  assert.deepEqual(kinds(people, 'z:6'), ['quiet']);
+  assert.equal(people.find((p) => p.key === 'z:7').owner, '');
+  assert.equal(M.isAck('Thanks, got it'), true);
+  assert.equal(M.isAck('Opportunity_Brief - Discussion 12.09.26.docx'), true);
+  /* many open promises: the newest three show and the rest are counted */
+  const many = run({ touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
+  assert.deepEqual(many[0].flags.map((f) => f.key), ['promise:c-1', 'promise:c-2', 'promise:c-3']);
+  assert.equal(many[0].morePromises, 2);
+  const after = run({ skipped: (k) => k === 'promise:c-1', touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
+  assert.deepEqual(after[0].flags.map((f) => f.key), ['promise:c-2', 'promise:c-3', 'promise:c-4']);
+  assert.equal(after[0].morePromises, 1);
+  assert.equal(M.isAck('Thanks, can you send the deck?'), false);
+});

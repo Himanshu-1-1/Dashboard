@@ -88,6 +88,10 @@ jobs:
           if git fetch --depth=1 origin drafts-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:drafts_state.sealed.json" 2>/dev/null; then
             git show "FETCH_HEAD:drafts_state.sealed.json" > "$in/drafts_state.sealed.json"
           fi
+          # what the read for missed follow-ups already judged, so a person goes back to the model only when something changed
+          if git fetch --depth=1 origin missed-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:missed_state.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:missed_state.sealed.json" > "$in/missed_state.sealed.json"
+          fi
 
       - name: Review
         if: steps.gate.outputs.run == 'true'
@@ -130,6 +134,39 @@ jobs:
           git add drafts.sealed.json drafts_state.sealed.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Suggested messages $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" drafts-snapshot
+
+      # Follow-ups we may be missing with people outside the two campaigns (scripts/missed_read.mjs; Hemang, Dec 10, 2026):
+      # other Zoho contacts, B2B partners still at Priority 5 and people not in Zoho who wrote, met us or were promised
+      # something lately. Claude says whether each is worth a follow-up and what is still open, with the sentence that
+      # shows it. Its own budget (MISSED_READ_MAX_CALLS, default 300); a failure here never stops the other steps.
+      - name: Read for missed follow-ups
+        id: missed
+        if: always() && steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          MISSED_READ_MODEL: ${{ vars.MISSED_READ_MODEL }}
+          MISSED_READ_MAX_CALLS: ${{ vars.MISSED_READ_MAX_CALLS }}
+        run: node scripts/missed_read.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/missed"
+
+      - name: Seal and push to missed-snapshot
+        if: always() && steps.gate.outputs.run == 'true' && steps.missed.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pub="$RUNNER_TEMP/pubm"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/missed.sealed.json" missed_read="$RUNNER_TEMP/missed/missed_read.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/missed_state.sealed.json" missed_read_state="$RUNNER_TEMP/missed/missed_read_state.json"
+          rm -rf "$RUNNER_TEMP/missed"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan missed-snapshot
+          git add missed.sealed.json missed_state.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Missed follow-ups read $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" missed-snapshot
 
       - name: Seal and push to signals-snapshot
         if: steps.gate.outputs.run == 'true'

@@ -11,6 +11,9 @@
                      holds who, the day and the channel (one of CHANNELS), never what was said, and it can be set
                      only for the last SENT_BACK days. It is never written to Zoho: Zoho's record of a conversation
                      comes from the source itself, through the bot.
+     missed_skip     ref "<kind>:<who>:<what>" (Hemang, Dec 10, 2026): a teammate says one Possibly missed flag is not
+                     needed. It hides that one flag for everyone for good: that question, that meeting or that
+                     promise, never the person, so anything else they say or ask is flagged afresh.
 
    Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
    or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
@@ -27,6 +30,7 @@ const KINDS = {
   meeting_held: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_void' },
   noacct_dismiss: { re: new RegExp(`^(${ZID})$`) },
   sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true },
+  missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/ },
 };
 export const CHANNELS = ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'];
 export const SENT_BACK = KINDS.sent.back;

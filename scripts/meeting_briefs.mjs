@@ -35,6 +35,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { VOICE } from '../backend/voice.mjs';
 import { AHEAD_DAYS, KEEP_DAYS, STALE_DAYS, TEAM, addDays, bookingDomain, clean, ctDay, dayMs, freezeUsed, heldDays, mergeMeetings, norm, pickTarget, scrub, sha, str, validateBrief, validateResearch, windowOf } from './meeting_brief_rules.mjs';
+import { matchPeople, showName } from './feed_derive.mjs';
 
 const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
 const ENV = process.env;
@@ -112,10 +113,26 @@ const byZid = new Map(contacts.map((z) => [str(z.id), z]));
 const fPeople = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
 const ourSide = (pid) => { const p = fPeople.get(pid); return Boolean(p && (p.rel === 'internal' || p.rel === 'self')); };
 const ourName = (pid) => { const p = fPeople.get(pid); const n = str(p && p.name).split(' ')[0]; return TEAM.find((t) => t.toLowerCase() === n.toLowerCase()) || n || 'Our side'; };
-const zidOfPid = (pid) => { const p = fPeople.get(pid); return p && p.zoho_id ? str(p.zoho_id) : ''; };
+/* Which Zoho Contact a person in the feed is: the bot's own link, else an exact email address or an exact name at the same
+   company (scripts/feed_derive.mjs; Dec 10, 2026: the bot held one partner twice and his invite sat on the record with no
+   link, so he had no brief). Someone on a team calendar who is no Zoho Contact gets a brief too, under the key p:<their id
+   in the feed> (Hemang, Dec 10, 2026), from their company and whatever the bot holds. */
+const emailOf = new Map(dsOpt('brief_emails').map((r) => [str(r.id), r]));
+const MATCH = matchPeople(feed || { people: [] }, contacts.map((z) => ({ ...z, ...(emailOf.get(str(z.id)) || {}) })));
+const NZ_MAX_GUESTS = 4; /* a party or a webinar is not a meeting to prepare for with each guest */
+const nzPids = new Set();
+const zidOfPid = (pid) => { const m = MATCH.get(pid); if (m) return m.zid; return nzPids.has(pid) ? 'p:' + pid : ''; };
+const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail|yandex|rediffmail)\./i;
+const domainOf = (fp) => { for (const i of fp.ids || []) { if (Array.isArray(i) && i[0] === 'email') { const d = str(i[1]).split('@')[1] || ''; if (d && !FREE_MAIL.test(d)) return d.toLowerCase(); } } const d = str(fp.name).includes('@') ? str(fp.name).split('@')[1] : ''; return d && !FREE_MAIL.test(d) ? d.toLowerCase() : ''; };
 const internalZids = new Set([...fPeople.values()].filter((p) => p.zoho_id && (p.rel === 'internal' || p.rel === 'self')).map((p) => str(p.zoho_id)));
 const websiteOf = new Map(accounts.map((a) => [str(a.id), str(a.Website)]));
 const personOf = (zid) => {
+  if (zid.startsWith('p:')) {
+    const fp = fPeople.get(zid.slice(2)); if (!fp) return null;
+    const name = showName(fp);
+    return { zid, nz: true, name, first: name.split(' ')[0], company: str(fp.org), accountId: '', title: str(fp.title), priority: '', li: '', owner: '', by: 'Mack',
+      rel: `not a Zoho Contact; the bot labels them ${str(fp.rel) || 'unknown'}`, type: '', b2b: false, slug: '', dnc: false, domain: domainOf(fp), lead: Boolean(fp.zoho_lead) };
+  }
   const z = byZid.get(zid); if (!z) return null;
   const name = str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim();
   const owner = str(z.Assigned).split(' ')[0];
@@ -138,8 +155,11 @@ for (const r of b2bCal) {
   rawMeetings.push({ zid: str(r.Zoho_Id), t: Date.parse(r.at), src: 'Outlook', mode: r.mode, place: r.mode === 'in_person' ? r.place : '', cancelled: r.cancelled === true || r.cancelled === 'true' });
 }
 for (const m of (feed && feed.meetings) || []) {
+  const guests = [...new Set(m.p || [])].filter((pid) => fPeople.has(pid) && !ourSide(pid));
+  if (!m.cancelled && guests.length <= NZ_MAX_GUESTS) for (const pid of guests) if (!MATCH.has(pid)) nzPids.add(pid);
   for (const pid of new Set(m.p || [])) {
     const zid = zidOfPid(pid); if (!zid) continue;
+    if (zid.startsWith('p:') && guests.length > NZ_MAX_GUESTS) continue;
     rawMeetings.push({ zid, t: Date.parse(m.at), end: Date.parse(m.end), src: 'Outlook', title: m.title, cancelled: Boolean(m.cancelled) });
   }
 }
@@ -158,7 +178,7 @@ for (const [zid, list] of meetingsBy) {
   if (p.dnc || OWN_CO.test(p.company) || internalZids.has(zid)) { if (inWin.length) skipped += 1; continue; }
   p.meetings = list; p.inWin = inWin; p.active = inWin.length > 0;
   Object.assign(p, pickTarget(inWin, nowMs));
-  p.h = []; p.pids = [...fPeople.values()].filter((x) => str(x.zoho_id) === zid).map((x) => x.id);
+  p.h = []; p.pids = [...fPeople.values()].filter((x) => zidOfPid(x.id) === zid).map((x) => x.id);
   people.set(zid, p);
 }
 
@@ -283,7 +303,8 @@ function candidatesOf(p) {
 }
 function factsOf(p, recs) {
   const lines = [];
-  lines.push(`Priority ${p.priority || 'not set'}; LI Connect ${p.li || 'not set'}; CRM owner ${p.owner || 'not assigned'}${p.b2b ? '; in the B2B referral partner campaign' : ''}${p.type ? '; contact type ' + p.type : ''}.`);
+  if (p.nz) lines.push(`Not a Zoho Contact${p.lead ? ' (the bot ties them to a Zoho Lead)' : ''}: they are on a team calendar only, so there is no Priority, owner, deal or task on record for them.`);
+  else lines.push(`Priority ${p.priority || 'not set'}; LI Connect ${p.li || 'not set'}; CRM owner ${p.owner || 'not assigned'}${p.b2b ? '; in the B2B referral partner campaign' : ''}${p.type ? '; contact type ' + p.type : ''}.`);
   const docs = signDocs.filter((d) => lookupId(d.zohosign__Contact) === p.zid || (p.accountId && lookupId(d.zohosign__Account) === p.accountId))
     .filter((d) => !/recall|draft/i.test(str(d.zohosign__Document_Status))).sort((a, b) => str(b.zohosign__Date_Sent || b.Created_Time).localeCompare(str(a.zohosign__Date_Sent || a.Created_Time))).slice(0, 4);
   for (const d of docs) lines.push(`Zoho Sign: ${scrub(d.Name)}: ${str(d.zohosign__Document_Status) || 'status not set'}${d.zohosign__Date_Completed ? ', completed ' + str(d.zohosign__Date_Completed).slice(0, 10) : d.zohosign__Date_Sent ? ', sent ' + str(d.zohosign__Date_Sent).slice(0, 10) : ''}.`);
@@ -408,7 +429,7 @@ for (const p of people.values()) {
   p.nRec = new Set(p.h.filter((x) => x.ch === 'Call').map((x) => ctDay(x.at))).size;
   const lastFf = p.h.filter((x) => x.ff).sort((a, b) => str(b.at).localeCompare(str(a.at)))[0];
   p.lastFf = lastFf ? { id: lastFf.ff, at: lastFf.at, title: clean(lastFf.title, 100) } : null;
-  p.subject = { company: p.company, website: p.accountId ? str(websiteOf.get(p.accountId)).replace(/[?#].*$/, '') : '', domain: p.company ? '' : str(bookDomain.get(p.zid)) };
+  p.subject = { company: p.company, website: p.accountId ? str(websiteOf.get(p.accountId)).replace(/[?#].*$/, '') : '', domain: p.nz ? str(p.domain) : p.company ? '' : str(bookDomain.get(p.zid)) };
   p.subjectKey = sha([p.subject.company, p.subject.website, p.subject.domain]);
   p.thin = !recs.list.length && !cands.length && !p.subject.company && !p.subject.domain && !p.subject.website;
   /* calendar entries and recorded calls alike, so the count the model reads matches the calls in its own records */
@@ -509,7 +530,7 @@ for (const p of people.values()) {
   if (!row) { state.push({ zid: p.zid, hh: c.hh || '', target: str(c.target), row: null, used, research: p.research || c.research || null }); continue; }
   const stale = p.active && !p.thin && Boolean(p.hh) && !p.row && c.hh !== p.hh;
   const lastMeeting = p.meetings.filter((m) => m.t <= nowMs).map((m) => m.day).sort().pop() || null;
-  rows.push({ kind_row: 'brief', zid: p.zid, ...row, stale, meeting: meetingOut(p.next), last_meeting: lastMeeting, held: heldOf(p),
+  rows.push({ kind_row: 'brief', zid: p.zid, ...(p.nz ? { nz: true, name: p.name, company: p.company || '' } : {}), ...row, stale, meeting: meetingOut(p.next), last_meeting: lastMeeting, held: heldOf(p),
     used: Object.entries(used).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 3).map(([day, b]) => ({ day, ...b })) });
   state.push({ zid: p.zid, hh: p.row || (p.thin && wroteNow) ? p.hh : c.hh || '', target, row, used, research: p.research || c.research || null });
 }

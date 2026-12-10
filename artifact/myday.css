@@ -55,3 +55,5 @@
 @media (max-width: 720px) {
   .cc-md-start { justify-items: start; text-align: left; }
 }
+.cc-md-nz { color: var(--color-warn); font-weight: 600; }
+.cc-md-kind { color: var(--color-fg); font-weight: 600; }

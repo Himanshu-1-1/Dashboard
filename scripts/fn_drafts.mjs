@@ -36,7 +36,7 @@ const HISTORY_CHARS = 24000; /* per person, newest first; older records are summ
 const ITEM_CHARS = 2500; /* one email, message or note */
 const CALL_CHARS = 4000; /* one call: its summary, else the start of the transcript */
 const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
-const PROMPT_V = 'd2'; /* bump to redraft everyone after a prompt change */
+const PROMPT_V = 'd3'; /* bump to redraft everyone after a prompt change (d3, Dec 10, 2026: what is still open with them) */
 const B2B_TAG = 'May 2026 - 100 B2B';
 const TEAM = ['Mack', 'Hemang', 'Shruti', 'Himanshu', 'Vansh'];
 const EXCLUDE_SRC = /neo ?sapien/i;
@@ -191,7 +191,7 @@ function lengthOf(p, channel) {
 
 /* ---------- the model ---------- */
 let calls = 0; let failed = 0;
-async function ask(system, user, maxTokens = 1800) {
+async function ask(system, user, maxTokens = 2600) {
   calls += 1;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
@@ -231,7 +231,11 @@ Their reaction: from their own messages and calls only (never our messages or ou
 - "unhappy": annoyed, declining, asking us to stop, complaining, or clearly pulling away.
 - "none": they have never written or spoken to us in the history.
 Quote the one sentence of theirs that best shows it, copied exactly from the history (at most 25 words), and give its date.
-Reply with JSON only: {"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty"}.`;
+What is still open (Hemang, Dec 10, 2026: follow-ups we may be missing). From the last 60 days of the history only, list at most three things that nothing later in the history settles:
+- "them": a question they asked us, or something they asked us for, that our side never answered or delivered, even when later messages moved on to other subjects.
+- "us": something our side said it would do for them (send a document, make an introduction, come back with an answer or a date) that the history does not show done.
+Leave out anything a later record answers, delivers or withdraws, pleasantries, and things that are theirs to do. For each, copy the sentence that shows it exactly from the history (at most 25 words) with its date. An empty list is the right answer when nothing is open.
+Reply with JSON only, and never use the double quote character inside a value: {"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty","open":[{"who":"them|us","what":"at most 18 words: what is open, in plain words","quote":"the exact sentence","date":"YYYY-MM-DD"}]}.`;
 
 const histText = (p) => {
   const h = p.h.filter((x) => x.at).sort((a, b) => str(b.at).localeCompare(str(a.at)));
@@ -291,7 +295,17 @@ async function draftOne(p) {
   let mood = ['happy', 'neutral', 'unhappy', 'none'].includes(out.mood) ? out.mood : null;
   const quoteOk = Boolean(quote) && norm(quote).length >= 6 && theirText.includes(norm(quote));
   if (mood && mood !== 'none' && !quoteOk) mood = null;
-  cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
+  /* what is still open is kept only with a sentence that is really in the history, on the side it is claimed for */
+  const sideText = { them: theirText, us: norm(p.h.filter((x) => x.who === 'us' || x.who === 'call' || x.who === 'note').map((x) => scrub(x.text)).join(' \n ')) };
+  const cut60 = new Date(today.getTime() - 60 * 864e5).toISOString().slice(0, 10);
+  const open = (Array.isArray(out.open) ? out.open : []).map((o) => {
+    const who = o && (o.who === 'them' || o.who === 'us') ? o.who : null;
+    const q = str(o && o.quote).replace(/^["“]|["”]$/g, '').trim().slice(0, 240);
+    const date = /^\d{4}-\d\d-\d\d$/.test(str(o && o.date)) ? str(o.date) : '';
+    if (!who || norm(q).length < 8 || !sideText[who].includes(norm(q)) || (date && date < cut60)) return null;
+    return { who, what: clean(o.what, 160), quote: q, date, k: sha(norm(q)).slice(0, 10) };
+  }).filter((o) => o && o.what).slice(0, 3);
+  cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), open, kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: p.s.channel === 'Email' ? clean(out.subject, 120) : '', message,
     basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
