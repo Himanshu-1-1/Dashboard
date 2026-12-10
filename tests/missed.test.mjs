@@ -133,5 +133,13 @@ test('introduced and never contacted; a client company gone quiet; order and own
   assert.deepEqual(kinds(people, 'z:6'), ['quiet']);
   assert.equal(people.find((p) => p.key === 'z:7').owner, '');
   assert.equal(M.isAck('Thanks, got it'), true);
+  assert.equal(M.isAck('Opportunity_Brief - Discussion 12.09.26.docx'), true);
+  /* many open promises: the newest three show and the rest are counted */
+  const many = run({ touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
+  assert.deepEqual(many[0].flags.map((f) => f.key), ['promise:c-1', 'promise:c-2', 'promise:c-3']);
+  assert.equal(many[0].morePromises, 2);
+  const after = run({ skipped: (k) => k === 'promise:c-1', touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
+  assert.deepEqual(after[0].flags.map((f) => f.key), ['promise:c-2', 'promise:c-3', 'promise:c-4']);
+  assert.equal(after[0].morePromises, 1);
   assert.equal(M.isAck('Thanks, can you send the deck?'), false);
 });

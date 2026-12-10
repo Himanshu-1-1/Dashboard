@@ -31,12 +31,14 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.CC_MISSED_RULES = api;
 }(typeof window !== 'undefined' ? window : null, () => {
-  const SET = { replyDays: 30, metMin: 2, metMax: 45, laterMin: 7, laterMax: 180, promiseDays: 45, quietDays: 30, tz: 'America/Chicago' };
+  const SET = { promiseShow: 3, replyDays: 30, metMin: 2, metMax: 45, laterMin: 7, laterMax: 180, promiseDays: 45, quietDays: 30, tz: 'America/Chicago' };
   const DAY = 864e5;
   const str = (v) => (v == null ? '' : String(v));
   const OWN_CO = /tech\s*transpire|true\s*lean|akhani/i;
   const ACK_RE = /^[\s\W]*(thanks?|thank you|thank u|ty|ok(ay)?|great|perfect|sounds good|got it|noted|sure|will do|you too|same to you|welcome|happy|merry|congrat|\u{1F44D}|\u{1F64F})/iu;
-  const isAck = (text) => Boolean(text) && text.length < 70 && !/\?/.test(text) && ACK_RE.test(text);
+  /* a file sent with no words (a WhatsApp attachment shows as its file name) asks nothing either */
+  const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
+  const isAck = (text) => Boolean(text) && !/\?/.test(text) && ((text.length < 70 && ACK_RE.test(text)) || FILE_RE.test(str(text).trim()));
   const LATER_RE = /\b(after the (holidays?|new year|break)|in the new year|in (january|february|march|q1)|next (week|month|quarter|year)|early (january|next year|next month)|circle back|touch base (in|after|next|again)|(reach|check) (back )?(out|in)( to me| with me)? (in|after|next|again)|follow up (with me )?(in|after|next)|let'?s (re)?connect (in|after|next)|ping me (in|after|next)|when i('| a)?m back)\b/i;
   const RANK = { reply: 0, ask: 1, said: 2, promise: 2, met: 3, later: 4, intro: 5, quiet: 6 };
   const LABEL = { reply: 'They wrote, no answer', ask: 'Their question is open', said: 'We said we would', promise: 'We promised', met: 'Met, nothing since', later: 'Asked us to come back', intro: 'Introduced, never contacted', quiet: 'Client gone quiet' };
@@ -47,7 +49,7 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* Dec 9, with the year only when it is not this one */
   const nice = (day, now) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(day)); if (!m) return str(day); const y = ctDay(now).slice(0, 4); return `${MON[Number(m[2]) - 1]} ${Number(m[3])}${m[1] === y ? '' : ', ' + m[1]}`; };
-  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 
   function flagsOf(inp) {
     const now = inp.now; const skipped = inp.skipped || (() => false);
@@ -128,8 +130,13 @@
         add(s, { key: `met:${s.key}:${dayOf(s.held)}`, kind: 'met', t: s.held, text: `Met or spoke on ${said(s.held)}. Nothing from our side since, and nothing is booked.` });
       }
       /* a promise the bot holds open; Founder Network Today already lists these for its own people */
-      if (!(z && camps.includes('fn') && !b2b)) for (const p of s.promises) {
+      /* the newest three still open show; the rest are counted, and the next one surfaces when one is dismissed */
+      let shownP = 0; let moreP = 0;
+      if (!(z && camps.includes('fn') && !b2b)) for (const p of s.promises.slice().sort((x, y) => str(y.at).localeCompare(str(x.at)))) {
         const t = Date.parse(p.at); if (!Number.isFinite(t) || now - t > SET.promiseDays * DAY) continue;
+        if (skipped(`promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`)) continue;
+        if (shownP >= SET.promiseShow) { moreP += 1; continue; }
+        shownP += 1;
         add(s, { key: `promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`, kind: 'promise', t, text: `${p.by ? p.by + ', ' : ''}${said(t)}: ${cut(p.text, 170)}` });
       }
       if (rd && rd.relevant) for (const o of rd.open) {
@@ -145,6 +152,7 @@
       }
       const p = people.get(s.key);
       if (p && rd && rd.why) p.why = rd.why;
+      if (p && moreP) p.morePromises = moreP;
     }
     /* introduced to us, and nobody has written or met */
     for (const r of inp.intros || []) {
@@ -341,6 +349,7 @@
         }
         what.append(line);
       });
+      if (p.morePromises) what.append(el('div', 'cc-ms-moreflags', `and ${intF(p.morePromises)} earlier ${p.morePromises === 1 ? 'promise' : 'promises'} the bot still shows open`));
       const act = el('td', 'cc-ms-act');
       if (p.zid && known.has(p.zid)) { const slot = el('span', 'cc-ms-sent'); slot.dataset.sentZid = p.zid; act.append(slot); }
       const owner = el('td', null, p.nz ? '—' : p.owner || 'Not assigned');
