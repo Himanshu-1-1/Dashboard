@@ -113,3 +113,31 @@ test('deriveAll and the small helpers', () => {
   assert.deepEqual(rowsOf({ data: { data: [{ id: 1 }] } }), [{ id: 1 }]);
   assert.deepEqual(rowsOf(null), []);
 });
+
+test('the bot\u2019s second copy of a person, under an address, is the same person only on a shared meeting at their company', () => {
+  const contacts = [
+    { id: '1', Full_Name: 'Katrina Lieber', Email: 'katrina@3ssuccess.example', Account_Name: { name: '3S Success Consulting' } },
+    { id: '2', Full_Name: 'Hernan Squizziato', Email: null, Account_Name: { name: 'Quantivex' } },
+    { id: '3', Full_Name: 'Hugo Other', Email: null, Account_Name: { name: 'Quantivex' } },
+  ];
+  const feed = { people: [
+    { id: 'me', name: 'Mack', rel: 'self' },
+    { id: 'a', name: 'Katrina Lieber', rel: 'partner', zoho_id: '1' }, { id: 'a2', name: 'klieber@3s-success.com', rel: 'unknown', zoho_lead: 'L1' },
+    { id: 'b', name: 'Hernan Squizziato', rel: 'partner', zoho_id: '2' }, { id: 'b2', name: 'h@quantivex.com', rel: 'unknown' },
+    { id: 'c', name: 'jane@quantivex.com', rel: 'unknown' }, { id: 'd', name: 'klieber@gmail.com', rel: 'unknown' }, { id: 'e', name: 'klieber@othercorp.com', rel: 'unknown' },
+    { id: 'f', name: 'h@quantivex.com', rel: 'unknown' }, { id: 'g', name: 'Hugo Other', rel: 'partner', zoho_id: '3' },
+  ], meetings: [
+    { id: 'm1', at: '2026-12-10T15:30:00Z', p: ['a', 'a2', 'd', 'e'] },
+    { id: 'm2', at: '2026-12-10T16:00:00Z', p: ['b', 'b2', 'c'] },
+    { id: 'm3', at: '2026-12-11T16:00:00Z', p: ['b', 'g', 'f'] }, /* two Contacts the address could be: neither */
+  ] };
+  const m = matchPeople(feed, contacts);
+  assert.deepEqual(m.get('a2'), { zid: '1', by: 'alias' });
+  assert.deepEqual(m.get('b2'), { zid: '2', by: 'alias' });
+  for (const k of ['c', 'd', 'e', 'f']) assert.equal(m.has(k), false, k);
+  /* and the meeting then lists the person once */
+  const cal = calAll(feed, m, Date.parse('2026-12-10T12:00:00Z'));
+  const m1 = cal.find((c) => c.k === 'm1');
+  assert.equal(m1.people.filter((x) => x.zid === '1').length, 1);
+  assert.equal(m1.people.length, 3);
+});

@@ -52,8 +52,26 @@ const emailsOf = (p) => {
   return [...out];
 };
 
+/* The bot can hold one person twice: once under their name, tied to their Zoho Contact, and once under an address a
+   booking or an invite used, tied to nothing (or to a Lead). The second copy is the same person when it sits on a
+   meeting with the first, the address is at that Contact's company (one of the Contact's own email domains, or a domain
+   that reads as the company's name), and its mailbox name reads as theirs (the last name, the first name, or the
+   initial). Never across companies, never for a free mailbox, never without a shared meeting. */
+const FREE_MAIL = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
+const alnum = (v) => str(v).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
+export function sameAsContact(address, h) {
+  if (!h || !isEmail(address)) return false;
+  const [local, domain] = str(address).trim().toLowerCase().split('@');
+  if (FREE_MAIL.test(domain)) return false;
+  const core = alnum(domain.split('.').slice(0, -1).join('.'));
+  const coOk = h.domains.has(domain) || (core.length >= 4 && h.co.length >= 4 && (h.co.includes(core) || core.includes(h.co)));
+  if (!coOk) return false;
+  const l = alnum(local);
+  return Boolean(l) && ((h.last.length >= 3 && l.includes(h.last)) || (h.first.length >= 3 && l.startsWith(h.first)) || (h.first && (l === h.first[0] || (h.last && l === h.first[0] + h.last[0]))));
+}
+
 export function matchPeople(feed, contacts) {
-  const byEmail = new Map(); const byName = new Map(); const known = new Set();
+  const byEmail = new Map(); const byName = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
   for (const c of contacts || []) {
     const id = str(c.id); if (!id) continue;
@@ -61,6 +79,9 @@ export function matchPeople(feed, contacts) {
     for (const f of ['Email', 'Personal_Email', 'Secondary_Email']) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     const name = normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
     if (name.split(' ').length >= 2) add(byName, name, { id, co: normCo(lookupName(c.Account_Name)) });
+    const words = name.split(' ').filter(Boolean);
+    hint.set(id, { first: alnum(words[0]), last: words.length > 1 ? alnum(words[words.length - 1]) : '', co: alnum(normCo(lookupName(c.Account_Name))),
+      domains: new Set(['Email', 'Personal_Email', 'Secondary_Email'].map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
   }
   const out = new Map();
   for (const p of (feed && feed.people) || []) {
@@ -74,6 +95,23 @@ export function matchPeople(feed, contacts) {
     const named = [...(byName.get(normName(p.name)) || [])].filter((x) => co && x.co && (x.co === co || x.co.includes(co) || co.includes(x.co)));
     if (named.length === 1) out.set(p.id, { zid: named[0].id, by: 'name' });
   }
+  /* the second copy of someone already matched, found on a meeting they share (see sameAsContact) */
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const alias = new Map();
+  for (const m of (feed && feed.meetings) || []) {
+    const pids = (m.p || []).map((x) => (Array.isArray(x) ? x[0] : x));
+    const zs = [...new Set(pids.map((pid) => out.get(pid)).filter(Boolean).map((x) => x.zid))].filter((z) => known.has(z));
+    if (!zs.length) continue;
+    for (const pid of pids) {
+      if (out.has(pid)) continue;
+      const p = person.get(pid);
+      if (!p || OUR_REL.has(p.rel) || !isEmail(p.name)) continue;
+      const hits = zs.filter((z) => sameAsContact(p.name, hint.get(z)));
+      if (hits.length !== 1) continue;
+      if (!alias.has(pid)) alias.set(pid, hits[0]); else if (alias.get(pid) !== hits[0]) alias.set(pid, null); /* two different people: neither */
+    }
+  }
+  for (const [pid, zid] of alias) if (zid) out.set(pid, { zid, by: 'alias' });
   return out;
 }
 

@@ -473,10 +473,11 @@
           if (m.past) tm.append(el('small', null, 'earlier today'));
           const who = nameCell({ zid: m.z ? m.id : '', name: m.name, company: m.z ? m.z.account : (m.nz && m.nz.org) || '' });
           if (!m.z) who.append(el('small', 'cc-md-nz', m.nz && m.nz.group ? 'None of them is in Zoho' : m.nz && m.nz.lead ? 'A Lead, not a Contact' : 'Not in Zoho'));
+          if (m.z && m.twice) who.append(el('small', 'cc-md-nz', `${m.twice} records in Zoho`));
           if (m.kind) who.append(el('small', 'cc-md-kind', m.kind));
           const key = 'mb:' + m.id;
           const bc = el('td');
-          if (MB && MB.has(m.id)) {
+          if (MB && MB.has(m.bid || m.id)) {
             const open = st.briefs.has(key);
             const b = btn('cc-chip cc-days-btn', 'Meeting brief', () => { if (st.briefs.has(key)) st.briefs.delete(key); else st.briefs.add(key); render(); });
             b.setAttribute('aria-expanded', String(open));
@@ -486,7 +487,7 @@
           tb.append(tr);
           if (MB && st.briefs.has(key)) {
             const dr = el('tr', 'cc-days-row'); const c = el('td'); c.colSpan = 6;
-            const n = MB.node(m.id, { compact: Boolean(m.z) });
+            const n = MB.node(m.bid || m.id, { compact: Boolean(m.z) });
             if (n) c.append(n);
             if (m.z && typeof root.CC_BRIEF === 'function') c.append(btn('cc-go', 'Open the full brief', () => root.CC_BRIEF(m.id)));
             dr.append(c); tb.append(dr);

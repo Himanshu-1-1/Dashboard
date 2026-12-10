@@ -128,6 +128,52 @@
       const bm = r.mb ? (MB().get(r.id) || {}).meeting : null;
       if (saysInPerson(r.title) || (bm && bm.mode === 'in_person' && Math.abs(Date.parse(bm.at) - r.t) <= MERGE_MS)) r.mode = 'in_person';
     });
+    /* Two Zoho Contacts with the same name on the same meeting are one person held twice (a booking made a second
+       record): one row, on the record that carries a campaign, an owner or a Priority, and it says so. */
+    const nk = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const worth = (r) => (r.b2b || r.fn ? 4 : 0) + (r.z.priority ? 2 : 0) + (r.z.assigned ? 1 : 0) + (r.mb ? 1 : 0);
+    const gone = new Set();
+    rows.forEach((r) => {
+      if (!r.z || gone.has(r)) return;
+      rows.forEach((q) => {
+        if (q === r || !q.z || gone.has(q) || q.id === r.id || Math.abs(q.t - r.t) > MERGE_MS || nk(q.name) !== nk(r.name) || nk(r.name).split(' ').length < 2) return;
+        const [keep, drop] = worth(q) > worth(r) ? [q, r] : [r, q];
+        drop.src.forEach((x) => { if (!keep.src.includes(x)) keep.src.push(x); });
+        drop.cals.forEach((x) => { if (!keep.cals.includes(x)) keep.cals.push(x); });
+        drop.guests.forEach((x) => { if (x !== keep.name && !keep.guests.includes(x)) keep.guests.push(x); });
+        ['title', 'mode', 'place', 'kind'].forEach((k) => { if (!keep[k] && drop[k]) keep[k] = drop[k]; });
+        if (!keep.mb && drop.mb) { keep.mb = true; keep.bid = drop.bid || drop.id; } /* the brief was written on the other record */
+        keep.t = Math.min(keep.t, drop.t);
+        keep.twice = (keep.twice || 1) + (drop.twice || 1);
+        gone.add(drop);
+      });
+    });
+    /* The bot's second copy of someone, under the address a booking used ("Klieber at 3s-success.com"), on the same
+       meeting as their own Zoho row: the same person when the address is at that Contact's company and its mailbox
+       name reads as theirs (the rule of scripts/feed_derive.mjs, sameAsContact, for meetings the feed lists apart). */
+    const an = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
+    const FREE = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
+    const same = (shown, z) => {
+      const m = /^(\S+) at ((?:[\w-]+\.)+[\w-]+)$/.exec(String(shown || '')); if (!m || FREE.test(m[2])) return false;
+      const domain = m[2].toLowerCase(); const core = an(domain.split('.').slice(0, -1).join('.')); const l = an(m[1]);
+      const co = an(String(z.account || '').replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/gi, ' '));
+      const mine = [z.raw_email, z.email, z.email2].map((e) => String(e || '').toLowerCase().split('@')[1]).filter(Boolean);
+      if (!(mine.includes(domain) || (core.length >= 4 && co.length >= 4 && (co.includes(core) || core.includes(co))))) return false;
+      const w = nk(z.name).split(' '); const first = an(w[0]); const last = w.length > 1 ? an(w[w.length - 1]) : '';
+      return Boolean(l) && ((last.length >= 3 && l.includes(last)) || (first.length >= 3 && l.startsWith(first)) || (first && (l === first[0] || (last && l === first[0] + last[0]))));
+    };
+    rows.forEach((r) => {
+      if (r.z || !r.nz || r.nz.group || gone.has(r)) return;
+      const hits = rows.filter((q) => q.z && !gone.has(q) && Math.abs(q.t - r.t) <= MERGE_MS && same(r.name, q.z));
+      if (hits.length !== 1) return;
+      const keep = hits[0];
+      r.src.forEach((x) => { if (!keep.src.includes(x)) keep.src.push(x); });
+      r.cals.forEach((x) => { if (!keep.cals.includes(x)) keep.cals.push(x); });
+      if (!keep.mode && r.mode) keep.mode = r.mode;
+      gone.add(r);
+    });
+    rows.forEach((r) => { r.guests = r.guests.filter((g) => ![...gone].some((x) => x.name === g && !x.z)); });
+    if (gone.size) { for (let i = rows.length - 1; i >= 0; i -= 1) if (gone.has(rows[i])) rows.splice(i, 1); rows.forEach((r) => { r.guests = r.guests.filter((g) => nk(g) !== nk(r.name)); }); }
     rows.sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
     return { rows, today, now };
   };
@@ -146,6 +192,7 @@
     return s;
   };
   const tagNode = (r) => {
+    if (r.z && r.twice) { const t = el('span', 'cc-up-nz', `${r.twice} records in Zoho`); t.title = 'Zoho holds this person more than once, and this meeting is on more than one of the records. Merge them from Quality Assurance, Duplicates.'; return t; }
     if (r.z) return null;
     const t = el('span', 'cc-up-nz', r.nz && r.nz.group ? 'None of them is in Zoho' : r.nz && r.nz.lead ? 'A Lead, not a Contact' : 'Not in Zoho');
     t.title = r.nz && r.nz.group ? 'Nobody on this meeting is a Zoho Contact' : 'On a team calendar, but not a Zoho Contact. Add them in Zoho to get the next step, the history and a full brief.';
@@ -233,7 +280,7 @@
         tr.append(when, who, el('td', null, z.account || (r.nz && r.nz.org) || '—'), el('td', null, r.camp), el('td', null, z.priority ? 'P' + z.priority : r.z ? 'Not set' : '—'), el('td', null, r.z ? z.assigned || 'Not assigned' : '—'), el('td', null, whereOf(r)), el('td', null, seenOf(r)));
         tb.append(tr);
         if (shown) {
-          const n = MB().node(r.id, { compact: !/^p:/.test(r.id) });
+          const n = MB().node(r.bid || r.id, { compact: !/^p:/.test(r.id) });
           if (n) {
             const br = el('tr', 'cc-up-briefrow'); const td = el('td');
             td.colSpan = 8;
