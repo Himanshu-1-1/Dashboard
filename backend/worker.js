@@ -19,6 +19,7 @@ import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canC
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
+import { LegalRefused, legalReview, canLegal } from './legal.js';
 
 const TZ = 'America/Chicago';
 const TEAM = 'Team';
@@ -270,7 +271,7 @@ async function ask(req, env, who, now) {
   return { ok: true, answer: noDashes(out.text), cut: out.cut, usage: used };
 }
 
-async function route(req, env, now, ctx) {
+async function route(req, env, now, ctx, headers) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const set = settings(env);
@@ -283,7 +284,7 @@ async function route(req, env, now, ctx) {
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again to use Ask Claude.');
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), prefs: await readPrefs(env, who) };
+    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), prefs: await readPrefs(env, who) };
   }
   /* A person's own settings (backend/prefs.js): any named login, never the shared one. */
   if (path === '/prefs') {
@@ -295,6 +296,8 @@ async function route(req, env, now, ctx) {
     if (req.method === 'GET') return readActivity(env, now, who, url.searchParams);
   }
   if (req.method === 'POST' && path === '/ask') return ask(req, env, who, now);
+  /* Legal review (backend/legal.js): the one route that answers with a stream, Claude's own, passed through. */
+  if (req.method === 'POST' && path === '/legal') return legalReview(env, now, who, await readBody(req), ctx, { set, usage, headers });
   if (path === '/changes') {
     if (req.method === 'GET') {
       if (ctx) ctx.waitUntil(maybeRebuild(env, now, false).catch(() => 'failed'));
@@ -350,9 +353,10 @@ export default {
     if (!c.ok) return json(403, { ok: false, code: 'origin', error: 'This page is not allowed to use Ask Claude.' }, {});
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: c.headers });
     try {
-      return json(200, await route(req, env, new Date(), ctx), c.headers);
+      const out = await route(req, env, new Date(), ctx, c.headers);
+      return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }

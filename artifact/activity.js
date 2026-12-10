@@ -145,7 +145,7 @@
      expanded. It is named by its own heading, else by the control that opened it. A chip that only filters a card
      reveals nothing new and is not counted. */
   let click = null;
-  const NO_LIST = '#cc-find, .cc-act-dlg, .cc-health-dlg, #cc-health, .cc-ask-dlg, .cc-ask-brief, .cc-ask-draft, .cc-zc-confirm, .cc-zc-dlg, .cc-zc-brief, #cc-gate';
+  const NO_LIST = '#lg-root, #cc-find, .cc-act-dlg, .cc-health-dlg, #cc-health, .cc-ask-dlg, .cc-ask-brief, .cc-ask-draft, .cc-zc-confirm, .cc-zc-dlg, .cc-zc-brief, #cc-gate';
   const HEAD_SEL = 'h2, h3, h4, h5';
   const titleText = (h) => one(h.textContent).slice(0, 120);
   const ctlLabel = (ctl) => {

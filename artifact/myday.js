@@ -183,7 +183,7 @@
   /* ---------- which tab the dashboard opens on ---------- */
   const pageAt = (hash) => { const n = hash ? document.getElementById(hash) : null; const p = n ? n.closest('.cc-page') : null; return p ? p.id : null; };
   const start = { named: Boolean(pageAt(root.location.hash.slice(1))), moved: false, saved: null, state: '', user: null };
-  const tabs = () => [...document.querySelectorAll('.cc-tab[data-tab]')].map((t) => [t.dataset.tab, t.textContent.trim()]);
+  const tabs = () => [...document.querySelectorAll('.cc-tab[data-tab]:not([data-nostart])')].map((t) => [t.dataset.tab, t.textContent.trim()]);
   const isTab = (id) => tabs().some(([k]) => k === id);
   const cacheRead = () => { try { return JSON.parse(root.localStorage.getItem(START_KEY) || '{}') || {}; } catch (err) { return {}; } };
   const cacheWrite = (name, tab) => { try { const all = cacheRead(); if (tab) all[name] = tab; else delete all[name]; root.localStorage.setItem(START_KEY, JSON.stringify(all)); } catch (err) { /* private mode: the backend still holds it */ } };

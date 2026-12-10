@@ -1080,9 +1080,12 @@ body.cc-locked .cc { display: none; }
     <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
     <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
     <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
+    <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
   </nav>
 
   <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><div class="cc-md-root" id="md-root"></div></section>
+
+  <section class="cc-page" id="legal" role="tabpanel" aria-labelledby="tab-legal" hidden><link rel="stylesheet" href="legal.css"><div class="cc-lg-root" id="lg-root"></div></section>
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
@@ -7054,6 +7057,8 @@ dash.calc('attention', {
 <script src="target.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
+<script src="legal-read.js"></script>
+<script src="legal.js"></script>
 <script src="activity.js"></script>
 <script src="health.js"></script>
 </main>

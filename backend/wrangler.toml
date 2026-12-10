@@ -27,6 +27,9 @@ REFRESH_MIN_GAP = "5"
 # Who may read the activity log (first names as in DASH_USERS), and how many days it is kept.
 ACTIVITY_VIEWERS = "Hemang,Mack,Himanshu"
 ACTIVITY_KEEP_DAYS = "90"
+# Who may use Legal review (first names as in DASH_USERS), and how many reviews a person may run a Central-time day.
+LEGAL_ALLOW = "Mack,Shruti,Hemang,Himanshu"
+LEGAL_PER_DAY = "15"
 
 [[d1_databases]]
 binding = "DB"
