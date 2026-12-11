@@ -285,6 +285,67 @@ test('the download holds the whole review and escapes what the document said', (
   assert.match(html, /A first-pass review, not legal advice/);
 });
 
+/* ---------- our own documents, and the fields that search Zoho ---------- */
+test('one of our own documents is reviewed as ours: its own prompt, nothing written for another party, and the same count', async () => {
+  const { call, calls, settle, rows } = setup();
+  const r = await call('POST', '/legal', { body: { ...BODY, mode: 'ours', from: '', org: '' } });
+  assert.equal(r.status, 200);
+  const sent = calls[0].body;
+  assert.match(sent.system, /one of Akhani LLC's own documents: a template or a draft/);
+  assert.match(sent.system, /Find what to fix before it goes out/);
+  assert.match(sent.system, /Leave <reason> empty: nothing from this review is sent to anyone/);
+  assert.match(sent.system, /<reason><\/reason>/);
+  assert.doesNotMatch(sent.system, /someone outside the firm sent us|will be sent to the other side|email to the other side/);
+  assert.match(sent.system, /7\. Warranties, indemnity, liability, risk allocation: 12/, 'the same rubric');
+  assert.match(sent.messages[0].content, /^Document name: Northwind referral agreement\nOur own document\. No other party is named yet\./);
+  assert.ok(sent.messages[0].content.includes('<document>\n' + DOC + '\n</document>'));
+  await settle();
+  assert.deepEqual((await rows()).map((x) => [x.user, x.kind, x.ok]), [['Hemang', 'legal', 1]], 'it counts as one legal review, like any other');
+  const named = setup();
+  await named.call('POST', '/legal', { body: { ...BODY, mode: 'ours' } });
+  assert.match(named.calls[0].body.messages[0].content, /Our own document, going to: Dana Reyes of Northwind Advisors/);
+  const theirs = setup();
+  await theirs.call('POST', '/legal', { body: { ...BODY, mode: 'theirs' } });
+  assert.equal(theirs.calls[0].body.system, systemPrompt({ name: 'Hemang' }, theirs.calls[0].body.system.match(/Today is (.+?)\.\n/)[1]), 'a document sent to us is asked about exactly as before');
+  const bad = setup();
+  assert.equal((await bad.call('POST', '/legal', { body: { ...BODY, mode: 'anything' } })).status, 400);
+  assert.equal(bad.calls.length, 0);
+});
+
+test('the download of our own document has no email and no line written for a sender', () => {
+  const r = L.verify(L.parseReview(REVIEW), DOC);
+  const html = L.exportHtml(r, { mode: 'ours', name: 'Staffing template', by: 'Hemang', when: 'Dec 11, 2026' }, L.emailOf(r, { by: 'Hemang' }));
+  assert.match(html, /Our own document\./);
+  assert.match(html, /What to fix before it goes out \(2\)/);
+  assert.match(html, /<h2>Worth knowing \(2\)<\/h2>/);
+  assert.doesNotMatch(html, /Email to the sender|for the sender|Sent to us by|What to object to/);
+  assert.match(L.exportHtml(r, { mode: 'ours', from: 'Dana Reyes', org: 'Northwind' }, null), /Our own document, going to Dana Reyes of Northwind\./);
+  assert.equal(L.wordsFor().raise, 'What to object to');
+  assert.equal(L.wordsFor('ours').count, 'to fix before it goes out');
+});
+
+test('the name fields search as you type: the name first, then a word of it, then the company, and anything else may still be typed', () => {
+  const rows = [
+    { name: 'Dana Reyes', sub: 'COO · Harborline Freight', also: 'Harborline Freight' },
+    { name: 'Daniel Ortiz', also: 'Acme' },
+    { name: 'Renée Dana-Smith', also: 'Zed' },
+    { name: 'Priya Shah', also: 'Dana Holdings' },
+    { name: 'Sam Harbor', also: 'Other' },
+    { name: 'Dana Reyes', sub: 'COO · Harborline Freight', also: 'Harborline Freight' },
+    { name: '—' }, { name: '' }, null,
+  ];
+  assert.deepEqual(L.suggest(rows, 'dan').map((r) => r.name), ['Dana Reyes', 'Daniel Ortiz', 'Renée Dana-Smith', 'Priya Shah'], 'a record held twice is offered once');
+  assert.deepEqual(L.suggest(rows, 'HARBOR').map((r) => r.name), ['Sam Harbor', 'Dana Reyes'], 'a company match comes after a name match');
+  assert.deepEqual(L.suggest(rows, 'renee').map((r) => r.name), ['Renée Dana-Smith'], 'accents do not matter');
+  assert.deepEqual(L.suggest(rows, 'd'), [], 'one letter is not a search');
+  assert.deepEqual(L.suggest(rows, 'nobody here'), []);
+  assert.deepEqual(L.suggest([], 'dana'), []);
+  const many = Array.from({ length: 30 }, (_, i) => ({ name: `Dana Number ${String(i).padStart(2, '0')}`, weight: i }));
+  const top = L.suggest(many, 'dana', 8);
+  assert.equal(top.length, 8);
+  assert.equal(top[0].name, 'Dana Number 29', 'among equal matches, the record with more on it comes first');
+});
+
 /* ---------- the Word reader ---------- */
 const zip = (files) => {
   const parts = []; const central = []; let offset = 0;
