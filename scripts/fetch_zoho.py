@@ -438,6 +438,23 @@ def brief_queries(back_days=400, task_days=180):
     }
 
 
+def ops_queries():
+    """Datasets for the hourly ops job (scripts/ops_scan.mjs; Round 2, Dec 11, 2026), fetched with --set ops.
+
+    Every deal (to find the signed client deals whose work may be finished), Zoho Sign documents, every contact's name,
+    title and company (no address or phone, to tell who a document's sender is), and the bot's conversation notes.
+    Never published on its own: the job reads it inside the GitHub Actions run and seals only what it found.
+    """
+    review = review_queries()
+    briefs = brief_queries()
+    return {
+        "review_deals": review["review_deals"],
+        "sign_docs": QUERIES["sign_docs"],
+        "brief_people": briefs["brief_people"],
+        "contact_notes": QUERIES["contact_notes"],
+    }
+
+
 def run_query(api_domain, token, sql, paged):
     if not paged:
         rows, _ = coql(api_domain, token, sql)
@@ -542,11 +559,11 @@ def fetch_site_advisors():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="site/data.js", help="where to write the data file")
-    parser.add_argument("--set", default="site", choices=["site", "review", "briefs"],
+    parser.add_argument("--set", default="site", choices=["site", "review", "briefs", "ops"],
                         help="site: every dataset the page reads; review: only what the deal-signal review reads; "
-                             "briefs: only what the meeting briefs read")
+                             "briefs: only what the meeting briefs read; ops: only what the hourly ops job reads")
     args = parser.parse_args()
-    queries = {"review": review_queries, "briefs": brief_queries}[args.set]() if args.set != "site" else QUERIES
+    queries = {"review": review_queries, "briefs": brief_queries, "ops": ops_queries}[args.set]() if args.set != "site" else QUERIES
 
     accounts_url = env("ZOHO_ACCOUNTS_URL", "https://accounts.zoho.com").rstrip("/")
     api_domain = env("ZOHO_API_DOMAIN", "https://www.zohoapis.com").rstrip("/")
@@ -570,17 +587,18 @@ def main():
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
 
-    try:
-        wa_notes, _ = run_query(api_domain, token, WA_QUERY, True)
-        wa_st = {}
-        wa = parse_wa_threads(wa_notes, wa_people(api_domain, token, wa_notes), wa_st)
-        datasets["wa_threads"] = {"status": "success", "data": {"data": wa, "info": {"count": len(wa), "more_records": False}}}
-        print(f"wa_threads: {len(wa)} threads from {len(wa_notes)} WhatsApp notes "
-              f"({wa_st['history']} history, {wa_st['day']} day notes: {wa_st['day_joined']} joined to a thread, "
-              f"{wa_st['day_elsewhere']} of them filed on another record than the history note, "
-              f"{wa_st['day_held']} held back with no history note; {wa_st['unread']} not readable)")
-    except RuntimeError as err:
-        failures.append(f"wa_threads: {err}")
+    if args.set != "ops":  # the hourly ops job does not read WhatsApp notes from Zoho
+        try:
+            wa_notes, _ = run_query(api_domain, token, WA_QUERY, True)
+            wa_st = {}
+            wa = parse_wa_threads(wa_notes, wa_people(api_domain, token, wa_notes), wa_st)
+            datasets["wa_threads"] = {"status": "success", "data": {"data": wa, "info": {"count": len(wa), "more_records": False}}}
+            print(f"wa_threads: {len(wa)} threads from {len(wa_notes)} WhatsApp notes "
+                  f"({wa_st['history']} history, {wa_st['day']} day notes: {wa_st['day_joined']} joined to a thread, "
+                  f"{wa_st['day_elsewhere']} of them filed on another record than the history note, "
+                  f"{wa_st['day_held']} held back with no history note; {wa_st['unread']} not readable)")
+        except RuntimeError as err:
+            failures.append(f"wa_threads: {err}")
 
     links = datasets.pop("intro_links", None)
     if links is not None and "introductions" in datasets:

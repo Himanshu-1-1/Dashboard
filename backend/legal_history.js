@@ -80,6 +80,15 @@ function cleanSave(body) {
 
 const log = (env, nowIso, by, action, docId, n) => env.DB.prepare('INSERT INTO legal_log (at, by, action, doc_id, n) VALUES (?1, ?2, ?3, ?4, ?5)').bind(nowIso, by, action, docId == null ? null : Number(docId), n == null ? null : Number(n));
 const ctDay = (now) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+/* The instant the Central-time day began (05:00 or 06:00 UTC), so a day's count starts at midnight Central. */
+const ctDayStart = (now) => {
+  const day = ctDay(now);
+  for (const h of ['05', '06']) {
+    const t = new Date(`${day}T${h}:00:00.000Z`);
+    if (ctDay(t) === day && ctDay(new Date(t.getTime() - 3600000)) !== day) return t.toISOString();
+  }
+  return `${day}T06:00:00.000Z`;
+};
 
 async function insertVersion(env, now, by, source, docId, n, s) {
   const body = await sealDoc(env, { name: s.name, from: s.from, org: s.org, notes: s.notes, text: s.text, review: s.review });
@@ -134,8 +143,7 @@ export async function saveReview(env, now, who, body) {
   mustLegal(env, who);
   const s = cleanSave(body || {});
   const nowIso = now.toISOString();
-  const day = ctDay(now);
-  const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM legal_log WHERE by = ?1 AND action IN ('saved', 'version') AND at >= ?2").bind(who.name, `${day}T00:00:00`).first();
+  const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM legal_log WHERE by = ?1 AND action IN ('saved', 'version') AND at >= ?2").bind(who.name, ctDayStart(now)).first();
   if (Number((used && used.n) || 0) >= HISTORY.perDay) throw new HistoryRefused(429, 'day', 'That is the most reviews one person can keep in a day.');
   const meta = await sealDoc(env, { name: s.name, from: s.from, org: s.org });
   if (body.doc_id != null && body.doc_id !== '') {

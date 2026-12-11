@@ -3,8 +3,8 @@
    Ticks: a task, a finance item or a legal item marked done on the dashboard. The lists themselves are worked out by
    the hourly ops job (scripts/ops_scan.mjs) from Jira, WhatsApp, the bot's call notes and the finance and legal mail;
    a tick here is what a person says they did. A Jira task is never ticked here: its status comes from Jira.
-     task   key "<owner>|<task key>": the owner (the first word of their name, backend/scope.js personSlug) ticks their
-            own, a manager anyone's.
+     task   key "<owner>|<task key>": the owner (their login name in lower case, backend/scope.js personSlug) ticks
+            their own, a manager anyone's.
      fin    a finance item on the Accounting tab: the Accounting role, or a manager, with the accounting data.
      legal  an open legal item: anyone allowed Legal review.
 

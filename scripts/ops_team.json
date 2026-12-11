@@ -1,0 +1,58 @@
+{
+ "_doc": [
+  "The teammates whose own tasks the hourly ops job lists (scripts/ops_scan.mjs): the Marketing, Legal and Accounting people.",
+  "show: the name the model and My day use. logins: the dashboard login names that get this list (the login name must match one of them, letter case and accents aside; a person signs in as Bilal, so Bilal).",
+  "bot: the Chief of Staff bot person ids of this person, and jira: their Jira account ids, each kept here only as the first 16 hex of sha256(\"cc-ops-team|\" + id), so the public repo carries no internal identifier.",
+  "Add a person: node -e \"console.log(require('crypto').createHash('sha256').update('cc-ops-team|'+process.argv[1]).digest('hex').slice(0,16))\" <id>"
+ ],
+ "people": [
+  {
+   "show": "Bilal",
+   "logins": [
+    "Bilal"
+   ],
+   "bot": [
+    "1ebe00c62f059264",
+    "9c2bb11c3073bc8a"
+   ],
+   "jira": [
+    "67a162dd31a8b6ba"
+   ]
+  },
+  {
+   "show": "Vansh",
+   "logins": [
+    "Vansh"
+   ],
+   "bot": [
+    "a5c478576b3ec46e"
+   ],
+   "jira": []
+  },
+  {
+   "show": "Divya",
+   "logins": [
+    "Divya"
+   ],
+   "bot": [
+    "4b0345290d50cf59",
+    "d0073783a698decf"
+   ],
+   "jira": []
+  },
+  {
+   "show": "Devjet",
+   "logins": [
+    "Devjet"
+   ],
+   "bot": [
+    "215706d7d3eb31bd",
+    "6ebdc528fadd373e",
+    "d2310bef7f15efe5",
+    "82d9c2c9e412cd6e",
+    "31598280f9be1cdc"
+   ],
+   "jira": []
+  }
+ ]
+}

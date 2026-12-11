@@ -23,12 +23,13 @@ export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pi
 export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [] };
 
 /* Each person's tasks (Jira, WhatsApp, calls; scripts/ops_scan.mjs) travel as a part of their own, named from the
-   first word of their name: the task owner's in the build, the login's here. Every signed-in person is handed the key
-   to their own tasks part and nobody else's, whatever their role, so a limited login never receives a colleague's
-   tasks. Two logins whose names start with the same word would share one tasks part. */
-export const personSlug = (name) => String(name == null ? '' : name).trim().split(/\s+/)[0].toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
+   whole login name ("Jo Example" is jo-example, "Devjet" is devjet), so two logins never share one: login names
+   are unique on the Logins screen. Every signed-in person is handed the key to their own tasks part and nobody
+   else's, whatever their role, so a limited login never receives a colleague's tasks. The build writes a part for
+   each login name listed for a person in scripts/ops_team.json. */
+export const personSlug = (name) => String(name == null ? '' : name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 export const tasksPart = (name) => { const s = personSlug(name); return s ? `tasks-${s}` : null; };
-export const TASKS_PART_RE = /^tasks-[a-z]{1,40}$/;
+export const TASKS_PART_RE = /^tasks-[a-z]+(?:-[a-z]+)*$/;
 
 const str = (v) => (v == null ? '' : String(v));
 const parse = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };
