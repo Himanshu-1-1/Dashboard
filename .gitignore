@@ -44,6 +44,8 @@ site/spoke.css
 site/p3check.js
 site/p3check.css
 site/p3quiet.js
+site/p99check.js
+site/p99check.css
 site/upcoming.js
 site/upcoming.css
 site/meetbrief.js
