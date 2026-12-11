@@ -6,6 +6,9 @@
 // Each name=path pair becomes one dataset in the sealed bundle. The bundle is encrypted with a fresh AES-256-GCM
 // key, and that key is wrapped with the RSA public key (RSA-OAEP, SHA-256). Only the build, which holds the private
 // key as the MAIL_KEY secret, can open it (scripts/lock_site.mjs). Node standard library only.
+//
+// A dataset must carry rows, so a broken export never seals a blank panel. Write name?=path for one that may rightly
+// be empty: the hourly ops job's lists, where an hour with no finished project still has to seal and push.
 import { constants, createCipheriv, createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -29,7 +32,8 @@ const datasets = {};
 for (const pair of pairs) {
   const eq = pair.indexOf('=');
   if (eq < 1) fail(`expected name=file.json, got "${pair}"`);
-  const name = pair.slice(0, eq);
+  const mayBeEmpty = pair[eq - 1] === '?';
+  const name = pair.slice(0, mayBeEmpty ? eq - 1 : eq);
   const path = pair.slice(eq + 1);
   if (!/^[a-z][a-z0-9_]*$/.test(name)) fail(`dataset name "${name}" must be lowercase letters, digits and underscores`);
   let rows;
@@ -38,7 +42,8 @@ for (const pair of pairs) {
   } catch (err) {
     fail(`${path}: ${err.message}`);
   }
-  if (!Array.isArray(rows) || !rows.length) fail(`${path} must hold a non-empty JSON array of rows`);
+  if (!Array.isArray(rows)) fail(`${path} must hold a JSON array of rows`);
+  if (!rows.length && !mayBeEmpty) fail(`${path} must hold a non-empty JSON array of rows (write ${name}?=file.json for a dataset that may be empty)`);
   datasets[name] = rows;
 }
 

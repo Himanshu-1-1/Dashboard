@@ -109,9 +109,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           out="$RUNNER_TEMP/out"; pub="$RUNNER_TEMP/pub"; rm -rf "$pub"; mkdir -p "$pub"
+          # The five lists can rightly be empty on a quiet hour, so they go in as name?= (scripts/seal.mjs); the run row
+          # and the cache never are. Quoted, so the shell never reads the ? as a filename pattern.
           node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/ops.sealed.json" \
-            ops_tasks="$out/ops_tasks.json" acct_inbox="$out/acct_inbox.json" legal_items="$out/legal_items.json" \
-            deal_finished="$out/deal_finished.json" deal_finished_ev="$out/deal_finished_ev.json" ops_run="$out/ops_run.json"
+            "ops_tasks?=$out/ops_tasks.json" "acct_inbox?=$out/acct_inbox.json" "legal_items?=$out/legal_items.json" \
+            "deal_finished?=$out/deal_finished.json" "deal_finished_ev?=$out/deal_finished_ev.json" ops_run="$out/ops_run.json"
           node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/ops_state.sealed.json" ops_state="$out/ops_state.json"
           rm -rf "$out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/ops.json"
           cd "$pub"
