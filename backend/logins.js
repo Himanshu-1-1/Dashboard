@@ -75,6 +75,7 @@ const teamState = async (env) => {
   const configured = /^[0-9a-f]{64}$/.test(str(env.TEAM_VHASH));
   return { configured, open: configured && !(t && t.retired_at), retired_at: t && t.retired_at ? str(t.retired_at) : null, retired_by: t && t.by ? str(t.by) : null };
 };
+export const teamOpen = async (env) => (await teamState(env)).open;
 const log = (env, nowIso, by, action, target, detail) => env.DB.prepare('INSERT INTO login_log (at, by, action, target, detail) VALUES (?1, ?2, ?3, ?4, ?5)').bind(nowIso, by, action, target == null ? null : str(target), detail == null ? null : str(detail).slice(0, 300));
 
 const list = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };

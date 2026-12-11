@@ -80,7 +80,6 @@
   const ident = async () => {
     const u = window.CC_USER;
     if (u && u.name && u.auth) return { user: u.name, auth: u.auth };
-    if (window.CC_TEAM_AUTH) { try { const t = await window.CC_TEAM_AUTH; if (t && typeof t === 'string') return { user: 'Team', auth: t }; } catch (err) { /* no login yet */ } }
     return null;
   };
   class Fail extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }

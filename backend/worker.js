@@ -20,7 +20,7 @@ import { ActivityRefused, recordActivity, readActivity, canViewActivity } from '
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
-import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId } from './logins.js';
+import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen } from './logins.js';
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -257,9 +257,10 @@ async function route(req, env, now, ctx, headers) {
     let db = false; let epoch = null; let root = null;
     try { await env.DB.prepare('SELECT 1 AS one').first(); db = true; } catch (err) { db = false; }
     /* The build reads these to lock the data with the key a signed-in device will be given (scripts/lock_site.mjs). */
-    if (db) { try { epoch = await epochNow(env); } catch (err) { epoch = null; } }
+    let team = false;
+    if (db) { try { epoch = await epochNow(env); team = await teamOpen(env); } catch (err) { epoch = null; } }
     try { root = env.DATA_ROOT ? await rootId(env) : null; } catch (err) { root = null; }
-    return { ok: true, service: 'dash-ask', db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team: /^[0-9a-f]{64}$/.test(str(env.TEAM_VHASH)), key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+    return { ok: true, service: 'dash-ask', db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   }
   /* Signing in, and a page load or heartbeat on a signed-in device (backend/logins.js). */
   if (req.method === 'POST' && path === '/auth/signin') return signIn(env, now, req, await readBody(req));
@@ -274,11 +275,11 @@ async function route(req, env, now, ctx, headers) {
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again.');
   /* The Logins screen (managers only; every rule is in backend/logins.js). A change that moves the data key on asks
      for a rebuild when the backend may start one, so the next build is locked with the new key sooner. */
-  if (req.method === 'GET' && path === '/logins') return listLogins(env, now, who);
+  if (req.method === 'GET' && path === '/logins') return { ...(await listLogins(env, now, who)), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   if (req.method === 'POST' && path.startsWith('/logins/')) {
     const out = await changeLogin(env, now, who, path.slice('/logins/'.length), await readBody(req));
     if (out.rotated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
-    return out;
+    return { ...out, rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);

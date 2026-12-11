@@ -183,21 +183,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     box.append(h, p1, p2);
     shell.prepend(box);
   };
-  /* Passcode lock. On GitHub Pages the data ships only as data.lock.json (AES-256-GCM, key from the shared passcode
-     via PBKDF2-SHA256, written by scripts/lock_site.mjs). Run locally, data.js is read as before. */
-  const LOCK_KEY = 'cc-unlock-v1';
+  /* The lock. On GitHub Pages the data ships only as data.lock.json and the files it names (AES-256-GCM, written by
+     scripts/lock_site.mjs). Run locally, data.js is read as before. Who may open it is kept by the dashboard's backend
+     (backend/logins.js, the Logins screen): see the sign-in below. */
   const b64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
   const toB64 = (bytes) => { let out = ''; bytes.forEach((b) => { out += String.fromCharCode(b); }); return btoa(out); };
-  const store = {
-    get() { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); } catch (err) { return null; } },
-    set(v) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(v)); } catch (err) { /* private window: the unlock lasts this visit only */ } },
-    clear() { try { localStorage.removeItem(LOCK_KEY); } catch (err) { /* ignore */ } },
-  };
-  const deriveKey = async (passcode, lock) => {
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(lock.salt), iterations: lock.iterations }, base, 256);
-    return new Uint8Array(bits);
-  };
   const aesKey = (raw32) => crypto.subtle.importKey('raw', raw32, 'AES-GCM', false, ['decrypt']);
   const gunzipJson = async (bytes) => {
     if (typeof DecompressionStream !== 'function') { const e = new Error('This browser can’t unpack the data (it needs DecompressionStream). Update the browser and reload.'); e.say = e.message; throw e; }
@@ -308,28 +298,115 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
     return lazyCache[name];
   };
-  /* Per-person logins: data.lock.json may carry `users`, the data key wrapped under each person's own password
-     (scripts/lock_site.mjs). Typing it unlocks the data and says who is here: window.CC_USER {name, auth} and
-     window.CC_ME, the first name the CRM owner filters open on. */
-  const openUser = async (pass, lock) => {
+  /* Sign-in (Hemang, Dec 11, 2026). The backend keeps the people who may open the dashboard. A password never leaves
+     the browser: it becomes a verifier (PBKDF2-SHA256, as the lock's `signin` says), the backend checks it, starts a
+     session and hands back the key to the data for the epoch the lock names. A device kept signed in holds its session
+     token and that key; every load asks the backend again, and so does a check every 5 minutes while the page is
+     open (and as soon as the activity tally is refused), so a person removed from the dashboard is back at the sign-in
+     within minutes, and anything they kept stops opening the data at the next build. When the backend does not answer, a device kept signed in
+     opens with the key it holds, but only for the build that key was given for. */
+  const SESSION_KEY = 'cc-session-v1';
+  const NOTE_KEY = 'cc-signin-note';
+  const storeOf = (kind) => { try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch (err) { return null; } };
+  const session = {
+    get() {
+      for (const kind of ['session', 'local']) {
+        const s = storeOf(kind);
+        try { const v = s ? JSON.parse(s.getItem(SESSION_KEY) || 'null') : null; if (v && v.token && v.name) return { ...v, kept: kind === 'local' }; } catch (err) { /* unreadable: treat as none */ }
+      }
+      return null;
+    },
+    set(v, keep) { session.clear(); const s = storeOf(keep ? 'local' : 'session'); try { if (s) s.setItem(SESSION_KEY, JSON.stringify(v)); } catch (err) { /* private window: this visit only */ } },
+    clear() { ['local', 'session'].forEach((k) => { const s = storeOf(k); try { if (s) { s.removeItem(SESSION_KEY); s.removeItem('cc-unlock-v1'); } } catch (err) { /* ignore */ } }); },
+  };
+  const NOTES = {
+    removed: 'Your login was removed from the dashboard. If you still need it, ask the person who manages logins.',
+    retired: 'The team passcode no longer opens the dashboard. Sign in with your own password.',
+    signed_out: 'You were signed out. Sign in again.',
+    bye: 'You signed out of this device.',
+  };
+  const noteSet = (code) => { const s = storeOf('session'); try { if (s) s.setItem(NOTE_KEY, code); } catch (err) { /* ignore */ } };
+  const noteTake = () => { const s = storeOf('session'); try { const v = s ? s.getItem(NOTE_KEY) : null; if (s) s.removeItem(NOTE_KEY); return v && NOTES[v] ? NOTES[v] : ''; } catch (err) { return ''; } };
+  let lockHeader = null;
+  let backendUrl = '';
+  let current = null;
+  const api = async (path, body, who) => {
+    const headers = { 'content-type': 'application/json' };
+    if (who) { headers['x-cc-user'] = who.name; headers['x-cc-auth'] = who.token; }
+    let res;
+    try { res = await fetch(backendUrl + path, { method: 'POST', headers, body: JSON.stringify(body || {}), cache: 'no-store' }); } catch (err) { return { status: 0, json: null }; }
+    let json = null;
+    try { json = await res.json(); } catch (err) { json = null; }
+    return { status: res.status, json };
+  };
+  const verifierOf = async (pass) => {
+    if (!lockHeader || !lockHeader.signin) throw new Error('The page has not loaded its lock yet.');
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
-    const kek = await crypto.subtle.importKey('raw', await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(lock.user_salt), iterations: lock.iterations }, base, 256), 'AES-GCM', false, ['decrypt']);
-    for (const u of lock.users) {
-      try {
-        const who = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(u.iv) }, kek, b64(u.data))));
-        if (who && who.name && who.key) return who;
-      } catch (err) { /* not this person's entry */ }
-    }
-    return null;
+    return toB64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(lockHeader.signin.salt), iterations: lockHeader.signin.iterations }, base, 256)));
   };
-  const signIn = (who) => {
-    window.CC_USER = who ? { name: who.name, auth: who.auth || null } : null;
-    window.CC_ME = who ? String(who.name).split(' ')[0] : null;
+  /* The Logins screen (users.js) sets a person's password with the same verifier, so it too never leaves the browser. */
+  window.CC_VERIFIER = verifierOf;
+  /* Tabs a person may see (the Logins screen): null is every tab. Hiding a tab is a convenience for that person, not a
+     lock: every signed-in device opens the same data. Legal review follows its own permission (legal.js). */
+  let allowedTabs = null;
+  window.CC_TABS = null;
+  window.CC_TAB_OK = (id) => id === 'legal' || !allowedTabs || allowedTabs.has(id);
+  window.CC_TAB_FIRST = () => { const t = [...document.querySelectorAll('.cc-tab[data-tab]')].find((b) => !b.hidden && window.CC_TAB_OK(b.dataset.tab)); return t ? t.dataset.tab : 'overview'; };
+  const applyTabs = (tabs) => {
+    allowedTabs = Array.isArray(tabs) && tabs.length ? new Set(tabs) : null;
+    window.CC_TABS = allowedTabs;
+    document.querySelectorAll('.cc-tab[data-tab]').forEach((b) => { if (b.dataset.tab !== 'legal') b.hidden = !window.CC_TAB_OK(b.dataset.tab); });
+    const on = window.dash && typeof dash.activeTab === 'function' ? dash.activeTab() : null;
+    if (on && !window.CC_TAB_OK(on) && typeof dash.showTab === 'function') dash.showTab(window.CC_TAB_FIRST());
+  };
+  const signIn = (user, token) => {
+    const team = Boolean(user && user.team);
+    window.CC_USER = user ? { name: user.name, auth: token || null } : null;
+    window.CC_ME = user && !team ? String(user.name).split(' ')[0] : null;
+    window.CC_PERMS = new Set(user && Array.isArray(user.perms) ? user.perms : []);
+    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage) } : null;
+    applyTabs(current ? current.tabs : null);
     const lockBtn = document.getElementById('cc-lock');
-    if (lockBtn) { lockBtn.textContent = who ? `${who.name} · Lock this device` : 'Lock this device'; lockBtn.title = who ? `Signed in as ${who.name}. Forget this device.` : 'Forget the passcode on this device'; }
+    if (lockBtn) { lockBtn.textContent = user ? `${team ? 'Team passcode' : user.name} · Sign out` : 'Sign out'; lockBtn.title = user ? `Signed in as ${team ? 'the team (shared passcode)' : user.name}. Sign out of this device.` : 'Sign out of this device'; }
     /* said before the data is handed to the page, so the opening tab is chosen before anything is drawn (myday.js) */
-    try { document.dispatchEvent(new CustomEvent('cc-signin', { detail: { name: who ? who.name : null } })); } catch (err) { /* the page opens on its usual tab */ }
+    try { document.dispatchEvent(new CustomEvent('cc-signin', { detail: { name: user ? user.name : null, team } })); } catch (err) { /* the page opens on its usual tab */ }
   };
+  /* Asks the backend whether this device's session still holds, and picks up any change to what the person may do. */
+  const recheck = async () => {
+    const saved = session.get();
+    if (!saved || !lockHeader) return;
+    const r = await api('/auth/session', { epoch: lockHeader.epoch }, saved);
+    if (r.status === 401) { session.clear(); noteSet(r.json && NOTES[r.json.code] ? r.json.code : 'signed_out'); location.reload(); return; }
+    if (r.status !== 200 || !r.json || !r.json.user) return;
+    const u = r.json.user;
+    const before = JSON.stringify(current);
+    const tabs = Array.isArray(u.tabs) ? u.tabs : null;
+    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage) };
+    window.CC_PERMS = new Set(current.perms);
+    const { kept, ...rest } = saved;
+    session.set({ ...rest, user: u }, kept);
+    if (JSON.stringify(current) !== before) {
+      applyTabs(tabs);
+      try { document.dispatchEvent(new CustomEvent('cc-perms', { detail: { ...current } })); } catch (err) { /* ignore */ }
+    }
+  };
+
+  let beat = null;
+  let beatAt = 0;
+  let checking = null;
+  const recheckOnce = () => {
+    if (checking) return checking;
+    beatAt = Date.now();
+    checking = recheck().catch(() => {}).finally(() => { checking = null; });
+    return checking;
+  };
+  const heartbeat = () => {
+    if (beat) return;
+    beatAt = Date.now();
+    beat = setInterval(() => { if (document.visibilityState !== 'hidden') recheckOnce(); }, 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - beatAt > 60000) recheckOnce(); });
+  };
+  window.CC_SIGNIN = { user: () => (current ? { ...current } : null), recheck: recheckOnce };
   /* The owner a CRM owner filter opens on: the signed-in person's first name when it is one of `names`, else null. */
   window.CC_OWNER_DEFAULT = (names) => {
     const me = window.CC_ME ? window.CC_ME.toLowerCase() : null;
@@ -345,55 +422,54 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   const unlocked = (bundle, raw32) => {
     loading(null);
     lazyKey = raw32 || null;
-    /* What the Ask Claude backend takes as proof of an unlocked dashboard when nobody has signed in with their own
-       password: an HMAC under the data key, never the key itself. */
-    window.CC_TEAM_AUTH = raw32 ? crypto.subtle.importKey('raw', raw32, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-      .then((k) => crypto.subtle.sign('HMAC', k, new TextEncoder().encode('cc-ask-team-v1'))).then((sig) => toB64(new Uint8Array(sig))).catch(() => null) : null;
     Object.entries(bundle).forEach(([name, value]) => { if (/^__[A-Z0-9_]+__$/.test(name)) window[name] = value; });
     document.body.classList.remove('cc-locked');
     const gate = document.getElementById('cc-gate');
     if (gate) gate.hidden = true;
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) lockBtn.hidden = false;
+    if (raw32) heartbeat();
     load();
   };
-  const showGate = (lock) => {
+  const showGate = (lock, note, closed) => {
+    loading(null);
     const gate = document.getElementById('cc-gate');
     const form = document.getElementById('cc-gate-form');
     const input = document.getElementById('cc-gate-pass');
     const remember = document.getElementById('cc-gate-remember');
     const msg = document.getElementById('cc-gate-msg');
     const btn = form.querySelector('button[type="submit"]');
-    const hasUsers = Array.isArray(lock.users) && lock.users.length > 0 && Boolean(lock.user_salt);
-    if (hasUsers) {
-      const lede = document.getElementById('cc-gate-lede');
-      const label = form.querySelector('label[for="cc-gate-pass"]');
-      if (lede) lede.textContent = 'This dashboard holds contact and pipeline data, so it’s locked. Enter your own password to open it.';
-      if (label) label.textContent = 'Your password';
-    }
     gate.hidden = false;
+    msg.textContent = note || '';
+    /* a lock this page can't use (an older or newer copy of the data): no password helps, only a reload */
+    input.disabled = Boolean(closed); remember.disabled = Boolean(closed); btn.disabled = Boolean(closed);
+    if (closed) return;
     input.focus();
+    if (form.dataset.ready) return;
+    form.dataset.ready = '1';
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pass = input.value;
-      if (!pass) { msg.textContent = hasUsers ? 'Enter your password.' : 'Enter the passcode.'; return; }
+      if (!pass) { msg.textContent = 'Enter your password.'; return; }
       btn.disabled = true;
-      msg.textContent = 'Unlocking…';
+      msg.textContent = 'Signing in…';
       try {
-        const who = hasUsers ? await openUser(pass, lock) : null;
-        const raw32 = who ? b64(who.key) : await deriveKey(pass, lock);
-        const bundle = await openLock(raw32, lock, (t) => { msg.textContent = 'Loading the data… ' + t; });
-        const keep = { salt: lock.salt, iterations: lock.iterations, key: toB64(raw32) };
-        if (who) keep.user = { name: who.name, auth: who.auth || null };
-        if (remember.checked) store.set(keep);
-        else store.clear();
+        const r = await api('/auth/signin', { v: await verifierOf(pass), epoch: lock.epoch, remember: remember.checked });
+        if (r.status === 0) { msg.textContent = 'The sign-in service didn’t answer. Check the connection and try again.'; return; }
+        if (r.status !== 200 || !r.json || !r.json.ok || !r.json.key) { msg.textContent = (r.json && r.json.error) || 'That password didn’t open the dashboard. Check it and try again.'; input.select(); return; }
+        const raw32 = b64(r.json.key);
+        let bundle;
+        try { bundle = await openLock(raw32, lock, (t) => { msg.textContent = 'Loading the data… ' + t; }); } catch (err) {
+          msg.textContent = err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.';
+          return;
+        }
+        session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key, epoch: r.json.epoch, user: r.json.user }, remember.checked);
         input.value = '';
         msg.textContent = '';
-        signIn(who);
+        signIn(r.json.user, r.json.token);
         unlocked(bundle, raw32);
       } catch (err) {
-        msg.textContent = err && err.say ? err.say : hasUsers ? 'That password didn’t unlock the data. Check it and try again.' : 'That passcode didn’t unlock the data. Check it and try again.';
-        input.select();
+        msg.textContent = err && err.say ? err.say : 'Signing in didn’t work. Try again.';
       } finally {
         btn.disabled = false;
       }
@@ -401,7 +477,15 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   const gateOrLoad = async () => {
     const lockBtn = document.getElementById('cc-lock');
-    if (lockBtn) lockBtn.addEventListener('click', async () => { store.clear(); try { if (window.caches) await caches.delete(PART_CACHE); } catch (err) { /* ignore */ } location.reload(); });
+    if (lockBtn) lockBtn.addEventListener('click', async () => {
+      lockBtn.disabled = true;
+      const saved = session.get();
+      if (saved) await Promise.race([api('/auth/signout', {}, saved), new Promise((r) => setTimeout(r, 4000))]);
+      session.clear();
+      try { if (window.caches) await caches.delete(PART_CACHE); } catch (err) { /* ignore */ }
+      noteSet('bye');
+      location.reload();
+    });
     if (window.__DASH_DATA__) { document.body.classList.remove('cc-locked'); load(); return; }
     let lock = null;
     try {
@@ -415,27 +499,42 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       load();
       return;
     }
-    const saved = store.get();
-    /* Once people have their own passwords, a device remembered from the shared passcode has no name on it, so it
-       asks once more and the person signs in as themselves. */
-    const needsName = Array.isArray(lock.users) && lock.users.length > 0 && !(saved && saved.user && saved.user.name);
-    if (saved && saved.key && saved.salt === lock.salt && saved.iterations === lock.iterations && !needsName) {
-      try {
-        const k = b64(saved.key);
-        /* A remembered device used to show a blank page until the data arrived; now it says what it is doing. */
-        loading('Loading the data…');
-        const bundle = await openLock(k, lock, (t) => loading('Loading the data… ' + t));
-        signIn(saved.user || null);
-        unlocked(bundle, k);
-        return;
-      } catch (err) {
-        loading(null);
-        /* A failed download is not a wrong key: the device stays remembered and the gate says what happened. */
-        if (err && err.say) { showGate(lock); document.getElementById('cc-gate-msg').textContent = err.say + ' Then enter your password again.'; return; }
-        store.clear();
-      }
+    const note = noteTake();
+    if (lock.v !== 3 || !lock.signin || !lock.backend) { showGate(lock, 'This copy of the dashboard doesn’t match its data. Reload the page in a few minutes.', true); return; }
+    lockHeader = lock;
+    backendUrl = lock.backend;
+    /* The add-ons talk to the backend the data was locked for. */
+    if (!window.CC_ASK_URL) window.CC_ASK_URL = lock.backend;
+    const saved = session.get();
+    if (!saved) { session.clear(); showGate(lock, note); return; }
+    loading('Checking your sign-in…');
+    const r = await api('/auth/session', { epoch: lock.epoch }, saved);
+    let key = null;
+    let user = saved.user || null;
+    if (r.status === 200 && r.json && r.json.ok && r.json.key) {
+      key = r.json.key;
+      user = r.json.user;
+      const { kept, ...rest } = saved;
+      session.set({ ...rest, key, epoch: lock.epoch, user }, kept);
+    } else if (r.status === 401) {
+      session.clear();
+      showGate(lock, (r.json && NOTES[r.json.code]) || NOTES.signed_out);
+      return;
+    } else if ((r.status === 0 || r.status >= 500) && saved.key && saved.epoch === lock.epoch && user) {
+      key = saved.key; /* the backend did not answer: the key this device holds, for this build only */
+    } else {
+      showGate(lock, r.status === 0 || r.status >= 500 ? 'The sign-in service didn’t answer. Check the connection and reload.' : (r.json && r.json.error) || 'Sign in again.');
+      return;
     }
-    showGate(lock);
+    try {
+      const k = b64(key);
+      loading('Loading the data…');
+      const bundle = await openLock(k, lock, (t) => loading('Loading the data… ' + t));
+      signIn(user, saved.token);
+      unlocked(bundle, k);
+    } catch (err) {
+      showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
+    }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
   const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], missed_read: [] };
@@ -580,12 +679,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 <div class="cc-gate" id="cc-gate" hidden>
   <form class="cc-gate-card" id="cc-gate-form">
     <h1>Campaign Command Center</h1>
-    <p id="cc-gate-lede">This dashboard holds contact and pipeline data, so it’s locked. Enter the team passcode to open it.</p>
+    <p id="cc-gate-lede">This dashboard holds contact and pipeline data, so it’s locked. Sign in with your password to open it.</p>
     <input type="text" name="username" value="Campaign Command Center" autocomplete="username" hidden>
-    <label for="cc-gate-pass">Passcode</label>
+    <label for="cc-gate-pass">Password</label>
     <input id="cc-gate-pass" name="password" type="password" autocomplete="current-password" spellcheck="false">
-    <label class="cc-gate-check"><input id="cc-gate-remember" type="checkbox" checked> Keep this device unlocked</label>
-    <button type="submit">Unlock</button>
+    <label class="cc-gate-check"><input id="cc-gate-remember" type="checkbox" checked> Keep me signed in on this device</label>
+    <button type="submit">Sign in</button>
     <p class="cc-gate-msg" id="cc-gate-msg" role="status" aria-live="polite"></p>
   </form>
 </div>
@@ -1042,13 +1141,14 @@ body.cc-locked .cc { display: none; }
 .cc-head { position: relative; }
 .cc-lockbtn { position: absolute; top: 4px; right: 0; width: auto; font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
 .cc-lockbtn:hover { color: var(--color-fg); }
+.cc-lockbtn:disabled { opacity: .6; cursor: progress; }
 @media (max-width: 640px) { .cc-lockbtn { position: static; justify-self: start; } }
 </style>
 
 <div class="cc" id="top">
   <header class="cc-head">
     <h1>Campaign Command Center</h1>
-    <button type="button" class="cc-lockbtn" id="cc-lock" hidden title="Forget the passcode on this device">Lock this device</button>
+    <button type="button" class="cc-lockbtn" id="cc-lock" hidden title="Sign out of this device">Sign out</button>
     <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Rebuilt hourly from Zoho. Dates are Central time. Targets come from the 2026 campaign tracking sheets; the pace line assumes the campaigns run Aug 17 to Dec 18, 2026.</p>
   </header>
 
@@ -1059,6 +1159,7 @@ body.cc-locked .cc { display: none; }
   <link rel="stylesheet" href="zoho-change.css">
   <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="activity.css">
+  <link rel="stylesheet" href="users.css">
   <link rel="stylesheet" href="health.css">
   <div class="cc-find" id="cc-find"></div>
 
@@ -3699,6 +3800,8 @@ dash.calc('attention', {
   const pages = [...root.querySelectorAll('.cc-page')];
   const show = (id, link) => {
     if (!pages.some((p) => p.id === id)) id = 'overview';
+    /* a tab hidden for this person (the Logins screen) opens their first tab instead */
+    if (window.CC_TAB_OK && !window.CC_TAB_OK(id)) id = window.CC_TAB_FIRST();
     tabs.forEach((t) => { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
     pages.forEach((p) => { p.hidden = p.id !== id; });
     if (link) dash.setLink(id);
@@ -3707,11 +3810,14 @@ dash.calc('attention', {
   };
   /* My day (myday.js) opens the tab a person chose, without writing it into the address. */
   dash.showTab = (id) => show(id, false);
-  tabs.forEach((t, i) => {
+  tabs.forEach((t) => {
     t.addEventListener('click', () => show(t.dataset.tab, true));
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      const shown = tabs.filter((x) => !x.hidden);
+      const at = shown.indexOf(t);
+      if (at < 0 || !shown.length) return;
+      const next = shown[(at + (e.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
       next.focus();
       show(next.dataset.tab, true);
     });
@@ -7060,6 +7166,7 @@ dash.calc('attention', {
 <script src="legal-read.js"></script>
 <script src="legal.js"></script>
 <script src="activity.js"></script>
+<script src="users.js"></script>
 <script src="health.js"></script>
 </main>
 </body>

@@ -96,6 +96,7 @@ test('the shared passcode signs in as Team, which can look but not manage, until
   assert.deepEqual([after.status, after.json.code], [401, 'retired']);
   assert.equal((await signin({ v: verifierB64(TEAM_PASS) })).status, 401);
   assert.equal((await call('POST', '/logins/retire-team', { body: {} })).status, 409);
+  assert.equal((await call('GET', '/health', { user: null })).json.team, false, 'health says the passcode is retired');
 });
 
 test('removing a person signs them out everywhere, moves the key on, and keeps them on the list as removed', async () => {

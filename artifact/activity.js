@@ -38,7 +38,6 @@
   const ident = async () => {
     const u = window.CC_USER;
     if (u && u.name && u.auth) return { user: u.name, auth: u.auth };
-    if (window.CC_TEAM_AUTH) { try { const t = await window.CC_TEAM_AUTH; if (t && typeof t === 'string') return { user: 'Team', auth: t }; } catch (err) { /* no login yet */ } }
     return null;
   };
 
@@ -235,7 +234,11 @@
         }
         if (res.status === 404 || res.status === 405) { T.dead = true; return; }
         if (res.status === 409) { if (visit === T.visit) { T.visit = newVisit(); T.sent = false; } restore(views, opens); return; }
-        if (res.status === 401 || res.status === 403) { T.pause = Date.now() + 5 * 60 * 1000; T.id = null; }
+        if (res.status === 401 || res.status === 403) {
+          T.pause = Date.now() + 5 * 60 * 1000; T.id = null;
+          /* a session the backend no longer takes: the page asks whether this person was signed out or removed */
+          if (res.status === 401 && window.CC_SIGNIN && typeof window.CC_SIGNIN.recheck === 'function') window.CC_SIGNIN.recheck();
+        }
         else if (res.status === 400 || res.status === 413) return;
         restore(views, opens);
       })

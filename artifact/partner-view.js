@@ -693,6 +693,8 @@
   const fromHash = () => {
     if (isLocked()) { whenUnlocked(fromHash); return; }
     const m = location.hash.match(HASH_RE);
+    /* the view belongs to the Referrals tab: someone whose login hides that tab (the Logins screen) isn't sent to it */
+    if (m && window.CC_TAB_OK && !window.CC_TAB_OK('ref')) return;
     if (m) open(m[1] || null);
     else if (st.open) close();
   };
