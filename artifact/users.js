@@ -30,8 +30,9 @@
   /* Roles (Dec 11, 2026; backend/scope.js): with the tabs, they decide what data reaches a person's browser. */
   const ROLE_HELP = {
     sales: 'The campaigns, contacts and deals. Opens all the data.',
-    accounting: 'My day shows the month-end countdown and the billing work; the Accounting tab. On its own, opens only the accounting data.',
-    legal: 'My day shows the documents out for signature and the contracts missing. On its own, opens only the legal data.',
+    accounting: 'My day shows their tasks, what falls due in the next few days (the month-end countdown, bills to pay, projects that may be finished) and the billing work; the Accounting tab. On its own, opens only the accounting data.',
+    legal: 'My day is one task list: reviews waiting to be signed off, open legal items, documents out for signature and their own tasks. On its own, opens only the legal data.',
+    marketing: 'My day is their own task list, from Jira, their WhatsApp chats and their calls. On its own, opens nothing else.',
   };
   const PART_WORDS = {
     accounting: 'signed client deals, their stage history and their signed contracts',
@@ -236,7 +237,7 @@
   const scopeWords = (sc) => {
     if (!sc) return '';
     if (sc.full) return sc.why === 'role' ? `All the data, because of the ${roleLabel(sc.role)} role.` : sc.why === 'tabs' ? 'All the data, because they see every tab.' : `All the data, because they see ${tabLabel(sc.tab)}, which reads the sales data.`;
-    return `Only ${andList(sc.parts.map((x) => PART_WORDS[x] || x))}. Nothing else reaches their browser.`;
+    return `Only ${andList([...sc.parts.map((x) => PART_WORDS[x] || x), 'their own task list'])}. Nothing else reaches their browser.`;
   };
   const scopeShort = (sc) => (!sc || sc.full ? 'All the data' : `Only ${andList(sc.parts)} data`);
   /* the live line under the form: what they will get, and a tick that needs all the data */

@@ -416,3 +416,66 @@ test('a PDF page’s runs of text come back as lines, top first, with words spac
   const it = (str, x, y, width) => ({ str, width, height: 10, transform: [10, 0, 0, 10, x, y] });
   assert.deepEqual(R.pageLines([it('second line', 72, 680, 60), it('1.', 72, 700, 8), it('Scope', 90, 700.4, 30), it('of', 123, 700, 9), it(' work', 132, 700, 25), it('', 0, 0, 0)]), ['1. Scope of work', 'second line']);
 });
+
+test('a new version’s review says what happened to each earlier ask, and an outcome left out is not reported, never guessed', () => {
+  const v2 = REVIEW.replace('</review>', `<carried>
+<title>Make the indemnity mutual and cap it</title>
+<outcome>partly</outcome>
+<where>Section 15</where>
+<note>Mutual now, still uncapped.</note>
+</carried>
+<carried>
+<title>Pay commissions within thirty days of receipt</title>
+<outcome>accepted</outcome>
+<where>Section 9</where>
+<note>Thirty days after receipt.</note>
+</carried>
+<carried>
+<title>Shorten the venue clause</title>
+<outcome>not accepted</outcome>
+<where>Not in the document</where>
+<note></note>
+</carried>
+<carried>
+<title>Add a statement with each payment</title>
+<outcome></outcome>
+</carried>
+<carried>
+<outcome>accepted</outcome>
+</carried>
+</review>`);
+  const r = L.parseReview(v2);
+  assert.equal(r.complete, true);
+  assert.deepEqual(r.carried.map((k) => [k.title, k.outcome]), [
+    ['Make the indemnity mutual and cap it', 'partly'],
+    ['Pay commissions within thirty days of receipt', 'accepted'],
+    ['Shorten the venue clause', 'not'],
+    ['Add a statement with each payment', 'unknown'],
+  ], 'not accepted is read as not taken up; a block with no title is dropped');
+  assert.equal(L.OUTCOME.unknown, 'Not reported');
+  assert.equal(r.findings.length, 4, 'the carried blocks are not findings');
+  assert.equal(r.strengths.length, 1);
+  assert.equal(L.scoreOf(r.cats).total, 65, 'nor do they move the score');
+  const html = L.exportHtml(L.verify(r, DOC), { name: 'Northwind referral agreement', mode: 'theirs' }, '');
+  assert.match(html, /Our asks on the version before/);
+  assert.match(html, /Partly accepted/);
+  assert.match(html, /Not reported/);
+  assert.doesNotMatch(L.exportHtml(L.parseReview(REVIEW), { name: 'x', mode: 'theirs' }, ''), /Our asks on the version before/, 'a first review has no such table');
+});
+
+test('a new version is checked against our asks on the version before: the raised findings, the most serious first, clipped', () => {
+  const r = L.parseReview(REVIEW);
+  const asks = L.prevAsks(r);
+  assert.deepEqual(asks.map((a) => [a.title, a.severity, a.clause]), [
+    ['Make the indemnity mutual and cap it', 'Critical', 'Section 15'],
+    ['Pay commissions within thirty days of receipt', 'High', 'Section 9'],
+  ], 'findings not marked to raise are not asks');
+  assert.match(asks[0].proposed, /^Each Party shall indemnify/);
+  assert.deepEqual(L.severityCounts(r), { critical: 1, high: 1, medium: 1, low: 1 });
+  const many = { findings: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, title: 'T'.repeat(700), clause: 'C'.repeat(200), severity: i % 2 ? 'High' : 'Medium', raise: true, proposed: 'P'.repeat(900) })) };
+  const clipped = L.prevAsks(many);
+  assert.equal(clipped.length, 30, 'at most thirty, which is what the backend accepts');
+  assert.equal(clipped[0].severity, 'High');
+  assert.deepEqual([clipped[0].title.length, clipped[0].clause.length, clipped[0].proposed.length], [600, 120, 600]);
+  assert.deepEqual(L.prevAsks(null), []);
+});

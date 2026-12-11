@@ -3,13 +3,17 @@
    object to clause by clause with replacement wording, and an email to the sender that lists each point as the
    current language, why it matters and the proposed edit.
 
-   Nothing is kept. The document, the review and the email live in this tab's memory only: they are never written to
-   the browser's storage, the backend passes them through without saving them (backend/legal.js), and Clear, a reload
-   or closing the tab removes them. Download the review to keep it.
+   The history (Round 2, Hemang, Dec 11, 2026: "a backlog of everything that has previously been reviewed", visible
+   to everyone with Legal review). Each finished review is kept by the backend with the document's text, encrypted
+   (backend/legal_history.js), under Reviewed documents. A new version of a document is reviewed against our earlier
+   asks, and the review says which this version accepted. Agreements that come in by email are reviewed on their own
+   by the hourly scan and wait there for a person to sign them off. Nothing is deleted: a document is archived and
+   restored. When the sender is picked from Zoho and the login holds all the data, what we hold on them goes with the
+   document for that review only, and is never kept. Nothing is written to the browser's storage.
 
-   Who sees it: a named login the backend allows (Mack, Shruti, Hemang, Himanshu). The tab stays hidden for everyone
-   else. The rules (window.CC_LEGAL, module.exports) are pure and tested in Node: reading Claude's event stream,
-   reading the tagged review out of it, checking each quote against the document, the score and the email. */
+   Who sees it: a login with the Legal review permission on the Logins screen. The tab stays hidden for everyone else.
+   The rules (window.CC_LEGAL, module.exports) are pure and tested in Node: reading Claude's event stream, reading the
+   tagged review out of it, checking each quote against the document, the score, the email and the earlier asks. */
 (function (root) {
   'use strict';
   const str = (v) => (v == null ? '' : String(v));
@@ -91,7 +95,20 @@
         found: null,
       });
     }
-    const rest = body.replace(re, '');
+    const rest0 = body.replace(re, '');
+    /* a new version: what happened to each of our asks on the one before */
+    const carried = [];
+    const kre = /<carried>([\s\S]*?)<\/carried>/gi;
+    while ((m = kre.exec(rest0))) {
+      const b = m[1];
+      const title = noDashes(tagOf(b, 'title'));
+      if (!title) continue;
+      const o = tagOf(b, 'outcome').toLowerCase();
+      /* an outcome the review left out, or worded some other way, is not reported rather than guessed */
+      const outcome = /^\s*(not|no\b|rejected|declined|refused)/.test(o) ? 'not' : /part/.test(o) ? 'partly' : /accept/.test(o) ? 'accepted' : 'unknown';
+      carried.push({ title, outcome, where: noDashes(tagOf(b, 'where')), note: noDashes(tagOf(b, 'note')) });
+    }
+    const rest = rest0.replace(/<carried>[\s\S]*?<\/carried>/gi, '');
     const cats = new Map();
     const cre = /<cat\s+n="(\d+)"\s+pts="(-?\d+(?:\.\d+)?)"\s*>([\s\S]*?)<\/cat>/gi;
     while ((m = cre.exec(rest))) { const n = Number(m[1]); if (!cats.has(n)) cats.set(n, { pts: Number(m[2]), why: noDashes(m[3].trim()) }); }
@@ -101,6 +118,7 @@
       strengths: allOf(rest, 'strength').map(noDashes).slice(0, 8),
       fairness: noDashes(tagOf(rest, 'fairness')),
       decisions: allOf(rest, 'decision').map(noDashes).filter((d) => !/^none\.?$/i.test(d)).slice(0, 6),
+      carried,
       complete: /<\/review>/i.test(t),
     };
   }
@@ -143,6 +161,16 @@
   /* What starts ticked for the email: a finding Claude marked to raise, unless its quote is not in the document.
      A line the agreement does not contain must never go to the other side unless a person ticks it. */
   const picksOf = (review) => new Set(review.findings.filter((f) => f.raise && f.found !== false).map((f) => f.id));
+  /* What a new version is checked against: our asks on the version before, the most serious first. */
+  const prevAsks = (review) => bySeverity(((review && review.findings) || []).filter((f) => f.raise)).slice(0, 30)
+    .map((f) => ({ title: f.title.slice(0, 600), clause: f.clause.slice(0, 120), severity: f.severity, proposed: f.proposed.slice(0, 600) }));
+  /* the counts kept beside a review in the history */
+  const severityCounts = (review) => {
+    const c = { critical: 0, high: 0, medium: 0, low: 0 };
+    ((review && review.findings) || []).forEach((f) => { c[f.severity.toLowerCase()] += 1; });
+    return c;
+  };
+  const OUTCOME = { accepted: 'Accepted', partly: 'Partly accepted', not: 'Not taken up', unknown: 'Not reported' };
   const countsOf = (list) => SEVERITIES.map((s) => [s, list.filter((f) => f.severity === s).length]).filter(([, n]) => n);
   const countWords = (list) => countsOf(list).map(([s, n]) => `${n} ${s.toLowerCase()}`).join(', ');
   const firstName = (s) => str(s).trim().split(/\s+/)[0] || '';
@@ -257,6 +285,7 @@ ${review.status ? `<p>${para(review.status)}</p>` : ''}
 <table><tr><th>Category</th><th>Points</th><th>Why</th></tr>${sc.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.pts == null ? 'Not scored' : r.pts + ' of ' + r.max}</td><td>${para(r.why)}</td></tr>`).join('')}</table>
 ${review.fairness ? `<h2>Fairness</h2><p>${para(review.fairness)}</p>` : ''}
 ${review.decisions.length ? `<h2>For us to decide first</h2><ul>${review.decisions.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
+${review.carried && review.carried.length ? `<h2>Our asks on the version before</h2><table><tr><th>Ask</th><th>In this version</th><th>Where</th><th>Note</th></tr>${review.carried.map((k) => `<tr><td>${esc(k.title)}</td><td>${esc(OUTCOME[k.outcome])}</td><td>${esc(k.where)}</td><td>${para(k.note)}</td></tr>`).join('')}</table>` : ''}
 <h2>${W.raise} (${raise.length})</h2>
 ${raise.length ? raise.map(finding).join('\n') : `<p>${W.nothing}</p>`}
 ${know.length ? `<h2>${W.know} (${know.length})</h2>${know.map(finding).join('\n')}` : ''}
@@ -265,7 +294,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
 </body></html>`;
   }
 
-  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest };
+  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, prevAsks, severityCounts, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest, OUTCOME };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root) return;
   root.CC_LEGAL = rules;
@@ -285,14 +314,18 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 
-  /* Everything a review holds. Memory only: nothing here is ever written to storage. */
-  const S = { mode: 'theirs', allowed: null, running: false, review: null, doc: '', picks: new Set(), email: null, emailEdited: false, cut: false, stopped: false, ctl: null, left: null, meta: {} };
+  /* Everything a review holds, in this tab's memory: nothing here is ever written to the browser's storage. A finished
+     review is kept by the backend (keep()). versionOf: the document a new version is for, with our earlier asks.
+     stored: a review opened from the history. sender: the Zoho contact picked as the sender, whose records may go
+     with the document. */
+  const S = { mode: 'theirs', allowed: null, running: false, review: null, raw: '', doc: '', notes: '', picks: new Set(), email: null, emailEdited: false, cut: false, stopped: false, ctl: null, left: null, meta: {},
+    versionOf: null, asked: null, stored: null, saved: null, saveErr: '', senderZid: '', senderName: '', sendRecords: true, recordsFor: '', checked: false };
 
   const ident = () => { const u = root.CC_USER; return u && u.name && u.auth ? { user: str(u.name), auth: str(u.auth) } : null; };
   const headers = (id) => ({ 'content-type': 'application/json', 'x-cc-user': id.user, 'x-cc-auth': id.auth });
 
   /* ---------- the frame, built once ---------- */
-  const NOTE_KEEP = 'Nothing is saved. The document and the review exist only in this tab, and Clear, a reload or closing the tab removes them. Download the review to keep it.';
+  const NOTE_KEEP = 'Each finished review is kept in Reviewed documents below, with the document’s text, for everyone allowed Legal review. Nothing is deleted: a document can be archived and restored.';
   const intro = el('article', 'cc-card cc-lg-card');
   intro.append(el('h2', null, 'Review a legal document'));
   const SUB = {
@@ -394,7 +427,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     const src = dataRows('qa_contact_rows');
     if (src !== peopleMemo.src) {
       peopleMemo = { src, rows: src.filter((r) => r && r.name && r.name !== '—').map((r) => ({
-        name: str(r.name).trim(), also: str(r.account).trim(), fill: str(r.account).trim(),
+        name: str(r.name).trim(), also: str(r.account).trim(), fill: str(r.account).trim(), zid: str(r.id),
         sub: [str(r.title).trim(), str(r.account).trim()].filter(Boolean).join(' · ') || 'In Zoho, no company on the record',
         weight: (r.account ? 1 : 0) + (Number(r.meetings) > 0 ? 1 : 0) + (Number(r.deals) > 0 ? 1 : 0),
       })) };
@@ -419,8 +452,12 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   const fOrg = combo('Their company', 'lg-org', LIMITS.org, 'Search Zoho, or type it', firms);
   const fFrom = combo('Sent to us by', 'lg-from', LIMITS.from, 'Search Zoho, or type a name', people, (r) => {
     if (r.fill && (!orgTyped || !fOrg.i.value.trim())) { fOrg.i.value = r.fill.slice(0, LIMITS.org); orgTyped = false; }
+    S.senderZid = r.zid || ''; S.senderName = str(r.name); S.sendRecords = true;
+    drawRecords();
   });
   fOrg.i.addEventListener('input', () => { orgTyped = Boolean(fOrg.i.value.trim()); });
+  /* a name typed over the one picked is somebody else: their records no longer go with the document */
+  fFrom.i.addEventListener('input', () => { if (S.senderZid && fold(fFrom.i.value) !== fold(S.senderName)) { S.senderZid = ''; S.senderName = ''; drawRecords(); } });
   const LABELS = {
     theirs: { from: 'Sent to us by', org: 'Their company', notes: 'For example: we are the referral partner; they agreed to net 30 on the call.' },
     ours: { from: 'Going to (optional)', org: 'Their company (optional)', notes: 'For example: this is the template for staffing vendors; we will be the Company.' },
@@ -440,8 +477,39 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     fFrom.lab.textContent = LABELS[S.mode].from;
     fOrg.lab.textContent = LABELS[S.mode].org;
     notes.placeholder = LABELS[S.mode].notes;
+    drawRecords();
   }
   notesW.append(notes);
+
+  /* What we hold on the sender, for a login that holds all the data: their meetings, messages and notes (Ask Claude's
+     own record of a person, ask.js personPack: never an email address or a phone number), for this review only. */
+  const recW = el('label', 'cc-lg-records');
+  const recBox = el('input'); recBox.type = 'checkbox'; recBox.id = 'lg-records';
+  const recText = el('span');
+  recW.append(recBox, recText);
+  recW.hidden = true;
+  recBox.addEventListener('change', () => { S.sendRecords = recBox.checked; });
+  const canRecords = () => Boolean(S.senderZid) && (!root.CC_SCOPE || root.CC_SCOPE.full !== false) && Boolean(root.CC_ASK && typeof root.CC_ASK.personPack === 'function');
+  function drawRecords() {
+    const on = canRecords() && S.mode === 'theirs';
+    recW.hidden = !on;
+    if (!on) return;
+    recBox.checked = S.sendRecords;
+    recText.textContent = ` Send what we hold on ${S.senderName || 'them'} with the document: meetings, messages and notes on record, so the review knows the relationship. Used for this review only, never kept, and never quoted to them.`;
+  }
+  /* a new version of a document in the history */
+  const verW = el('div', 'cc-lg-version');
+  verW.hidden = true;
+  verW.setAttribute('role', 'status');
+  function drawVersion() {
+    const v = S.versionOf;
+    verW.hidden = !v;
+    verW.replaceChildren();
+    if (!v) return;
+    const p = el('p');
+    p.append(el('b', null, `New version of ${v.name || 'the document'}: version ${intF(v.n + 1)}.`), ` Paste or choose the updated document. ${v.prev.length ? `The review will say which of our ${intF(v.prev.length)} earlier ${v.prev.length === 1 ? 'ask' : 'asks'} this version took up, and it is kept as the next version.` : 'It is kept as the next version.'}`);
+    verW.append(p, btn('cc-md-go', 'Cancel the new version', () => { S.versionOf = null; drawVersion(); }));
+  }
 
   const drop = el('div', 'cc-lg-drop');
   const file = el('input'); file.type = 'file'; file.accept = '.docx,.pdf,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'; file.hidden = true; file.id = 'lg-file';
@@ -464,7 +532,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   actions.append(go, stop, clear);
   const status = el('p', 'cc-lg-status');
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-  intro.append(fields, notesW, drop, text, count, actions, status, el('p', 'cc-lg-sub', NOTE_KEEP), el('p', 'cc-lg-sub', 'A first-pass review, not legal advice. The text goes to Claude through the dashboard’s backend for this review only.'));
+  intro.append(verW, fields, notesW, recW, drop, text, count, actions, status, el('p', 'cc-lg-sub', NOTE_KEEP), el('p', 'cc-lg-sub', 'A first-pass review, not legal advice. The text goes to Claude through the dashboard’s backend.'));
 
   const result = el('div', 'cc-lg-result');
   const closed = el('article', 'cc-card cc-lg-card');
@@ -569,13 +637,17 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     return a;
   }
 
+  const storedHead = el('article', 'cc-card cc-lg-card cc-lg-stored');
   const verdict = el('article', 'cc-card cc-lg-card');
+  const carriedCard = el('article', 'cc-card cc-lg-card cc-lg-carried');
   const list = el('article', 'cc-card cc-lg-card');
   const more = el('article', 'cc-card cc-lg-card');
   const good = el('article', 'cc-card cc-lg-card');
   const mail = el('article', 'cc-card cc-lg-card');
-  result.append(verdict, list, more, good, mail);
+  result.append(storedHead, verdict, carriedCard, list, more, good, mail);
   result.hidden = true;
+  storedHead.hidden = true;
+  carriedCard.hidden = true;
 
   function drawVerdict(r, live) {
     const sc = scoreOf(r.cats);
@@ -642,7 +714,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
       /* our own document: nobody sent it, so there is nothing to write back; only the copy to keep */
       const act0 = el('div', 'cc-lg-actions');
       act0.append(btn('cc-lg-go', 'Download the review (Word)', () => download(null)));
-      mail.replaceChildren(el('h2', null, 'Keep the review'), el('p', 'cc-lg-sub', 'This is our own document, so there is no email to a sender. Nothing is saved here: download the review to keep it.'), act0);
+      mail.replaceChildren(el('h2', null, 'Keep the review'), el('p', 'cc-lg-sub', 'This is our own document, so there is no email to a sender. Finished reviews are kept in Reviewed documents below; download one for a copy of your own.'), act0);
       return;
     }
     const e = S.email || emailOf(S.review, S.meta, S.picks);
@@ -683,10 +755,32 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
+  /* what happened to our earlier asks, for a new version */
+  function drawCarried(r, live) {
+    const asked = S.stored ? null : S.versionOf || S.asked;
+    const k = r.carried || [];
+    carriedCard.hidden = !k.length && !(asked && asked.prev && asked.prev.length && !live && r.complete);
+    if (carriedCard.hidden) return;
+    carriedCard.replaceChildren(el('h2', null, 'Our asks on the version before'));
+    if (!k.length) { carriedCard.append(el('p', 'cc-lg-sub', 'The review did not report on our earlier asks. Compare them by hand, or run the review again.')); return; }
+    const n = (o) => k.filter((x) => x.outcome === o).length;
+    carriedCard.append(el('p', 'cc-lg-sub', `${intF(n('accepted'))} accepted, ${intF(n('partly'))} partly accepted, ${intF(n('not'))} not taken up${n('unknown') ? `, ${intF(n('unknown'))} the review did not say` : ''}.`));
+    const ul = el('ul', 'cc-lg-carry');
+    k.forEach((x) => {
+      const li = el('li', 'cc-lg-carry-' + x.outcome);
+      li.append(el('span', 'cc-lg-outcome cc-lg-outcome-' + x.outcome, OUTCOME[x.outcome]), el('b', null, x.title));
+      if (x.where && !/^not in the document\.?$/i.test(x.where)) li.append(el('span', 'cc-lg-clause', x.where));
+      if (x.note) li.append(el('p', null, x.note));
+      ul.append(li);
+    });
+    carriedCard.append(ul);
+  }
   function draw(live) {
     result.hidden = !S.review;
-    if (!S.review) return;
+    if (!S.review) { storedHead.hidden = true; carriedCard.hidden = true; return; }
+    drawStoredHead();
     drawVerdict(S.review, live);
+    drawCarried(S.review, live);
     drawFindings(S.review, live);
     drawEmail();
   }
@@ -694,22 +788,54 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   function busy(on) {
     S.running = on;
     go.hidden = on; stop.hidden = !on; clear.disabled = on;
-    [text, notes, fName.i, fFrom.i, fOrg.i, pick, ...modeBtns].forEach((n) => { n.disabled = on; });
+    [text, notes, fName.i, fFrom.i, fOrg.i, pick, recBox, ...modeBtns].forEach((n) => { n.disabled = on; });
     if (on) { fFrom.close(); fOrg.close(); }
     meter();
   }
 
   function wipe() {
     if (S.running) return;
-    S.review = null; S.doc = ''; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = {};
+    S.review = null; S.raw = ''; S.doc = ''; S.notes = ''; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = {};
+    S.versionOf = null; S.stored = null; S.saved = null; S.saveErr = ''; S.senderZid = ''; S.senderName = ''; S.sendRecords = true; S.recordsFor = ''; S.asked = null;
     [text, notes, fName.i, fFrom.i, fOrg.i].forEach((n) => { n.value = ''; });
     orgTyped = false;
     fileNote.className = 'cc-lg-filenote';
     fileNote.textContent = 'or drop it here, or paste the text below. Scanned PDFs cannot be read.';
-    [verdict, list, more, good, mail].forEach((n) => n.replaceChildren());
+    [storedHead, verdict, carriedCard, list, more, good, mail].forEach((n) => n.replaceChildren());
     result.hidden = true;
-    say('Cleared. Nothing was kept.');
+    drawVersion(); drawRecords();
+    say('Cleared from this screen. Reviews already kept stay in Reviewed documents.');
     meter();
+  }
+
+  /* ---------- the history: keep a finished review ---------- */
+  const api = async (method, path, body) => {
+    const id = ident();
+    if (!id) { const e = new Error('Sign in with your own password to use Legal review.'); e.status = 401; throw e; }
+    let res;
+    try { res = await fetch(base() + path, { method, headers: headers(id), cache: 'no-store', body: body ? JSON.stringify(body) : undefined }); } catch (err) { const e = new Error('The dashboard’s backend could not be reached.'); e.status = 0; throw e; }
+    let j = null;
+    try { j = await res.json(); } catch (err) { j = null; }
+    if (!res.ok || !j || !j.ok) { const e = new Error((j && j.error) || `The backend did not answer (HTTP ${res.status}).`); e.status = res.status; throw e; }
+    return j;
+  };
+  async function keep() {
+    if (!S.review || !S.review.complete || S.stored) return false;
+    const sc = scoreOf(S.review.cats);
+    const body = {
+      name: S.meta.name, from: S.meta.from, org: S.meta.org, notes: S.notes, mode: S.meta.mode, text: S.doc, review: S.raw,
+      score: sc.scored ? sc.total : null, band: sc.scored ? sc.label : null, counts: severityCounts(S.review),
+    };
+    if (S.asked && S.asked.id) body.doc_id = S.asked.id;
+    try {
+      const j = await api('POST', '/legal/save', body);
+      S.saved = { doc_id: j.doc_id, n: j.n }; S.saveErr = '';
+      loadHistory(true);
+      return true;
+    } catch (err) {
+      S.saved = null; S.saveErr = (err && err.message) || 'It could not be kept.';
+      return false;
+    }
   }
 
   async function run() {
@@ -718,11 +844,21 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     const doc = text.value.replace(/\r\n?/g, '\n').trim();
     if (doc.length < LIMITS.minText) { say('Paste the whole document: that is too short to review.', 'bad'); return; }
     if (doc.length > LIMITS.maxText) { say('The document is too long for one review. Split it in two.', 'bad'); return; }
-    S.review = null; S.doc = doc; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = metaNow();
+    S.review = null; S.raw = ''; S.doc = doc; S.notes = notes.value.trim(); S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = metaNow();
+    S.stored = null; S.saved = null; S.saveErr = '';
+    /* the document this is a new version of, with our asks on the version before, fixed for this run */
+    S.asked = S.versionOf ? { id: S.versionOf.id, n: S.versionOf.n, prev: S.versionOf.prev.slice() } : null;
     S.ctl = new AbortController();
     busy(true);
     result.hidden = true;
-    say('Sending the document to Claude…');
+    let records = '';
+    S.recordsFor = '';
+    if (S.mode === 'theirs' && S.sendRecords && canRecords()) {
+      say(`Gathering what we hold on ${S.senderName}…`);
+      try { const pack = await root.CC_ASK.personPack(S.senderZid); records = pack && pack.text ? str(pack.text).slice(0, 58000) : ''; } catch (err) { records = ''; }
+      if (records) S.recordsFor = S.senderName;
+    }
+    say(`Sending the document to Claude${S.recordsFor ? `, with what we hold on ${S.recordsFor}` : ''}…`);
     const reader = streamReader();
     let lastDraw = 0;
     const tick = (force) => {
@@ -736,7 +872,10 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     };
     let failed = '';
     try {
-      const res = await fetch(base() + '/legal', { method: 'POST', headers: headers(id), cache: 'no-store', signal: S.ctl.signal, body: JSON.stringify({ mode: S.meta.mode, text: doc, name: S.meta.name, from: S.meta.from, org: S.meta.org, notes: notes.value.trim() }) });
+      const ask = { mode: S.meta.mode, text: doc, name: S.meta.name, from: S.meta.from, org: S.meta.org, notes: S.notes };
+      if (S.asked && S.asked.prev.length) ask.prev = S.asked.prev;
+      if (records) ask.records = records;
+      const res = await fetch(base() + '/legal', { method: 'POST', headers: headers(id), cache: 'no-store', signal: S.ctl.signal, body: JSON.stringify(ask) });
       if (!res.ok || !/event-stream/i.test(str(res.headers.get('content-type')))) {
         let j = null;
         try { j = await res.json(); } catch (err) { j = null; }
@@ -757,6 +896,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     }
     S.ctl = null;
     if (reader.error && !failed) failed = `Claude stopped with an error: ${reader.error}`;
+    S.raw = reader.text;
     S.review = verify(parseReview(reader.text), S.doc);
     S.cut = reader.stop === 'max_tokens' && !S.review.complete;
     const got = S.review.findings.length || [...S.review.cats.keys()].length;
@@ -772,8 +912,176 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     draw(false);
     const unchecked = S.review.findings.filter((f) => f.found === false).length;
     const left = S.left && Number.isFinite(S.left.used) ? ` Review ${intF(S.left.used)} of ${intF(S.left.limit)} for you today.` : '';
-    say(failed ? `${failed} What had been written is shown below.` : `Review finished: ${intF(S.review.findings.length)} ${S.review.findings.length === 1 ? 'finding' : 'findings'}.${unchecked ? ` ${intF(unchecked)} ${unchecked === 1 ? 'quote was' : 'quotes were'} not found word for word and ${unchecked === 1 ? 'is' : 'are'} marked.` : ''}${left}`, failed ? 'bad' : unchecked ? 'warn' : 'ok');
+    const head = failed ? `${failed} What had been written is shown below.` : `Review finished: ${intF(S.review.findings.length)} ${S.review.findings.length === 1 ? 'finding' : 'findings'}.${unchecked ? ` ${intF(unchecked)} ${unchecked === 1 ? 'quote was' : 'quotes were'} not found word for word and ${unchecked === 1 ? 'is' : 'are'} marked.` : ''}${left}`;
+    say(head, failed ? 'bad' : unchecked ? 'warn' : 'ok');
     verdict.scrollIntoView({ block: 'start', behavior: root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    /* a finished review goes into the history; a review cut short is shown but not kept */
+    if (S.review.complete) {
+      const kept = await keep();
+      if (kept) { const asked = S.asked; S.versionOf = null; drawVersion(); say(`${head} Kept in Reviewed documents${asked ? ` as version ${intF(S.saved.n)}` : ''}.`, failed ? 'bad' : unchecked ? 'warn' : 'ok'); }
+      else say(`${head} It could not be kept in Reviewed documents: ${S.saveErr} Download it to keep a copy, or try keeping it again.`, 'bad');
+      drawStoredHead();
+    } else if (!failed) say(`${head} It stopped before the end, so it is not kept in Reviewed documents; download it to keep what was written.`, 'warn');
+  }
+
+  /* ---------- the history: the list ---------- */
+  const H = { ok: false, docs: [], err: '', at: 0, p: null, view: '', q: '', busy: 0, flash: '' };
+  const tellOps = () => { try { document.dispatchEvent(new CustomEvent('cc-legal-history')); } catch (err) { /* an old browser */ } };
+  function loadHistory(force) {
+    if (!S.allowed) return Promise.resolve();
+    if (H.p) return H.p;
+    if (!force && H.at && Date.now() - H.at < 2 * 60000) return Promise.resolve();
+    H.p = api('GET', '/legal/history').then((j) => { H.docs = Array.isArray(j.docs) ? j.docs : []; H.ok = true; H.err = ''; })
+      .catch((err) => { H.ok = false; H.err = (err && err.message) || 'The history did not load.'; })
+      .then(() => { H.at = Date.now(); H.p = null; drawHistory(); tellOps(); });
+    return H.p;
+  }
+  const VIEWS = [
+    ['waiting', 'Waiting for sign-off', (d) => !d.archived_at && !d.reviewed_at],
+    ['reviewed', 'Reviewed', (d) => !d.archived_at && Boolean(d.reviewed_at)],
+    ['archived', 'Archived', (d) => Boolean(d.archived_at)],
+  ];
+  const dateF = (iso) => { const ms = Date.parse(str(iso)); return Number.isFinite(ms) ? new Intl.DateTimeFormat('en-US', { timeZone: CT, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)) : ''; };
+  const hist = el('article', 'cc-card cc-lg-card cc-lg-hist');
+  hist.id = 'lg-history';
+  hist.hidden = true;
+  mount.append(hist);
+  async function docAction(d, action) {
+    H.busy = d.id; H.flash = ''; drawHistory();
+    try {
+      await api('POST', `/legal/doc/${action}`, { id: d.id });
+      H.flash = { archive: `Archived ${d.name || 'the document'}. Restore it from Archived.`, restore: `Restored ${d.name || 'the document'}.`, signoff: `Signed off ${d.name || 'the review'}.`, reopen: `Put ${d.name || 'the review'} back to wait for sign-off.` }[action] || '';
+      if (S.stored && S.stored.doc.id === d.id) await openStored(d.id, S.stored.n, true);
+    } catch (err) { H.flash = (err && err.message) || 'That did not go through.'; }
+    H.busy = 0;
+    await loadHistory(true);
+  }
+  function drawHistory() {
+    hist.hidden = !S.allowed;
+    if (!S.allowed) return;
+    hist.replaceChildren(el('h2', null, 'Reviewed documents'));
+    hist.append(el('p', 'cc-lg-sub', 'Every finished review, kept with the document’s text and each new version, for everyone allowed Legal review. Agreements that come in by email are reviewed on their own every hour and wait here until a person signs them off.'));
+    if (!H.ok) { hist.append(el('p', 'cc-lg-sub', H.p || !H.at ? 'Loading the history…' : H.err)); return; }
+    const count = (f) => H.docs.filter(f).length;
+    if (!H.view) H.view = count(VIEWS[0][2]) ? 'waiting' : 'reviewed';
+    const bar = el('div', 'cc-lg-mode');
+    bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Which documents');
+    VIEWS.forEach(([k, label, f]) => { const b = btn('cc-chip', `${label} (${intF(count(f))})`, () => { H.view = k; drawHistory(); }); b.setAttribute('aria-pressed', String(H.view === k)); bar.append(b); });
+    const q = el('input', 'cc-lg-input cc-lg-hsearch');
+    q.type = 'search'; q.placeholder = 'Find by name or company'; q.value = H.q; q.setAttribute('aria-label', 'Find a reviewed document');
+    q.addEventListener('input', () => { H.q = q.value; drawRows(); });
+    bar.append(q);
+    hist.append(bar);
+    const box = el('div', 'cc-lg-hbox');
+    hist.append(box);
+    if (H.flash) hist.append(el('p', 'cc-lg-status', H.flash));
+    function drawRows() {
+      const pickView = VIEWS.find((v) => v[0] === H.view)[2];
+      const qq = fold(H.q);
+      const rows = H.docs.filter(pickView).filter((d) => !qq || fold(`${d.name} ${d.from} ${d.org}`).includes(qq));
+      box.replaceChildren();
+      if (!rows.length) { box.append(el('p', 'cc-lg-sub', qq ? 'Nothing matches.' : H.view === 'waiting' ? 'Nothing waits for sign-off.' : H.view === 'archived' ? 'Nothing is archived.' : 'No review has been kept yet.')); return; }
+      const wrap = el('div', 'cc-b2-wrap');
+      const t = el('table', 'cc-tbl cc-lg-htbl');
+      t.setAttribute('aria-label', 'Reviewed documents');
+      const hr = el('tr');
+      ['Document', 'From', 'Versions', 'Score', 'Findings', 'Updated', ''].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
+      const th = el('thead'); th.append(hr); t.append(th);
+      const tb = el('tbody');
+      rows.forEach((d) => {
+        const tr = el('tr');
+        const nm = el('td');
+        nm.append(el('b', null, d.name || 'Untitled document'));
+        nm.append(el('small', null, d.source === 'auto' ? `Came in by email${d.received_at ? ' on ' + dateF(d.received_at) : ''}; reviewed on its own${d.reviewed_by ? `, signed off by ${d.reviewed_by}` : ''}` : `${d.mode === 'ours' ? 'Our own document' : 'Sent to us'}; kept by ${d.created_by}${d.reviewed_by && d.reviewed_by !== d.created_by ? `, signed off by ${d.reviewed_by}` : ''}`));
+        if (d.archived_at) nm.append(el('small', null, `Archived by ${d.archived_by} on ${dateF(d.archived_at)}`));
+        const from = el('td', null, [d.from, d.org].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') || '—');
+        const c = d.counts || {};
+        const sev = [['critical', c.critical], ['high', c.high], ['medium', c.medium], ['low', c.low]].filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
+        const acts = el('td', 'cc-lg-hacts');
+        const wait = H.busy === d.id;
+        acts.append(btn('cc-chip', 'Open', () => openStored(d.id)));
+        if (!d.archived_at) {
+          if (!d.reviewed_at) acts.append(btn('cc-chip', wait ? 'Saving…' : 'Sign off', () => docAction(d, 'signoff')));
+          acts.append(btn('cc-md-go', 'New version', () => startVersion(d.id)));
+          acts.append(btn('cc-md-go', wait ? 'Saving…' : 'Archive', () => docAction(d, 'archive')));
+          if (d.reviewed_at) acts.append(btn('cc-md-go', 'Reopen', () => docAction(d, 'reopen')));
+        } else acts.append(btn('cc-md-go', wait ? 'Saving…' : 'Restore', () => docAction(d, 'restore')));
+        tr.append(nm, from, el('td', 'cc-lg-num', intF(d.versions || d.latest || 1)), el('td', 'cc-lg-num', d.score == null ? 'Not scored' : `${d.score}/100`), el('td', null, sev || 'None'), el('td', null, dateF(d.updated_at)), acts);
+        tb.append(tr);
+      });
+      t.append(tb); wrap.append(t); box.append(wrap);
+    }
+    drawRows();
+  }
+
+  /* ---------- the history: one stored review ---------- */
+  async function openStored(id, n, quiet) {
+    if (S.running) return;
+    if (!quiet) say('Opening the stored review…');
+    let j;
+    try { j = await api('GET', `/legal/doc?id=${encodeURIComponent(id)}`); } catch (err) { say((err && err.message) || 'That review could not be opened.', 'bad'); return; }
+    const vs = Array.isArray(j.versions) ? j.versions : [];
+    const v = vs.find((x) => x.n === n) || vs[vs.length - 1];
+    if (!v) { say('That document has no stored version.', 'bad'); return; }
+    S.stored = { doc: j.doc, versions: vs, n: v.n };
+    S.asked = null;
+    S.raw = v.review; S.doc = v.text; S.notes = v.notes;
+    S.review = verify(parseReview(v.review), v.text);
+    S.meta = { mode: modeOf(j.doc.mode), name: v.name || j.doc.name, from: v.from, org: v.org, by: v.source === 'auto' ? '' : v.created_by, when: dateF(v.created_at) };
+    S.picks = picksOf(S.review); S.cut = false; S.stopped = false; S.saved = null; S.saveErr = '';
+    buildEmail();
+    draw(false);
+    if (!quiet) { say(''); storedHead.scrollIntoView({ block: 'start', behavior: root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  }
+  function drawStoredHead() {
+    const st = S.stored;
+    storedHead.hidden = !st && !S.saved && !S.saveErr;
+    storedHead.replaceChildren();
+    if (!st) {
+      if (S.saved) storedHead.append(el('p', 'cc-lg-sub', `Kept in Reviewed documents${S.saved.n > 1 ? ` as version ${intF(S.saved.n)}` : ''}.`));
+      else if (S.saveErr) { storedHead.append(el('p', 'cc-lg-flag', `Not kept in Reviewed documents: ${S.saveErr}`)); storedHead.append(btn('cc-chip', 'Try keeping it again', async () => { await keep(); drawStoredHead(); })); }
+      return;
+    }
+    const d = st.doc;
+    const v = st.versions.find((x) => x.n === st.n);
+    storedHead.append(el('h2', null, `Stored review: ${S.meta.name || 'document'}`));
+    storedHead.append(el('p', 'cc-lg-sub', `Version ${intF(st.n)} of ${intF(st.versions.length)}, ${v.source === 'auto' ? `reviewed on its own when it came in${d.received_at ? ' on ' + dateF(d.received_at) : ''}` : `reviewed by ${v.created_by} on ${dateF(v.created_at)}`}. ${d.archived_at ? `Archived by ${d.archived_by} on ${dateF(d.archived_at)}.` : d.reviewed_at ? `Signed off by ${d.reviewed_by} on ${dateF(d.reviewed_at)}.` : 'Waiting for a person to sign it off.'}`));
+    if (st.versions.length > 1) {
+      const bar = el('div', 'cc-lg-mode');
+      bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Which version');
+      st.versions.forEach((x) => { const b = btn('cc-chip', `Version ${x.n}, ${dateF(x.created_at)}${x.score == null ? '' : ', ' + x.score + '/100'}`, () => openStored(d.id, x.n, true)); b.setAttribute('aria-pressed', String(x.n === st.n)); bar.append(b); });
+      storedHead.append(bar);
+    }
+    const acts = el('div', 'cc-lg-actions');
+    if (!d.archived_at && !d.reviewed_at) acts.append(btn('cc-lg-go', 'Sign off the review', () => docAction(d, 'signoff')));
+    if (!d.archived_at) acts.append(btn('cc-chip', 'Upload a new version', () => startVersion(d.id)));
+    acts.append(btn('cc-chip', 'Close', () => { S.stored = null; S.review = null; draw(false); }));
+    storedHead.append(acts);
+    if (v.notes) storedHead.append(el('p', 'cc-lg-sub', `Notes given with it: ${v.notes}`));
+  }
+  async function startVersion(id) {
+    if (S.running) return;
+    let j;
+    try { j = await api('GET', `/legal/doc?id=${encodeURIComponent(id)}`); } catch (err) { say((err && err.message) || 'That document could not be opened.', 'bad'); return; }
+    const vs = Array.isArray(j.versions) ? j.versions : [];
+    const last = vs[vs.length - 1];
+    if (!last) return;
+    const prev = prevAsks(parseReview(last.review));
+    S.versionOf = { id: j.doc.id, name: last.name || j.doc.name, n: last.n, prev };
+    setMode(j.doc.mode);
+    fName.i.value = str(last.name || j.doc.name).slice(0, LIMITS.name);
+    fFrom.i.value = str(last.from).slice(0, LIMITS.from);
+    fOrg.i.value = str(last.org).slice(0, LIMITS.org);
+    orgTyped = Boolean(fOrg.i.value);
+    notes.value = str(last.notes).slice(0, LIMITS.notes);
+    S.senderZid = ''; S.senderName = ''; drawRecords();
+    text.value = '';
+    S.stored = null; S.review = null; S.saved = null; S.saveErr = ''; draw(false);
+    drawVersion();
+    meter();
+    say('');
+    intro.scrollIntoView({ block: 'start', behavior: root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    text.focus();
   }
 
   /* ---------- who may see it ---------- */
@@ -784,20 +1092,33 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     if (key === asked) return;
     asked = key;
     let ok = false;
+    let done = false;
     if (id) {
       try {
         const res = await fetch(base() + '/me', { headers: headers(id), cache: 'no-store' });
         const j = await res.json();
         ok = Boolean(res.ok && j && j.ok && j.can_legal);
+        done = Boolean(res.ok);
       } catch (err) { ok = false; asked = ''; }
     }
     S.allowed = ok;
+    /* asked and answered for a signed-in person: only then does My day say Legal review is not on for them */
+    S.checked = done;
     if (tab) tab.hidden = !ok;
     intro.hidden = !ok;
     closed.hidden = ok;
-    if (!ok) { result.hidden = true; }
+    if (!ok) { result.hidden = true; H.ok = false; H.docs = []; }
+    drawHistory();
+    drawRecords();
+    if (ok) loadHistory(false); else tellOps();
     meter();
   }
+  /* for My day (ops.js): the reviews waiting for sign-off, and a way to open one */
+  root.CC_LEGAL_PAGE = {
+    history: () => ({ ok: H.ok, allowed: S.allowed, checked: S.checked, docs: H.docs, err: H.at && !H.ok ? H.err : '', loading: Boolean(H.p) }),
+    load: (force) => loadHistory(force),
+    openDoc: (id) => { if (tab && !tab.hidden) tab.click(); openStored(id); },
+  };
   document.addEventListener('cc-signin', () => { setTimeout(check, 0); });
   setMode('theirs');
   check();

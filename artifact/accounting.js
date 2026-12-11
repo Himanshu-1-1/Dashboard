@@ -360,7 +360,8 @@
     host = el('div', 'cc-acct-body');
     card.append(head, host);
     if (tabId === 'acct') {
-      const slot = document.getElementById('acct-month');
+      /* under the month-end countdown, and under the finance mail and finished projects when the tab has them (ops.js) */
+      const slot = document.getElementById('acct-finished') || document.getElementById('acct-month');
       if (slot) slot.after(card); else sec.append(card);
       /* one line on Deals where the card used to be, for whoever looks for it there */
       const deals = document.getElementById('deals');

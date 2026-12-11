@@ -279,35 +279,90 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const rows = rowsA.concat(rowsB.filter((r) => { const k = r && r.id != null ? 'id:' + r.id : JSON.stringify(r); if (seen.has(k)) return false; seen.add(k); return true; }));
     return { status: 'success', data: { data: rows, info: { count: rows.length, more_records: false } } };
   };
+  /* A person's own task list (Round 2, Dec 11, 2026; scripts/lock_site.mjs) sits in the header under a name made from
+     its key, never from the person's name, so the page works the name out from the key it was handed. */
+  const hexOf = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const taskPartId = async (raw) => 'tasks-' + hexOf(await crypto.subtle.digest('SHA-256', raw)).slice(0, 16);
+  const isTaskKey = (p) => /^tasks-/.test(p);
+  const keyList = async (keys, lock) => {
+    const parts = lock.parts || {};
+    const out = [];
+    for (const [p, k] of Object.entries(keys || {})) {
+      let raw;
+      try { raw = b64(k); } catch (err) { continue; }
+      const task = isTaskKey(p);
+      out.push({ p, id: task ? await taskPartId(raw) : p, raw, task });
+    }
+    return out.map((w) => ({ ...w, have: Boolean(parts[w.id]) }));
+  };
+  /* Opens one part: its check first, so a wrong key is told apart from a failed download. */
+  const openOnePart = async (w, lock, say) => {
+    const part = lock.parts[w.id];
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(part.check.iv) }, await aesKey(w.raw), b64(part.check.data));
+    return openPart(w.raw, part, say);
+  };
+  const joinSealed = (into, b) => { Object.entries(((b && b.__SEALED__) || {}).datasets || {}).forEach(([id, rows]) => { if (Array.isArray(rows)) into[id] = into[id] ? into[id].concat(rows) : rows; }); };
   const openScoped = async (keys, lock, say) => {
     const parts = lock.parts || {};
-    const names = Object.keys(keys || {}).filter((p) => parts[p]).sort();
-    if (!names.length) { const e = new Error('no part'); e.say = 'Your part of the data isn’t in this copy of the dashboard yet. It will be in the next build, within the hour; reload then.'; throw e; }
+    const list = (await keyList(keys, lock)).sort((a, b) => a.id.localeCompare(b.id));
+    const roleMissing = list.some((w) => !w.task && !w.have);
+    const have = list.filter((w) => w.have);
+    /* a role part this build does not carry yet: the data would be wrong, so say so. A task list not scanned yet is
+       only a list that is not here yet: the person signs in and My day says so. */
+    if (roleMissing || (!have.length && !list.some((w) => w.task))) { const e = new Error('no part'); e.say = 'Your part of the data isn’t in this copy of the dashboard yet. It will be in the next build, within the hour; reload then.'; throw e; }
     const datasets = {};
+    const sealed = {};
     let generated = null;
     const ds = new Set();
-    for (const p of names) {
-      const raw = b64(keys[p]);
-      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(parts[p].check.iv) }, await aesKey(raw), b64(parts[p].check.data));
-      const b = await openPart(raw, parts[p], say);
+    for (const w of have) {
+      const b = await openOnePart(w, lock, say);
       const dd = (b && b.__DASH_DATA__) || {};
       if (dd.generated_at && (!generated || dd.generated_at > generated)) generated = dd.generated_at;
       Object.entries(dd.datasets || {}).forEach(([id, ans]) => { datasets[id] = datasets[id] ? joinRows(datasets[id], ans) : ans; });
-      (parts[p].ds || []).forEach((id) => ds.add(id));
+      joinSealed(sealed, b);
+      (parts[w.id].ds || []).forEach((id) => ds.add(id));
     }
+    /* ops_run arrives with every part that carries the ops lists: one run row is enough */
+    if (Array.isArray(sealed.ops_run)) sealed.ops_run = sealed.ops_run.slice(0, 1);
+    /* a task key whose list is not in this build: the list is in scope, empty until the next scan */
+    if (list.some((w) => w.task)) { ds.add('my_tasks'); ds.add('ops_run'); }
+    /* scanned: the build carries task lists at all, so "not on the list" is told apart from "not scanned yet" */
+    window.CC_TASKS = { held: list.some((w) => w.task && w.have), scanned: Object.keys(parts).some((id) => isTaskKey(id)) };
     /* Ciphertext this device kept from before (a full login on the same browser): only this person's parts stay. */
     try {
       const store = await partStore();
       if (store) {
-        const keep = names.map((p) => parts[p].file);
+        const keep = have.map((w) => parts[w.id].file);
         (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (!keep.includes(n)) store.delete(req); });
       }
     } catch (err) { /* nothing kept, or a private window */ }
-    return { bundle: { __DASH_DATA__: { generated_at: generated, datasets } }, parts: names, ds: [...ds] };
+    const bundle = { __DASH_DATA__: { generated_at: generated, datasets } };
+    if (Object.keys(sealed).length) bundle.__SEALED__ = { datasets: sealed };
+    return { bundle, parts: have.map((w) => w.id), ds: [...ds] };
   };
-  /* Opens with what the backend handed this device: the data key, or the keys to its parts. */
+  /* Opens with what the backend handed this device: the data key, or the keys to its parts. A login with the data key
+     opens its own task list too, if it has one; a list that does not open never stops the sign-in. */
   const openWith = async (got, lock, say) => {
-    if (got.key) return { bundle: await openLock(b64(got.key), lock, say), raw32: b64(got.key), scoped: null };
+    if (got.key) {
+      const bundle = await openLock(b64(got.key), lock, say);
+      const scanned = Object.keys(lock.parts || {}).some((id) => isTaskKey(id));
+      window.CC_TASKS = { held: false, scanned };
+      try {
+        const mine = (await keyList(got.keys, lock)).filter((w) => w.task && w.have);
+        window.CC_TASKS = { held: mine.length > 0, scanned };
+        for (const w of mine) {
+          const b = await openOnePart(w, lock, null);
+          const into = {};
+          joinSealed(into, b);
+          if (Array.isArray(into.my_tasks)) {
+            const sd = bundle.__SEALED__ = bundle.__SEALED__ || { datasets: {} };
+            sd.datasets = sd.datasets || {};
+            sd.datasets.my_tasks = (sd.datasets.my_tasks || []).concat(into.my_tasks);
+          }
+        }
+      } catch (err) { /* the person's own task list did not open: My day says it is not here */ }
+      return { bundle, raw32: b64(got.key), scoped: null };
+    }
     const o = await openScoped(got.keys, lock, say);
     return { bundle: o.bundle, raw32: null, scoped: o };
   };
@@ -607,7 +662,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], missed_read: [] };
+  const DS_DEFAULTS = { wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], missed_read: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], ops_run: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -1260,13 +1315,13 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
   </nav>
 
-  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><div class="cc-md-root" id="md-root"></div></section>
+  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><link rel="stylesheet" href="ops.css"><div class="cc-md-root" id="md-root"></div></section>
 
   <section class="cc-page" id="legal" role="tabpanel" aria-labelledby="tab-legal" hidden><link rel="stylesheet" href="legal.css"><div class="cc-lg-root" id="lg-root"></div></section>
 
   <!-- Accounting (Hemang, Dec 11, 2026): the countdown to the 1st for payroll and client invoices (roleday.js), then the
        signed client deals to bill and settle (accounting.js, moved here from Deals). -->
-  <section class="cc-page" id="acct" role="tabpanel" aria-labelledby="tab-acct" hidden><link rel="stylesheet" href="accounting.css"><div class="cc-rd-slot" id="acct-month"></div></section>
+  <section class="cc-page" id="acct" role="tabpanel" aria-labelledby="tab-acct" hidden><link rel="stylesheet" href="accounting.css"><link rel="stylesheet" href="ops.css"><div class="cc-rd-slot" id="acct-month"></div><div class="cc-rd-slot" id="acct-inbox"></div><div class="cc-rd-slot" id="acct-finished"></div></section>
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
@@ -7230,6 +7285,7 @@ dash.calc('attention', {
 <script src="marks.js"></script>
 <script src="target.js"></script>
 <script src="roleday.js"></script>
+<script src="ops.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
 <script src="legal-read.js"></script>

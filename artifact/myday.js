@@ -29,6 +29,11 @@
    section first (roleday.js draws it into #md-acct and #md-legal). Someone without the Sales role sees only those:
    none of the sales lists, which read data their login is not given.
 
+   Round 2 (Hemang, Dec 11, 2026): the person's own task list comes first (ops.js, #md-tasks). Marketing and Legal see
+   only that list; Legal's carries all of the team's legal work, so the Legal section is not drawn beside it.
+   Accounting's carries what falls due in the next few days, and the Accounting section keeps the billing lists. On
+   the sales day, someone who manages logins is asked about projects that may be finished (#md-finished).
+
    Rules are pure (`window.CC_MYDAY`, `module.exports`; tests/myday.test.mjs). Public passcode-locked site only. Undo:
    drop this file, its stylesheet, the tab button and the section; nothing else reads it. */
 (function (root) {
@@ -258,11 +263,16 @@
   const target = el('div', 'cc-md-target');
   target.id = 'md-target';
   const fix = card('md-fix', 'Fix in Zoho');
-  /* the Accounting and Legal sections (roleday.js draws them), first for whoever holds those roles */
+  /* the person's own task list (ops.js), first; then the Accounting and Legal sections (roleday.js draws them) for
+     whoever holds those roles; then, for someone who manages logins, the projects that may be finished (ops.js) */
+  const tasksSlot = el('div', 'cc-rd-slot');
+  tasksSlot.id = 'md-tasks';
   const acctSlot = el('div', 'cc-rd-slot');
   acctSlot.id = 'md-acct';
   const legalSlot = el('div', 'cc-rd-slot');
   legalSlot.id = 'md-legal';
+  const finSlot = el('div', 'cc-rd-slot');
+  finSlot.id = 'md-finished';
   const how = el('details', 'cc-md-how');
   how.append(el('summary', null, 'How this page is put together'));
   [
@@ -271,9 +281,10 @@
     'Message next: people ready for a message in the B2B follow-up order and the next moves on Founder Network Today, in one list by score. Anyone we wrote to in the last day rests, anyone with a meeting booked is prepared for instead, and anyone unhappy is held.',
     'Possibly missed: what none of the lists above shows. Someone outside the two campaigns who wrote last, a question of theirs nobody answered, something we said we would do, a meeting with nothing after it. Not needed hides that one flag for everyone.',
     'I sent it: marks that you wrote to them on a channel nothing here reads. Everyone sees it, the person stops reading as owed, and it counts as a follow-up. It is kept on the dashboard and never written to Zoho.',
+    'Your tasks: when the hourly scan gathers tasks for you, from Jira, your WhatsApp chats and your calls, they come first, with Done to tick them off. Someone who manages logins is also asked whether a project the scan reads as finished really is.',
     'Nothing is sent from this page and nothing on it changes Zoho, except through the confirmed Change in Zoho steps in a person’s brief.',
   ].forEach((t) => how.append(el('p', 'cc-md-sub', t)));
-  mount.append(hero, acctSlot, legalSlot, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
+  mount.append(hero, tasksSlot, acctSlot, legalSlot, finSlot, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
   const rolesNow = () => (root.CC_ROLES instanceof Set && root.CC_ROLES.size ? root.CC_ROLES : new Set(['sales']));
 
   /* the campaign's own color, read off its tab so the label and the tab can never disagree; the word always shows */
@@ -430,9 +441,12 @@
     if (dash.activeTab && dash.activeTab() != null && dash.activeTab() !== 'myday') { dash.stale('myday'); return; }
     const roles = rolesNow();
     const RD = root.CC_ROLEDAY && typeof root.CC_ROLEDAY.drawMyDay === 'function' ? root.CC_ROLEDAY : null;
-    if (RD) RD.drawMyDay(acctSlot, legalSlot, roles);
-    else { acctSlot.replaceChildren(); legalSlot.replaceChildren(); }
+    const OPS = root.CC_OPS && typeof root.CC_OPS.drawTasks === 'function' ? root.CC_OPS : null;
     const sales = roles.has('sales');
+    if (OPS) OPS.drawTasks(tasksSlot, roles); else { tasksSlot.replaceChildren(); tasksSlot.hidden = true; }
+    if (RD) RD.drawMyDay(acctSlot, legalSlot, roles, { tasks: Boolean(OPS) });
+    else { acctSlot.replaceChildren(); legalSlot.replaceChildren(); }
+    if (OPS && sales) OPS.drawManager(finSlot, roles); else { finSlot.replaceChildren(); finSlot.hidden = true; }
     [missed, target, how].forEach((n) => { n.hidden = !sales; });
     if (!sales) {
       /* an Accounting or Legal login: only its own sections, none of the sales lists (their data is not on this device) */
@@ -440,7 +454,9 @@
       drawStart();
       chips.replaceChildren();
       [meet, owe, nxt, fix].forEach((c) => { c.sub.textContent = ''; c.body.replaceChildren(); c.c.hidden = true; });
-      verdict.textContent = RD ? RD.verdict(roles) : 'Loading…';
+      /* the task list's line, then for Accounting the month-end and the billing in one sentence each */
+      const parts = OPS ? [OPS.verdict(roles), roles.has('accounting') && RD ? RD.verdict(new Set(['accounting'])) : ''] : [RD ? RD.verdict(roles) : 'Loading…'];
+      verdict.textContent = parts.filter(Boolean).join(' ') || 'Nothing on My day for this login yet.';
       return;
     }
     const g = gather();

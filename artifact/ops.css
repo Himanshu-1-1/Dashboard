@@ -1,0 +1,56 @@
+/* The task list on My day and the finance mail and finished projects on the Accounting tab (ops.js). The page's own
+   tokens, pills, chips and tables, so they read like the rest of the dashboard. */
+.cc-op-card { display: grid; gap: 10px; }
+.cc-op-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-op-group { display: grid; gap: 4px; }
+.cc-op-group > h3, .cc-op-group > h4 { margin: 6px 0 0; font-size: var(--cds-font-size-body, 14px); font-weight: var(--cds-font-weight-medium, 600); }
+.cc-op-g-today > h3 { color: var(--color-fg); }
+.cc-op-list { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--color-border-line); }
+.cc-op-item { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--color-border-line); min-width: 0; }
+.cc-op-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; min-width: 0; }
+.cc-op-src { justify-self: start; white-space: nowrap; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; }
+.cc-op-what { display: grid; gap: 3px; min-width: 0; }
+.cc-op-head { margin: 0; line-height: 1.45; }
+.cc-op-title { font-weight: var(--cds-font-weight-medium, 600); }
+.cc-op-meta, .cc-op-why-line { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; max-width: 96ch; }
+.cc-op-why-line { color: var(--color-fg); }
+.cc-op-late { color: var(--color-bad); }
+.cc-op-quote { display: block; margin: 2px 0 0; padding-left: 10px; border-left: 2px solid var(--color-border-line); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; max-width: 90ch; quotes: '“' '”'; }
+.cc-op-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.cc-op-acts a { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg); text-underline-offset: 3px; }
+.cc-op-prio { font-size: var(--cds-font-size-caption, 12px); padding: 0 8px; vertical-align: 1px; }
+.cc-pill.cc-op-prio-urgent { color: var(--color-bad); border-color: var(--color-bad); }
+.cc-pill.cc-op-prio-soon { color: var(--color-warn); border-color: var(--color-warn); }
+.cc-pill.cc-op-prio-later { color: var(--color-fg-muted); }
+.cc-op-done .cc-op-title { color: var(--color-fg-muted); text-decoration: line-through; text-decoration-color: var(--color-border-line); }
+.cc-op-empty { margin: 4px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-op-fold > summary { cursor: pointer; }
+.cc-op-fold .cc-op-list { margin-top: 6px; }
+.cc-op-err { color: var(--color-bad); }
+/* a project that may be finished */
+.cc-op-flag { display: grid; gap: 6px; margin-left: calc(7.5em + 14px); min-width: 0; }
+.cc-op-concl { margin: 0; max-width: 80ch; line-height: 1.5; }
+.cc-op-ev > summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-op-evq { margin: 6px 0 0; display: grid; gap: 2px; max-width: 86ch; }
+.cc-op-evq q { quotes: '“' '”'; line-height: 1.5; }
+.cc-op-evq small { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-op-answer { display: grid; gap: 6px; }
+.cc-op-answer .cc-op-acts { justify-content: flex-start; }
+.cc-op-answered { margin: 0; line-height: 1.5; }
+.cc-op-yes b { color: var(--color-ok); }
+.cc-op-no b { color: var(--color-warn); }
+.cc-op-why { display: grid; gap: 6px; max-width: 64ch; }
+.cc-op-why label { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg); font-weight: var(--cds-font-weight-medium, 600); }
+.cc-op-whyin { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); resize: vertical; }
+.cc-op-whyin:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.cc-op-donebtn:disabled, .cc-op-nobtn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* the Accounting tab */
+.cc-op-acct { display: grid; gap: 10px; }
+.cc-op-tbl td { vertical-align: top; }
+.cc-op-tickcell { white-space: nowrap; text-align: right; }
+.cc-op-tickcell small { display: block; white-space: normal; }
+@media (max-width: 720px) {
+  .cc-op-row { grid-template-columns: minmax(0, 1fr); }
+  .cc-op-acts { justify-content: flex-start; }
+  .cc-op-flag { margin-left: 0; }
+}
