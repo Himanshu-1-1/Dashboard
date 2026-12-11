@@ -925,15 +925,19 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   }
 
   /* ---------- the history: the list ---------- */
-  const H = { ok: false, docs: [], err: '', at: 0, p: null, view: '', q: '', busy: 0, flash: '' };
+  const H = { ok: false, docs: [], err: '', at: 0, p: null, again: false, view: '', q: '', busy: 0, flash: '' };
   const tellOps = () => { try { document.dispatchEvent(new CustomEvent('cc-legal-history')); } catch (err) { /* an old browser */ } };
+  /* A forced load asked for while one is under way (a save or a sign-off just now) runs again once that one ends, so the
+     list never stops at what it held before the change. */
   function loadHistory(force) {
     if (!S.allowed) return Promise.resolve();
-    if (H.p) return H.p;
+    if (H.p) { if (force) H.again = true; return H.p; }
     if (!force && H.at && Date.now() - H.at < 2 * 60000) return Promise.resolve();
+    H.again = false;
     H.p = api('GET', '/legal/history').then((j) => { H.docs = Array.isArray(j.docs) ? j.docs : []; H.ok = true; H.err = ''; })
       .catch((err) => { H.ok = false; H.err = (err && err.message) || 'The history did not load.'; })
-      .then(() => { H.at = Date.now(); H.p = null; drawHistory(); tellOps(); });
+      .then(() => { H.at = Date.now(); H.p = null; drawHistory(); tellOps(); })
+      .then(() => (H.again ? loadHistory(true) : undefined));
     return H.p;
   }
   const VIEWS = [
@@ -964,7 +968,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     if (!H.ok) { hist.append(el('p', 'cc-lg-sub', H.p || !H.at ? 'Loading the history…' : H.err)); return; }
     const count = (f) => H.docs.filter(f).length;
     if (!H.view) H.view = count(VIEWS[0][2]) ? 'waiting' : 'reviewed';
-    const bar = el('div', 'cc-lg-mode');
+    const bar = el('div', 'cc-lg-chips');
     bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Which documents');
     VIEWS.forEach(([k, label, f]) => { const b = btn('cc-chip', `${label} (${intF(count(f))})`, () => { H.view = k; drawHistory(); }); b.setAttribute('aria-pressed', String(H.view === k)); bar.append(b); });
     const q = el('input', 'cc-lg-input cc-lg-hsearch');
@@ -1047,7 +1051,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     storedHead.append(el('h2', null, `Stored review: ${S.meta.name || 'document'}`));
     storedHead.append(el('p', 'cc-lg-sub', `Version ${intF(st.n)} of ${intF(st.versions.length)}, ${v.source === 'auto' ? `reviewed on its own when it came in${d.received_at ? ' on ' + dateF(d.received_at) : ''}` : `reviewed by ${v.created_by} on ${dateF(v.created_at)}`}. ${d.archived_at ? `Archived by ${d.archived_by} on ${dateF(d.archived_at)}.` : d.reviewed_at ? `Signed off by ${d.reviewed_by} on ${dateF(d.reviewed_at)}.` : 'Waiting for a person to sign it off.'}`));
     if (st.versions.length > 1) {
-      const bar = el('div', 'cc-lg-mode');
+      const bar = el('div', 'cc-lg-chips');
       bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Which version');
       st.versions.forEach((x) => { const b = btn('cc-chip', `Version ${x.n}, ${dateF(x.created_at)}${x.score == null ? '' : ', ' + x.score + '/100'}`, () => openStored(d.id, x.n, true)); b.setAttribute('aria-pressed', String(x.n === st.n)); bar.append(b); });
       storedHead.append(bar);

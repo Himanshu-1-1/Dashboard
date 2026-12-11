@@ -72,7 +72,7 @@ test('a task is kept only where its quote is in the chat, and is done only with 
 test('the botâ€™s commitments become tasks: calls and Telegram, open or done lately, never its WhatsApp ones', () => {
   const rows = R.commitmentTasks(feed, TEAM[0], 'ann', NOW);
   assert.deepEqual(rows.map((r) => [r.key, r.src, r.status, Boolean(r.stale)]), [['ann|cm:C1', 'call', 'open', false], ['ann|cm:C3', 'note', 'open', true]]);
-  assert.deepEqual([rows[0].for, rows[0].about, rows[0].due], ['Cara Client', 'Weekly sync with Cara', '2026-12-11']);
+  assert.deepEqual([rows[0].for, rows[0].about, rows[0].due], ['Cara Client', 'Weekly sync with Cara', '2026-12-12'], 'due at midnight UTC is that day');
 });
 
 test('Jira issues go to the teammate by account id or by name, under every login name', () => {
@@ -161,4 +161,14 @@ test('the team file keeps ids only as hashes, and they are found among the feedâ
   const rows = R.jiraTasks([{ key: 'TT-9', fields: { summary: 'x', assignee: { accountId: 'jira-ann', displayName: 'Someone' }, status: { statusCategory: { key: 'new' } } } }], [ann], '');
   assert.deepEqual(rows.map((r) => r.key), ['ann|jira:TT-9']);
   assert.match(R.idHash('x'), /^[0-9a-f]{16}$/);
+});
+
+test('a due date kept at midnight UTC is that day, never the evening before in Central time', () => {
+  assert.equal(R.dueDay('2026-12-12'), '2026-12-12');
+  assert.equal(R.dueDay('2026-12-12T00:00:00Z'), '2026-12-12');
+  assert.equal(R.dueDay('2026-12-12T00:00:00.000Z'), '2026-12-12');
+  assert.equal(R.dueDay('2026-12-12 00:00'), '2026-12-12');
+  assert.equal(R.dueDay('2026-12-12T03:00:00Z'), '2026-12-11', 'a real time keeps its Central-time day');
+  assert.equal(R.dueDay('2026-12-12T17:00:00-06:00'), '2026-12-12');
+  assert.equal(R.dueDay('not a date'), '');
 });

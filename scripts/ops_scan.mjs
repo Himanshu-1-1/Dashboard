@@ -142,7 +142,8 @@ async function callModel(system, user, { max = 6000, effort = 'low', plain = fal
     if (res.ok) {
       const j = await res.json();
       const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-      if (!text.trim() && j.stop_reason === 'max_tokens' && !direct && !plain) return callModel(system, user, { max, effort: 'low', direct: true });
+      /* an answer spent on thinking, asked again with the thinking off; the second request counts toward the cap too */
+      if (!text.trim() && j.stop_reason === 'max_tokens' && !direct && !plain) { calls += 1; return callModel(system, user, { max, effort: 'low', direct: true }); }
       return text;
     }
     const detail = (await (res.text ? res.text() : Promise.resolve('')).catch(() => '')).slice(0, 400);

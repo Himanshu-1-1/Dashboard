@@ -17,6 +17,9 @@
 .cc-lg-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cc-lg-modelabel { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); margin-right: 2px; }
 .cc-lg-mode .cc-chip:disabled { opacity: 0.6; cursor: default; }
+/* the history's views and a stored review's versions: chips laid out like the switch, under their own name */
+.cc-lg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-lg-chips .cc-chip:disabled { opacity: 0.6; cursor: default; }
 
 /* a name field that searches Zoho: the list hangs under the box and never pushes the form down */
 .cc-lg-combo { position: relative; }

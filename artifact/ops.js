@@ -342,7 +342,21 @@
     if (!r || !r.ok || !r.data) return false;
     return kind === 'task' ? canTickTask(key, r.data.me, r.data.can_all) : Boolean(r.data.can_all);
   };
-  const zohoCan = () => { const Z = root.CC_ZCHANGE; try { return Boolean(Z && Z.state && Z.state().can); } catch (err) { return false; } };
+  /* Whether this login changes Zoho (zoho-change.js). Asked once while that script is still loading what it may do;
+     the list is drawn again when the answer is yes. */
+  let zWait = false;
+  const zohoCan = () => {
+    const Z = root.CC_ZCHANGE;
+    try {
+      if (!Z || typeof Z.state !== 'function') return false;
+      const s = Z.state();
+      if (!s.loaded && !zWait && typeof Z.ready === 'function') {
+        zWait = true;
+        Promise.resolve(Z.ready()).then(() => { zWait = false; if (Z.state().can) redraw(); }, () => { zWait = false; });
+      }
+      return Boolean(s.can);
+    } catch (err) { return false; }
+  };
 
   /* ---------- the legal history (legal.js) ---------- */
   const history = () => {

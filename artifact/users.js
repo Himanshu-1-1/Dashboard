@@ -35,8 +35,8 @@
     marketing: 'My day is their own task list, from Jira, their WhatsApp chats and their calls. On its own, opens nothing else.',
   };
   const PART_WORDS = {
-    accounting: 'signed client deals, their stage history and their signed contracts',
-    legal: 'Zoho Sign documents, and client deals at Proposals or signed',
+    accounting: 'the accounting data (signed client deals with their stage history and contracts, the finance mail list, projects that may be finished)',
+    legal: 'the legal data (Zoho Sign documents, client deals at Proposals or signed, open legal items)',
     deals: 'every deal, with its stage history',
   };
   const NEEDS_ALL = ['zoho', 'activity'];
@@ -237,7 +237,8 @@
   const scopeWords = (sc) => {
     if (!sc) return '';
     if (sc.full) return sc.why === 'role' ? `All the data, because of the ${roleLabel(sc.role)} role.` : sc.why === 'tabs' ? 'All the data, because they see every tab.' : `All the data, because they see ${tabLabel(sc.tab)}, which reads the sales data.`;
-    return `Only ${andList([...sc.parts.map((x) => PART_WORDS[x] || x), 'their own task list'])}. Nothing else reaches their browser.`;
+    const parts = sc.parts.map((x) => PART_WORDS[x] || x);
+    return `Only their own task list${parts.length ? ', plus ' + andList(parts) : ''}. Nothing else reaches their browser.`;
   };
   const scopeShort = (sc) => (!sc || sc.full ? 'All the data' : `Only ${andList(sc.parts)} data`);
   /* the live line under the form: what they will get, and a tick that needs all the data */

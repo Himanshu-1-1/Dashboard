@@ -333,7 +333,9 @@
     if (!noMonth) states.forEach((s) => list.append(monthRow(s)));
     const note = noMonth ? null : tickNote();
     const r = rowsOf('acct_rows');
-    if (noMonth) { h.textContent = 'Billing'; lede = true; }
+    /* the opening line of My day already says when the 1st is and counts this work, so for Accounting alone the card
+       starts on its list, as it did before the task list */
+    if (noMonth) h.textContent = 'Billing';
     if (r.status !== 'ok') {
       sub.hidden = !lede;
       sub.textContent = monthLine(states);

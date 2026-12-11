@@ -37,6 +37,14 @@ const ctStamp = (at) => {
 };
 export const ctDay = (at) => ctStamp(at).slice(0, 10);
 const isDay = (s) => /^\d{4}-\d\d-\d\d$/.test(str(s)) && !Number.isNaN(Date.parse(s + 'T12:00:00Z'));
+/* A due date as the bot keeps it: a plain day stays that day; a time of exactly midnight UTC is a day kept without its
+   time, so it is that day, never the evening before in Central time; any other time is its Central-time day. */
+export const dueDay = (v) => {
+  const s = str(v).trim();
+  if (isDay(s)) return s;
+  if (/^\d{4}-\d\d-\d\d[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)?$/.test(s) && isDay(s.slice(0, 10))) return s.slice(0, 10);
+  return ctDay(s);
+};
 
 /* ---------- the team ---------- */
 /* scripts/ops_team.json keeps the bot's person ids and Jira account ids only as this hash, so the public repo carries
@@ -173,7 +181,7 @@ export function commitmentTasks(feed, person, slug, nowMs, { doneDays = 14, stal
       /* the dashboard ticks a task by its key, which must stay within letters, digits and a few marks */
       owner: slug, key: `${slug}|cm:${/^[A-Za-z0-9_-]{1,60}$/.test(str(c.id)) ? str(c.id) : sha(str(c.id), 12)}`, src: kind, title: scrubKeep(c.text).slice(0, 200), quote: c.quote ? scrubKeep(c.quote).slice(0, 300) : undefined,
       about: it && it.title ? scrubKeep(it.title).slice(0, 120) : undefined, for: c.who ? nameOf(c.who) : undefined,
-      date: ctDay(at), at, due: c.due ? ctDay(c.due) : '', status: open ? 'open' : 'done', stale: open && nowMs - Date.parse(at) > staleDays * DAY ? true : undefined,
+      date: ctDay(at), at, due: c.due ? dueDay(c.due) : '', status: open ? 'open' : 'done', stale: open && nowMs - Date.parse(at) > staleDays * DAY ? true : undefined,
     });
   }
   return out;
