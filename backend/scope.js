@@ -1,0 +1,53 @@
+/* What data a login gets (Hemang, Dec 11, 2026: "If I do this Devjet shouldn't see the tabs hidden and their data as
+   well: the data shouldn't be sent to his browser as well"). Until then a login's tabs only hid tab buttons; every
+   signed-in device opened the same data.
+
+   Each login now has one or more roles, set on the Logins screen: Sales, Accounting, Legal (everyone starts as Sales).
+   The rule, which Hemang accepted the same day:
+   - The Sales role, or every tab, or any tab that is not listed below, gets all the data. The sales tabs read almost
+     everything there is, so there is no smaller slice that would still draw them.
+   - Anyone else gets only the parts their role and their tabs need. The build locks each part with its own key, worked
+     out one way from the data key (scripts/lock_kdf.mjs), and the backend hands a limited login those keys and never
+     the data key itself, so nothing else can be opened on that device, and nothing else is downloaded to it.
+   Which rows each part holds is decided where the build writes them (scripts/data_parts.mjs); the part names here and
+   there must match (tests/roles.test.mjs checks it). */
+
+export const ROLES = ['sales', 'accounting', 'legal'];
+export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal' };
+export const PARTS = ['accounting', 'legal', 'deals'];
+/* A tab that needs only some of the data, and which parts it needs. A tab not listed needs all of it. Legal review
+   draws nothing from the data (a document is pasted in), and My day draws the person's role parts. */
+export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pipeline: ['deals'], legal: [] };
+/* null: the role needs all the data. */
+export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'] };
+
+const str = (v) => (v == null ? '' : String(v));
+const parse = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };
+
+/* Roles as stored (a JSON list, or nothing at all for a login made before roles existed): always at least one. */
+export const rolesOf = (raw) => {
+  const list = Array.isArray(raw) ? raw.map(str) : raw == null ? null : parse(raw);
+  const out = ROLES.filter((r) => (list || []).includes(r));
+  return out.length ? out : ['sales'];
+};
+
+/* { full: true } or { full: false, parts: [...] } from a login's roles and tabs (null tabs: every tab). */
+export function scopeOf(roles, tabs) {
+  const rs = rolesOf(roles);
+  if (!Array.isArray(tabs) || rs.some((r) => ROLE_PARTS[r] === null)) return { full: true, parts: [] };
+  const parts = new Set();
+  for (const t of tabs) {
+    if (!Object.prototype.hasOwnProperty.call(TAB_PARTS, t)) return { full: true, parts: [] };
+    TAB_PARTS[t].forEach((p) => parts.add(p));
+  }
+  rs.forEach((r) => (ROLE_PARTS[r] || []).forEach((p) => parts.add(p)));
+  return { full: false, parts: PARTS.filter((p) => parts.has(p)) };
+}
+
+/* True when `after` lets the person open less than `before` did: the data key then moves on at the next build, so
+   whatever their devices kept stops opening anything new. */
+export const narrowed = (before, after) => (before.full ? !after.full : !after.full && before.parts.some((p) => !after.parts.includes(p)));
+export const isFull = (who) => Boolean(who && (!who.scope || who.scope.full));
+
+/* The words the log and the Logins screen use. */
+export const describeScope = (s) => (s.full ? 'all the data' : `only ${s.parts.join(' and ')} data`);

@@ -74,6 +74,8 @@
     if (!force && state.loaded && Date.now() - state.at < REFRESH_MS) return Promise.resolve();
     state.loading = ident().then((id) => {
       if (!id) { setTimeout(() => load(false), 1500); return null; }
+      /* a login with only part of the data reads no marks: they are about people it does not hold, and the backend refuses it */
+      if (window.CC_SCOPE && window.CC_SCOPE.full === false) { marks.clear(); state.loaded = true; state.at = Date.now(); settle(false); return null; }
       return call('GET', '/marks').then((j) => {
         marks.clear();
         (Array.isArray(j.marks) ? j.marks : []).forEach((m) => { if (m && m.kind && m.ref) marks.set(key(m.kind, m.ref), { kind: str(m.kind), ref: str(m.ref), by: str(m.by), at: str(m.at), note: m.note || null }); });

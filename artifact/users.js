@@ -22,11 +22,23 @@
   const PW_MIN = 16;
   const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
   const PERM_HELP = {
-    zoho: 'Can change Zoho from the dashboard (Priority, owner, tasks, meetings, new deals), one confirmed change at a time.',
+    zoho: 'Can change Zoho from the dashboard (Priority, owner, tasks, meetings, new deals), one confirmed change at a time, and save edited messages for everyone. Needs all the data.',
     legal: 'Can use Legal review.',
-    activity: 'Can see the activity log: who used the dashboard and what they changed.',
+    activity: 'Can see the activity log: who used the dashboard and what they changed. Needs all the data.',
     manage: 'Can open this screen and manage every login, their own included.',
   };
+  /* Roles (Dec 11, 2026; backend/scope.js): with the tabs, they decide what data reaches a person's browser. */
+  const ROLE_HELP = {
+    sales: 'The campaigns, contacts and deals. Opens all the data.',
+    accounting: 'My day shows the month-end countdown and the billing work; the Accounting tab. On its own, opens only the accounting data.',
+    legal: 'My day shows the documents out for signature and the contracts missing. On its own, opens only the legal data.',
+  };
+  const PART_WORDS = {
+    accounting: 'signed client deals, their stage history and their signed contracts',
+    legal: 'Zoho Sign documents, and client deals at Proposals or signed',
+    deals: 'every deal, with its stage history',
+  };
+  const NEEDS_ALL = ['zoho', 'activity'];
   const ACTION_WORD = { add: 'Added', update: 'Changed', password: 'New password', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -203,7 +215,67 @@
     return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
   };
 
+  /* What data a person gets from their roles and tabs: the backend's own rule (GET /logins `rules`), worked out here
+     only to say it as the boxes are ticked. */
+  const scopeFor = (roles, tabs) => {
+    const R = S.data && S.data.rules;
+    if (!R) return null;
+    const rs = roles && roles.length ? roles : ['sales'];
+    const allRole = rs.find((r) => R.role_parts[r] === null);
+    if (allRole) return { full: true, why: 'role', role: allRole };
+    if (!Array.isArray(tabs)) return { full: true, why: 'tabs' };
+    const parts = new Set();
+    for (const t of tabs) {
+      if (!Object.prototype.hasOwnProperty.call(R.tab_parts, t)) return { full: true, why: 'tab', tab: t };
+      R.tab_parts[t].forEach((x) => parts.add(x));
+    }
+    rs.forEach((r) => (R.role_parts[r] || []).forEach((x) => parts.add(x)));
+    return { full: false, parts: R.parts.filter((x) => parts.has(x)) };
+  };
+  const roleLabel = (k) => { const r = ((S.data && S.data.roles) || []).find((x) => x.key === k); return r ? r.label : k; };
+  const scopeWords = (sc) => {
+    if (!sc) return '';
+    if (sc.full) return sc.why === 'role' ? `All the data, because of the ${roleLabel(sc.role)} role.` : sc.why === 'tabs' ? 'All the data, because they see every tab.' : `All the data, because they see ${tabLabel(sc.tab)}, which reads the sales data.`;
+    return `Only ${andList(sc.parts.map((x) => PART_WORDS[x] || x))}. Nothing else reaches their browser.`;
+  };
+  const scopeShort = (sc) => (!sc || sc.full ? 'All the data' : `Only ${andList(sc.parts)} data`);
+  /* the live line under the form: what they will get, and a tick that needs all the data */
+  const scopeLine = (form) => {
+    const box = el('div', 'cc-usr-scope');
+    box.setAttribute('aria-live', 'polite');
+    const update = () => {
+      const sc = scopeFor([...form.roles], form.some ? tabList().map((t) => t.id).filter((id) => form.tabs.has(id)) : null);
+      box.replaceChildren();
+      if (!sc) return;
+      const p = el('p', 'cc-usr-text');
+      p.append(el('strong', null, 'Data they get: '), scopeWords(sc));
+      box.append(p);
+      const wasted = !sc.full ? NEEDS_ALL.filter((k) => form.perms.has(k)) : [];
+      if (wasted.length) {
+        const labels = new Map((S.data.perms || []).map((x) => [x.key, x.label]));
+        box.append(el('p', 'cc-usr-hint cc-usr-warn', `${andList(wasted.map((k) => labels.get(k) || k))} ${wasted.length === 1 ? 'needs' : 'need'} all the data, so ${wasted.length === 1 ? 'it has' : 'they have'} no effect with only part of it.`));
+      }
+    };
+    update();
+    return { box, update };
+  };
+
   /* ---------- the form for adding a person or changing one ---------- */
+  const roleBoxes = (form) => {
+    const fs = el('fieldset', 'cc-usr-fs');
+    fs.append(el('legend', null, 'Role'));
+    fs.append(el('p', 'cc-usr-hint', 'My day shows each role’s own work. Tick one or more.'));
+    ((S.data && S.data.roles) || []).forEach((r) => {
+      const lab = el('label', 'cc-usr-check');
+      const box = el('input'); box.type = 'checkbox'; box.checked = form.roles.has(r.key);
+      box.addEventListener('change', () => { if (box.checked) form.roles.add(r.key); else form.roles.delete(r.key); if (form.onChange) form.onChange(); });
+      const txt = el('span');
+      txt.append(el('strong', null, r.label), el('span', 'cc-usr-hint', ROLE_HELP[r.key] || ''));
+      lab.append(box, txt);
+      fs.append(lab);
+    });
+    return fs;
+  };
   const permBoxes = (form) => {
     const fs = el('fieldset', 'cc-usr-fs');
     fs.append(el('legend', null, 'What they can do'));
@@ -211,7 +283,7 @@
     (S.data.perms || []).forEach((p) => {
       const lab = el('label', 'cc-usr-check');
       const box = el('input'); box.type = 'checkbox'; box.checked = form.perms.has(p.key);
-      box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); });
+      box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); if (form.onChange) form.onChange(); });
       const txt = el('span');
       txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', PERM_HELP[p.key] || ''));
       lab.append(box, txt);
@@ -235,16 +307,16 @@
       tabList().forEach((t) => {
         const lab = el('label', 'cc-usr-check cc-usr-tab');
         const box = el('input'); box.type = 'checkbox'; box.checked = form.tabs.has(t.id);
-        box.addEventListener('change', () => { if (box.checked) form.tabs.add(t.id); else form.tabs.delete(t.id); });
+        box.addEventListener('change', () => { if (box.checked) form.tabs.add(t.id); else form.tabs.delete(t.id); if (form.onChange) form.onChange(); });
         lab.append(box, el('span', null, t.label));
         grid.append(lab);
       });
     };
-    radioAll.addEventListener('change', () => { form.some = false; fill(); });
-    radioSome.addEventListener('change', () => { form.some = true; fill(); });
+    radioAll.addEventListener('change', () => { form.some = false; fill(); if (form.onChange) form.onChange(); });
+    radioSome.addEventListener('change', () => { form.some = true; fill(); if (form.onChange) form.onChange(); });
     fill();
     fs.append(all, some, grid,
-      el('p', 'cc-usr-hint', 'Hiding a tab keeps the screen simple for this person; it does not lock the data. Everyone who signs in opens the same data. Legal review follows its own tick above.'));
+      el('p', 'cc-usr-hint', 'With their role, the tabs decide what data reaches their browser: any sales tab opens all of it, while My day, Accounting, Deals and Pipeline need only their part. Legal review follows its own tick above.'));
     return fs;
   };
   const pwField = (form, label) => {
@@ -288,10 +360,13 @@
     nameLab.htmlFor = name.id;
     name.addEventListener('input', () => { f.name = name.value; });
     box.append(nameLab, name, el('p', 'cc-usr-hint', 'Their name as the team knows it. It shows on the dashboard when they sign in, and owner filters open on it.'));
-    box.append(permBoxes(f), tabBoxes(f), pwField(f, 'Their password'), errLine());
+    const line = scopeLine(f);
+    f.onChange = line.update;
+    box.append(roleBoxes(f), permBoxes(f), tabBoxes(f), line.box, pwField(f, 'Their password'), errLine());
     box.append(actions('Add this person', async () => {
       const n = one(f.name);
       if (!NAME_RE.test(n)) { S.formErr = 'Use letters for the name (40 characters at most).'; draw(); return; }
+      if (!f.roles.size) { S.formErr = 'Choose at least one role.'; draw(); return; }
       const bad = pwProblem(f.password);
       if (bad) { S.formErr = bad; draw(); return; }
       const tabs = tabsOut(f);
@@ -299,7 +374,7 @@
       let v;
       try { v = await verifierOf(f.password); } catch (err) { S.formErr = err.message; draw(); return; }
       const pw = f.password;
-      await change('add', { name: n, perms: [...f.perms], tabs, v }, () => {
+      await change('add', { name: n, perms: [...f.perms], tabs, roles: [...f.roles], v }, () => {
         S.made = { name: n, password: pw, fresh: true };
         S.note = { text: `${n} can now sign in with the password below.`, tone: 'ok' };
       });
@@ -311,12 +386,17 @@
   const editPanel = (p) => {
     const f = S.form;
     const box = el('div', 'cc-usr-inline');
-    box.append(el('h4', null, `What ${p.name} can do and see`), permBoxes(f), tabBoxes(f), errLine());
+    const line = scopeLine(f);
+    f.onChange = line.update;
+    box.append(el('h4', null, `What ${p.name} can do and see`), roleBoxes(f), permBoxes(f), tabBoxes(f), line.box, errLine());
     box.append(actions('Save', async () => {
+      if (!f.roles.size) { S.formErr = 'Choose at least one role.'; draw(); return; }
       const tabs = tabsOut(f);
       if (tabs && !tabs.length) { S.formErr = 'Choose at least one tab, or Every tab.'; draw(); return; }
-      await change('update', { id: p.id, perms: [...f.perms], tabs }, () => {
-        S.note = { text: `Saved for ${p.name}. It shows on their screen within a few minutes; the backend applies it at once.`, tone: 'ok' };
+      await change('update', { id: p.id, perms: [...f.perms], tabs, roles: [...f.roles] }, (j) => {
+        S.note = { text: j && j.rotated
+          ? `Saved for ${p.name}, who now gets less of the data. Their screen drops what it held within a few minutes and opens again with only their part; ${j.rebuild ? 'a rebuild has been started, so in a few minutes' : 'from the next hourly build (at :17 past the hour)'} the data is locked with a new key, so nothing their devices kept opens it.`
+          : `Saved for ${p.name}. It shows on their screen within a few minutes; the backend applies it at once.`, tone: 'ok' };
       });
     }));
     return box;
@@ -374,8 +454,8 @@
     S.formErr = '';
     S.made = null;
     S.note = null;
-    if (kind === 'add') S.form = { kind, name: '', perms: new Set(), some: false, tabs: new Set(tabList().map((t) => t.id)), password: makePassword() };
-    else if (kind === 'edit') S.form = { kind, perms: new Set(p.perms), some: Boolean(p.tabs), tabs: new Set(p.tabs || tabList().map((t) => t.id)) };
+    if (kind === 'add') S.form = { kind, name: '', roles: new Set(['sales']), perms: new Set(), some: false, tabs: new Set(tabList().map((t) => t.id)), password: makePassword() };
+    else if (kind === 'edit') S.form = { kind, roles: new Set(p.roles && p.roles.length ? p.roles : ['sales']), perms: new Set(p.perms), some: Boolean(p.tabs), tabs: new Set(p.tabs || tabList().map((t) => t.id)) };
     else if (kind === 'password') S.form = { kind, password: makePassword() };
     else S.form = { kind };
     draw();
@@ -430,7 +510,7 @@
     const wrap = el('div', 'cc-usr-scroll');
     const t = el('table', 'cc-tbl cc-usr-tbl'); t.dataset.nosort = '1';
     const hr = el('tr');
-    ['Person', 'Can do', 'Tabs', 'Signed in on', 'Last opened', ''].forEach((h) => hr.append(el('th', null, h)));
+    ['Person', 'Role and data', 'Can do', 'Tabs', 'Signed in on', 'Last opened', ''].forEach((h) => hr.append(el('th', null, h)));
     const thead = el('thead'); thead.append(hr);
     const tb = el('tbody');
     live.forEach((p) => {
@@ -442,7 +522,20 @@
       sub.append(document.createTextNode(p.created_by === 'Carried over' ? 'Carried over ' : `Added by ${p.created_by} `), timeNode(p.created_at, false));
       if (p.pw_at && p.pw_at !== p.created_at) { sub.append(document.createTextNode(` · password set by ${p.pw_by} `), timeNode(p.pw_at, false)); }
       who.append(sub);
+      const role = el('td');
+      const rp = el('div', 'cc-usr-pills');
+      (p.roles && p.roles.length ? p.roles : ['sales']).forEach((r) => { const x = el('span', 'cc-usr-pill cc-usr-role', roleLabel(r)); x.title = ROLE_HELP[r] || ''; rp.append(x); });
+      role.append(rp);
+      const sc = p.scope || scopeFor(p.roles, p.tabs);
+      const dl = el('span', 'cc-usr-quiet cc-usr-since', scopeShort(sc));
+      dl.title = scopeWords(scopeFor(p.roles, p.tabs)) || '';
+      role.append(dl);
       const can = el('td'); can.append(permPills(p.perms));
+      const idle = sc && !sc.full ? NEEDS_ALL.filter((k) => p.perms.includes(k)) : [];
+      if (idle.length) {
+        const labels = new Map((S.data.perms || []).map((x) => [x.key, x.label]));
+        can.append(el('span', 'cc-usr-quiet cc-usr-since', `${andList(idle.map((k) => labels.get(k) || k))} ${idle.length === 1 ? 'needs' : 'need'} all the data, so ${idle.length === 1 ? 'it has' : 'they have'} no effect here.`));
+      }
       const tabs = el('td', 'cc-usr-tabscell', tabsText(p.tabs));
       if (p.tabs) tabs.title = p.tabs.map(tabLabel).join(', ');
       const last = el('td');
@@ -464,11 +557,11 @@
         if (off && text !== 'Remove') b.title = 'You are not signed in on any other device.';
         acts.append(b);
       });
-      tr.append(who, can, tabs, devicesCell(p), last, actsTd);
+      tr.append(who, role, can, tabs, devicesCell(p), last, actsTd);
       tb.append(tr);
       if (S.open && S.open.id === p.id) {
         const xr = el('tr', 'cc-usr-xrow');
-        const td = el('td'); td.colSpan = 6;
+        const td = el('td'); td.colSpan = 7;
         const k = S.open.kind;
         td.append(k === 'edit' ? editPanel(p) : k === 'password' ? passwordPanel(p) : confirmPanel(p, k));
         xr.append(td);
@@ -493,7 +586,7 @@
       return box;
     }
     const p = el('p', 'cc-usr-text');
-    p.append(document.createTextNode(`It still opens the dashboard, as “Team”: it can look, but it can’t change Zoho, use Legal review or save settings. ${tm.devices ? `${plural(tm.devices, 'device')} ${tm.devices === 1 ? 'is' : 'are'} signed in with it` : 'No device is signed in with it now'}${tm.last_seen ? `, last used ${ago(tm.last_seen)}` : ''}.`));
+    p.append(document.createTextNode(`It still opens the dashboard, as “Team”: it can look, but it can’t change Zoho, save edited messages, use Legal review or save settings. ${tm.devices ? `${plural(tm.devices, 'device')} ${tm.devices === 1 ? 'is' : 'are'} signed in with it` : 'No device is signed in with it now'}${tm.last_seen ? `, last used ${ago(tm.last_seen)}` : ''}.`));
     box.append(p);
     const live = S.data.people.filter((x) => !x.removed_at);
     const never = live.filter((x) => !x.last_seen);
@@ -565,7 +658,8 @@
     [
       'A password never leaves the browser it is typed in. The page turns it into a check value, and the backend keeps only a second, keyed check of that. Nobody, a manager included, can look a password up; a lost one is replaced with New password.',
       'The data is locked with a key the backend hands to signed-in devices. New password, Sign out everywhere, Remove and retiring the shared passcode all move that key on: the devices concerned are signed out now, and from the next build nothing they kept opens the data.',
-      'Hiding tabs keeps the screen simple for a person. It does not hide data: everyone who can sign in opens the same data.',
+      'A person’s role and tabs decide what data reaches their browser. The Sales role, every tab, or any sales tab opens all of it. Anyone else gets only the parts their role and tabs need (Accounting: signed client deals and their contracts; Legal: Zoho Sign documents and client deals at Proposals or signed; Deals and Pipeline: every deal). Their device is never given the key to the rest, so it cannot open it and never downloads it.',
+      'Giving someone less data than before moves the key on at the next build, so whatever their devices kept stops opening the new data. Changing Zoho, saving edited messages and the activity log need all the data.',
       'What a person can do is checked by the backend on every request, so a change applies at once; their screen catches up within a few minutes.',
       'A device kept signed in stays signed in until someone signs it out; otherwise a sign-in lasts 12 hours.',
       'Wrong passwords are counted for everyone together: after 30 in 15 minutes, sign-in waits. Devices already signed in carry on.',

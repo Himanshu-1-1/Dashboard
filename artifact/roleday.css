@@ -1,0 +1,30 @@
+/* Role sections on My day and the month-end countdown on the Accounting tab (roleday.js). The page's own tokens,
+   pills, chips and tables, so they read like the rest of the dashboard. */
+.cc-rd-slot:empty { display: none; }
+.cc-rd-card { display: grid; gap: 8px; }
+.cc-rd-card > h2 { margin: 0; }
+.cc-rd-month { display: grid; gap: var(--cds-gap-sm, 10px); }
+.cc-rd-tasks { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--color-border-line); }
+.cc-rd-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--color-border-line); }
+.cc-rd-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; }
+.cc-rd-what { flex: 1 1 16em; min-width: 0; }
+.cc-rd-what b { font-weight: var(--cds-font-weight-medium, 600); }
+.cc-rd-when { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-rd-pill { min-width: 4.5em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-pill.cc-rd-bad { color: var(--color-bad); border-color: var(--color-bad); }
+.cc-pill.cc-rd-warn { color: var(--color-warn); border-color: var(--color-warn); }
+.cc-pill.cc-rd-ok { color: var(--color-ok); border-color: var(--color-ok); }
+.cc-rd-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.cc-rd-note { grid-column: 1 / -1; margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; max-width: 96ch; }
+.cc-rd-list { grid-column: 1 / -1; display: grid; gap: 6px; min-width: 0; }
+.cc-rd-wrap { overflow-x: auto; min-width: 0; }
+.cc-rd-tbl td { vertical-align: top; }
+.cc-rd-tbl a { color: inherit; text-underline-offset: 2px; }
+.cc-rd-tbl small { display: block; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.4; }
+.cc-rd-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cc-rd-miss { color: var(--color-warn); }
+.cc-rd-late, .cc-rd-tbl .cc-rd-late small { color: var(--color-bad); }
+@media (max-width: 640px) {
+  .cc-rd-task { grid-template-columns: minmax(0, 1fr); }
+  .cc-rd-acts { justify-content: flex-start; }
+}

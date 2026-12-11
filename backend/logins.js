@@ -14,8 +14,13 @@
      the shared passcode all move the epoch on, so the next build is locked with a key no signed-out device holds.
    - The shared passcode, while it is still open, signs in as Team: looks only, no settings.
 
-   Nothing here touches Zoho or the dashboard's data. Every change is logged with who made it and when. */
+   Nothing here touches Zoho or the dashboard's data. Every change is logged with who made it and when.
+
+   Roles (Dec 11, 2026; backend/scope.js): each login is Sales, Accounting or Legal, or several. Sales, or a sales tab,
+   gets all the data and the data key; anyone else is handed only the keys to their parts of the data. Narrowing what
+   a person gets moves the epoch on, like removing them, so what their devices kept stops opening the next build. */
 import { deviceOf } from './activity.js';
+import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
@@ -54,6 +59,14 @@ const rootOf = (env) => {
 const hmac = async (keyBytes, data) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), typeof data === 'string' ? enc.encode(data) : data));
 export const sha256hex = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(str(s))));
 export const dataKey = async (env, epoch) => toB64(await hmac(rootOf(env), 'cc-data-key-v1|' + Number(epoch)));
+export const partKey = async (env, epoch, part) => toB64(await hmac(fromB64(await dataKey(env, epoch)), 'cc-part-key-v1|' + str(part)));
+/* What a signed-in device is handed for an epoch: the data key, or for a login limited by role only its parts' keys. */
+const keysFor = async (env, epoch, scope) => {
+  if (!scope || scope.full) return { key: await dataKey(env, epoch) };
+  const keys = {};
+  for (const p of scope.parts) keys[p] = await partKey(env, epoch, p);
+  return { keys };
+};
 export const rootId = async (env) => hex(await crypto.subtle.digest('SHA-256', rootOf(env))).slice(0, 12);
 const pepper = async (env) => hmac(rootOf(env), 'cc-signin-pepper-v1');
 export const vhash = async (env, verifierB64) => hex(await hmac(await pepper(env), fromB64(verifierB64)));
@@ -81,7 +94,10 @@ const log = (env, nowIso, by, action, target, detail) => env.DB.prepare('INSERT 
 const list = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };
 const permsOf = (raw) => (list(raw) || []).filter((p) => PERMS.includes(p));
 const tabsOf = (raw) => (raw == null ? null : list(raw));
-const userView = (name, perms, tabs, team) => ({ name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team) });
+const userView = (name, perms, tabs, team, roles) => {
+  const rs = rolesOf(roles);
+  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null) };
+};
 
 /* ---------- who is asking ---------- */
 /* Every request but /health and sign-in names a person (x-cc-user) and carries their session token (x-cc-auth). The
@@ -92,19 +108,21 @@ export async function identify(req, env, now) {
   if (!name || !auth || auth.length > 120) return null;
   if (name === DEPLOY) {
     if (!env.DATA_ROOT) return null;
-    return sameStr(auth, await deployAuth(env)) ? { name: DEPLOY, id: -1, team: false, deploy: true, perms: new Set(), tabs: null, session: null } : null;
+    return sameStr(auth, await deployAuth(env)) ? { name: DEPLOY, id: -1, team: false, deploy: true, perms: new Set(), tabs: null, roles: [], scope: { full: true, parts: [] }, session: null } : null;
   }
   if (!TOKEN_RE.test(auth)) return null;
   const sid = await sha256hex(auth);
-  const row = await env.DB.prepare('SELECT s.id, s.user_id, s.name, s.expires_at, s.revoked_at, s.last_seen, u.perms, u.tabs, u.removed_at FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1').bind(sid).first();
+  const row = await env.DB.prepare('SELECT s.id, s.user_id, s.name, s.expires_at, s.revoked_at, s.last_seen, u.perms, u.tabs, u.removed_at, r.roles FROM sessions s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN user_roles r ON r.user_id = s.user_id WHERE s.id = ?1').bind(sid).first();
   if (!row || row.revoked_at || str(row.name) !== name) return null;
   if (row.expires_at && Date.parse(row.expires_at) <= now.getTime()) return null;
   if (Number(row.user_id) === 0) {
     if (!(await teamState(env)).open) return null;
-    return { name: TEAM, id: 0, team: true, deploy: false, perms: new Set(), tabs: null, session: sid, lastSeen: str(row.last_seen) };
+    return { name: TEAM, id: 0, team: true, deploy: false, perms: new Set(), tabs: null, roles: ['sales'], scope: { full: true, parts: [] }, session: sid, lastSeen: str(row.last_seen) };
   }
   if (row.removed_at || row.perms == null) return null;
-  return { name: str(row.name), id: Number(row.user_id), team: false, deploy: false, perms: new Set(permsOf(row.perms)), tabs: tabsOf(row.tabs), session: sid, lastSeen: str(row.last_seen) };
+  const tabs = tabsOf(row.tabs);
+  const roles = rolesOf(row.roles);
+  return { name: str(row.name), id: Number(row.user_id), team: false, deploy: false, perms: new Set(permsOf(row.perms)), tabs, roles, scope: scopeOf(roles, tabs), session: sid, lastSeen: str(row.last_seen) };
 }
 
 /* Why a session no longer holds, so the page can say it plainly: the person was removed, the shared passcode was
@@ -142,7 +160,7 @@ export async function signIn(env, now, req, body) {
   const fails = await failsNow(env, now);
   if (fails.n >= FAIL_MAX) throw new LoginRefused(429, 'wait', 'Too many wrong passwords in the last few minutes. Try again in 15 minutes.');
   const vh = await vhash(env, v);
-  const user = await env.DB.prepare('SELECT id, name, perms, tabs FROM users WHERE vhash = ?1 AND removed_at IS NULL').bind(vh).first();
+  const user = await env.DB.prepare('SELECT u.id, u.name, u.perms, u.tabs, r.roles FROM users u LEFT JOIN user_roles r ON r.user_id = u.id WHERE u.vhash = ?1 AND u.removed_at IS NULL').bind(vh).first();
   let team = false;
   if (!user) {
     const t = await teamState(env);
@@ -165,8 +183,8 @@ export async function signIn(env, now, req, body) {
     /* sessions long signed out or run out are kept 90 days for the record, then dropped */
     env.DB.prepare('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?1) OR (expires_at IS NOT NULL AND expires_at < ?1)').bind(closedBefore),
   ]);
-  const view = team ? userView(TEAM, [], null, true) : userView(str(user.name), permsOf(user.perms), tabsOf(user.tabs), false);
-  return { ok: true, token, user: view, key: await dataKey(env, epoch), epoch, epoch_now: await epochNow(env), remember: keep };
+  const view = team ? userView(TEAM, [], null, true) : userView(str(user.name), permsOf(user.perms), tabsOf(user.tabs), false, user.roles);
+  return { ok: true, token, user: view, ...(await keysFor(env, epoch, view.scope)), epoch, epoch_now: await epochNow(env), remember: keep };
 }
 
 /* A page load on a signed-in device: is the session still good, and the key for the build the page holds. */
@@ -176,7 +194,8 @@ export async function checkSession(env, now, who, body) {
   if (!who.lastSeen || now.getTime() - Date.parse(who.lastSeen) > SEEN_EVERY_MS) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run();
   }
-  return { ok: true, user: userView(who.name, [...who.perms], who.tabs, who.team), key: await dataKey(env, epoch), epoch, epoch_now: await epochNow(env) };
+  const view = userView(who.name, [...who.perms], who.tabs, who.team, who.roles);
+  return { ok: true, user: view, ...(await keysFor(env, epoch, view.scope)), epoch, epoch_now: await epochNow(env) };
 }
 
 export async function signOut(env, now, who) {
@@ -203,11 +222,21 @@ const cleanTabs = (v) => {
   if (out.length > 40 || out.some((t) => !TAB_RE.test(t))) throw new LoginRefused(400, 'bad', 'The tabs were not readable.');
   return out;
 };
-const describe = (perms, tabs) => `${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}`;
+/* null: not given (an update keeps the roles the person had). */
+const cleanRoles = (v) => {
+  if (v == null) return null;
+  if (!Array.isArray(v)) throw new LoginRefused(400, 'bad', 'The roles were not readable.');
+  const out = [...new Set(v.map(str))];
+  if (!out.length) throw new LoginRefused(400, 'bad', 'Choose at least one role.');
+  if (out.some((r) => !ROLES.includes(r))) throw new LoginRefused(400, 'bad', 'That is not a role a login can have.');
+  return ROLES.filter((r) => out.includes(r));
+};
+const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}`;
+const setRoles = (env, userId, roles, nowIso, by) => env.DB.prepare('INSERT INTO user_roles (user_id, roles, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id) DO UPDATE SET roles = excluded.roles, at = excluded.at, by = excluded.by').bind(Number(userId), JSON.stringify(roles), nowIso, by);
 const activeUser = async (env, id) => {
   const n = Number(id);
   if (!Number.isInteger(n) || n < 1) throw new LoginRefused(400, 'bad', 'Which person?');
-  const u = await env.DB.prepare('SELECT id, name, perms, tabs, vhash FROM users WHERE id = ?1 AND removed_at IS NULL').bind(n).first();
+  const u = await env.DB.prepare('SELECT u.id, u.name, u.perms, u.tabs, u.vhash, r.roles FROM users u LEFT JOIN user_roles r ON r.user_id = u.id WHERE u.id = ?1 AND u.removed_at IS NULL').bind(n).first();
   if (!u) throw new LoginRefused(404, 'gone', 'That person is not on the list any more. Reload the list.');
   return u;
 };
@@ -226,7 +255,7 @@ export async function listLogins(env, now, who) {
   mustManage(who);
   const nowIso = now.toISOString();
   const [users, sessions, logRows] = await env.DB.batch([
-    env.DB.prepare('SELECT id, name, perms, tabs, created_at, created_by, pw_at, pw_by, removed_at, removed_by FROM users ORDER BY removed_at IS NOT NULL, name COLLATE NOCASE'),
+    env.DB.prepare('SELECT u.id, u.name, u.perms, u.tabs, u.created_at, u.created_by, u.pw_at, u.pw_by, u.removed_at, u.removed_by, r.roles FROM users u LEFT JOIN user_roles r ON r.user_id = u.id ORDER BY u.removed_at IS NOT NULL, u.name COLLATE NOCASE'),
     env.DB.prepare('SELECT id, user_id, device, created_at, last_seen, expires_at, revoked_at FROM sessions ORDER BY last_seen DESC'),
     env.DB.prepare('SELECT at, by, action, target, detail FROM login_log ORDER BY id DESC LIMIT 60'),
   ]);
@@ -241,8 +270,9 @@ export async function listLogins(env, now, who) {
   });
   const people = (users.results || []).map((u) => {
     const b = byUser.get(Number(u.id)) || { devices: [], last: null };
+    const roles = rolesOf(u.roles);
     return {
-      id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), me: str(u.name) === who.name && !u.removed_at,
+      id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), roles, scope: scopeOf(roles, tabsOf(u.tabs)), me: str(u.name) === who.name && !u.removed_at,
       created_at: str(u.created_at), created_by: str(u.created_by), pw_at: str(u.pw_at), pw_by: str(u.pw_by),
       removed_at: u.removed_at ? str(u.removed_at) : null, removed_by: u.removed_by ? str(u.removed_by) : null,
       devices: u.removed_at ? [] : b.devices, last_seen: b.last,
@@ -252,6 +282,8 @@ export async function listLogins(env, now, who) {
   const tb = byUser.get(0) || { devices: [], last: null };
   return {
     ok: true, me: who.name, people, perms: PERMS.map((k) => ({ key: k, label: PERM_LABEL[k] })),
+    /* the rule the screen uses to say what data a person will get as the boxes are ticked (backend/scope.js) */
+    roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS },
     team: { ...t, devices: t.open ? tb.devices.length : 0, last_seen: tb.last },
     log: (logRows.results || []).map((r) => ({ at: str(r.at), by: str(r.by), action: str(r.action), target: r.target == null ? null : str(r.target), detail: r.detail == null ? null : str(r.detail) })),
     epoch: await epochNow(env), now: nowIso,
@@ -274,26 +306,37 @@ export async function changeLogin(env, now, who, action, body) {
     if (!VERIFIER_RE.test(str(b.v))) throw new LoginRefused(400, 'bad', 'The password was not readable.');
     const perms = cleanPerms(b.perms);
     const tabs = cleanTabs(b.tabs);
+    const roles = cleanRoles(b.roles) || ['sales'];
     const vh = await vhash(env, b.v);
     if (!(await passwordFree(env, vh, null))) throw new LoginRefused(409, 'password', 'That password is already in use. Make another one.');
     await env.DB.batch([
       env.DB.prepare('INSERT INTO users (name, name_key, vhash, perms, tabs, created_at, created_by, pw_at, pw_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)')
         .bind(name, name.toLowerCase(), vh, JSON.stringify(perms), tabs ? JSON.stringify(tabs) : null, nowIso, who.name),
-      log(env, nowIso, who.name, 'add', name, describe(perms, tabs)),
+      env.DB.prepare('INSERT INTO user_roles (user_id, roles, at, by) SELECT id, ?2, ?3, ?4 FROM users WHERE name_key = ?1 AND removed_at IS NULL ON CONFLICT(user_id) DO UPDATE SET roles = excluded.roles, at = excluded.at, by = excluded.by')
+        .bind(name.toLowerCase(), JSON.stringify(roles), nowIso, who.name),
+      log(env, nowIso, who.name, 'add', name, describe(perms, tabs, roles)),
     ]);
   } else if (action === 'update') {
     const u = await activeUser(env, b.id);
     const perms = cleanPerms(b.perms);
     const tabs = cleanTabs(b.tabs);
+    const hadRoles = rolesOf(u.roles);
+    const roles = cleanRoles(b.roles) || hadRoles;
     const had = permsOf(u.perms);
     if (had.includes('manage') && !perms.includes('manage')) {
       if (str(u.name) === who.name) throw new LoginRefused(400, 'self', 'You can’t take away your own right to manage logins. Ask another manager.');
       if (!(await managersLeft(env, u.id))) throw new LoginRefused(400, 'last', `${u.name} is the last person who manages logins.`);
     }
+    /* Giving someone less data than they had moves the data key on: their devices may hold the whole of the current
+       build, and the next one must not open with anything they kept. */
+    const less = narrowed(scopeOf(hadRoles, tabsOf(u.tabs)), scopeOf(roles, tabs));
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET perms = ?1, tabs = ?2 WHERE id = ?3').bind(JSON.stringify(perms), tabs ? JSON.stringify(tabs) : null, Number(u.id)),
-      log(env, nowIso, who.name, 'update', u.name, describe(perms, tabs)),
+      setRoles(env, u.id, roles, nowIso, who.name),
+      ...(less ? [bumpEpoch(env)] : []),
+      log(env, nowIso, who.name, 'update', u.name, describe(perms, tabs, roles) + (less ? '; less data than before, so the data key moves on' : '')),
     ]);
+    rotated = less;
   } else if (action === 'password') {
     const u = await activeUser(env, b.id);
     if (!VERIFIER_RE.test(str(b.v))) throw new LoginRefused(400, 'bad', 'The password was not readable.');

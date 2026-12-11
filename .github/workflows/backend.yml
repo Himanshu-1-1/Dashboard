@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs
 
       - name: Find or create the database
         run: |
@@ -153,6 +153,10 @@ jobs:
           code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/legal.json" -w '%{http_code}' -X POST "$ASK_URL/legal" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"name":"Deploy check","text":"x"}')
           [ "$code" = "403" ] || { echo "::error::Legal review did not refuse a login that may not use it (HTTP $code)."; exit 1; }
           echo "Legal review refuses the deploy check: HTTP $code"
+          # The month-end checklist is for logins with the accounting data: it answers, and refuses the deploy check.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/acct/ticks" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          [ "$code" = "403" ] || { echo "::error::The month-end checklist did not refuse the deploy check (HTTP $code)."; exit 1; }
+          echo "The month-end checklist refuses the deploy check: HTTP $code"
           # Signing in: a password the backend does not know is refused, and the deploy check may not manage logins.
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/auth/signin" -H 'content-type: application/json' -d '{"v":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","remember":false}')
           [ "$code" = "401" ] || { echo "::error::Signing in with a password nobody has was not refused (HTTP $code)."; exit 1; }

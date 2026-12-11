@@ -14,7 +14,7 @@ const ORIGIN = 'https://dash.example';
 const setup = (over = {}) => {
   const calls = [];
   const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ANTHROPIC_API_KEY: 'sk-test', ASK_ORIGINS: ORIGIN, ASK_API: 'https://claude.test/v1/messages', ...loginEnv(over) };
-  seedLogins(env.DB.sqlite, { Ann: [], Bo: [], Team: [] });
+  seedLogins(env.DB.sqlite, { Ann: ['zoho'], Bo: ['zoho'], Cy: [], Team: [] });
   let reply = (body) => ({ status: 200, json: { content: [{ type: 'text', text: 'Answer for ' + body.messages[body.messages.length - 1].content.slice(-20) }], usage: { input_tokens: 1000, output_tokens: 200 }, stop_reason: 'end_turn' } });
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -142,6 +142,14 @@ test('revising a draft returns the message and saves it for everyone', async () 
   assert.equal((await call('DELETE', '/drafts?zid=5000000000001')).status, 200);
   assert.equal((await call('GET', '/drafts')).json.drafts.length, 0);
   assert.equal((await call('POST', '/drafts', { body: { zid: 'abc', text: 'x' } })).status, 400);
+  /* a login that only looks gets the revision back, and saves nothing for everyone (Dec 11, 2026) */
+  const look = await call('POST', '/ask', { user: 'Cy', auth: authFor('Cy'), body });
+  assert.equal(look.status, 200);
+  assert.ok(look.json.message);
+  assert.equal(look.json.saved, null);
+  assert.equal((await call('GET', '/drafts')).json.drafts.length, 0);
+  assert.equal((await call('POST', '/drafts', { user: 'Cy', auth: authFor('Cy'), body: { zid: '5000000000001', text: 'Mine.' } })).status, 403);
+  assert.equal((await call('DELETE', '/drafts?zid=5000000000001', { user: 'Team', auth: authFor('Team') })).status, 403);
 });
 
 test('a question in the draft box leaves the message alone and saves nothing', async () => {

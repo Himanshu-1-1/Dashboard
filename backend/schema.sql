@@ -182,3 +182,28 @@ CREATE TABLE IF NOT EXISTS login_log (
   target TEXT,
   detail TEXT
 );
+-- user_roles: a login's roles (Sales, Accounting, Legal), set on the Logins screen (Dec 11, 2026). A login with no
+-- row is Sales. Kept apart from users so the table needs no ALTER: this file runs on every deploy.
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id INTEGER PRIMARY KEY,
+  roles TEXT NOT NULL,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL
+);
+-- acct_ticks: the month-end checklist on the Accounting tab (Dec 11, 2026). One row per item done for the 1st of a
+-- month (period YYYY-MM, item payroll or invoices); acct_tick_log keeps every tick and untick with who did it.
+CREATE TABLE IF NOT EXISTS acct_ticks (
+  period TEXT NOT NULL,
+  item TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (period, item)
+);
+CREATE TABLE IF NOT EXISTS acct_tick_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  period TEXT NOT NULL,
+  item TEXT NOT NULL,
+  action TEXT NOT NULL
+);

@@ -102,7 +102,11 @@
     if (tab) tab.click();
     if (anchor) requestAnimationFrame(() => { const n = document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); });
   };
+  /* a tab this login does not see gets no link, and data its role was not given says so (backend/scope.js) */
+  const tabOk = (id) => { const t = document.getElementById('tab-' + id); return Boolean(t) && !t.hidden && (typeof root.CC_TAB_OK !== 'function' || root.CC_TAB_OK(id)); };
+  const scoped = (id) => { let d = null; try { d = dash.data(id); } catch (err) { d = null; } return Boolean(d && d.scope); };
   const go = (label, id, anchor, title) => {
+    if (!tabOk(id)) return '';
     const b = el('button', 'cc-tg-go', label);
     b.type = 'button';
     if (title) b.title = title;
@@ -171,7 +175,7 @@
     /* 3. where more could come from, as counts */
     const src = el('ul', 'cc-tg-list cc-tg-src');
     const needs = el('li');
-    if (!p.reviewed) needs.append(b('Possible deals: '), 'the daily review of conversations is not in this build, so needs people voiced cannot be counted.');
+    if (!p.reviewed) needs.append(b('Possible deals: '), scoped('deal_signals') ? 'the daily review of conversations is not part of this login’s data.' : 'the daily review of conversations is not in this build, so needs people voiced cannot be counted.');
     else {
       needs.append(b('Possible deals not in Zoho: '), p.needs
         ? `${plural(p.needs, 'need', 'needs')} voiced by ${plural(p.needPeople, 'person', 'people')} in the last ${SIGNAL_DAYS} days with no open deal, by the daily review of ${shortF(ctDay(Date.parse(p.reviewAt)))}. `
@@ -180,7 +184,7 @@
     }
     src.append(needs);
     const m = el('li');
-    if (!mt) m.append(b('Partner meetings: '), 'not loaded yet.');
+    if (!mt) m.append(b('Partner meetings: '), scoped('mt3_meetings') ? 'not part of this login’s data.' : 'not loaded yet.');
     else if (!p.meet.target) m.append(b('Partner meetings: '), 'no weekday target applies this week.');
     else {
       m.append(b(`Partner meetings ${p.meet.nextWeek ? 'next week' : 'this week'}: `), `${intF(p.meet.held)} held and ${intF(p.meet.booked)} booked of ${intF(p.meet.target)} (3 a weekday)`,

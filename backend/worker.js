@@ -8,7 +8,9 @@
    Who is asking: `x-cc-user` and `x-cc-auth`, the name and the session token a device got when that person signed in
    (backend/logins.js, Dec 11, 2026). What a person may do is kept with their login and changed on the dashboard's
    Logins screen: changing Zoho, legal review, the activity log, managing logins. The shared passcode signs in as
-   "Team", which may ask but change nothing, until a manager retires it.
+   "Team", which may ask but change nothing, until a manager retires it. A login limited by role to part of the data
+   (backend/scope.js) is refused the routes that hold records outside it: Zoho changes, marks, saved messages, and
+   the activity log; changing Zoho needs all the data.
 
    Limits: ASK_PER_DAY asks a person a Central-time day, and ASK_MONTHLY_CAP_USD across everyone a calendar month,
    costed from the token counts Claude returns. Both are checked before the model is called; if the database cannot
@@ -21,6 +23,8 @@ import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from 
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
 import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen } from './logins.js';
+import { isFull } from './scope.js';
+import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -241,7 +245,8 @@ async function ask(req, env, who, now) {
   if (kind === 'draft') {
     const r = readDraft(out.text);
     let saved = null;
-    if (r.message && r.message !== str(body.text).trim() && d.zid != null) {
+    /* kept for everyone only for a login that may change Zoho; anyone else gets the revision back, unsaved */
+    if (r.message && r.message !== str(body.text).trim() && d.zid != null && canChange(env, who)) {
       try { saved = await saveDraft(env, str(d.zid), r.message, who, 'claude', clip(body.ask, 300), d.base_at ? clip(d.base_at, 40) : null, nowIso); } catch (err) { saved = null; }
     }
     return { ok: true, message: r.message, note: r.note || (r.message ? '' : 'Claude did not return a revised message.'), cut: out.cut, saved, usage: used };
@@ -283,8 +288,16 @@ async function route(req, env, now, ctx, headers) {
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), prefs: await readPrefs(env, who) };
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), prefs: await readPrefs(env, who) };
   }
+  /* The month-end checklist (backend/acct.js). */
+  if (path === '/acct/ticks') {
+    if (req.method === 'GET') return listTicks(env, now, who);
+    if (req.method === 'POST') return setTick(env, now, who, await readBody(req));
+  }
+  /* Everything below reads or writes records a login limited by role does not have in its data (backend/scope.js):
+     the log of Zoho changes, the team's marks on contacts, and the edited messages to contacts. */
+  const limited = !isFull(who);
   /* A person's own settings (backend/prefs.js): any named login, never the shared one. */
   if (path === '/prefs') {
     if (req.method === 'GET') return { ok: true, prefs: await readPrefs(env, who) };
@@ -297,6 +310,9 @@ async function route(req, env, now, ctx, headers) {
   if (req.method === 'POST' && path === '/ask') return ask(req, env, who, now);
   /* Legal review (backend/legal.js): the one route that answers with a stream, Claude's own, passed through. */
   if (req.method === 'POST' && path === '/legal') return legalReview(env, now, who, await readBody(req), ctx, { set, usage, headers });
+  if (limited && (path === '/changes' || path === '/changes/undo' || path === '/marks' || path === '/marks/clear' || path === '/drafts')) {
+    throw new Refuse(403, 'forbidden', 'That is not part of the data this login opens.');
+  }
   if (path === '/changes') {
     if (req.method === 'GET') {
       if (ctx) ctx.waitUntil(maybeRebuild(env, now, false).catch(() => 'failed'));
@@ -325,6 +341,8 @@ async function route(req, env, now, ctx, headers) {
       const rows = await env.DB.prepare('SELECT zid, text, by, at, how, ask, base_at FROM drafts ORDER BY at DESC LIMIT 2000').all();
       return { ok: true, drafts: (rows.results || []).map(draftRow) };
     }
+    /* Saving or discarding a message everyone sees: a login that may change Zoho, as with the marks. */
+    if ((req.method === 'POST' || req.method === 'DELETE') && !canChange(env, who)) throw new Refuse(403, 'forbidden', 'This login can look, and cannot save messages for everyone.');
     if (req.method === 'POST') {
       const body = await readBody(req);
       const zid = str(body.zid); const text = str(body.text).trim();
@@ -355,7 +373,7 @@ export default {
       const out = await route(req, env, new Date(), ctx, c.headers);
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);

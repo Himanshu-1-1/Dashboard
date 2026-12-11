@@ -132,6 +132,8 @@
     state.loading = ident().then((id) => {
       /* nobody has unlocked the page yet: look again shortly (unlocking redraws nothing this file would notice) */
       if (!id) { state.fails = 0; state.failedAt = Date.now() - RETRY_MS + 1200; setTimeout(queue, 1500); return null; }
+      /* a login with only part of the data never changes Zoho from here, and the backend refuses it the list */
+      if (window.CC_SCOPE && window.CC_SCOPE.full === false) { state.loaded = true; state.at = Date.now(); state.fails = 0; state.failedAt = 0; state.can = false; state.options = null; state.log = []; rebuildKnown(); return null; }
       return call('GET', '/changes').then((j) => {
         state.loaded = true; state.at = Date.now(); state.fails = 0; state.failedAt = 0;
         state.can = Boolean(j.can_change) && id.user !== 'Team';
