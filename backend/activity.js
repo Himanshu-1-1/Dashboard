@@ -1,6 +1,6 @@
 /* The activity log: who opened the dashboard and when, which sections they had on screen and for how long, which
    contact briefs and lists they opened. The page posts a small tally about once a minute while a person is active;
-   only the people named in ACTIVITY_VIEWERS can read it back, together with the changes and draft edits the other
+   only a login allowed the activity log (the Logins screen) can read it back, together with the changes and draft edits the other
    tables already hold. Kept ACTIVITY_KEEP_DAYS days. Never stored: the IP address, search text, Ask Claude
    questions, or anything a person typed. Place comes from Cloudflare's own lookup (country, region, city). */
 
@@ -17,12 +17,8 @@ export class ActivityRefused extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 
-const listFrom = (env, name, fallback) => {
-  const v = str(env[name]).split(',').map((s) => s.trim()).filter(Boolean);
-  return v.length ? v : fallback;
-};
 const keepDays = (env) => { const n = Number(env.ACTIVITY_KEEP_DAYS); return Number.isFinite(n) && n >= 1 ? Math.min(366, Math.round(n)) : 90; };
-export const canViewActivity = (env, who) => Boolean(who && !who.team && listFrom(env, 'ACTIVITY_VIEWERS', ['Hemang', 'Mack', 'Himanshu']).includes(who.name));
+export const canViewActivity = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('activity'));
 
 const ctDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const realDay = (s) => { if (!DAY_RE.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };

@@ -24,7 +24,7 @@ export async function readPrefs(env, who) {
 }
 
 export async function setPref(env, now, who, body) {
-  if (!who || who.team) throw new PrefRefused(403, 'forbidden', 'The shared login keeps no settings. Sign in with your own password to save one.');
+  if (!who || who.team || who.deploy) throw new PrefRefused(403, 'forbidden', 'The shared login keeps no settings. Sign in with your own password to save one.');
   const key = str(body && body.key);
   const value = str(body && body.value).trim();
   if (!Object.prototype.hasOwnProperty.call(KEYS, key)) throw new PrefRefused(400, 'bad', 'That is not a setting the dashboard keeps.');

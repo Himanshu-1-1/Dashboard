@@ -63,7 +63,8 @@ const norm = (spec, v) => {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------- who may change ---------- */
-export const canChange = (env, who) => Boolean(who && !who.team && listFrom(env, 'CHANGE_ALLOW', []).includes(who.name));
+/* Allowed on the person's login (backend/logins.js, the Logins screen); never the shared login or the deploy check. */
+export const canChange = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('zoho'));
 export const zohoReady = (env) => Boolean(env.ZOHO_WRITE_CLIENT_ID && env.ZOHO_WRITE_CLIENT_SECRET && env.ZOHO_WRITE_REFRESH_TOKEN);
 const perDay = (env) => { const n = Number(env.CHANGE_PER_DAY); return Number.isFinite(n) && n > 0 ? Math.round(n) : 300; };
 

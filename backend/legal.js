@@ -8,23 +8,21 @@
 
    Nothing is kept. The document and the review pass through and are never written anywhere: the only row is the
    count in `asks` (who, when, kind "legal", tokens), which is what the daily limit and the monthly budget read.
-   Who may use it: a named login in LEGAL_ALLOW. Never the shared login, a look-only login or the deploy check.
+   Who may use it: a login allowed Legal review on the Logins screen. Never the shared login or the deploy check.
    Not legal advice: the review is a first pass under this method, and the page says so. */
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n) : t; };
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
-const listFrom = (env, key, dflt) => { const raw = str(env[key]).trim(); return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : dflt; };
 
 export const LEGAL = { minText: 200, maxText: 200000, name: 160, from: 80, org: 120, notes: 800, maxTokens: 20000, effort: 'medium', perDay: 15 };
-const ALLOW_DEFAULT = ['Mack', 'Shruti', 'Hemang', 'Himanshu'];
 const API = 'https://api.anthropic.com/v1/messages';
 
 export class LegalRefused extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 
-export const canLegal = (env, who) => Boolean(who && !who.team && listFrom(env, 'LEGAL_ALLOW', ALLOW_DEFAULT).includes(who.name));
+export const canLegal = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('legal'));
 const perDay = (env) => Math.round(num(env.LEGAL_PER_DAY, LEGAL.perDay));
 
 /* The rubric of the Contract Architect method: ten categories, 100 points. The page prints the same list. */

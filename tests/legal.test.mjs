@@ -2,7 +2,6 @@
    page's rules (artifact/legal.js) and the Word reader (artifact/legal-read.js). Synthetic documents only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
@@ -10,14 +9,13 @@ import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { RUBRIC as BACKEND_RUBRIC, systemPrompt, userMessage, tokensFrom } from '../backend/legal.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
+import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
 const require = createRequire(import.meta.url);
 const L = require('../artifact/legal.js');
 const R = require('../artifact/legal-read.js');
 const HERE = dirname(fileURLToPath(import.meta.url));
-const AUTH_KEY = Buffer.from('synthetic-auth-key-0123456789abcdef');
-const TEAM_AUTH = Buffer.from('synthetic-team-auth-0123456789abcdef').toString('base64');
-const authFor = (name) => createHmac('sha256', AUTH_KEY).update(name).digest('base64');
+const TEAM_AUTH = authFor('Team');
 const ORIGIN = 'https://dash.example';
 
 const DOC = `REFERRAL PARTNER AGREEMENT
@@ -100,7 +98,8 @@ const streamOf = (s, chunk = 211) => new ReadableStream({ start(c) { const b = n
 
 const setup = (over = {}) => {
   const calls = []; const waits = [];
-  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_AUTH_KEY: AUTH_KEY.toString('base64'), ASK_TEAM_AUTH: TEAM_AUTH, ANTHROPIC_API_KEY: 'sk-test', ASK_ORIGINS: ORIGIN, ASK_API: 'https://claude.test/v1/messages', LEGAL_ALLOW: 'Mack,Shruti,Hemang,Himanshu', ...over };
+  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ANTHROPIC_API_KEY: 'sk-test', ASK_ORIGINS: ORIGIN, ASK_API: 'https://claude.test/v1/messages', ...loginEnv(over) };
+  seedLogins(env.DB.sqlite, { Mack: ['legal'], Shruti: ['legal'], Hemang: ['legal'], Himanshu: ['legal'], Devjet: [], Team: [] });
   let reply = () => new Response(streamOf(sse(REVIEW)), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   globalThis.fetch = async (url, init) => { const body = JSON.parse(init.body); calls.push({ url, headers: init.headers, body }); return reply(body, calls.length); };
   const call = async (method, path, { user = 'Hemang', auth, body, origin = ORIGIN } = {}) => {

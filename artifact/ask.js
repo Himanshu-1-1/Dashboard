@@ -11,8 +11,8 @@
    sends it with the request. Content only: nothing here changes Zoho or the dashboard, and nothing is sent to anyone;
    a person copies a message and sends it themselves. Changes to the dashboard itself still go to Hemang.
 
-   Who is asking comes from the login (window.CC_USER, set by the gate); until people have their own passwords the
-   shared "Team" login stands in (window.CC_TEAM_AUTH). The backend checks both, and the limits. */
+   Who is asking comes from the sign-in (window.CC_USER, set by the gate: the name and this device's session token).
+   The backend checks it, and the limits. */
 (() => {
   'use strict';
   if (window.CC_ASK || !window.dash) return;
@@ -45,32 +45,11 @@
   const SRC = { telegram: 'Team chat on Telegram (internal)', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
 
   /* ---------- who is asking ---------- */
-  let teamFromDevice = null;
-  const teamAuth = async () => {
-    if (window.CC_TEAM_AUTH) { const v = await window.CC_TEAM_AUTH; if (v) return v; }
-    /* An older copy of the page does not publish it; a remembered device still holds the data key. */
-    if (teamFromDevice === null) {
-      teamFromDevice = (async () => {
-        try {
-          const saved = JSON.parse(localStorage.getItem('cc-unlock-v1') || 'null');
-          if (!saved || !saved.key) return '';
-          const raw = Uint8Array.from(atob(saved.key), (c) => c.charCodeAt(0));
-          const k = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-          const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('cc-ask-team-v1')));
-          let out = ''; sig.forEach((b) => { out += String.fromCharCode(b); });
-          return btoa(out);
-        } catch (err) { return ''; }
-      })();
-    }
-    return teamFromDevice;
-  };
   const ident = async () => {
     const u = window.CC_USER;
-    if (u && u.name && u.auth) return { user: u.name, auth: u.auth, label: u.name };
-    const t = await teamAuth();
-    return t ? { user: 'Team', auth: t, label: 'the team login' } : null;
+    return u && u.name && u.auth ? { user: u.name, auth: u.auth, label: u.name === 'Team' ? 'the team login' : u.name } : null;
   };
-  const NO_LOGIN = 'Sign in with your own password, or tick “Remember this device” when you unlock, to use Ask Claude.';
+  const NO_LOGIN = 'Sign in to the dashboard to use Ask Claude.';
 
   /* ---------- the backend ---------- */
   const api = async (method, path, body) => {

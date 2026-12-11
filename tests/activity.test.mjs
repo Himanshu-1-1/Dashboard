@@ -1,24 +1,23 @@
 /* The activity log (backend/activity.js through backend/worker.js) against a fake database. Synthetic records only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { deviceOf } from '../backend/activity.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
+import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const AUTH_KEY = Buffer.from('synthetic-auth-key-0123456789abcdef');
-const TEAM_AUTH = Buffer.from('synthetic-team-auth-0123456789abcdef').toString('base64');
-const authFor = (name) => createHmac('sha256', AUTH_KEY).update(name).digest('base64');
+const TEAM_AUTH = authFor('Team');
 const ORIGIN = 'https://dash.example';
 const C1 = '5000000000000000001';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 const V1 = 'visit-0001-abcdef'; const V2 = 'visit-0002-abcdef';
 
 const setup = (over = {}) => {
-  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_AUTH_KEY: AUTH_KEY.toString('base64'), ASK_TEAM_AUTH: TEAM_AUTH, ASK_ORIGINS: ORIGIN, ACTIVITY_VIEWERS: 'Hemang,Mack,Himanshu', ...over };
+  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_ORIGINS: ORIGIN, ...loginEnv(over) };
+  seedLogins(env.DB.sqlite, { Hemang: ['activity'], Mack: ['activity'], Himanshu: ['activity'], Shruti: [], Devjet: [], Team: [] });
   const call = async (method, path, { user = 'Shruti', body, ua = UA, cf = { country: 'US', region: 'Texas', city: 'Frisco' }, ip = '203.0.113.9' } = {}) => {
     const headers = { 'content-type': 'application/json', origin: ORIGIN, 'user-agent': ua, 'cf-connecting-ip': ip, 'x-forwarded-for': ip };
     if (user) { headers['x-cc-user'] = user; headers['x-cc-auth'] = user === 'Team' ? TEAM_AUTH : authFor(user); }

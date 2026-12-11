@@ -1,23 +1,22 @@
 /* Marks (backend/marks.js through backend/worker.js) against a fake database. Synthetic records only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
+import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const AUTH_KEY = Buffer.from('synthetic-auth-key-0123456789abcdef');
-const TEAM_AUTH = Buffer.from('synthetic-team-auth-0123456789abcdef').toString('base64');
-const authFor = (name) => createHmac('sha256', AUTH_KEY).update(name).digest('base64');
+const TEAM_AUTH = authFor('Team');
 const ORIGIN = 'https://dash.example';
 const C1 = '5000000000000000001';
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const shift = (n) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 const setup = () => {
-  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_AUTH_KEY: AUTH_KEY.toString('base64'), ASK_TEAM_AUTH: TEAM_AUTH, ASK_ORIGINS: ORIGIN, CHANGE_ALLOW: 'Mack,Shruti,Hemang,Himanshu' };
+  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_ORIGINS: ORIGIN, ...loginEnv() };
+  seedLogins(env.DB.sqlite, { Mack: ['zoho'], Shruti: ['zoho'], Hemang: ['zoho'], Himanshu: ['zoho'], Devjet: [], Team: [] });
   const call = async (method, path, { user = 'Shruti', body } = {}) => {
     const headers = { 'content-type': 'application/json', origin: ORIGIN };
     if (user) { headers['x-cc-user'] = user; headers['x-cc-auth'] = user === 'Team' ? TEAM_AUTH : authFor(user); }

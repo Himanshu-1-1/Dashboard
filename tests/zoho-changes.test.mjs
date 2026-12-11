@@ -2,16 +2,14 @@
    Zoho and a fake GitHub. Synthetic records only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
+import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const AUTH_KEY = Buffer.from('synthetic-auth-key-0123456789abcdef');
-const TEAM_AUTH = Buffer.from('synthetic-team-auth-0123456789abcdef').toString('base64');
-const authFor = (name) => createHmac('sha256', AUTH_KEY).update(name).digest('base64');
+const TEAM_AUTH = authFor('Team');
 const ORIGIN = 'https://dash.example';
 const C1 = '5000000000000000001'; const T1 = '5000000000000000101'; const E1 = '5000000000000000201'; const E2 = '5000000000000000202'; const A1 = '5000000000000000301';
 
@@ -25,10 +23,11 @@ const setup = (over = {}) => {
   };
   const seen = { token: 0, puts: [], posts: [], gets: 0, github: [], refuse: null, down: false, expireOnce: false };
   const env = {
-    DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_AUTH_KEY: AUTH_KEY.toString('base64'), ASK_TEAM_AUTH: TEAM_AUTH, ASK_ORIGINS: ORIGIN,
-    CHANGE_ALLOW: 'Mack,Shruti', ZOHO_WRITE_CLIENT_ID: 'id', ZOHO_WRITE_CLIENT_SECRET: 'secret', ZOHO_WRITE_REFRESH_TOKEN: 'refresh',
+    DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_ORIGINS: ORIGIN, ...loginEnv(),
+    ZOHO_WRITE_CLIENT_ID: 'id', ZOHO_WRITE_CLIENT_SECRET: 'secret', ZOHO_WRITE_REFRESH_TOKEN: 'refresh',
     ZOHO_ACCOUNTS_URL: 'https://accounts.zoho.test', ZOHO_API_DOMAIN: 'https://api.zoho.test', ...over,
   };
+  seedLogins(env.DB.sqlite, { Mack: ['zoho'], Shruti: ['zoho'], Devjet: [], Team: [] });
   const reply = (status, body) => new Response(body == null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url);

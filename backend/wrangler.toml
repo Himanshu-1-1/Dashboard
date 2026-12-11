@@ -12,9 +12,8 @@ ASK_MONTHLY_CAP_USD = "50"
 ASK_PRICE_IN = "2"
 ASK_PRICE_OUT = "10"
 ASK_ORIGINS = "https://himanshu-1-1.github.io"
-ASK_ALLOW_TEAM = "1"
-# Who may change Zoho from the dashboard (first names as in DASH_USERS). Anyone else, and the shared login, can only look.
-CHANGE_ALLOW = "Mack,Shruti,Hemang,Himanshu"
+# Who may change Zoho, use legal review, read the activity log or manage logins is kept with each login (backend/logins.js)
+# and changed on the dashboard's Logins screen. The shared passcode, while it is open, can only look.
 CHANGE_PER_DAY = "300"
 # The names the Assigned picklist holds in Zoho. Add a name here only after it exists there.
 CHANGE_ASSIGNED = "Mack,Shruti,Hemang"
@@ -24,11 +23,9 @@ ZOHO_API_DOMAIN = "https://www.zohoapis.com"
 REFRESH_REPO = "Himanshu-1-1/Dashboard"
 REFRESH_WORKFLOW = "refresh.yml"
 REFRESH_MIN_GAP = "5"
-# Who may read the activity log (first names as in DASH_USERS), and how many days it is kept.
-ACTIVITY_VIEWERS = "Hemang,Mack,Himanshu"
+# How many days the activity log is kept.
 ACTIVITY_KEEP_DAYS = "90"
-# Who may use Legal review (first names as in DASH_USERS), and how many reviews a person may run a Central-time day.
-LEGAL_ALLOW = "Mack,Shruti,Hemang,Himanshu"
+# How many legal reviews a person may run a Central-time day.
 LEGAL_PER_DAY = "15"
 
 [[d1_databases]]

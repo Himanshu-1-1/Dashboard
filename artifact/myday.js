@@ -183,7 +183,8 @@
   /* ---------- which tab the dashboard opens on ---------- */
   const pageAt = (hash) => { const n = hash ? document.getElementById(hash) : null; const p = n ? n.closest('.cc-page') : null; return p ? p.id : null; };
   const start = { named: Boolean(pageAt(root.location.hash.slice(1))), moved: false, saved: null, state: '', user: null };
-  const tabs = () => [...document.querySelectorAll('.cc-tab[data-tab]:not([data-nostart])')].map((t) => [t.dataset.tab, t.textContent.trim()]);
+  /* the tabs this person can see (the Logins screen can hide some) */
+  const tabs = () => [...document.querySelectorAll('.cc-tab[data-tab]:not([data-nostart]):not([hidden])')].map((t) => [t.dataset.tab, t.textContent.trim()]);
   const isTab = (id) => tabs().some(([k]) => k === id);
   const cacheRead = () => { try { return JSON.parse(root.localStorage.getItem(START_KEY) || '{}') || {}; } catch (err) { return {}; } };
   const cacheWrite = (name, tab) => { try { const all = cacheRead(); if (tab) all[name] = tab; else delete all[name]; root.localStorage.setItem(START_KEY, JSON.stringify(all)); } catch (err) { /* private mode: the backend still holds it */ } };
@@ -202,7 +203,7 @@
   };
   const signedIn = (name) => {
     start.user = name || null;
-    if (!name) return; /* the shared passcode keeps the page's own opening tab */
+    if (!name || name === 'Team') return; /* the shared passcode keeps the page's own opening tab */
     const had = cacheRead()[name] || null;
     start.saved = had;
     openOn(had || 'myday');
@@ -365,7 +366,7 @@
     startBox.replaceChildren();
     const u = root.CC_USER;
     if (u === undefined) return; /* a local build with no sign-in */
-    if (!u || !u.name) { startBox.append(el('p', 'cc-md-sub', 'Signed in with the shared passcode. Sign in with your own password to choose the tab the dashboard opens on.')); return; }
+    if (!u || !u.name || u.name === 'Team') { startBox.append(el('p', 'cc-md-sub', 'Signed in with the shared passcode. Sign in with your own password to choose the tab the dashboard opens on.')); return; }
     const lab = el('label', 'cc-md-startlab', 'The dashboard opens on ');
     const sel = el('select', 'cc-md-startsel');
     tabs().forEach(([k, name]) => { const o = el('option', null, name); o.value = k; sel.append(o); });

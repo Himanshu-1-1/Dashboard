@@ -5,10 +5,10 @@
    Claude with the key only it holds, and keeps revised drafts so everyone sees the latest. Content only: it cannot
    change Zoho or the dashboard, and nothing is sent to anyone from here.
 
-   Who is asking: `x-cc-user` and `x-cc-auth`. A person's auth is HMAC-SHA256(name) under ASK_AUTH_KEY, which
-   scripts/lock_site.mjs wraps inside that person's own login, so nobody can make another person's. Until people have
-   their own passwords, "Team" with ASK_TEAM_AUTH (derived from the data key, so only an unlocked dashboard has it) is
-   one shared identity; set ASK_ALLOW_TEAM to "0" to turn it off.
+   Who is asking: `x-cc-user` and `x-cc-auth`, the name and the session token a device got when that person signed in
+   (backend/logins.js, Dec 11, 2026). What a person may do is kept with their login and changed on the dashboard's
+   Logins screen: changing Zoho, legal review, the activity log, managing logins. The shared passcode signs in as
+   "Team", which may ask but change nothing, until a manager retires it.
 
    Limits: ASK_PER_DAY asks a person a Central-time day, and ASK_MONTHLY_CAP_USD across everyone a calendar month,
    costed from the token counts Claude returns. Both are checked before the model is called; if the database cannot
@@ -20,10 +20,9 @@ import { ActivityRefused, recordActivity, readActivity, canViewActivity } from '
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
+import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen } from './logins.js';
 
 const TZ = 'America/Chicago';
-const TEAM = 'Team';
-const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 const ZID_RE = /^[0-9]{6,24}$/;
 const MAX = { body: 700000, context: 180000, ask: 2000, text: 8000, turns: 6, turn: 6000, screen: 120 };
 /* What each kind of ask may spend. Claude Sonnet 5.5 thinks before it answers unless told not to, and that thinking
@@ -39,11 +38,8 @@ const KINDS = {
 };
 const API = 'https://api.anthropic.com/v1/messages';
 
-const enc = new TextEncoder();
 const str = (v) => (v == null ? '' : String(v));
 const clip = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n) : t; };
-const fromB64 = (s) => Uint8Array.from(atob(str(s)), (c) => c.charCodeAt(0));
-const sameBytes = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i += 1) d |= a[i] ^ b[i]; return d === 0; };
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 
 const ctParts = (now) => {
@@ -73,24 +69,6 @@ const cors = (req, env) => {
 const json = (status, body, headers) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 class Refuse extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
-}
-
-/* ---------- who is asking ---------- */
-async function identify(req, env) {
-  const user = str(req.headers.get('x-cc-user')).trim();
-  const auth = str(req.headers.get('x-cc-auth')).trim();
-  if (!user || !auth || auth.length > 120) return null;
-  let sig;
-  try { sig = fromB64(auth); } catch (err) { return null; }
-  if (user === TEAM) {
-    if (str(env.ASK_ALLOW_TEAM) === '0' || !env.ASK_TEAM_AUTH) return null;
-    let want;
-    try { want = fromB64(env.ASK_TEAM_AUTH); } catch (err) { return null; }
-    return sameBytes(sig, want) ? { name: TEAM, team: true } : null;
-  }
-  if (!NAME_RE.test(user) || !env.ASK_AUTH_KEY) return null;
-  const key = await crypto.subtle.importKey('raw', fromB64(env.ASK_AUTH_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  return (await crypto.subtle.verify('HMAC', key, sig, enc.encode(user))) ? { name: user, team: false } : null;
 }
 
 /* ---------- limits ---------- */
@@ -276,15 +254,36 @@ async function route(req, env, now, ctx, headers) {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const set = settings(env);
   if (req.method === 'GET' && (path === '/' || path === '/health')) {
-    let db = false;
+    let db = false; let epoch = null; let root = null;
     try { await env.DB.prepare('SELECT 1 AS one').first(); db = true; } catch (err) { db = false; }
-    return { ok: true, service: 'dash-ask', db, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team: str(env.ASK_ALLOW_TEAM) !== '0' && Boolean(env.ASK_TEAM_AUTH), key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+    /* The build reads these to lock the data with the key a signed-in device will be given (scripts/lock_site.mjs). */
+    let team = false;
+    if (db) { try { epoch = await epochNow(env); team = await teamOpen(env); } catch (err) { epoch = null; } }
+    try { root = env.DATA_ROOT ? await rootId(env) : null; } catch (err) { root = null; }
+    return { ok: true, service: 'dash-ask', db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   }
-  const who = await identify(req, env);
-  if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again to use Ask Claude.');
+  /* Signing in, and a page load or heartbeat on a signed-in device (backend/logins.js). */
+  if (req.method === 'POST' && path === '/auth/signin') return signIn(env, now, req, await readBody(req));
+  if (req.method === 'POST' && path === '/auth/session') {
+    const body = await readBody(req);
+    const me = await identify(req, env, now);
+    if (!me) { const why = await whySignedOut(req, env); throw new LoginRefused(401, why, why === 'removed' ? 'Your login was removed from the dashboard.' : why === 'retired' ? 'The shared passcode no longer opens the dashboard.' : 'Sign in again.'); }
+    return checkSession(env, now, me, body);
+  }
+  if (req.method === 'POST' && path === '/auth/signout') return signOut(env, now, await identify(req, env, now));
+  const who = await identify(req, env, now);
+  if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again.');
+  /* The Logins screen (managers only; every rule is in backend/logins.js). A change that moves the data key on asks
+     for a rebuild when the backend may start one, so the next build is locked with the new key sooner. */
+  if (req.method === 'GET' && path === '/logins') return { ...(await listLogins(env, now, who)), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+  if (req.method === 'POST' && path.startsWith('/logins/')) {
+    const out = await changeLogin(env, now, who, path.slice('/logins/'.length), await readBody(req));
+    if (out.rotated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
+    return { ...out, rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+  }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), prefs: await readPrefs(env, who) };
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), prefs: await readPrefs(env, who) };
   }
   /* A person's own settings (backend/prefs.js): any named login, never the shared one. */
   if (path === '/prefs') {
@@ -357,6 +356,7 @@ export default {
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
       if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }
