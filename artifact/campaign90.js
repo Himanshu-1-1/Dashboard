@@ -533,7 +533,7 @@
     card.append(el('h4', 'cc-c90-sub', 'Meetings held'));
     const d = dash.data('c90_meetings');
     if (d.status !== 'ok') {
-      card.append(el('p', 'cc-c90-note', 'Zoho Meetings aren’t in this build, so meetings can’t be counted here.'));
+      card.append(el('p', 'cc-c90-note', d.scope ? 'Zoho Meetings are not part of this login’s data, so meetings are not counted here.' : 'Zoho Meetings aren’t in this build, so meetings can’t be counted here.'));
       return card;
     }
     const all = d.data || [];
@@ -621,7 +621,7 @@
     const d = dash.data('c90');
     if (d.status === 'loading') { host.replaceChildren(el('p', 'cc-c90-note', 'Loading the campaign figures…')); return; }
     if (d.status !== 'ok' || !d.data[0]) {
-      host.replaceChildren(el('p', 'cc-c90-note', 'The campaign figures need the client-deal data, which isn’t in this build'
+      host.replaceChildren(el('p', 'cc-c90-note', d.scope ? 'The campaign figures need the client-deal data, which is not part of this login’s data.' : 'The campaign figures need the client-deal data, which isn’t in this build'
         + (d.message ? ' (' + d.message + ')' : '') + '.'));
       return;
     }

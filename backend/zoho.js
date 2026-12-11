@@ -2,6 +2,8 @@
    signed-in person who is allowed to, reread from Zoho right before writing, logged before and after, and undoable
    from the log. No deletes and no bulk edits exist here. The Zoho connection lives in this backend only. */
 
+import { isFull } from './scope.js';
+
 const str = (v) => (v == null ? '' : String(v));
 const ZID_RE = /^[0-9]{6,24}$/;
 const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
@@ -64,7 +66,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------- who may change ---------- */
 /* Allowed on the person's login (backend/logins.js, the Logins screen); never the shared login or the deploy check. */
-export const canChange = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('zoho'));
+/* Only a login with all the data (backend/scope.js): the records a change names are not in a limited login's data. */
+export const canChange = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('zoho') && isFull(who));
 export const zohoReady = (env) => Boolean(env.ZOHO_WRITE_CLIENT_ID && env.ZOHO_WRITE_CLIENT_SECRET && env.ZOHO_WRITE_REFRESH_TOKEN);
 const perDay = (env) => { const n = Number(env.CHANGE_PER_DAY); return Number.isFinite(n) && n > 0 ? Math.round(n) : 300; };
 

@@ -25,6 +25,10 @@
    The opening tab is each person's own choice, saved against their login in the backend (backend/prefs.js) and
    mirrored on the device so it applies before anything is drawn. The shared passcode keeps the old opening tab.
 
+   By role (Hemang, Dec 11, 2026): a person holding the Accounting or Legal role on the Logins screen sees that role's
+   section first (roleday.js draws it into #md-acct and #md-legal). Someone without the Sales role sees only those:
+   none of the sales lists, which read data their login is not given.
+
    Rules are pure (`window.CC_MYDAY`, `module.exports`; tests/myday.test.mjs). Public passcode-locked site only. Undo:
    drop this file, its stylesheet, the tab button and the section; nothing else reads it. */
 (function (root) {
@@ -254,6 +258,11 @@
   const target = el('div', 'cc-md-target');
   target.id = 'md-target';
   const fix = card('md-fix', 'Fix in Zoho');
+  /* the Accounting and Legal sections (roleday.js draws them), first for whoever holds those roles */
+  const acctSlot = el('div', 'cc-rd-slot');
+  acctSlot.id = 'md-acct';
+  const legalSlot = el('div', 'cc-rd-slot');
+  legalSlot.id = 'md-legal';
   const how = el('details', 'cc-md-how');
   how.append(el('summary', null, 'How this page is put together'));
   [
@@ -264,7 +273,8 @@
     'I sent it: marks that you wrote to them on a channel nothing here reads. Everyone sees it, the person stops reading as owed, and it counts as a follow-up. It is kept on the dashboard and never written to Zoho.',
     'Nothing is sent from this page and nothing on it changes Zoho, except through the confirmed Change in Zoho steps in a person’s brief.',
   ].forEach((t) => how.append(el('p', 'cc-md-sub', t)));
-  mount.append(hero, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
+  mount.append(hero, acctSlot, legalSlot, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
+  const rolesNow = () => (root.CC_ROLES instanceof Set && root.CC_ROLES.size ? root.CC_ROLES : new Set(['sales']));
 
   /* the campaign's own color, read off its tab so the label and the tab can never disagree; the word always shows */
   const HUE_TAB = { b2b: 'tab-today', fn: 'tab-fn', icp: 'tab-icp', mc: 'tab-mc' };
@@ -418,6 +428,21 @@
   };
   function render() {
     if (dash.activeTab && dash.activeTab() != null && dash.activeTab() !== 'myday') { dash.stale('myday'); return; }
+    const roles = rolesNow();
+    const RD = root.CC_ROLEDAY && typeof root.CC_ROLEDAY.drawMyDay === 'function' ? root.CC_ROLEDAY : null;
+    if (RD) RD.drawMyDay(acctSlot, legalSlot, roles);
+    else { acctSlot.replaceChildren(); legalSlot.replaceChildren(); }
+    const sales = roles.has('sales');
+    [missed, target, how].forEach((n) => { n.hidden = !sales; });
+    if (!sales) {
+      /* an Accounting or Legal login: only its own sections, none of the sales lists (their data is not on this device) */
+      dateLine.textContent = longFmt.format(new Date(Date.now())) + ', Central time';
+      drawStart();
+      chips.replaceChildren();
+      [meet, owe, nxt, fix].forEach((c) => { c.sub.textContent = ''; c.body.replaceChildren(); c.c.hidden = true; });
+      verdict.textContent = RD ? RD.verdict(roles) : 'Loading…';
+      return;
+    }
     const g = gather();
     dateLine.textContent = longFmt.format(new Date(g.now)) + ', Central time';
     drawStart();
@@ -586,6 +611,8 @@
     dash.onData(render, 'myday');
     document.addEventListener('cc-fn-feed', () => { if (!dash.activeTab || dash.activeTab() === 'myday') render(); else dash.stale('myday'); });
     document.addEventListener('cc-marks', () => { if (!dash.activeTab || dash.activeTab() === 'myday') render(); });
+    /* a change of role on the Logins screen reaches this device at the next check */
+    document.addEventListener('cc-perms', () => { if (!dash.activeTab || dash.activeTab() === 'myday') render(); else dash.stale('myday'); });
     /* the sign-in may have happened before this file loaded (a remembered device with the data kept on it) */
     if ('CC_USER' in root && !start.user) signedIn(root.CC_USER && root.CC_USER.name ? root.CC_USER.name : null);
     render();

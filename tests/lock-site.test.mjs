@@ -10,7 +10,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { webcrypto as wc, generateKeyPairSync, publicEncrypt, randomBytes, createCipheriv, constants } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SIGNIN, dataKeyFor, dataRootFrom, rootIdOf } from '../scripts/lock_kdf.mjs';
+import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf } from '../scripts/lock_kdf.mjs';
+import { PART_DATASETS } from '../scripts/data_parts.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lock_site.mjs');
 const b64 = (s) => Uint8Array.from(Buffer.from(s, 'base64'));
@@ -35,9 +36,9 @@ const runLock = (dir, env) => new Promise((resolve) => {
   p.stdout.on('data', (c) => { stdout += c; }); p.stderr.on('data', (c) => { stderr += c; });
   p.on('close', (status) => resolve({ status, stdout, stderr }));
 });
-const lock = async (env = {}) => {
+const lock = async (env = {}, data = { datasets: { x: [1, 2, 3] } }) => {
   const dir = mkdtempSync(join(tmpdir(), 'lock-'));
-  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"datasets":{"x":[1,2,3]}};');
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify(data) + ';');
   writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
   const run = await runLock(dir, env);
   const file = join(dir, 'data.lock.json');
@@ -59,7 +60,7 @@ test('the data opens with the key for the backend’s epoch, and the header says
   const { run, lock: l, dir } = await lock();
   health.epoch = 1;
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(Object.keys(l).sort(), ['backend', 'built_at', 'check', 'core', 'epoch', 'root', 'signin', 'v']);
+  assert.deepEqual(Object.keys(l).sort(), ['backend', 'built_at', 'check', 'core', 'epoch', 'parts', 'root', 'signin', 'v']);
   assert.deepEqual([l.v, l.epoch, l.root, l.backend], [3, 4, rootIdOf(ROOT), BACKEND]);
   assert.deepEqual(l.signin, { kdf: SIGNIN.kdf, iterations: SIGNIN.iterations, salt: Buffer.from(SIGNIN.salt).toString('base64') });
   assert.match(l.core.file, /^data\.[0-9a-f]{16}\.bin$/);
@@ -93,11 +94,66 @@ test('the same data gives the same file on every build of an epoch, so a device 
   assert.equal(a.lock.core.file, b.lock.core.file);
   assert.equal(a.lock.core.iv, b.lock.core.iv);
   assert.notEqual(a.lock.check.iv, b.lock.check.iv, 'the check is fresh each build');
-  assert.deepEqual(readdirSync(a.dir).filter((f) => f.endsWith('.bin')), [a.lock.core.file]);
+  assert.deepEqual(readdirSync(a.dir).filter((f) => f.endsWith('.bin')).sort(), [a.lock.core.file, ...Object.values(a.lock.parts).map((p) => p.file)].sort());
+  assert.deepEqual(Object.values(a.lock.parts).map((p) => p.file), Object.values(b.lock.parts).map((p) => p.file), 'and the same parts');
   health.epoch = 2;
   const c = await lock();
   health.epoch = 1;
   assert.notEqual(c.lock.core.file, a.lock.core.file, 'a new epoch locks the same data under a new key');
+});
+
+test('each part opens only with its own key and holds only its own rows; the data key opens no part (Dec 11, 2026)', async () => {
+  const ans = (rows) => ({ status: 'success', data: { data: rows, info: { count: rows.length, more_records: false } } });
+  const data = { generated_at: '2026-12-11T10:00:00Z', datasets: {
+    rb_deals: ans([
+      { id: 'd1', Deal_Name: 'Won', Stage: 'Closed', Account_Name: { name: 'Acme', id: 'a1' }, Contact_Name: { name: 'Ann Lee', id: 'c1' } },
+      { id: 'd2', Deal_Name: 'Open', Stage: 'Discovery', Account_Name: { name: 'Beta', id: 'a2' } },
+      { id: 'd3', Deal_Name: 'Proposal', Stage: 'Proposals', Account_Name: { name: 'Gamma', id: 'a3' } },
+      { id: 'd4', Deal_Name: 'Our own', Stage: 'Amount Settled', Account_Name: { name: 'Tech Transpire', id: 'a9' } },
+      { id: 'd5', Deal_Name: 'Done', Stage: 'Work Completed', Account_Name: { name: 'Delta', id: 'a4' } },
+    ]),
+    deal_stage_history: ans([
+      { id: 'h1', Potential_Name: { name: 'Won', id: 'd1' }, Stage: 'Closed', Moved_To__s: null, Modified_Time: '2026-11-02T10:00:00-06:00' },
+      { id: 'h2', Potential_Name: { name: 'Open', id: 'd2' }, Stage: 'Discovery', Moved_To__s: null, Modified_Time: '2026-11-03T10:00:00-06:00' },
+    ]),
+    sign_docs: ans([
+      { id: 's1', Name: 'Acme Services Agreement', zohosign__Document_Status: 'Signed', zohosign__Deal: { name: 'Won', id: 'd1' } },
+      { id: 's2', Name: 'Akhani_LLC_MNDA', zohosign__Document_Status: 'Signed', zohosign__Account: { name: 'Acme', id: 'a1' } },
+      { id: 's3', Name: 'Beta SOW', zohosign__Document_Status: 'Out for signature', zohosign__Account: { name: 'Beta', id: 'a2' } },
+      { id: 's4', Name: 'Delta Statement of Work', zohosign__Document_Status: 'Signed', zohosign__Account: { name: 'Delta', id: 'a4' } },
+    ]),
+    deals: ans([{ id: 'd1', Deal_Name: 'Won' }, { id: 'd2', Deal_Name: 'Open' }]),
+    referral_links: ans([]),
+    qa_contacts: ans([{ id: 'c1', Email: 'ann@acme.example' }]),
+  } };
+  const { run, lock: l } = await lock({}, data);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'deals', 'legal']);
+  const open = async (raw, p) => {
+    const key = await aes(raw);
+    await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.check.iv) }, key, b64(p.check.data));
+    return JSON.parse(gunzipSync(Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, key, readFileSync(join(l.dir, p.file))))).toString('utf8'));
+  };
+  const ids = (b, id) => (b.__DASH_DATA__.datasets[id] ? b.__DASH_DATA__.datasets[id].data.data.map((r) => r.id) : null);
+  const acct = await open(partKeyFor(ROOT, 1, 'accounting'), l.parts.accounting);
+  assert.match(l.parts.accounting.file, /^p-accounting\.[0-9a-f]{16}\.bin$/);
+  assert.deepEqual(ids(acct, 'rb_deals'), ['d1', 'd5'], 'signed client deals only, never work for our own company');
+  assert.deepEqual(ids(acct, 'deal_stage_history'), ['h1']);
+  assert.deepEqual(ids(acct, 'sign_docs'), ['s1', 's4'], 'a signed contract on the deal or its customer; never an MNDA or a document still out');
+  assert.deepEqual(Object.keys(acct.__DASH_DATA__.datasets).sort(), ['deal_stage_history', 'rb_deals', 'sign_docs'], 'nothing about contacts, meetings or messages');
+  assert.equal(acct.__DASH_DATA__.generated_at, '2026-12-11T10:00:00Z');
+  const legal = await open(partKeyFor(ROOT, 1, 'legal'), l.parts.legal);
+  assert.deepEqual(ids(legal, 'rb_deals'), ['d1', 'd3', 'd5']);
+  assert.deepEqual(ids(legal, 'sign_docs'), ['s1', 's2', 's3', 's4']);
+  const deals = await open(partKeyFor(ROOT, 1, 'deals'), l.parts.deals);
+  assert.deepEqual(ids(deals, 'deals'), ['d1', 'd2']);
+  assert.deepEqual(ids(deals, 'rb_deals'), ['d1', 'd2', 'd3', 'd4', 'd5']);
+  assert.equal(ids(deals, 'qa_contacts'), null);
+  for (const [k, p] of Object.entries(l.parts)) assert.deepEqual(p.ds, PART_DATASETS[k]);
+  await assert.rejects(() => open(dataKeyFor(ROOT, 1), l.parts.accounting), 'the data key does not open a part');
+  await assert.rejects(() => open(partKeyFor(ROOT, 1, 'legal'), l.parts.accounting), 'one part’s key does not open another');
+  await assert.rejects(() => open(partKeyFor(ROOT, 2, 'accounting'), l.parts.accounting), 'nor a key for another epoch');
+  await assert.rejects(() => openData(partKeyFor(ROOT, 1, 'accounting'), l), 'a part key does not open the whole');
 });
 
 /* The Chief of Staff feed, cut by month in the lock step. Sealed here the way scripts/seal.mjs seals, with a key

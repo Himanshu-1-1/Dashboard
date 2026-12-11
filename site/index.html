@@ -123,7 +123,10 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         } else if (calcs[id]) {
           const inputs = calcs[id].inputs.map((i) => window.dash.data(i));
           const notReady = inputs.find((x) => x.status !== 'ok');
-          out = notReady ? { status: notReady.status, data: [], message: notReady.message } : { status: 'ok', data: calcs[id].fn(...inputs.map((x) => x.data)) };
+          out = notReady ? { status: notReady.status, data: [], message: notReady.message, scope: notReady.scope } : { status: 'ok', data: calcs[id].fn(...inputs.map((x) => x.data)) };
+        } else if (window.CC_HAS && !window.CC_HAS(id)) {
+          /* a login limited by role (backend/scope.js): the rest of the data never reached this browser */
+          out = { status: 'error', data: [], message: 'Not part of your data', scope: true };
         } else {
           out = { status: 'error', data: [], message: 'Not in today’s data file: ' + id };
         }
@@ -257,6 +260,58 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.iv) }, await aesKey(raw32), b64(lock.data));
     return JSON.parse(new TextDecoder().decode(plain));
   };
+  /* A login limited by role (Dec 11, 2026; backend/scope.js) is handed the keys to its parts of the data only, never
+     the data key. Each part is its own file (scripts/data_parts.mjs) with its own check; the whole data file is never
+     downloaded on such a device. The parts are joined into one set of datasets, a row carried by two parts once. */
+  let scope = null;
+  window.CC_SCOPE = { full: true, parts: [] };
+  window.CC_HAS = () => true;
+  const setScope = (s, ds) => {
+    scope = s && s.full === false ? { full: false, parts: Array.isArray(s.parts) ? s.parts.slice() : [], ds: new Set(ds || []) } : null;
+    window.CC_SCOPE = scope ? { full: false, parts: scope.parts.slice() } : { full: true, parts: [] };
+    window.CC_HAS = (id) => !scope || scope.ds.has(id);
+    document.body.classList.toggle('cc-limited', Boolean(scope));
+  };
+  const joinRows = (a, b) => {
+    const rowsA = a && a.data && Array.isArray(a.data.data) ? a.data.data : [];
+    const rowsB = b && b.data && Array.isArray(b.data.data) ? b.data.data : [];
+    const seen = new Set(rowsA.map((r) => (r && r.id != null ? 'id:' + r.id : JSON.stringify(r))));
+    const rows = rowsA.concat(rowsB.filter((r) => { const k = r && r.id != null ? 'id:' + r.id : JSON.stringify(r); if (seen.has(k)) return false; seen.add(k); return true; }));
+    return { status: 'success', data: { data: rows, info: { count: rows.length, more_records: false } } };
+  };
+  const openScoped = async (keys, lock, say) => {
+    const parts = lock.parts || {};
+    const names = Object.keys(keys || {}).filter((p) => parts[p]).sort();
+    if (!names.length) { const e = new Error('no part'); e.say = 'Your part of the data isn’t in this copy of the dashboard yet. It will be in the next build, within the hour; reload then.'; throw e; }
+    const datasets = {};
+    let generated = null;
+    const ds = new Set();
+    for (const p of names) {
+      const raw = b64(keys[p]);
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(parts[p].check.iv) }, await aesKey(raw), b64(parts[p].check.data));
+      const b = await openPart(raw, parts[p], say);
+      const dd = (b && b.__DASH_DATA__) || {};
+      if (dd.generated_at && (!generated || dd.generated_at > generated)) generated = dd.generated_at;
+      Object.entries(dd.datasets || {}).forEach(([id, ans]) => { datasets[id] = datasets[id] ? joinRows(datasets[id], ans) : ans; });
+      (parts[p].ds || []).forEach((id) => ds.add(id));
+    }
+    /* Ciphertext this device kept from before (a full login on the same browser): only this person's parts stay. */
+    try {
+      const store = await partStore();
+      if (store) {
+        const keep = names.map((p) => parts[p].file);
+        (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (!keep.includes(n)) store.delete(req); });
+      }
+    } catch (err) { /* nothing kept, or a private window */ }
+    return { bundle: { __DASH_DATA__: { generated_at: generated, datasets } }, parts: names, ds: [...ds] };
+  };
+  /* Opens with what the backend handed this device: the data key, or the keys to its parts. */
+  const openWith = async (got, lock, say) => {
+    if (got.key) return { bundle: await openLock(b64(got.key), lock, say), raw32: b64(got.key), scoped: null };
+    const o = await openScoped(got.keys, lock, say);
+    return { bundle: o.bundle, raw32: null, scoped: o };
+  };
+  const scopeSig = (u) => { const s = u && u.scope; return s && s.full === false ? (Array.isArray(s.parts) ? s.parts.slice().sort().join(',') : '') : 'full'; };
   /* Lazy parts (window.__LAZY__, written by lock_site.mjs): big files a tab fetches only when opened, under the same passcode key.
      Run locally without the lock, CC_LAZY reads <name>.json.gz next to the page instead (gitignored, never deployed). */
   let lazyKey = null;
@@ -265,6 +320,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (!lazyCache[name]) {
       lazyCache[name] = (async () => {
         const files = window.__LAZY__ || {};
+        /* a login limited by role has no lazy parts: the feed is not part of its data */
+        if (scope) return null;
         if (files[name] && typeof files[name] === 'object') {
           if (!lazyKey) throw new Error('The data is locked.');
           const entry = files[name];
@@ -346,8 +403,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   /* The Logins screen (users.js) sets a person's password with the same verifier, so it too never leaves the browser. */
   window.CC_VERIFIER = verifierOf;
-  /* Tabs a person may see (the Logins screen): null is every tab. Hiding a tab is a convenience for that person, not a
-     lock: every signed-in device opens the same data. Legal review follows its own permission (legal.js). */
+  /* Tabs a person may see (the Logins screen): null is every tab. With their role, the tabs also decide what data the
+     device is given (backend/scope.js): Sales or any sales tab opens all of it, anyone else only their parts, opened
+     by openScoped above. Legal review follows its own permission (legal.js). */
   let allowedTabs = null;
   window.CC_TABS = null;
   window.CC_TAB_OK = (id) => id === 'legal' || !allowedTabs || allowedTabs.has(id);
@@ -364,7 +422,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     window.CC_USER = user ? { name: user.name, auth: token || null } : null;
     window.CC_ME = user && !team ? String(user.name).split(' ')[0] : null;
     window.CC_PERMS = new Set(user && Array.isArray(user.perms) ? user.perms : []);
-    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage) } : null;
+    /* Sales, Accounting, Legal (the Logins screen): My day draws a section for each role the person holds */
+    window.CC_ROLES = new Set(user && Array.isArray(user.roles) && user.roles.length ? user.roles : ['sales']);
+    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage), roles: [...window.CC_ROLES], scope: scopeSig(user) } : null;
     applyTabs(current ? current.tabs : null);
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) { lockBtn.textContent = user ? `${team ? 'Team passcode' : user.name} · Sign out` : 'Sign out'; lockBtn.title = user ? `Signed in as ${team ? 'the team (shared passcode)' : user.name}. Sign out of this device.` : 'Sign out of this device'; }
@@ -379,9 +439,19 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (r.status === 401) { session.clear(); noteSet(r.json && NOTES[r.json.code] ? r.json.code : 'signed_out'); location.reload(); return; }
     if (r.status !== 200 || !r.json || !r.json.user) return;
     const u = r.json.user;
+    /* What this person may open has changed (their role or tabs, on the Logins screen): the data on this page is the
+       wrong set, so it is dropped, with whatever the device kept, and the page starts again with the new keys. */
+    if (current && scopeSig(u) !== current.scope) {
+      const { kept: k0, key: k1, keys: k2, ...base } = saved;
+      session.set({ ...base, user: u }, k0);
+      try { if (window.caches) await caches.delete(PART_CACHE); } catch (err) { /* ignore */ }
+      location.reload();
+      return;
+    }
     const before = JSON.stringify(current);
     const tabs = Array.isArray(u.tabs) ? u.tabs : null;
-    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage) };
+    window.CC_ROLES = new Set(Array.isArray(u.roles) && u.roles.length ? u.roles : ['sales']);
+    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage), roles: [...window.CC_ROLES], scope: scopeSig(u) };
     window.CC_PERMS = new Set(current.perms);
     const { kept, ...rest } = saved;
     session.set({ ...rest, user: u }, kept);
@@ -428,7 +498,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (gate) gate.hidden = true;
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) lockBtn.hidden = false;
-    if (raw32) heartbeat();
+    if (raw32 || current) heartbeat();
     load();
   };
   const showGate = (lock, note, closed) => {
@@ -456,18 +526,18 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       try {
         const r = await api('/auth/signin', { v: await verifierOf(pass), epoch: lock.epoch, remember: remember.checked });
         if (r.status === 0) { msg.textContent = 'The sign-in service didn’t answer. Check the connection and try again.'; return; }
-        if (r.status !== 200 || !r.json || !r.json.ok || !r.json.key) { msg.textContent = (r.json && r.json.error) || 'That password didn’t open the dashboard. Check it and try again.'; input.select(); return; }
-        const raw32 = b64(r.json.key);
-        let bundle;
-        try { bundle = await openLock(raw32, lock, (t) => { msg.textContent = 'Loading the data… ' + t; }); } catch (err) {
+        if (r.status !== 200 || !r.json || !r.json.ok || !(r.json.key || r.json.keys)) { msg.textContent = (r.json && r.json.error) || 'That password didn’t open the dashboard. Check it and try again.'; input.select(); return; }
+        let o;
+        try { o = await openWith(r.json, lock, (t) => { msg.textContent = 'Loading the data… ' + t; }); } catch (err) {
           msg.textContent = err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.';
           return;
         }
-        session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key, epoch: r.json.epoch, user: r.json.user }, remember.checked);
+        session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key || null, keys: r.json.keys || null, epoch: r.json.epoch, user: r.json.user }, remember.checked);
         input.value = '';
         msg.textContent = '';
+        setScope(o.scoped ? r.json.user.scope : null, o.scoped ? o.scoped.ds : null);
         signIn(r.json.user, r.json.token);
-        unlocked(bundle, raw32);
+        unlocked(o.bundle, o.raw32);
       } catch (err) {
         msg.textContent = err && err.say ? err.say : 'Signing in didn’t work. Try again.';
       } finally {
@@ -509,29 +579,29 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (!saved) { session.clear(); showGate(lock, note); return; }
     loading('Checking your sign-in…');
     const r = await api('/auth/session', { epoch: lock.epoch }, saved);
-    let key = null;
+    let got = null;
     let user = saved.user || null;
-    if (r.status === 200 && r.json && r.json.ok && r.json.key) {
-      key = r.json.key;
+    if (r.status === 200 && r.json && r.json.ok && (r.json.key || r.json.keys)) {
+      got = { key: r.json.key || null, keys: r.json.keys || null };
       user = r.json.user;
-      const { kept, ...rest } = saved;
-      session.set({ ...rest, key, epoch: lock.epoch, user }, kept);
+      const { kept, key: k1, keys: k2, ...rest } = saved;
+      session.set({ ...rest, ...got, epoch: lock.epoch, user }, kept);
     } else if (r.status === 401) {
       session.clear();
       showGate(lock, (r.json && NOTES[r.json.code]) || NOTES.signed_out);
       return;
-    } else if ((r.status === 0 || r.status >= 500) && saved.key && saved.epoch === lock.epoch && user) {
-      key = saved.key; /* the backend did not answer: the key this device holds, for this build only */
+    } else if ((r.status === 0 || r.status >= 500) && (saved.key || saved.keys) && saved.epoch === lock.epoch && user) {
+      got = { key: saved.key || null, keys: saved.keys || null }; /* the backend did not answer: what this device holds, for this build only */
     } else {
       showGate(lock, r.status === 0 || r.status >= 500 ? 'The sign-in service didn’t answer. Check the connection and reload.' : (r.json && r.json.error) || 'Sign in again.');
       return;
     }
     try {
-      const k = b64(key);
       loading('Loading the data…');
-      const bundle = await openLock(k, lock, (t) => loading('Loading the data… ' + t));
+      const o = await openWith(got, lock, (t) => loading('Loading the data… ' + t));
+      setScope(o.scoped ? user.scope : null, o.scoped ? o.scoped.ds : null);
       signIn(user, saved.token);
-      unlocked(bundle, k);
+      unlocked(o.bundle, o.raw32);
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
     }
@@ -546,9 +616,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
      silently and with no error anywhere. Which source each dataset came from, and how many rows it brought, is left
      on window.__DASH_SOURCES__ so a build can be checked from the console without unpacking the bundle. */
   const mergeDatasets = (sources) => {
-    const out = { ...DS_DEFAULTS };
+    /* a login limited by role gets only its own datasets seeded: the rest are not part of its data, which the page
+       says rather than showing an empty list as if Zoho held nothing */
+    const seed = Object.keys(DS_DEFAULTS).filter((k) => !window.CC_HAS || window.CC_HAS(k));
+    const out = Object.fromEntries(seed.map((k) => [k, DS_DEFAULTS[k]]));
     const from = {};
-    Object.keys(DS_DEFAULTS).forEach((k) => { from[k] = 'not in this build'; });
+    seed.forEach((k) => { from[k] = 'not in this build'; });
     sources.forEach(({ name, datasets }) => {
       if (!datasets) return;
       Object.entries(datasets).forEach(([id, rows]) => {
@@ -1127,6 +1200,8 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 }
 /* Passcode gate */
 body.cc-locked .cc { display: none; }
+/* A login limited by role (backend/scope.js): contact search reads data this device was not given */
+body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { display: none; }
 .cc-gate { min-height: 80vh; display: grid; place-items: center; padding: var(--cds-pad-lg) 16px; }
 .cc-gate-card { width: min(100%, 26rem); display: grid; gap: var(--cds-gap-sm); padding: var(--cds-pad-lg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
 .cc-gate-card h1 { margin: 0 0 4px; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); }
@@ -1179,14 +1254,19 @@ body.cc-locked .cc { display: none; }
     <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
     <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
     <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
+    <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
     <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
     <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
     <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
   </nav>
 
-  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><div class="cc-md-root" id="md-root"></div></section>
+  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><div class="cc-md-root" id="md-root"></div></section>
 
   <section class="cc-page" id="legal" role="tabpanel" aria-labelledby="tab-legal" hidden><link rel="stylesheet" href="legal.css"><div class="cc-lg-root" id="lg-root"></div></section>
+
+  <!-- Accounting (Hemang, Dec 11, 2026): the countdown to the 1st for payroll and client invoices (roleday.js), then the
+       signed client deals to bill and settle (accounting.js, moved here from Deals). -->
+  <section class="cc-page" id="acct" role="tabpanel" aria-labelledby="tab-acct" hidden><link rel="stylesheet" href="accounting.css"><div class="cc-rd-slot" id="acct-month"></div></section>
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
@@ -1735,7 +1815,7 @@ body.cc-locked .cc { display: none; }
     </article>
   </section>
 
-  <section class="cc-page" id="deals" role="tabpanel" aria-labelledby="tab-deals" hidden><link rel="stylesheet" href="campaign90.css"><link rel="stylesheet" href="accounting.css">
+  <section class="cc-page" id="deals" role="tabpanel" aria-labelledby="tab-deals" hidden><link rel="stylesheet" href="campaign90.css">
     <div class="cc-tools" style="justify-content: space-between">
       <p class="cc-intro">Every deal in Zoho as a board, with the numbers behind it. Amounts appear only where the deal has one in Zoho. Ages count days since the deal was last updated, in Central time.</p>
       <div class="cc-tools" role="group" aria-label="Deal Type">
@@ -7107,24 +7187,12 @@ dash.calc('attention', {
     return b;
   };
 
+  /* Each part on its own, so one that cannot draw (a login limited by role reaches Deals and Pipeline with only the
+     deals data) never stops the rest. */
   function redrawAll() {
-    fillMarks();
-    drawRings();
-    drawFunnels();
-    drawBullets();
-    drawDonuts();
-    drawCoverage();
-    drawRefBars();
-    drawBoxByte();
-    drawCourier();
-    drawBacklog();
-    drawDeals();
-    drawIcp();
-    wiDraw();
-    drawSized();
-    CC_WIRE();
-    Object.keys(DRILLS).forEach(drawDrill);
-    drawTables();
+    [fillMarks, drawRings, drawFunnels, drawBullets, drawDonuts, drawCoverage, drawRefBars, drawBoxByte, drawCourier, drawBacklog, drawDeals, drawIcp, wiDraw, drawSized, CC_WIRE,
+      () => Object.keys(DRILLS).forEach((k) => { try { drawDrill(k); } catch (err) { console.error(err); } }), drawTables]
+      .forEach((f) => { try { f(); } catch (err) { console.error(err); } });
   }
   /* The tabs this script draws. The others are drawn by their own files, each registered for its own tab. */
   dash.onData(redrawAll, ['overview', 'rp', 'ref', 'icp', 'fn', 'mc', 'bb', 'deals', 'wi', 'pipeline']);
@@ -7161,6 +7229,7 @@ dash.calc('attention', {
 <script src="zoho-change.js"></script>
 <script src="marks.js"></script>
 <script src="target.js"></script>
+<script src="roleday.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
 <script src="legal-read.js"></script>

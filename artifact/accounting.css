@@ -36,3 +36,7 @@
 .cc-acct-how > summary { font-weight: 400; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .cc-acct-howbody { display: grid; gap: var(--cds-gap-xs); margin-top: var(--cds-gap-xs); max-width: 90ch; font-size: var(--cds-font-size-caption); }
 .cc-acct-howbody p { margin: 0; }
+
+/* The line left on Deals once the card moved to the Accounting tab (Dec 11, 2026). */
+.cc-acct-moved { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-acct-moved .cc-md-go { margin-left: 4px; }

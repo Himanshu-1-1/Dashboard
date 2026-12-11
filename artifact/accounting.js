@@ -1,7 +1,9 @@
 /* Accounting on the Deals tab (Hemang, Dec 8, 2026, from Mack's Accounting Weekly call of Dec 7, 2026).
    One bookmarkable view (#accounting) for the accountant, who has no Zoho access: every signed client deal that is
    still being delivered, still billing, or completed and not yet settled, plus deals settled in the last 90 days.
-   Public passcode-locked site only. Loaded after campaign90.js; mounts itself under the 90-day campaign card.
+   Public passcode-locked site only. Loaded after campaign90.js. Since Dec 11, 2026 (Hemang) it mounts on the Accounting
+   tab (#acct), under the countdown to the 1st (roleday.js), and the Deals tab keeps one line pointing there; a page
+   without that tab still gets it under the 90-day campaign card on Deals.
 
    Mack's rules, as given on the call:
    - Fixed Bid and Placement Fee are Delivery: billed on the payment schedule in the signed contract.
@@ -344,40 +346,66 @@
     host.replaceChildren(...parts);
   };
 
+  /* Where the card lives: its own tab when the page has one, else Deals as before. */
+  const homeTab = () => (document.getElementById('acct') ? 'acct' : 'deals');
   const mount = () => {
-    const sec = document.getElementById('deals');
+    const tabId = homeTab();
+    const sec = document.getElementById(tabId);
     if (!sec || document.getElementById('accounting')) return false;
     const card = el('article', 'cc-card cc-acct');
     card.id = 'accounting';
     const head = el('div', 'cc-card-head');
-    head.append(el('h3', null, 'Accounting: signed client deals'));
+    head.append(el('h3', null, tabId === 'acct' ? 'Signed client deals to bill and settle' : 'Accounting: signed client deals'));
     head.append(el('p', null, 'What to bill and settle this month, with the signed contract for each deal. Bookmark this view: it opens straight here.'));
     host = el('div', 'cc-acct-body');
     card.append(head, host);
-    const anchor = document.getElementById('cc-c90') || document.getElementById('dl-kpis');
-    if (anchor) anchor.after(card); else sec.prepend(card);
+    if (tabId === 'acct') {
+      const slot = document.getElementById('acct-month');
+      if (slot) slot.after(card); else sec.append(card);
+      /* one line on Deals where the card used to be, for whoever looks for it there */
+      const deals = document.getElementById('deals');
+      if (deals && !document.getElementById('cc-acct-moved')) {
+        const moved = el('p', 'cc-acct-moved');
+        moved.id = 'cc-acct-moved';
+        const go = el('button', 'cc-md-go', 'Open the Accounting tab');
+        go.type = 'button';
+        go.dataset.go = 'acct';
+        moved.append('The accounting view of signed client deals has moved to its own tab. ', go);
+        const anchor = document.getElementById('cc-c90') || document.getElementById('dl-kpis');
+        if (anchor) anchor.after(moved); else deals.prepend(moved);
+        const sync = () => { moved.hidden = typeof window.CC_TAB_OK === 'function' && !window.CC_TAB_OK('acct'); };
+        sync();
+        document.addEventListener('cc-signin', () => setTimeout(sync, 0));
+        document.addEventListener('cc-perms', sync);
+      }
+    } else {
+      const anchor = document.getElementById('cc-c90') || document.getElementById('dl-kpis');
+      if (anchor) anchor.after(card); else sec.prepend(card);
+    }
     return true;
   };
 
-  /* #accounting opens the Deals tab on this card; the page's own hash handling runs before this card exists. */
+  /* #accounting opens the card's tab on this card; the page's own hash handling runs before this card exists. */
   const jump = () => {
     if (location.hash !== '#accounting') return;
-    const tab = document.getElementById('tab-deals');
-    if (tab && tab.getAttribute('aria-selected') !== 'true') {
+    const tab = document.getElementById('tab-' + homeTab());
+    if (tab && !tab.hidden && tab.getAttribute('aria-selected') !== 'true') {
       tab.click();
-      /* The tab click writes #deals; keep the bookmarkable address. replaceState fires no hashchange. */
+      /* The tab click writes its own address; keep the bookmarkable one. replaceState fires no hashchange. */
       history.replaceState(null, '', '#accounting');
     }
     const card = document.getElementById('accounting');
-    if (card) requestAnimationFrame(() => card.scrollIntoView({ block: 'start' }));
+    if (card && !card.closest('.cc-page[hidden]')) requestAnimationFrame(() => card.scrollIntoView({ block: 'start' }));
   };
 
   window.CC_ACCT = { render };
   const start = () => {
     if (!mount()) return;
-    dash.onData(render, 'deals');
+    dash.onData(render, homeTab());
     jump();
     window.addEventListener('hashchange', jump);
+    /* a remembered device signs in after this file has run: the tab may only now be allowed */
+    document.addEventListener('cc-signin', () => setTimeout(jump, 0));
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

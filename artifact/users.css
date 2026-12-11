@@ -104,3 +104,9 @@
   .cc-usr-rowacts { justify-content: flex-start; }
 }
 @media print { .cc-usr-open { display: none; } }
+
+/* Roles and the data each login gets (Dec 11, 2026) */
+.cc-usr-scope { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius, 8px); background: var(--color-panel); }
+.cc-usr-scope:empty { display: none; }
+.cc-usr-pill.cc-usr-role { font-weight: 600; }
+.cc-usr-warn { color: var(--color-warn); }

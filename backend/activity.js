@@ -4,6 +4,8 @@
    tables already hold. Kept ACTIVITY_KEEP_DAYS days. Never stored: the IP address, search text, Ask Claude
    questions, or anything a person typed. Place comes from Cloudflare's own lookup (country, region, city). */
 
+import { isFull } from './scope.js';
+
 const str = (v) => (v == null ? '' : String(v));
 const TZ = 'America/Chicago';
 const VISIT_RE = /^[A-Za-z0-9-]{12,40}$/;
@@ -18,7 +20,8 @@ export class ActivityRefused extends Error {
 }
 
 const keepDays = (env) => { const n = Number(env.ACTIVITY_KEEP_DAYS); return Number.isFinite(n) && n >= 1 ? Math.min(366, Math.round(n)) : 90; };
-export const canViewActivity = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('activity'));
+/* Only a login with all the data (backend/scope.js): the log names contacts from the page's own data. */
+export const canViewActivity = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('activity') && isFull(who));
 
 const ctDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const realDay = (s) => { if (!DAY_RE.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };

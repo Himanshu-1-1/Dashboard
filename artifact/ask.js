@@ -50,6 +50,16 @@
     return u && u.name && u.auth ? { user: u.name, auth: u.auth, label: u.name === 'Team' ? 'the team login' : u.name } : null;
   };
   const NO_LOGIN = 'Sign in to the dashboard to use Ask Claude.';
+  /* Saving an edited message for everyone needs a login that may change Zoho, with all the data (backend canChange):
+     the shared login and a look-only login can still ask Claude for a revision and copy it. */
+  const canSave = () => {
+    const u = window.CC_USER;
+    if (u === undefined) return true; /* a local build with no sign-in */
+    if (!u || !u.name || u.name === 'Team') return false;
+    if (window.CC_SCOPE && window.CC_SCOPE.full === false) return false;
+    return window.CC_PERMS instanceof Set ? window.CC_PERMS.has('zoho') : true;
+  };
+  const NO_SAVE = 'This login can look, so the revision is not saved for the team; copy it from here.';
 
   /* ---------- the backend ---------- */
   const api = async (method, path, body) => {
@@ -502,6 +512,8 @@
   const loadDrafts = (force) => {
     if (drafts.p) return drafts.p;
     if (!force && drafts.ok && Date.now() - drafts.at < DRAFTS_FRESH_MS) return Promise.resolve();
+    /* a login with only part of the data has no team edits to read: the backend refuses it */
+    if (window.CC_SCOPE && window.CC_SCOPE.full === false) { drafts.map = new Map(); drafts.ok = true; drafts.at = Date.now(); return Promise.resolve(); }
     drafts.p = api('GET', '/drafts').then((j) => { drafts.map = new Map((j.drafts || []).map((d) => [str(d.zid), d])); drafts.ok = true; drafts.at = Date.now(); })
       .catch(() => { /* the daily drafts still show; asking for a change says what is wrong */ })
       .then(() => { drafts.p = null; document.querySelectorAll('textarea[data-ask="1"]').forEach((ta) => { if (ta.ccAsk) ta.ccAsk.sync(); }); });
@@ -558,8 +570,8 @@
           ? `Edited by ${whoHow(s)}${s.ask ? ` (asked: “${clip(s.ask, 80)}”)` : ''}. Everyone sees this version. `
           : newer ? `Showing the daily draft. An edit by ${whoHow(s)} is saved. ` : `The daily run redrafted this after an edit by ${whoHow(s)}. `));
         status.append(btn('cc-ask-link', onSaved ? 'Show the daily draft' : 'Show the edit', () => { st.view = onSaved ? 'daily' : 'saved'; st.justSet = true; sync(); }));
-        status.append(document.createTextNode(' '));
-        status.append(btn('cc-ask-link', 'Discard the edit', async () => { try { await api('DELETE', '/drafts?zid=' + encodeURIComponent(zid)); drafts.map.delete(zid); st.view = 'auto'; st.note = 'The edit is discarded; the daily draft is back for everyone.'; st.err = ''; st.justSet = true; } catch (err) { st.err = err.message; } sync(); }));
+        if (canSave()) status.append(document.createTextNode(' '));
+        if (canSave()) status.append(btn('cc-ask-link', 'Discard the edit', async () => { try { await api('DELETE', '/drafts?zid=' + encodeURIComponent(zid)); drafts.map.delete(zid); st.view = 'auto'; st.note = 'The edit is discarded; the daily draft is back for everyone.'; st.err = ''; st.justSet = true; } catch (err) { st.err = err.message; } sync(); }));
       }
       note.textContent = st.err || st.note || (st.busy ? st.busy : '');
       note.classList.toggle('cc-ask-err', Boolean(st.err));
@@ -568,7 +580,7 @@
       acts.replaceChildren();
       const cur = ta.value.trim();
       if (st.prev != null && st.prev !== ta.value && !st.busy) acts.append(btn('cc-chip', 'Undo', undo));
-      if (cur && cur !== baseText.trim() && !(s && cur === s.text.trim()) && !st.busy) acts.append(btn('cc-chip', 'Save my edit for everyone', save));
+      if (canSave() && cur && cur !== baseText.trim() && !(s && cur === s.text.trim()) && !st.busy) acts.append(btn('cc-chip', 'Save my edit for everyone', save));
     };
     const liveSync = () => { const live = ta.isConnected ? ta : document.querySelector(`textarea[data-ask="1"][data-ask-zid="${zid}"]`); if (live && live.ccAsk) live.ccAsk.sync(); };
     const fail = (err) => { st.err = err && err.message ? err.message : 'Something went wrong. Try again.'; st.busy = false; liveSync(); };
@@ -587,7 +599,7 @@
         if (j.message && j.message.trim() !== text.trim()) {
           st.prev = text;
           if (j.saved) { drafts.map.set(zid, j.saved); st.view = 'saved'; st.justSet = true; } else st.force = j.message;
-          st.note = (j.note || 'Revised.') + (j.saved ? '' : ' It could not be saved for the team; copy it from here.');
+          st.note = (j.note || 'Revised.') + (j.saved ? '' : ' ' + (canSave() ? 'It could not be saved for the team; copy it from here.' : NO_SAVE));
         } else st.note = j.note || 'Claude left the message as it was.';
         liveSync();
       } catch (err) { st.typed = ask; fail(err); }
@@ -601,6 +613,8 @@
     const undo = async () => {
       const back = st.prev; st.prev = null;
       if (back == null) return;
+      /* nothing was saved for the team, so the earlier version comes back on this screen only */
+      if (!canSave()) { st.force = back; st.note = 'The earlier version is back.'; st.err = ''; liveSync(); return; }
       st.busy = 'Putting the earlier version back…'; st.err = ''; sync();
       try {
         if (back.trim() === baseText.trim()) { await api('DELETE', '/drafts?zid=' + encodeURIComponent(zid)); drafts.map.delete(zid); st.view = 'auto'; }

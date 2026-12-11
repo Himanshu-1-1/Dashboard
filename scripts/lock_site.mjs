@@ -25,6 +25,9 @@
 //                             Staff feed), encrypted the same way, listed in the bundle as window.__LAZY__ and fetched
 //                             by the page only when something asks for it (CC_LAZY). The feed is cut by month into
 //                             <name>-<YYYY-MM>.<hash>.bin files plus a head (SPLIT below).
+//   p-<part>.<hash>.bin       the parts a login limited by role is given instead of the whole (Dec 11, 2026:
+//                             backend/scope.js, scripts/data_parts.mjs), each holding only its own rows and locked with
+//                             its own key; the header's `parts` names each file with its own `check` and its datasets.
 // A part's IV is derived from its content (HMAC under the data key), so the same content gives the same bytes and
 // the same file name on every build: the page keeps each part in the browser's cache by name and downloads it again
 // only when it has changed. Different content gives a different IV, so an IV is never used for two messages.
@@ -33,8 +36,9 @@ import { constants, createCipheriv, createDecipheriv, createHash, createHmac, cr
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SIGNIN, dataKeyFor, dataRootFrom, rootIdOf } from './lock_kdf.mjs';
+import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf } from './lock_kdf.mjs';
 import { deriveAll, rowsOf } from './feed_derive.mjs';
+import { PART_DATASETS, PART_NAMES, buildPart, rowsOf as rowsOfPart } from './data_parts.mjs';
 
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
 const APPEND = new Set(['ff_summaries']);
@@ -156,10 +160,11 @@ if (sealedFiles.length) {
   lazyParts = lazy;
 }
 
-/* One encrypted part: gzip bytes in, raw ciphertext and tag out, named by its own hash. */
-const lockPart = (name, gz) => {
-  const piv = createHmac('sha256', key).update('cc-part-iv-v2|' + name + '|').update(gz).digest().subarray(0, 12);
-  const c = createCipheriv('aes-256-gcm', key, piv);
+/* One encrypted part: gzip bytes in, raw ciphertext and tag out, named by its own hash. `k` is the data key unless a
+   part of the data for limited logins is being locked with its own key. */
+const lockPart = (name, gz, k = key) => {
+  const piv = createHmac('sha256', k).update('cc-part-iv-v2|' + name + '|').update(gz).digest().subarray(0, 12);
+  const c = createCipheriv('aes-256-gcm', k, piv);
   const enc = Buffer.concat([c.update(gz), c.final(), c.getAuthTag()]);
   const file = `${name}.${createHash('sha256').update(enc).digest('hex').slice(0, 16)}.bin`;
   writeFileSync(join(dir, file), enc);
@@ -202,6 +207,23 @@ const plain = Buffer.from(JSON.stringify(bundle), 'utf8');
 const core = lockPart('data', gzipSync(plain, { level: 9 }));
 const civ = randomBytes(12);
 const cc = createCipheriv('aes-256-gcm', key, civ);
+/* A short proof under a key, so the page tells a wrong key from a failed download before anything large arrives. */
+const checkFor = (k) => {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', k, iv);
+  return { iv: iv.toString('base64'), data: Buffer.concat([c.update('cc-lock-check-v3', 'utf8'), c.final(), c.getAuthTag()]).toString('base64') };
+};
+/* The parts a login limited by role is given instead of the whole (backend/scope.js, scripts/data_parts.mjs), each
+   under its own key. A part file is named p-<part>, so the page can keep it apart from the whole data in its cache. */
+const parts = {};
+for (const name of PART_NAMES) {
+  const pk = partKeyFor(root, epoch, name);
+  const pb = buildPart(name, bundle.__DASH_DATA__);
+  const pjson = Buffer.from(JSON.stringify(pb), 'utf8');
+  parts[name] = { ...lockPart('p-' + name, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: PART_DATASETS[name], enc: 'gzip-json' };
+  const counts = Object.entries(pb.__DASH_DATA__.datasets).map(([id, a]) => `${id} ${rowsOfPart(a).length}`).join(', ');
+  console.log(`Locked the ${name} part into ${parts[name].file} (${counts || 'no datasets in this build'}).`);
+}
 const lockFile = {
   v: 3, epoch, root: rootId, backend,
   /* How the page turns a password into what it sends to sign in: the password itself never leaves the browser. */
@@ -209,6 +231,7 @@ const lockFile = {
   /* A few bytes under the data key: the page opens them to tell a wrong key from a failed download. */
   check: { iv: civ.toString('base64'), data: Buffer.concat([cc.update('cc-lock-check-v3', 'utf8'), cc.final(), cc.getAuthTag()]).toString('base64') },
   core: { ...core, enc: 'gzip-json' },
+  parts,
   built_at: new Date().toISOString(),
 };
 writeFileSync(join(dir, 'data.lock.json'), JSON.stringify(lockFile));

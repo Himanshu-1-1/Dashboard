@@ -9,6 +9,9 @@
                  backend names; the backend hands that key to a signed-in device. Removing someone, resetting a
                  password, signing a person out everywhere or retiring the shared passcode moves the epoch on, so the
                  next build is locked with a key the removed device never had.
+     part key    HMAC-SHA256(data key, cc-part-key-v1|<part>). A part of the data (scripts/data_parts.mjs) is locked
+                 with its own key as well. A login limited to some parts (backend/scope.js) is handed those keys and
+                 never the data key; a part key does not lead back to the data key or to another part's key.
      pepper      HMAC-SHA256(root, cc-signin-pepper-v1). The backend keeps HMAC(pepper, verifier) for each person.
      verifier    PBKDF2-SHA256(password, SIGNIN.salt, 600,000), worked out in the browser, so a password never leaves it.
 
@@ -27,6 +30,7 @@ export const dataRootFrom = (pem) => {
   return hmac(key.export({ type: 'pkcs8', format: 'der' }), 'cc-data-root-v1');
 };
 export const dataKeyFor = (root, epoch) => hmac(root, 'cc-data-key-v1|' + Number(epoch));
+export const partKeyFor = (root, epoch, part) => hmac(dataKeyFor(root, epoch), 'cc-part-key-v1|' + String(part));
 export const rootIdOf = (root) => createHash('sha256').update(root).digest('hex').slice(0, 12);
 export const pepperOf = (root) => hmac(root, 'cc-signin-pepper-v1');
 export const deployAuthOf = (root) => hmac(root, 'cc-deploy-check-v1').toString('base64url');
