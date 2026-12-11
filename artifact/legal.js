@@ -184,6 +184,52 @@
     return { subject: `${what}: our comments`, body: lines.join('\n'), count: n };
   }
 
+  /* Two kinds of document: one somebody sent us (we answer with objections and an email), and one of our own
+     (a template or a draft, checked before it goes out; there is nobody to write to). */
+  const modeOf = (m) => (m === 'ours' ? 'ours' : 'theirs');
+  const WORDS = {
+    theirs: {
+      raise: 'What to object to', raiseSub: 'Most serious first. Each is ticked for the email; untick any you do not want to raise.', none: 'Nothing in this document needs an objection.',
+      count: 'to object to', know: 'Worth knowing, not worth raising', knowSub: 'Small points. Tick one to add it to the email.', nothing: 'Nothing to object to.',
+    },
+    ours: {
+      raise: 'What to fix before it goes out', raiseSub: 'Most serious first, each with the wording to put in its place.', none: 'Nothing in this document needs fixing before it goes out.',
+      count: 'to fix before it goes out', know: 'Worth knowing', knowSub: 'Small points that do not need to hold the document back.', nothing: 'Nothing to fix.',
+    },
+  };
+  const wordsFor = (m) => WORDS[modeOf(m)];
+
+  /* The two name fields search Zoho as you type. `rows` are {name, sub?, also?}: `also` is matched but ranks
+     below the name (a person's company). Best first: the name starts with what was typed, a word of it does,
+     it holds it, then the same for `also`. Typing something that is in no list is always allowed. */
+  const fold = (v) => str(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function suggest(rows, typed, max) {
+    const q = fold(typed);
+    if (q.length < 2) return [];
+    const rank = (text) => {
+      const t = fold(text);
+      if (!t) return 9;
+      if (t.startsWith(q)) return 0;
+      if (t.split(/[\s,.&/()-]+/).some((w) => w.startsWith(q)) || t.includes(' ' + q)) return 1;
+      return t.includes(q) ? 2 : 9;
+    };
+    const out = [];
+    const seen = new Set();
+    (rows || []).forEach((r) => {
+      if (!r || !str(r.name).trim() || r.name === '—') return;
+      const a = rank(r.name);
+      const b = r.also ? rank(r.also) : 9;
+      const tier = Math.min(a, b === 9 ? 9 : b + 3);
+      if (tier === 9) return;
+      const key = fold(r.name) + '|' + fold(r.sub || '');
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ r, tier });
+    });
+    out.sort((x, y) => x.tier - y.tier || (y.r.weight || 0) - (x.r.weight || 0) || fold(x.r.name).localeCompare(fold(y.r.name)));
+    return out.slice(0, max || 8).map((x) => x.r);
+  }
+
   const esc = (s) => str(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const para = (s) => esc(s).replace(/\n/g, '<br>');
   /* The whole review as one page Word opens: what a person saves, since the dashboard keeps nothing. */
@@ -192,31 +238,34 @@
     const sc = scoreOf(review.cats);
     const raise = bySeverity(review.findings.filter((f) => f.raise));
     const know = bySeverity(review.findings.filter((f) => !f.raise));
+    const own = modeOf(m.mode) === 'ours';
+    const W = wordsFor(m.mode);
+    const party = [m.from, m.org].filter(Boolean).join(' of ');
     const finding = (f, i) => `<h3>${i + 1}. ${esc(f.title)}</h3>
 <p><b>${esc(f.severity)}</b> · ${esc(f.clause)}</p>
 <p><b>Current language</b><br>${f.quote ? `&ldquo;${para(f.quote)}&rdquo;${f.found === false ? '<br><i>Not found word for word in the document. Check the clause.</i>' : ''}` : 'Not in the document: this protection is missing.'}</p>
 <p><b>Why it is a problem for us</b><br>${para(f.problem)}</p>
 ${f.proposed ? `<p><b>Proposed wording</b><br>${para(f.proposed)}</p>` : ''}
-${f.reason ? `<p><b>Why this matters, for the sender</b><br>${para(f.reason)}</p>` : ''}`;
+${f.reason && !own ? `<p><b>Why this matters, for the sender</b><br>${para(f.reason)}</p>` : ''}`;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(m.title || 'Legal review')}</title>
 <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4;max-width:7.2in;margin:0.6in auto}h1{font-size:18pt;margin:0 0 4pt}h2{font-size:14pt;margin:18pt 0 6pt}h3{font-size:12pt;margin:14pt 0 2pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4pt 6pt;text-align:left;vertical-align:top}pre{font-family:Calibri,Arial,sans-serif;font-size:11pt;white-space:pre-wrap}.note{color:#555}</style></head><body>
 <h1>Legal review${m.name ? ': ' + esc(m.name) : ''}</h1>
-<p class="note">Reviewed ${esc(m.when || '')}${m.by ? ' by ' + esc(m.by) : ''}, from Akhani LLC&rsquo;s side, by the Contract Architect method. A first-pass review, not legal advice.${m.from || m.org ? '<br>Sent to us by ' + esc([m.from, m.org].filter(Boolean).join(' of ')) + '.' : ''}</p>
+<p class="note">Reviewed ${esc(m.when || '')}${m.by ? ' by ' + esc(m.by) : ''}, from Akhani LLC&rsquo;s side, by the Contract Architect method. A first-pass review, not legal advice.${own ? '<br>Our own document' + (party ? ', going to ' + esc(party) : '') + '.' : party ? '<br>Sent to us by ' + esc(party) + '.' : ''}</p>
 <h2>Verdict: ${sc.scored ? sc.total + '/100, ' + esc(sc.label) : 'not scored'}</h2>
 ${review.status ? `<p>${para(review.status)}</p>` : ''}
 <p>${[review.doc && 'Document: ' + esc(review.doc), review.parties && 'Parties: ' + esc(review.parties), review.side && 'Our side: ' + esc(review.side)].filter(Boolean).join('<br>')}</p>
 <table><tr><th>Category</th><th>Points</th><th>Why</th></tr>${sc.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.pts == null ? 'Not scored' : r.pts + ' of ' + r.max}</td><td>${para(r.why)}</td></tr>`).join('')}</table>
 ${review.fairness ? `<h2>Fairness</h2><p>${para(review.fairness)}</p>` : ''}
 ${review.decisions.length ? `<h2>For us to decide first</h2><ul>${review.decisions.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
-<h2>What to object to (${raise.length})</h2>
-${raise.length ? raise.map(finding).join('\n') : '<p>Nothing to object to.</p>'}
-${know.length ? `<h2>Worth knowing, not worth raising (${know.length})</h2>${know.map(finding).join('\n')}` : ''}
+<h2>${W.raise} (${raise.length})</h2>
+${raise.length ? raise.map(finding).join('\n') : `<p>${W.nothing}</p>`}
+${know.length ? `<h2>${W.know} (${know.length})</h2>${know.map(finding).join('\n')}` : ''}
 ${review.strengths.length ? `<h2>What already protects us</h2><ul>${review.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
-${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}</p><pre>${esc(email.body)}</pre>` : ''}
+${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}</p><pre>${esc(email.body)}</pre>` : ''}
 </body></html>`;
   }
 
-  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, countWords, emailOf, exportHtml };
+  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root) return;
   root.CC_LEGAL = rules;
@@ -237,7 +286,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   const btn = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 
   /* Everything a review holds. Memory only: nothing here is ever written to storage. */
-  const S = { allowed: null, running: false, review: null, doc: '', picks: new Set(), email: null, emailEdited: false, cut: false, stopped: false, ctl: null, left: null, meta: {} };
+  const S = { mode: 'theirs', allowed: null, running: false, review: null, doc: '', picks: new Set(), email: null, emailEdited: false, cut: false, stopped: false, ctl: null, left: null, meta: {} };
 
   const ident = () => { const u = root.CC_USER; return u && u.name && u.auth ? { user: str(u.name), auth: str(u.auth) } : null; };
   const headers = (id) => ({ 'content-type': 'application/json', 'x-cc-user': id.user, 'x-cc-auth': id.auth });
@@ -246,7 +295,20 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   const NOTE_KEEP = 'Nothing is saved. The document and the review exist only in this tab, and Clear, a reload or closing the tab removes them. Download the review to keep it.';
   const intro = el('article', 'cc-card cc-lg-card');
   intro.append(el('h2', null, 'Review a legal document'));
-  intro.append(el('p', 'cc-lg-sub', 'Paste an agreement someone sent us, or choose the Word or PDF file. Claude reviews it from Akhani LLC’s side by the Contract Architect method: a score out of 100, what to object to clause by clause with replacement wording, and an email to the sender.'));
+  const SUB = {
+    theirs: 'Paste an agreement someone sent us, or choose the Word or PDF file. Claude reviews it from Akhani LLC’s side by the Contract Architect method: a score out of 100, what to object to clause by clause with replacement wording, and an email to the sender.',
+    ours: 'Paste one of our own templates or drafts, or choose the Word or PDF file. Claude checks it from Akhani LLC’s side before it goes out, by the Contract Architect method: a score out of 100 and what to fix clause by clause with replacement wording. There is no email, because nobody sent it.',
+  };
+  const sub = el('p', 'cc-lg-sub', SUB.theirs);
+  const modeRow = el('div', 'cc-lg-mode');
+  modeRow.setAttribute('role', 'group'); modeRow.setAttribute('aria-label', 'Whose document is it');
+  const modeBtns = [['theirs', 'Sent to us'], ['ours', 'Our own document']].map(([k, label]) => {
+    const b = btn('cc-chip', label, () => setMode(k));
+    b.dataset.mode = k;
+    return b;
+  });
+  modeRow.append(el('span', 'cc-lg-modelabel', 'Whose document is it?'), ...modeBtns);
+  intro.append(sub, modeRow);
 
   const field = (label, id, max, ph) => {
     const w = el('label', 'cc-lg-field');
@@ -257,16 +319,128 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
     w.append(i);
     return { w, i };
   };
+  /* A name field that searches Zoho as you type. What is typed always stands: the list only saves typing, and
+     someone who is not in Zoho is entered by hand. `source()` gives the rows; `onPick(row)` runs after a choice. */
+  let comboN = 0;
+  const combo = (label, id, max, ph, source, onPick) => {
+    const w = el('div', 'cc-lg-field');
+    const lab = el('label', null, label); lab.htmlFor = id;
+    const box = el('div', 'cc-lg-combo');
+    const i = el('input', 'cc-lg-input');
+    i.type = 'text'; i.id = id; i.maxLength = max; i.autocomplete = 'off'; i.spellcheck = false;
+    if (ph) i.placeholder = ph;
+    comboN += 1;
+    const listId = `lg-opts-${comboN}`;
+    i.setAttribute('role', 'combobox'); i.setAttribute('aria-autocomplete', 'list'); i.setAttribute('aria-expanded', 'false'); i.setAttribute('aria-controls', listId);
+    const ul = el('ul', 'cc-lg-opts'); ul.id = listId; ul.setAttribute('role', 'listbox'); ul.setAttribute('aria-label', label + ': matches in Zoho'); ul.hidden = true;
+    box.append(i, ul);
+    w.append(lab, box);
+    let shown = []; let active = -1;
+    const close = () => { ul.hidden = true; ul.replaceChildren(); shown = []; active = -1; i.setAttribute('aria-expanded', 'false'); i.removeAttribute('aria-activedescendant'); };
+    const mark = () => {
+      [...ul.children].forEach((li, k) => { li.setAttribute('aria-selected', k === active ? 'true' : 'false'); });
+      if (active >= 0 && ul.children[active]) { i.setAttribute('aria-activedescendant', ul.children[active].id); ul.children[active].scrollIntoView({ block: 'nearest' }); } else i.removeAttribute('aria-activedescendant');
+    };
+    const choose = (r) => { i.value = str(r.name).slice(0, max); close(); if (onPick) onPick(r); i.dispatchEvent(new Event('change', { bubbles: true })); };
+    const open = () => {
+      const rows = source();
+      const typed = i.value;
+      if (!rows.length || typed.trim().length < 2 || i.disabled) { close(); return; }
+      shown = suggest(rows, typed, 8);
+      /* the one match being exactly what is in the box has nothing left to offer */
+      if (shown.length === 1 && fold(shown[0].name) === fold(typed) && !shown[0].fill) { close(); return; }
+      ul.replaceChildren();
+      active = -1;
+      if (!shown.length) {
+        const li = el('li', 'cc-lg-opt cc-lg-opt-none', 'Not in Zoho. What you typed is kept as it is.');
+        li.setAttribute('role', 'presentation');
+        ul.append(li);
+      } else {
+        shown.forEach((r, k) => {
+          const li = el('li', 'cc-lg-opt');
+          li.id = `${listId}-${k}`; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
+          li.append(el('b', null, r.name));
+          if (r.sub) li.append(el('span', null, r.sub));
+          li.addEventListener('mousedown', (e) => { e.preventDefault(); choose(r); });
+          ul.append(li);
+        });
+      }
+      ul.hidden = false;
+      i.setAttribute('aria-expanded', shown.length ? 'true' : 'false');
+    };
+    i.addEventListener('input', open);
+    i.addEventListener('focus', () => { if (i.value.trim().length >= 2) open(); });
+    i.addEventListener('blur', () => { setTimeout(close, 120); });
+    i.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { if (!ul.hidden) { e.preventDefault(); e.stopPropagation(); close(); } return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (ul.hidden) open();
+        if (!shown.length) return;
+        e.preventDefault();
+        active = e.key === 'ArrowDown' ? (active + 1) % shown.length : (active <= 0 ? shown.length - 1 : active - 1);
+        mark();
+        return;
+      }
+      if (e.key === 'Enter' && !ul.hidden && active >= 0 && shown[active]) { e.preventDefault(); choose(shown[active]); }
+    });
+    return { w, i, lab, close };
+  };
+
+  /* Zoho's people and companies, read from the page's own data when it is there. Names, titles and companies
+     only: no address or number is read here, and nothing is fetched. */
+  const dataRows = (id) => { try { const d = root.dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : []; } catch (err) { return []; } };
+  let peopleMemo = { src: null, rows: [] };
+  const people = () => {
+    const src = dataRows('qa_contact_rows');
+    if (src !== peopleMemo.src) {
+      peopleMemo = { src, rows: src.filter((r) => r && r.name && r.name !== '—').map((r) => ({
+        name: str(r.name).trim(), also: str(r.account).trim(), fill: str(r.account).trim(),
+        sub: [str(r.title).trim(), str(r.account).trim()].filter(Boolean).join(' · ') || 'In Zoho, no company on the record',
+        weight: (r.account ? 1 : 0) + (Number(r.meetings) > 0 ? 1 : 0) + (Number(r.deals) > 0 ? 1 : 0),
+      })) };
+    }
+    return peopleMemo.rows;
+  };
+  let firmsMemo = { src: null, rows: [] };
+  const firms = () => {
+    const src = dataRows('qa_account_rows');
+    if (src !== firmsMemo.src) {
+      firmsMemo = { src, rows: src.filter((r) => r && r.name && r.name !== '—').map((r) => {
+        const n = Number(r.contacts) || 0;
+        return { name: str(r.name).trim(), sub: n ? `${intF(n)} ${n === 1 ? 'person' : 'people'} in Zoho` : 'Zoho account', weight: n + (Number(r.deals) || 0) * 3 };
+      }) };
+    }
+    return firmsMemo.rows;
+  };
+
   const fName = field('Document name', 'lg-name', LIMITS.name, 'Referral Partner Agreement');
-  const fFrom = field('Sent to us by', 'lg-from', LIMITS.from, 'Their name');
-  const fOrg = field('Their company', 'lg-org', LIMITS.org, '');
+  /* choosing a person brings their company with them, unless a company was typed by hand */
+  let orgTyped = false;
+  const fOrg = combo('Their company', 'lg-org', LIMITS.org, 'Search Zoho, or type it', firms);
+  const fFrom = combo('Sent to us by', 'lg-from', LIMITS.from, 'Search Zoho, or type a name', people, (r) => {
+    if (r.fill && (!orgTyped || !fOrg.i.value.trim())) { fOrg.i.value = r.fill.slice(0, LIMITS.org); orgTyped = false; }
+  });
+  fOrg.i.addEventListener('input', () => { orgTyped = Boolean(fOrg.i.value.trim()); });
+  const LABELS = {
+    theirs: { from: 'Sent to us by', org: 'Their company', notes: 'For example: we are the referral partner; they agreed to net 30 on the call.' },
+    ours: { from: 'Going to (optional)', org: 'Their company (optional)', notes: 'For example: this is the template for staffing vendors; we will be the Company.' },
+  };
   const fields = el('div', 'cc-lg-fields');
   fields.append(fName.w, fFrom.w, fOrg.w);
   const notesW = el('label', 'cc-lg-field cc-lg-field-wide');
   notesW.append(el('span', null, 'Anything agreed that the document does not say, or that the review should know (optional)'));
   const notes = el('textarea', 'cc-lg-input cc-lg-notes');
   notes.id = 'lg-notes'; notes.rows = 2; notes.maxLength = LIMITS.notes;
-  notes.placeholder = 'For example: we are the referral partner; they agreed to net 30 on the call.';
+  notes.placeholder = LABELS.theirs.notes;
+  function setMode(k) {
+    if (S.running) return;
+    S.mode = modeOf(k);
+    modeBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === S.mode ? 'true' : 'false'));
+    sub.textContent = SUB[S.mode];
+    fFrom.lab.textContent = LABELS[S.mode].from;
+    fOrg.lab.textContent = LABELS[S.mode].org;
+    notes.placeholder = LABELS[S.mode].notes;
+  }
   notesW.append(notes);
 
   const drop = el('div', 'cc-lg-drop');
@@ -336,7 +510,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
 
   /* ---------- the review ---------- */
   const metaNow = () => ({
-    name: fName.i.value.trim(), from: fFrom.i.value.trim(), org: fOrg.i.value.trim(),
+    mode: S.mode, name: fName.i.value.trim(), from: fFrom.i.value.trim(), org: fOrg.i.value.trim(),
     by: (ident() || {}).user || '',
     when: new Intl.DateTimeFormat('en-US', { timeZone: CT, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date()),
   });
@@ -377,10 +551,11 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
       w.append(p, c);
       grid.append(block('Proposed wording', w));
     }
-    grid.append(block('Why it is a problem for us', el('p', null, f.problem || 'Not stated.')));
-    if (f.reason) grid.append(block('Why this matters, for the sender', el('p', null, f.reason)));
+    const own = modeOf(S.meta.mode) === 'ours';
+    grid.append(block('Why it is a problem for us', el('p', null, f.problem || 'Not stated.'), own ? 'cc-lg-part-wide' : ''));
+    if (f.reason && !own) grid.append(block('Why this matters, for the sender', el('p', null, f.reason)));
     a.append(grid);
-    if (!live) {
+    if (!live && !own) {
       const lab = el('label', 'cc-lg-tick');
       const box = el('input'); box.type = 'checkbox'; box.checked = S.picks.has(f.id);
       box.addEventListener('change', () => {
@@ -412,7 +587,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
     words.append(el('p', 'cc-lg-band', sc.scored ? sc.label : live ? 'Scoring…' : 'Not scored: the review stopped before the score.'));
     if (r.status) words.append(el('p', 'cc-lg-statusline', r.status));
     const raise = r.findings.filter((f) => f.raise);
-    if (r.findings.length) words.append(el('p', 'cc-lg-sub', `${intF(raise.length)} to object to${raise.length ? ' (' + countWords(raise) + ')' : ''}${r.findings.length > raise.length ? `, ${intF(r.findings.length - raise.length)} worth knowing` : ''}.`));
+    if (r.findings.length) words.append(el('p', 'cc-lg-sub', `${intF(raise.length)} ${wordsFor(S.meta.mode).count}${raise.length ? ' (' + countWords(raise) + ')' : ''}${r.findings.length > raise.length ? `, ${intF(r.findings.length - raise.length)} worth knowing` : ''}.`));
     top.append(score, words);
     verdict.append(top);
     const dl = el('dl', 'cc-lg-facts');
@@ -443,12 +618,13 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   function drawFindings(r, live) {
     const raise = bySeverity(r.findings.filter((f) => f.raise));
     const know = bySeverity(r.findings.filter((f) => !f.raise));
-    list.replaceChildren(el('h2', null, `What to object to (${intF(raise.length)})`));
-    list.append(el('p', 'cc-lg-sub', live ? 'Arriving as Claude writes them.' : raise.length ? 'Most serious first. Each is ticked for the email; untick any you do not want to raise.' : 'Nothing in this document needs an objection.'));
+    const W = wordsFor(S.meta.mode);
+    list.replaceChildren(el('h2', null, `${W.raise} (${intF(raise.length)})`));
+    list.append(el('p', 'cc-lg-sub', live ? 'Arriving as Claude writes them.' : raise.length ? W.raiseSub : W.none));
     raise.forEach((f, i) => list.append(findingNode(f, i + 1, live)));
     more.hidden = !know.length;
     if (know.length) {
-      more.replaceChildren(el('h2', null, `Worth knowing, not worth raising (${intF(know.length)})`), el('p', 'cc-lg-sub', 'Small points. Tick one to add it to the email.'));
+      more.replaceChildren(el('h2', null, `${W.know} (${intF(know.length)})`), el('p', 'cc-lg-sub', W.knowSub));
       know.forEach((f, i) => more.append(findingNode(f, i + 1, live)));
     }
     good.hidden = !r.strengths.length;
@@ -462,6 +638,13 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   function drawEmail() {
     mail.hidden = !S.review || S.running;
     if (mail.hidden) return;
+    if (modeOf(S.meta.mode) === 'ours') {
+      /* our own document: nobody sent it, so there is nothing to write back; only the copy to keep */
+      const act0 = el('div', 'cc-lg-actions');
+      act0.append(btn('cc-lg-go', 'Download the review (Word)', () => download(null)));
+      mail.replaceChildren(el('h2', null, 'Keep the review'), el('p', 'cc-lg-sub', 'This is our own document, so there is no email to a sender. Nothing is saved here: download the review to keep it.'), act0);
+      return;
+    }
     const e = S.email || emailOf(S.review, S.meta, S.picks);
     mail.replaceChildren(el('h2', null, 'Email to the sender'));
     mail.append(el('p', 'cc-lg-sub', `Each ticked point as the current language, why it matters and the proposed edit. It carries only what was written for the other side, never our own reasons. Nothing is sent from here: copy it into your email${S.meta.from ? ' to ' + S.meta.from : ''}.`));
@@ -488,8 +671,9 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   }
 
   function download(emailBody) {
-    const e = S.email || emailOf(S.review, S.meta, S.picks);
-    const html = exportHtml(S.review, { ...S.meta, title: 'Legal review' + (S.meta.name ? ' ' + S.meta.name : '') }, { subject: e.subject, body: emailBody == null ? e.body : emailBody });
+    const own = modeOf(S.meta.mode) === 'ours';
+    const e = own ? null : S.email || emailOf(S.review, S.meta, S.picks);
+    const html = exportHtml(S.review, { ...S.meta, title: 'Legal review' + (S.meta.name ? ' ' + S.meta.name : '') }, e ? { subject: e.subject, body: emailBody == null ? e.body : emailBody } : null);
     const blob = new Blob(['﻿', html], { type: 'application/msword' });
     const a = el('a');
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: CT }).format(new Date());
@@ -510,7 +694,8 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
   function busy(on) {
     S.running = on;
     go.hidden = on; stop.hidden = !on; clear.disabled = on;
-    [text, notes, fName.i, fFrom.i, fOrg.i, pick].forEach((n) => { n.disabled = on; });
+    [text, notes, fName.i, fFrom.i, fOrg.i, pick, ...modeBtns].forEach((n) => { n.disabled = on; });
+    if (on) { fFrom.close(); fOrg.close(); }
     meter();
   }
 
@@ -518,6 +703,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
     if (S.running) return;
     S.review = null; S.doc = ''; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = {};
     [text, notes, fName.i, fFrom.i, fOrg.i].forEach((n) => { n.value = ''; });
+    orgTyped = false;
     fileNote.className = 'cc-lg-filenote';
     fileNote.textContent = 'or drop it here, or paste the text below. Scanned PDFs cannot be read.';
     [verdict, list, more, good, mail].forEach((n) => n.replaceChildren());
@@ -550,7 +736,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
     };
     let failed = '';
     try {
-      const res = await fetch(base() + '/legal', { method: 'POST', headers: headers(id), cache: 'no-store', signal: S.ctl.signal, body: JSON.stringify({ text: doc, name: S.meta.name, from: S.meta.from, org: S.meta.org, notes: notes.value.trim() }) });
+      const res = await fetch(base() + '/legal', { method: 'POST', headers: headers(id), cache: 'no-store', signal: S.ctl.signal, body: JSON.stringify({ mode: S.meta.mode, text: doc, name: S.meta.name, from: S.meta.from, org: S.meta.org, notes: notes.value.trim() }) });
       if (!res.ok || !/event-stream/i.test(str(res.headers.get('content-type')))) {
         let j = null;
         try { j = await res.json(); } catch (err) { j = null; }
@@ -613,6 +799,7 @@ ${email ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.subject)}<
     meter();
   }
   document.addEventListener('cc-signin', () => { setTimeout(check, 0); });
+  setMode('theirs');
   check();
   let tries = 0;
   const again = setInterval(() => { tries += 1; if (S.allowed || tries > 20) { clearInterval(again); return; } check(); }, 1500);

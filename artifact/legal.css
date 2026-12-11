@@ -13,6 +13,22 @@
 .cc-lg-input:focus-visible, .cc-lg-text:focus-visible, .cc-lg-email:focus-visible, .cc-lg-go:focus-visible, .cc-lg-tick input:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .cc-lg-input:disabled, .cc-lg-text:disabled { opacity: 0.6; }
 
+/* whose document it is: two chips, the chosen one filled (the page's own .cc-chip[aria-pressed]) */
+.cc-lg-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cc-lg-modelabel { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); margin-right: 2px; }
+.cc-lg-mode .cc-chip:disabled { opacity: 0.6; cursor: default; }
+
+/* a name field that searches Zoho: the list hangs under the box and never pushes the form down */
+.cc-lg-combo { position: relative; }
+.cc-lg-opts { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; max-height: 280px; overflow-y: auto; background: var(--color-panel); border: 1px solid var(--cds-border, var(--color-border-line)); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.cc-lg-opts[hidden] { display: none; }
+.cc-lg-opt { display: grid; gap: 1px; padding: 6px 8px; border-radius: 7px; cursor: pointer; color: var(--color-fg); font-size: 13px; line-height: 1.35; }
+.cc-lg-opt b { font-weight: 600; }
+.cc-lg-opt span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-lg-opt:hover, .cc-lg-opt[aria-selected="true"] { background: var(--color-bg); outline: 1px solid var(--color-border-line); }
+.cc-lg-opt-none { cursor: default; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-lg-opt-none:hover { background: none; outline: none; }
+
 .cc-lg-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px dashed var(--color-border-line); border-radius: 10px; }
 .cc-lg-drop.cc-lg-over { border-color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 5%, var(--color-panel)); }
 .cc-lg-filenote { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.45; }
@@ -84,3 +100,4 @@
   .cc-lg-bar { grid-column: 1 / -1; }
   .cc-lg-score b { font-size: 32px; }
 }
+.cc-lg-part-wide { grid-column: 1 / -1; max-width: 110ch; }
