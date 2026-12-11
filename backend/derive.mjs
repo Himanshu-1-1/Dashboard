@@ -4,7 +4,8 @@
 //
 //   MAIL_KEY=... ASK_ANTHROPIC_API_KEY=... [DASH_PASSCODE=...] node backend/derive.mjs secrets <out.json>
 //       writes DATA_ROOT, ANTHROPIC_API_KEY and, while the shared passcode is set, TEAM_VHASH for
-//       `wrangler secret bulk`, plus the ZOHO_WRITE_ secrets and REFRESH_GH_TOKEN when they are set
+//       `wrangler secret bulk`, plus the ZOHO_WRITE_ secrets and REFRESH_GH_TOKEN when they are set, and BUILD (the
+//       commit, from GITHUB_SHA) for the deploy check
 //   MAIL_KEY=... node backend/derive.mjs deploy-auth
 //       prints the value the deploy check signs in with
 //   MAIL_KEY=... node backend/derive.mjs root-id
@@ -55,6 +56,9 @@ if (cmd === 'secrets') {
   if (have.length && have.length < zoho.length) fail('Set all three ZOHO_WRITE_ secrets or none: missing ' + zoho.filter((k) => !process.env[k]).join(', ') + '.');
   for (const k of have) out[k] = process.env[k];
   if (process.env.REFRESH_GH_TOKEN) out.REFRESH_GH_TOKEN = process.env.REFRESH_GH_TOKEN;
+  /* The commit being deployed, reported by /health so the deploy check waits until this version is the one answering.
+     It goes in with the secrets because they are set last: the version that ends up live always carries it. */
+  if (process.env.GITHUB_SHA) out.BUILD = process.env.GITHUB_SHA;
   writeFileSync(arg, JSON.stringify(out));
   console.log(`Wrote the backend secrets file. Shared passcode: ${team ? 'set' : 'not set'}. Zoho changes: ${have.length ? 'on' : 'off'}. Rebuild after a change: ${out.REFRESH_GH_TOKEN ? 'on' : 'off'}.`);
 } else if (cmd === 'deploy-auth') {

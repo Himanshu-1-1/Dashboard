@@ -120,6 +120,13 @@ jobs:
             sleep 15
           done
           [ -n "$ok" ] || { echo "::error::The Worker did not answer at its address."; exit 1; }
+          # A new version takes a few seconds to reach every edge; until it does, an older one answers without the
+          # newest routes. Wait for the one this run deployed.
+          for i in $(seq 1 24); do
+            echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" && break
+            sleep 5; health=$(curl -fsS --max-time 20 "$ASK_URL/health" || true)
+          done
+          echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
           echo "Health: $health"
           echo "$health" | grep -q '"db":true' || { echo "::error::The Worker cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The Worker has no Claude API key."; exit 1; }

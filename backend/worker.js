@@ -265,7 +265,7 @@ async function route(req, env, now, ctx, headers) {
     let team = false;
     if (db) { try { epoch = await epochNow(env); team = await teamOpen(env); } catch (err) { epoch = null; } }
     try { root = env.DATA_ROOT ? await rootId(env) : null; } catch (err) { root = null; }
-    return { ok: true, service: 'dash-ask', db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+    return { ok: true, service: 'dash-ask', build: env.BUILD || null, db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
   }
   /* Signing in, and a page load or heartbeat on a signed-in device (backend/logins.js). */
   if (req.method === 'POST' && path === '/auth/signin') return signIn(env, now, req, await readBody(req));
