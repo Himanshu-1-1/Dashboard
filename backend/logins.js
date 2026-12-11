@@ -20,7 +20,7 @@
    gets all the data and the data key; anyone else is handed only the keys to their parts of the data. Narrowing what
    a person gets moves the epoch on, like removing them, so what their devices kept stops opening the next build. */
 import { deviceOf } from './activity.js';
-import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope } from './scope.js';
+import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
@@ -60,10 +60,15 @@ const hmac = async (keyBytes, data) => new Uint8Array(await crypto.subtle.sign('
 export const sha256hex = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(str(s))));
 export const dataKey = async (env, epoch) => toB64(await hmac(rootOf(env), 'cc-data-key-v1|' + Number(epoch)));
 export const partKey = async (env, epoch, part) => toB64(await hmac(fromB64(await dataKey(env, epoch)), 'cc-part-key-v1|' + str(part)));
-/* What a signed-in device is handed for an epoch: the data key, or for a login limited by role only its parts' keys. */
-const keysFor = async (env, epoch, scope) => {
-  if (!scope || scope.full) return { key: await dataKey(env, epoch) };
+/* What a signed-in device is handed for an epoch: the data key, or for a login limited by role only its parts' keys.
+   Every named login also gets the key to its own tasks part (backend/scope.js tasksPart) and no one else's: a full
+   login's data key could work out any part key, but the page only ever asks for its own. */
+const keysFor = async (env, epoch, view) => {
+  const scope = view && view.scope;
+  const own = view && !view.team ? view.tasks : null;
   const keys = {};
+  if (own) keys[own] = await partKey(env, epoch, own);
+  if (!scope || scope.full) return { key: await dataKey(env, epoch), keys };
   for (const p of scope.parts) keys[p] = await partKey(env, epoch, p);
   return { keys };
 };
@@ -71,6 +76,16 @@ export const rootId = async (env) => hex(await crypto.subtle.digest('SHA-256', r
 const pepper = async (env) => hmac(rootOf(env), 'cc-signin-pepper-v1');
 export const vhash = async (env, verifierB64) => hex(await hmac(await pepper(env), fromB64(verifierB64)));
 const deployAuth = async (env) => b64url(await hmac(rootOf(env), 'cc-deploy-check-v1'));
+/* A key worked out one way from the root for one use (the legal history's store key), never leaving this backend. */
+export const rootKey = async (env, label) => hmac(rootOf(env), str(label));
+/* The hourly ops job (scripts/ops_scan.mjs) proves itself with a value only MAIL_KEY leads to: it stores the reviews it
+   makes of incoming documents here. It is not a login and opens nothing else. */
+export const jobAuthOf = async (env) => b64url(await hmac(rootOf(env), 'cc-job-key-v1'));
+export const isJob = async (req, env) => {
+  const v = str(req.headers.get('x-cc-job')).trim();
+  if (!v || v.length > 80 || !env.DATA_ROOT) return false;
+  try { return sameStr(v, await jobAuthOf(env)); } catch (err) { return false; }
+};
 const sameStr = (a, b) => { const x = str(a); const y = str(b); let d = x.length ^ y.length; for (let i = 0; i < Math.max(x.length, y.length); i += 1) d |= (x.charCodeAt(i) || 0) ^ (y.charCodeAt(i) || 0); return d === 0; };
 const newToken = () => { const a = new Uint8Array(32); crypto.getRandomValues(a); return b64url(a); };
 
@@ -96,7 +111,7 @@ const permsOf = (raw) => (list(raw) || []).filter((p) => PERMS.includes(p));
 const tabsOf = (raw) => (raw == null ? null : list(raw));
 const userView = (name, perms, tabs, team, roles) => {
   const rs = rolesOf(roles);
-  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null) };
+  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), tasks: team ? null : tasksPart(name) };
 };
 
 /* ---------- who is asking ---------- */
@@ -184,7 +199,7 @@ export async function signIn(env, now, req, body) {
     env.DB.prepare('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?1) OR (expires_at IS NOT NULL AND expires_at < ?1)').bind(closedBefore),
   ]);
   const view = team ? userView(TEAM, [], null, true) : userView(str(user.name), permsOf(user.perms), tabsOf(user.tabs), false, user.roles);
-  return { ok: true, token, user: view, ...(await keysFor(env, epoch, view.scope)), epoch, epoch_now: await epochNow(env), remember: keep };
+  return { ok: true, token, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), remember: keep };
 }
 
 /* A page load on a signed-in device: is the session still good, and the key for the build the page holds. */
@@ -195,7 +210,7 @@ export async function checkSession(env, now, who, body) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run();
   }
   const view = userView(who.name, [...who.perms], who.tabs, who.team, who.roles);
-  return { ok: true, user: view, ...(await keysFor(env, epoch, view.scope)), epoch, epoch_now: await epochNow(env) };
+  return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env) };
 }
 
 export async function signOut(env, now, who) {

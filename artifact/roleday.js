@@ -318,7 +318,9 @@
   const tabOk = (id) => { const t = document.getElementById('tab-' + id); return Boolean(t) && !t.hidden && (typeof root.CC_TAB_OK !== 'function' || root.CC_TAB_OK(id)); };
 
   /* ---------- the Accounting section on My day ---------- */
-  const drawAcct = (slot, lede = true) => {
+  /* With the task list on My day (ops.js, Round 2), the month-end items sit in that list when they fall due, so this
+     card keeps the billing lists and says in its first line when the next 1st is. */
+  const drawAcct = (slot, lede = true, noMonth = false) => {
     const c = el('section', 'cc-card cc-md-card cc-rd-card');
     c.id = 'md-acct-card';
     const h = el('h2', null, 'Accounting');
@@ -328,9 +330,12 @@
     const list = el('ul', 'cc-rd-tasks');
     c.append(h, sub, list);
     const states = monthStates();
-    states.forEach((s) => list.append(monthRow(s)));
-    const note = tickNote();
+    if (!noMonth) states.forEach((s) => list.append(monthRow(s)));
+    const note = noMonth ? null : tickNote();
     const r = rowsOf('acct_rows');
+    /* the opening line of My day already says when the 1st is and counts this work, so for Accounting alone the card
+       starts on its list, as it did before the task list */
+    if (noMonth) h.textContent = 'Billing';
     if (r.status !== 'ok') {
       sub.hidden = !lede;
       sub.textContent = monthLine(states);
@@ -463,25 +468,35 @@
     return parts.join(' ') || 'Nothing on My day for this login’s role yet.';
   };
   let mdSlots = null;
-  const drawMyDay = (acctSlot, legalSlot, roles) => {
+  /* opts.tasks: My day draws the task list (ops.js), which carries the month-end items and all of Legal's work, so the
+     Accounting card keeps only the billing lists and the Legal card is not drawn. */
+  const drawMyDay = (acctSlot, legalSlot, roles, opts) => {
     const r = roles instanceof Set ? roles : rolesNow();
-    mdSlots = { acctSlot, legalSlot, roles: r };
+    const tasks = Boolean(opts && opts.tasks);
+    mdSlots = { acctSlot, legalSlot, roles: r, opts };
     /* without Sales, My day's opening line is the role summary, so each section starts on its list */
     const lede = r.has('sales');
-    if (acctSlot) { if (r.has('accounting')) { drawAcct(acctSlot, lede); acctSlot.hidden = false; loadTicks(false); } else { acctSlot.replaceChildren(); acctSlot.hidden = true; } }
-    if (legalSlot) { if (r.has('legal')) { drawLegal(legalSlot, lede); legalSlot.hidden = false; } else { legalSlot.replaceChildren(); legalSlot.hidden = true; } }
+    if (acctSlot) { if (r.has('accounting')) { drawAcct(acctSlot, lede, tasks); acctSlot.hidden = false; loadTicks(false); } else { acctSlot.replaceChildren(); acctSlot.hidden = true; } }
+    if (legalSlot) { if (r.has('legal') && !tasks) { drawLegal(legalSlot, lede); legalSlot.hidden = false; } else { legalSlot.replaceChildren(); legalSlot.hidden = true; } }
   };
+  /* for the task list (ops.js): the month-end items and their ticks */
+  const ticksInfo = () => ({ ok: ticks.ok, can: ticks.can, busy: ticks.busy, err: ticks.err, loading: Boolean(ticks.p) });
+  const tickMonth = (s, done) => tick(s, done);
   function redraw() {
     const on = typeof dash.activeTab === 'function' ? dash.activeTab() : null;
     if (on === 'acct' || on == null) drawMonthCard();
     else if (typeof dash.stale === 'function') dash.stale('acct');
     if (mdSlots && (on === 'myday' || on == null)) {
       if (root.CC_MYDAY && typeof root.CC_MYDAY.render === 'function') root.CC_MYDAY.render();
-      else drawMyDay(mdSlots.acctSlot, mdSlots.legalSlot, mdSlots.roles);
+      else drawMyDay(mdSlots.acctSlot, mdSlots.legalSlot, mdSlots.roles, mdSlots.opts);
     } else if (mdSlots && typeof dash.stale === 'function') dash.stale('myday');
   }
 
-  root.CC_ROLEDAY = { rules, verdict, drawMyDay, loadTicks, monthStates };
+  root.CC_ROLEDAY = { rules, verdict, drawMyDay, loadTicks, monthStates, ticksInfo, tickMonth, tickNote, legalDay: () => {
+    const docs = rowsOf('sign_docs'); const deals = rowsOf('rb_deals');
+    if (docs.status !== 'ok') return { status: docs.status, scope: Boolean(docs.scope), message: docs.message || '' };
+    return { status: 'ok', dealsOk: deals.status === 'ok', L: legalDay({ docs: docs.data, deals: deals.status === 'ok' ? deals.data : [], now: Date.now() }) };
+  } };
   const begin = () => {
     dash.onData(() => { drawMonthCard(); loadTicks(false); }, 'acct');
     document.addEventListener('cc-signin', () => { ticks.at = 0; });

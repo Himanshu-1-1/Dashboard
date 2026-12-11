@@ -178,8 +178,8 @@
   const fmtPlain = (v) => (v == null || v === '' ? 'Not set' : str(v));
   const fmtOwner = (v) => (v == null || v === '' ? 'Not assigned' : str(v));
   const fmtRoles = (v) => (Array.isArray(v) && v.length ? v.join(', ') : 'None');
-  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status' };
-  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)) };
+  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage' };
+  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain };
   const describe = (c) => {
     if (c.kind === 'deal_create') return 'Deal created: ' + str(c.new && c.new.name);
     const f = FIELD_FMT[c.field] || fmtPlain;
@@ -869,6 +869,10 @@
     setInterval(() => { if (!document.hidden) load(false); }, 60000);
     if (typeof dash.onData === 'function') dash.onData(() => { if (pd.open) refreshUI(); else queue(); });
   };
-  window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }) };
+  /* A signed client deal the team confirms is finished (ops.js, the Accounting tab): Closed to Work Completed, the one
+     stage move the backend allows (backend/zoho.js deal_stage), confirmed like every other change. */
+  const setDealStage = (d) => runField({ kind: 'deal_stage', id: str(d.id), field: 'Stage', value: str(d.to || 'Work Completed'), expect: str(d.from || 'Closed'), label: 'Stage', fmt: fmtPlain,
+    who: str(d.name || 'Deal') + (d.account ? ' · ' + str(d.account) : ''), note: 'This moves the deal to Work Completed in Zoho now, under your name in the dashboard’s log. Accounting then collects what is owed and settles any commission. It can be undone from here.' });
+  window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }), setDealStage, ready: () => load(false) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

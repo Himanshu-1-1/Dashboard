@@ -22,9 +22,11 @@ import { ActivityRefused, recordActivity, readActivity, canViewActivity } from '
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
-import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen } from './logins.js';
-import { isFull } from './scope.js';
+import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
+import { isFull, personSlug } from './scope.js';
 import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
+import { WorkRefused, listWorkTicks, setWorkTick, listDealChecks, setDealCheck, canSeeChecks, canAnswerCheck, canTick as canTickWork } from './work.js';
+import { HistoryRefused, listHistory, readDoc, saveReview, docAction, saveAuto, autoKeys } from './legal_history.js';
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -276,6 +278,14 @@ async function route(req, env, now, ctx, headers) {
     return checkSession(env, now, me, body);
   }
   if (req.method === 'POST' && path === '/auth/signout') return signOut(env, now, await identify(req, env, now));
+  /* The hourly ops job (scripts/ops_scan.mjs) stores its reviews of incoming documents in the legal history. It proves
+     itself with a value only MAIL_KEY leads to (backend/logins.js isJob) and can do nothing else here. */
+  if (path === '/legal/auto' || path === '/legal/auto-keys') {
+    if (!(await isJob(req, env))) throw new Refuse(401, 'auth', 'Not allowed.');
+    if (req.method === 'GET' && path === '/legal/auto-keys') return autoKeys(env);
+    if (req.method === 'POST' && path === '/legal/auto') return saveAuto(env, now, await readBody(req));
+    throw new Refuse(404, 'bad', 'Not found.');
+  }
   const who = await identify(req, env, now);
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again.');
   /* The Logins screen (managers only; every rule is in backend/logins.js). A change that moves the data key on asks
@@ -288,8 +298,25 @@ async function route(req, env, now, ctx, headers) {
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), prefs: await readPrefs(env, who) };
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), prefs: await readPrefs(env, who),
+      /* Round 2 (Dec 11, 2026): a person's own task list, the finance list, legal items and the finished-project checks */
+      me_slug: who.team || who.deploy ? null : personSlug(who.name), can_tasks: !who.team && !who.deploy, can_fin_tick: canTickWork(who, 'fin', ''), can_see_checks: canSeeChecks(who), can_check: canAnswerCheck(who) };
   }
+  /* Ticks on the team's own lists and the answers to "does this project look finished?" (backend/work.js). */
+  if (path === '/work/ticks') {
+    if (req.method === 'GET') return listWorkTicks(env, now, who, str(url.searchParams.get('kind')));
+    if (req.method === 'POST') return setWorkTick(env, now, who, await readBody(req));
+  }
+  if (path === '/deal-checks') {
+    if (req.method === 'GET') return listDealChecks(env, now, who);
+    if (req.method === 'POST') return setDealCheck(env, now, who, await readBody(req));
+  }
+  /* The legal history (backend/legal_history.js): everyone allowed Legal review reads it, keeps reviews in it, and
+     archives and restores documents. Nothing in it is ever deleted. */
+  if (req.method === 'GET' && path === '/legal/history') return listHistory(env, now, who);
+  if (req.method === 'GET' && path === '/legal/doc') return readDoc(env, now, who, url.searchParams.get('id'));
+  if (req.method === 'POST' && path === '/legal/save') return saveReview(env, now, who, await readBody(req));
+  if (req.method === 'POST' && path.startsWith('/legal/doc/')) return docAction(env, now, who, path.slice('/legal/doc/'.length), await readBody(req));
   /* The month-end checklist (backend/acct.js). */
   if (path === '/acct/ticks') {
     if (req.method === 'GET') return listTicks(env, now, who);
@@ -373,7 +400,7 @@ export default {
       const out = await route(req, env, new Date(), ctx, c.headers);
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);

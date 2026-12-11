@@ -36,9 +36,9 @@ import { constants, createCipheriv, createDecipheriv, createHash, createHmac, cr
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf } from './lock_kdf.mjs';
+import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { deriveAll, rowsOf } from './feed_derive.mjs';
-import { PART_DATASETS, PART_NAMES, buildPart, rowsOf as rowsOfPart } from './data_parts.mjs';
+import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
 const APPEND = new Set(['ff_summaries']);
@@ -79,6 +79,10 @@ console.log(`Locking with the key for epoch ${epoch} (key root ${rootId}).`);
 
 const bundle = {};
 let lazyParts = {};
+/* Each person's own task list (the ops job's ops_tasks): never in the whole data, only in that person's own part. */
+let opsTasks = null;
+let opsTeam = [];
+let sealedAll = {};
 /* When each sealed source was written (dataset build_sources): the page's data-health indicator reads it. */
 const buildSources = [];
 for (const name of FILES) {
@@ -156,6 +160,17 @@ if (sealedFiles.length) {
     }
   }
   if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
+  if (Array.isArray(sealed.ops_tasks)) {
+    opsTasks = sealed.ops_tasks;
+    delete sealed.ops_tasks;
+    const run = Array.isArray(sealed.ops_run) ? sealed.ops_run.find((r) => r && r.kind === 'run') : null;
+    opsTeam = run && Array.isArray(run.team) ? run.team.flat().map(String) : [];
+  }
+  /* A part's copy of the run row says when the lists were made and whether Jira answered; it never says who is on the
+     team or how many tasks each person has. */
+  sealedAll = Array.isArray(sealed.ops_run)
+    ? { ...sealed, ops_run: sealed.ops_run.map((r) => { const { team, owners, ...rest } = r || {}; return rest; }) }
+    : sealed;
   if (Object.keys(sealed).length) bundle.__SEALED__ = { datasets: sealed };
   lazyParts = lazy;
 }
@@ -218,11 +233,27 @@ const checkFor = (k) => {
 const parts = {};
 for (const name of PART_NAMES) {
   const pk = partKeyFor(root, epoch, name);
-  const pb = buildPart(name, bundle.__DASH_DATA__);
+  const pb = buildPart(name, bundle.__DASH_DATA__, sealedAll);
   const pjson = Buffer.from(JSON.stringify(pb), 'utf8');
-  parts[name] = { ...lockPart('p-' + name, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: PART_DATASETS[name], enc: 'gzip-json' };
-  const counts = Object.entries(pb.__DASH_DATA__.datasets).map(([id, a]) => `${id} ${rowsOfPart(a).length}`).join(', ');
+  parts[name] = { ...lockPart('p-' + name, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: partDs(name), enc: 'gzip-json' };
+  const counts = [...Object.entries(pb.__DASH_DATA__.datasets).map(([id, a]) => `${id} ${rowsOfPart(a).length}`), ...Object.entries((pb.__SEALED__ || {}).datasets || {}).map(([id, r]) => `${id} ${r.length}`)].join(', ');
   console.log(`Locked the ${name} part into ${parts[name].file} (${counts || 'no datasets in this build'}).`);
+}
+/* One part per person on the ops job's task list (backend/scope.js tasksPart), under a key only their login is handed,
+   listed under a name made from that key (lock_kdf.mjs tasksIdOf): the header never says whose list is whose. Everyone
+   on the team gets a part, an empty list included, so "no tasks" is told apart from "not scanned yet". */
+if (opsTasks) {
+  const SLUG = /^[a-z]+(?:-[a-z]+)*$/;
+  const by = new Map(opsTeam.filter((s) => SLUG.test(s)).map((s) => [s, []]));
+  for (const t of opsTasks) { const s = String((t && t.owner) || ''); if (!SLUG.test(s)) continue; if (!by.has(s)) by.set(s, []); by.get(s).push(t); }
+  const run = Array.isArray(sealedAll.ops_run) ? sealedAll.ops_run : [];
+  for (const [slug, rows] of by) {
+    const pk = partKeyFor(root, epoch, 'tasks-' + slug);
+    const id = tasksIdOf(pk);
+    const pjson = Buffer.from(JSON.stringify({ __SEALED__: { datasets: { my_tasks: rows, ops_run: run } } }), 'utf8');
+    parts[id] = { ...lockPart('p-' + id, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: ['my_tasks', 'ops_run'], enc: 'gzip-json' };
+  }
+  console.log(`Locked ${by.size} task lists, one per person (${opsTasks.length} tasks).`);
 }
 const lockFile = {
   v: 3, epoch, root: rootId, backend,

@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs
 
       - name: Find or create the database
         run: |
@@ -164,6 +164,16 @@ jobs:
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/acct/ticks" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
           [ "$code" = "403" ] || { echo "::error::The month-end checklist did not refuse the deploy check (HTTP $code)."; exit 1; }
           echo "The month-end checklist refuses the deploy check: HTTP $code"
+          # Round 2: the legal history, task ticks and finished-project checks answer and refuse the deploy check, and
+          # the ops job's route refuses anything without the job's proof.
+          for route in legal/history 'work/ticks?kind=task' deal-checks; do
+            code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/$route" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+            [ "$code" = "403" ] || { echo "::error::/$route did not refuse the deploy check (HTTP $code)."; exit 1; }
+            echo "/$route refuses the deploy check: HTTP $code"
+          done
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/legal/auto-keys" -H 'x-cc-job: not-the-job')
+          [ "$code" = "401" ] || { echo "::error::The ops job's route did not refuse a wrong proof (HTTP $code)."; exit 1; }
+          echo "The ops job's route refuses a wrong proof: HTTP $code"
           # Signing in: a password the backend does not know is refused, and the deploy check may not manage logins.
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/auth/signin" -H 'content-type: application/json' -d '{"v":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","remember":false}')
           [ "$code" = "401" ] || { echo "::error::Signing in with a password nobody has was not refused (HTTP $code)."; exit 1; }

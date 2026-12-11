@@ -34,6 +34,15 @@ const OWN_ACCOUNT = /^(akhani\s+llc|tech\s*transpire|true\s+lean\s+solutions)\b/
 const NOT_CONTRACT = /(^|[^a-z])(m?nda|non[-_ ]?disclosure|referral)([^a-z]|$)/i;
 const clientDeal = (d) => !OWN_ACCOUNT.test(nameOf(d.Account_Name).trim());
 
+/* What the hourly ops job worked out (scripts/ops_scan.mjs, sealed as ops.sealed.json), by part: the finance mail and
+   the finished-project conclusions for Accounting, the open legal items for Legal. The quotes behind a finished-project
+   flag (deal_finished_ev) and the tasks are never in a part: the tasks go to each person's own part (lock_site.mjs). */
+export const PART_SEALED = {
+  accounting: ['acct_inbox', 'deal_finished', 'ops_run'],
+  legal: ['legal_items', 'ops_run'],
+  deals: [],
+};
+
 export const PART_DATASETS = {
   accounting: ['rb_deals', 'deal_stage_history', 'deal_won_steps', 'sign_docs'],
   legal: ['rb_deals', 'sign_docs'],
@@ -65,13 +74,20 @@ const BUILD = {
 };
 export const PART_NAMES = Object.keys(BUILD);
 
-/* One part's bundle, in the shape the page reads (window.__DASH_DATA__), from the build's own data.js datasets. A
-   dataset missing from the build stays missing, so the page treats it as it would in the full data. */
-export function buildPart(name, dashData) {
+/* One part's bundle, in the shape the page reads (window.__DASH_DATA__, and window.__SEALED__ for the ops job's
+   lists), from the build's own data.js datasets and the opened sealed ones. A dataset missing from the build stays
+   missing, so the page treats it as it would in the full data. */
+export function buildPart(name, dashData, sealed) {
   if (!BUILD[name]) throw new Error('unknown part ' + name);
   const src = (dashData && dashData.datasets) || {};
   const picked = BUILD[name](src);
   const datasets = {};
   Object.entries(picked).forEach(([id, rows]) => { if (Object.prototype.hasOwnProperty.call(src, id)) datasets[id] = answerOf(rows); });
-  return { __DASH_DATA__: { generated_at: dashData && dashData.generated_at ? str(dashData.generated_at) : null, datasets } };
+  const out = { __DASH_DATA__: { generated_at: dashData && dashData.generated_at ? str(dashData.generated_at) : null, datasets } };
+  const extra = {};
+  (PART_SEALED[name] || []).forEach((id) => { if (sealed && Array.isArray(sealed[id])) extra[id] = sealed[id]; });
+  if (Object.keys(extra).length) out.__SEALED__ = { datasets: extra };
+  return out;
 }
+/* What the page is told a part carries: its Zoho datasets and its ops lists. */
+export const partDs = (name) => [...(PART_DATASETS[name] || []), ...(PART_SEALED[name] || [])];

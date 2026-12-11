@@ -23,7 +23,14 @@ export const FIELDS = {
   dealTypes: ['Fixed Bid', 'Time & Material', 'SaaS', 'Placement Fee', 'Platform Solutions', 'Reseller/ Referral Partner', 'Platform Provider Agreement'],
   branding: ['Tech Transpire', 'True Lean Solutions'],
   dealStage: 'Identify',
+  /* The one stage move offered on the dashboard (Round 2, Dec 11, 2026): a signed deal the team confirms is finished,
+     from Closed to Work Completed. Zoho's record API reads and writes stages by their display names ("Work Completed",
+     checked on a real deal that day); the names behind them are kept so either spelling reads the same. */
+  stageMoves: { 'Work Completed': ['Closed'] },
 };
+const STAGE_CANON = { 'negotiation/review': 'Closed', closed: 'Closed', 'closed completed': 'Work Completed', 'work completed': 'Work Completed', 'settled up': 'Amount Settled', 'amount settled': 'Amount Settled' };
+const STAGE_ALIAS = { 'Work Completed': 'Closed Completed', Closed: 'Negotiation/Review', 'Amount Settled': 'Settled Up' };
+const canonStage = (v) => (v == null || v === '' ? null : STAGE_CANON[str(v).trim().toLowerCase()] || str(v));
 
 const listFrom = (env, name, fallback) => {
   const v = str(env[name]).split(',').map((s) => s.trim()).filter(Boolean);
@@ -54,14 +61,33 @@ const KINDS = {
     return s;
   } },
   meeting_done: { module: 'Events', field: 'Meeting_Status', label: 'Meeting Status', who: true, past: true, value: () => 'Completed' },
+  deal_stage: { module: 'Deals', field: 'Stage', label: 'Stage', canon: canonStage, alias: STAGE_ALIAS, value: (v, F) => {
+    if (!Object.prototype.hasOwnProperty.call(F.stageMoves, str(v))) throw new ChangeRefused(400, 'bad', 'That stage cannot be set from the dashboard.');
+    return str(v);
+  }, from: (want, cur, F) => {
+    if (cur === want || (F.stageMoves[want] || []).includes(cur)) return;
+    throw new ChangeRefused(409, 'stage', cur ? `That deal is at ${cur} in Zoho, so it cannot be set to ${want} from here.` : `That deal has no stage in Zoho, so it cannot be set to ${want} from here.`, { current: cur });
+  } },
 };
 const DEAL = { module: 'Deals', field: 'create', label: 'New deal' };
 export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create'];
 
 const norm = (spec, v) => {
   if (spec.multi) return (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(str).filter(Boolean).sort();
+  if (spec.canon) return spec.canon(v);
   return v == null || v === '' ? null : str(v);
 };
+/* One field written to Zoho. A field whose values Zoho may also know by another name (Stage) is tried once more by
+   that name when Zoho calls the first one invalid. */
+async function putField(env, now, spec, id, want) {
+  let r = await zoho(env, now, 'PUT', `/${spec.module}/${id}`, { data: [{ id, [spec.field]: want }] });
+  const row = zohoRow(r);
+  const other = spec.alias && typeof want === 'string' ? spec.alias[want] : null;
+  if (other && row && str(row.code) === 'INVALID_DATA' && (!row.details || !row.details.api_name || row.details.api_name === spec.field)) {
+    r = await zoho(env, now, 'PUT', `/${spec.module}/${id}`, { data: [{ id, [spec.field]: other }] });
+  }
+  return r;
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ---------- who may change ---------- */
@@ -174,10 +200,11 @@ async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
   const about = spec.who ? (rec.Who_Id && ZID_RE.test(str(rec.Who_Id.id)) ? str(rec.Who_Id.id) : null) : id;
   if (spec.past && !(Date.parse(str(rec.Start_DateTime)) <= now.getTime())) throw new ChangeRefused(409, 'bad', 'That meeting has not happened yet, so it cannot be marked Completed.');
   if (expect !== undefined && !same(norm(spec, expect), cur)) throw new ChangeRefused(409, 'moved', `${spec.label} changed in Zoho since the dashboard last loaded. Nothing was changed.`, { current: cur });
+  if (spec.from) spec.from(want, cur, F);
   if (same(cur, want)) return { ok: true, unchanged: true, current: cur };
   const logId = await begin(env, now, who, kind, spec, id, about, cur, want, key, undoOf);
   let r;
-  try { r = await zoho(env, now, 'PUT', `/${spec.module}/${id}`, { data: [{ id, [spec.field]: want }] }); } catch (err) {
+  try { r = await putField(env, now, spec, id, want); } catch (err) {
     await finish(env, logId, 'pending', 'no answer from Zoho');
     throw err;
   }
@@ -260,7 +287,7 @@ export async function undoChange(env, now, who, body) {
   const want = norm(spec, before);
   const logId = await begin(env, now, who, str(c.kind), spec, str(c.record), c.about == null ? null : str(c.about), cur, want, null, id);
   let r;
-  try { r = await zoho(env, now, 'PUT', `/${spec.module}/${str(c.record)}`, { data: [{ id: str(c.record), [spec.field]: want }] }); } catch (err) {
+  try { r = await putField(env, now, spec, str(c.record), want); } catch (err) {
     await finish(env, logId, 'pending', 'no answer from Zoho');
     throw err;
   }
@@ -284,7 +311,7 @@ export async function listChanges(env, now, since) {
   return (rows.results || []).map(rowOut);
 }
 
-export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage }; };
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves }; };
 
 /* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
 export async function maybeRebuild(env, now, changed) {

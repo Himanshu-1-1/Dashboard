@@ -34,6 +34,11 @@ export const partKeyFor = (root, epoch, part) => hmac(dataKeyFor(root, epoch), '
 export const rootIdOf = (root) => createHash('sha256').update(root).digest('hex').slice(0, 12);
 export const pepperOf = (root) => hmac(root, 'cc-signin-pepper-v1');
 export const deployAuthOf = (root) => hmac(root, 'cc-deploy-check-v1').toString('base64url');
+/* The hourly ops job's proof to the backend when it stores a review of an incoming document (backend/logins.js isJob). */
+export const jobAuthOf = (root) => hmac(root, 'cc-job-key-v1').toString('base64url');
+/* A person's own task list is listed in the public lock header under a name made from its key, never from the person's
+   name: only the device holding the key can tell which entry is its own. The page works out the same (index.html). */
+export const tasksIdOf = (partKey) => 'tasks-' + createHash('sha256').update(partKey).digest('hex').slice(0, 16);
 export const verifierOf = (password) => pbkdf2Sync(Buffer.from(String(password), 'utf8'), Buffer.from(SIGNIN.salt, 'utf8'), SIGNIN.iterations, 32, 'sha256');
 /* What the backend stores for a password: the verifier under the pepper, as hex. */
 export const vhashOf = (root, verifier) => createHmac('sha256', pepperOf(root)).update(verifier).digest('hex');

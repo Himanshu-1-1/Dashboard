@@ -1,0 +1,128 @@
+name: Ops scan
+
+# Every hour, works out what the Marketing, Legal and Accounting people need that Zoho does not hold
+# (scripts/ops_scan.mjs): each teammate's own tasks from their WhatsApp chats, the commitments the Chief of Staff bot
+# found on their calls and their Jira issues; the finance and e-signature mail the laptop feed seals (bills to pay,
+# payments, tax notices, never employee or contractor pay); open legal items from that mail, the team's email threads
+# about agreements and the legal team's chat; signed client deals whose client reads as if the work is finished; and a
+# review of every agreement that arrives as an attachment, kept in the legal history for a person to sign off.
+# Claude reads only what changed since the last hour, within a per-run and a per-day ceiling. The result is sealed and
+# split by the site build so each login receives only its own part (scripts/lock_site.mjs).
+# Needs ANTHROPIC_API_KEY, MAIL_KEY and the Zoho read secrets; JIRA_EMAIL and JIRA_API_TOKEN are optional, and
+# without them My day says Jira is not connected.
+on:
+  schedule:
+    - cron: "45 * * * *"  # every hour, after the laptop feed has pushed that hour's mail and chats
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # force-push the sealed result to the orphan ops-snapshot branch
+  actions: write   # start the site build when something changed
+
+concurrency:
+  group: ops-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        id: gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$ANTHROPIC_API_KEY" ] || missing="$missing ANTHROPIC_API_KEY"
+          [ -n "$MAIL_KEY" ] || missing="$missing MAIL_KEY"
+          [ -n "$ZOHO_REFRESH_TOKEN" ] || missing="$missing ZOHO_REFRESH_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::warning::Ops scan skipped: missing secret(s):$missing."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+          [ -n "$JIRA_API_TOKEN" ] || echo "::notice::JIRA_EMAIL and JIRA_API_TOKEN are not set, so no Jira tasks this run."
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: "22"
+
+      - name: Pull deals, agreements and notes from Zoho CRM
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: python scripts/fetch_zoho.py --set ops --out "$RUNNER_TEMP/ops.json"
+
+      - name: Collect the sealed sources
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          for b in cos inbox; do
+            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
+              git show "FETCH_HEAD:$b.sealed.json" > "$in/$b.sealed.json"
+            else
+              echo "::warning::No $b-snapshot branch this run."
+            fi
+          done
+          # what was read before, so only what changed goes back to the model
+          if git fetch --depth=1 origin ops-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:ops_state.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:ops_state.sealed.json" > "$in/ops_state.sealed.json"
+          fi
+
+      - name: Scan
+        id: scan
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}  # only for a key that is not scoped to a workspace
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_SITE: ${{ vars.JIRA_SITE }}
+          DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          OPS_MODEL: ${{ vars.OPS_MODEL }}
+          OPS_MAX_CALLS: ${{ vars.OPS_MAX_CALLS }}
+          OPS_MAX_CALLS_DAY: ${{ vars.OPS_MAX_CALLS_DAY }}
+          OPS_MAX_REVIEWS: ${{ vars.OPS_MAX_REVIEWS }}
+          OPS_MAX_REVIEWS_DAY: ${{ vars.OPS_MAX_REVIEWS_DAY }}
+        run: node scripts/ops_scan.mjs --zoho "$RUNNER_TEMP/ops.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
+
+      - name: Seal and push to ops-snapshot
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/out"; pub="$RUNNER_TEMP/pub"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/ops.sealed.json" \
+            ops_tasks="$out/ops_tasks.json" acct_inbox="$out/acct_inbox.json" legal_items="$out/legal_items.json" \
+            deal_finished="$out/deal_finished.json" deal_finished_ev="$out/deal_finished_ev.json" ops_run="$out/ops_run.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/ops_state.sealed.json" ops_state="$out/ops_state.json"
+          rm -rf "$out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/ops.json"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan ops-snapshot
+          git add ops.sealed.json ops_state.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Ops scan $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ops-snapshot
+
+      - name: Rebuild the site
+        if: steps.gate.outputs.run == 'true' && steps.scan.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main

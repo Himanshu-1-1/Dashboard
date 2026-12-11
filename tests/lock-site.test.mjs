@@ -10,8 +10,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { webcrypto as wc, generateKeyPairSync, publicEncrypt, randomBytes, createCipheriv, constants } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf } from '../scripts/lock_kdf.mjs';
-import { PART_DATASETS } from '../scripts/data_parts.mjs';
+import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from '../scripts/lock_kdf.mjs';
+import { partDs } from '../scripts/data_parts.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lock_site.mjs');
 const b64 = (s) => Uint8Array.from(Buffer.from(s, 'base64'));
@@ -149,7 +149,7 @@ test('each part opens only with its own key and holds only its own rows; the dat
   assert.deepEqual(ids(deals, 'deals'), ['d1', 'd2']);
   assert.deepEqual(ids(deals, 'rb_deals'), ['d1', 'd2', 'd3', 'd4', 'd5']);
   assert.equal(ids(deals, 'qa_contacts'), null);
-  for (const [k, p] of Object.entries(l.parts)) assert.deepEqual(p.ds, PART_DATASETS[k]);
+  for (const [k, p] of Object.entries(l.parts)) assert.deepEqual(p.ds, partDs(k));
   await assert.rejects(() => open(dataKeyFor(ROOT, 1), l.parts.accounting), 'the data key does not open a part');
   await assert.rejects(() => open(partKeyFor(ROOT, 1, 'legal'), l.parts.accounting), 'one part’s key does not open another');
   await assert.rejects(() => open(partKeyFor(ROOT, 2, 'accounting'), l.parts.accounting), 'nor a key for another epoch');
@@ -229,4 +229,65 @@ test('a feed that is not in date order is left in one file', async () => {
   const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
   const entry = (await openData(dataKeyFor(ROOT, 1), l)).__LAZY__.cos_feed;
   assert.ok(!entry.parts && /^cos_feed\.[0-9a-f]{16}\.bin$/.test(entry.file));
+});
+
+/* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
+   them out of the whole data and gives each person a part of their own, under a key only their login is handed,
+   listed under a name made from that key. */
+test('each person’s tasks open only with their own key; the whole data holds no one’s tasks; the parts carry no names', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lockops-'));
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"generated_at":"2026-12-11T10:00:00Z","datasets":{"x":[1]}};');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const ops = {
+    ops_tasks: [
+      { owner: 'bilal', key: 'bilal|jira:TT-4', src: 'jira', title: 'Landing page copy', status: 'open' },
+      { owner: 'bilal', key: 'bilal|wa:aaaaaaaaaa:bbbbbbbbbb', src: 'whatsapp', title: 'Post the event photos', status: 'open' },
+      { owner: 'vansh', key: 'vansh|cm:C1', src: 'call', title: 'Send the redlines', status: 'open' },
+      { owner: '../escape', key: 'x|y', title: 'Not a login name' },
+    ],
+    acct_inbox: [{ key: 'fin:a', kind: 'bill_to_pay', party: 'Cloud host', at: '2026-12-10T10:00:00Z' }],
+    legal_items: [{ key: 'legal:inbox:1', src: 'esign', action: 'Sign the NDA', at: '2026-12-10T10:00:00Z' }],
+    deal_finished: [{ deal_id: '101', deal: 'Portal build', flag_at: '2026-12-09T10:00:00Z', conclusion: 'The handover is confirmed.' }],
+    deal_finished_ev: [{ deal_id: '101', quotes: ['we have everything we need'] }],
+    ops_run: [{ kind: 'run', at: '2026-12-11T09:45:00Z', jira: 'ok', team: ['bilal', 'vansh', 'divya'], owners: { bilal: 2, vansh: 1 } }],
+  };
+  sealTo(join(dir, 'ops.sealed.json'), { sealed_at: '2026-12-11T09:50:00Z', datasets: ops });
+  const run = await runLock(dir, {});
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout, /bilal|vansh|divya/i, 'the build log, which is public, names no one');
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const whole = await openData(dataKeyFor(ROOT, 1), l);
+  const sd = whole.__SEALED__.datasets;
+  assert.equal(sd.ops_tasks, undefined, 'no one’s tasks in the whole data');
+  assert.deepEqual(sd.ops_run[0].team, ['bilal', 'vansh', 'divya'], 'a login that holds everything sees the full run row');
+  assert.equal(sd.deal_finished_ev.length, 1);
+  const taskIds = Object.keys(l.parts).filter((k) => /^tasks-/.test(k));
+  assert.equal(taskIds.length, 3, 'one part for each person on the team, an empty list included; a bad owner name gets none');
+  assert.ok(taskIds.every((k) => /^tasks-[0-9a-f]{16}$/.test(k)), 'listed under a name made from the key, never the person');
+  assert.doesNotMatch(JSON.stringify(l), /bilal|vansh|divya/i, 'the header names no one');
+  const openPart = async (raw, p) => {
+    const key = await aes(raw);
+    await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.check.iv) }, key, b64(p.check.data));
+    return JSON.parse(gunzipSync(Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, key, readFileSync(join(dir, p.file))))).toString('utf8'));
+  };
+  const keyOf = (slug) => partKeyFor(ROOT, 1, 'tasks-' + slug);
+  const idOf = (slug) => tasksIdOf(keyOf(slug));
+  const bilal = await openPart(keyOf('bilal'), l.parts[idOf('bilal')]);
+  assert.deepEqual(bilal.__SEALED__.datasets.my_tasks.map((t) => t.key), ['bilal|jira:TT-4', 'bilal|wa:aaaaaaaaaa:bbbbbbbbbb']);
+  assert.deepEqual(Object.keys(bilal.__SEALED__.datasets.ops_run[0]).sort(), ['at', 'jira', 'kind'], 'their copy of the run row says nothing about who else is on the list');
+  assert.equal(bilal.__DASH_DATA__, undefined, 'and holds nothing else');
+  const divya = await openPart(keyOf('divya'), l.parts[idOf('divya')]);
+  assert.deepEqual(divya.__SEALED__.datasets.my_tasks, [], 'on the team with nothing to do: an empty list, told apart from not scanned');
+  assert.deepEqual(l.parts[idOf('vansh')].ds, ['my_tasks', 'ops_run']);
+  await assert.rejects(() => openPart(keyOf('vansh'), l.parts[idOf('bilal')]), 'one person’s key does not open another’s tasks');
+  await assert.rejects(() => openPart(dataKeyFor(ROOT, 1), l.parts[idOf('bilal')]), 'nor does the data key');
+  await assert.rejects(() => openPart(partKeyFor(ROOT, 2, 'tasks-bilal'), l.parts[idOf('bilal')]), 'nor their key for another epoch');
+  const acct = await openPart(partKeyFor(ROOT, 1, 'accounting'), l.parts.accounting);
+  assert.deepEqual(Object.keys(acct.__SEALED__.datasets).sort(), ['acct_inbox', 'deal_finished', 'ops_run'], 'the accountant sees the conclusion, never the messages behind it');
+  assert.equal(acct.__SEALED__.datasets.ops_run[0].team, undefined);
+  const legal = await openPart(partKeyFor(ROOT, 1, 'legal'), l.parts.legal);
+  assert.deepEqual(Object.keys(legal.__SEALED__.datasets).sort(), ['legal_items', 'ops_run']);
+  const deals = await openPart(partKeyFor(ROOT, 1, 'deals'), l.parts.deals);
+  assert.equal(deals.__SEALED__, undefined);
+  rmSync(dir, { recursive: true, force: true });
 });
