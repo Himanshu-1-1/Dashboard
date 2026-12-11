@@ -945,7 +945,13 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     ['reviewed', 'Reviewed', (d) => !d.archived_at && Boolean(d.reviewed_at)],
     ['archived', 'Archived', (d) => Boolean(d.archived_at)],
   ];
-  const dateF = (iso) => { const ms = Date.parse(str(iso)); return Number.isFinite(ms) ? new Intl.DateTimeFormat('en-US', { timeZone: CT, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)) : ''; };
+  /* Central time; the year only when it is not this year, as on the rest of the page */
+  const dateF = (iso) => {
+    const ms = Date.parse(str(iso));
+    if (!Number.isFinite(ms)) return '';
+    const yr = (t) => new Intl.DateTimeFormat('en-US', { timeZone: CT, year: 'numeric' }).format(new Date(t));
+    return new Intl.DateTimeFormat('en-US', { timeZone: CT, month: 'short', day: 'numeric', ...(yr(ms) === yr(Date.now()) ? {} : { year: 'numeric' }) }).format(new Date(ms));
+  };
   const hist = el('article', 'cc-card cc-lg-card cc-lg-hist');
   hist.id = 'lg-history';
   hist.hidden = true;

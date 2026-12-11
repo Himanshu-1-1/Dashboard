@@ -113,7 +113,7 @@
       const tick = tk.get(str(r.key)) || null;
       return {
         key: str(r.key), area: 'legal', kind: 'legal', label: LEGAL_SRC[r.src] || 'Legal item', tick: 'legal',
-        title: str(r.action) || `About ${str(r.document)}`, doc: str(r.document), party: str(r.party), why: str(r.why), quote: str(r.quote), where: str(r.where),
+        title: str(r.action) || `About ${str(r.document)}`, doc: str(r.document), party: str(r.party), why: str(r.why), quote: str(r.quote), where: str(r.where), src: str(r.src),
         lkind: LEGAL_KIND[r.kind] || '', notices: Number(r.notices) > 1 ? Number(r.notices) : 0,
         date: ctDayOf(r.at), at: str(r.at), due: isDay(r.due) ? r.due : '', prio: r.prio in PRIO_RANK ? r.prio : 'soon',
         done: Boolean(tick), doneBy: tick ? str(tick.by) : '', doneAt: tick ? str(tick.at) : '', doneHow: tick ? 'ticked' : '',
@@ -279,10 +279,10 @@
   const dueText = (x, today) => {
     const left = leftOf(x, today);
     if (left == null) return '';
-    if (left < 0) return `was due ${dayF(x.due)}, ${plural(-left, 'day', 'days')} late`;
-    if (left === 0) return 'due today';
-    if (left === 1) return 'due tomorrow';
-    return `due ${dayF(x.due, true)}`;
+    if (left < 0) return `Was due ${dayF(x.due)}, ${plural(-left, 'day', 'days')} late`;
+    if (left === 0) return 'Due today';
+    if (left === 1) return 'Due tomorrow';
+    return `Due ${dayF(x.due, true)}`;
   };
   const dataOf = (id) => { let d = null; try { d = dash.data(id); } catch (err) { d = null; } return d || { status: 'error', data: [] }; };
   const rowsOf = (id) => { const d = dataOf(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
@@ -380,11 +380,13 @@
     p.title = x.area === 'legal' ? 'How soon this needs doing, as the scan read it' : '';
     return p;
   };
+  /* the word in front of an item's own date when it has no due date */
+  const DATE_WORD = { review: 'Reviewed', bill: 'Received', tax: 'Received', paid: 'Received' };
   const metaOf = (x, today) => {
     const bits = [];
     if (x.kind === 'jira') {
-      if (x.jstatus) bits.push(`${x.jstatus} in Jira`);
-      if (x.project) bits.push(x.project);
+      const where = x.project ? `Jira project ${x.project}` : 'Jira';
+      bits.push(x.jstatus ? `${x.jstatus} in ${where}` : `In ${where}`);
       if (x.jprio) bits.push(`${x.jprio} priority`);
     } else if (x.area === 'task') {
       if (x.where) bits.push(x.kind === 'whatsapp' ? `In ${x.where}` : x.where);
@@ -424,8 +426,10 @@
     if (x.kind === 'month') bits.push(x.s.item === 'payroll' ? 'Run payroll for the month' : 'Send the month’s client invoices');
     const when = x.done ? '' : dueText(x, today);
     if (when) bits.push(when);
-    else if (!x.done && x.date && x.kind !== 'month' && x.kind !== 'contract' && x.kind !== 'signature') bits.push(x.area === 'task' ? `Raised ${dayF(x.date)}` : dayF(x.date));
-    return bits.join('. ') + (bits.length ? '.' : '');
+    else if (!x.done && x.date && !['month', 'contract', 'signature', 'finished'].includes(x.kind)) bits.push(`${DATE_WORD[x.kind] || 'Raised'} ${dayF(x.date)}`);
+    /* each piece is a short sentence: one full stop between them, never two (a mail subject can end on its own) */
+    const parts = bits.map((b) => str(b).trim().replace(/\.+$/, '')).filter(Boolean);
+    return parts.length ? parts.join('. ') + '.' : '';
   };
 
   const flagBox = (f, ctx) => {
@@ -546,7 +550,7 @@
     if (meta) { const m = el('p', 'cc-op-meta', meta); if (leftOf(x, today) != null && leftOf(x, today) < 0 && !x.done) m.classList.add('cc-op-late'); what.append(m); }
     if (x.kind === 'legal' && x.why) what.append(el('p', 'cc-op-why-line', x.why));
     if ((x.kind === 'bill' || x.kind === 'tax') && (x.fin.action || x.fin.summary)) what.append(el('p', 'cc-op-why-line', x.fin.action || x.fin.summary));
-    if (x.quote && !x.done) { const q = el('q', 'cc-op-quote', x.quote); what.append(q); if (x.area === 'legal' && x.where) what.append(el('p', 'cc-op-meta', `In ${x.where}.`)); }
+    if (x.quote && !x.done) { const q = el('q', 'cc-op-quote', x.quote); what.append(q); if (x.area === 'legal' && x.where) what.append(el('p', 'cc-op-meta', x.src === 'email' ? `From the mail “${x.where.replace(/\.+$/, '')}.”` : `In ${x.where.replace(/\.+$/, '')}.`)); }
     if (x.done) { what.append(el('p', 'cc-op-meta', doneLine(x))); if (x.doneQuote) what.append(el('q', 'cc-op-quote', x.doneQuote)); }
     const acts = el('div', 'cc-op-acts');
     if (x.kind === 'jira') {
@@ -650,9 +654,9 @@
     h.id = 'md-tasks-title';
     c.setAttribute('aria-labelledby', h.id);
     const sub = el('p', 'cc-md-sub');
-    const from = [m.held ? 'Jira, your WhatsApp chats and your calls' : '', m.legal ? 'the legal mail, chats and Zoho Sign' : '', m.acct ? 'the finance mail and the month-end' : ''].filter(Boolean);
+    const from = [m.held ? 'Jira, your WhatsApp chats and calls' : '', m.legal ? 'the legal mail and chats, Zoho Sign' : '', m.acct ? 'the finance mail, the month-end' : ''].filter(Boolean);
     const cnt = countsOf(m.groups);
-    sub.textContent = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog${from.length ? `, from ${from.join('; ')}` : ''}.${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
+    sub.textContent = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog.${from.length ? ` From ${from.join('; ')}.` : ''}${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
     c.append(h, sub);
     const kinds = [...new Set(m.items.filter((x) => !x.done).map((x) => x.kind))];
     if (st.kind !== 'all' && !kinds.includes(st.kind)) st.kind = 'all';
@@ -748,7 +752,7 @@
     const h = el('h2', null, 'Does this project look finished?');
     h.id = 'md-finished-title';
     c.setAttribute('aria-labelledby', h.id);
-    c.append(h, el('p', 'cc-md-sub', `The hourly scan read ${open.length === 1 ? 'this client’s' : 'these clients’'} recent messages as if the work is done. You know whether it is: answer, so the accountant knows whether to bill again.`));
+    c.append(h, el('p', 'cc-md-sub', `The hourly scan read ${open.length === 1 ? 'this client’s' : 'these clients’'} recent messages as saying the work is done. Confirm or correct it, so the accountant knows whether to keep billing.`));
     const ul = el('ul', 'cc-op-list');
     open.slice(0, 5).forEach((f) => {
       const li = el('li', 'cc-op-item');
@@ -855,7 +859,7 @@
     const states = flagStates(df.data, R.checks.data.checks);
     const open = states.filter(openFlag);
     const done = states.filter((f) => !openFlag(f));
-    head.append(el('p', null, states.length ? `Check before the next invoice: the hourly scan read ${open.length === 1 ? 'this client’s' : 'these clients’'} recent messages as if the work is done. ${plural(open.length, 'project waits', 'projects wait')} for an answer${done.length ? `, ${intF(done.length)} answered` : ''}. Finished means the deal moves on to collecting and settling; Not finished keeps the billing as it is.` : 'No signed client deal reads as finished right now. The scan checks each one every hour against the client’s recent messages.'));
+    head.append(el('p', null, states.length ? `Check before the next invoice: the hourly scan read ${open.length === 1 ? 'this client’s' : 'these clients’'} recent messages as saying the work is done. ${plural(open.length, 'project waits', 'projects wait')} for an answer${done.length ? `, ${intF(done.length)} answered` : ''}. Finished means the deal moves on to collecting and settling; Not finished keeps the billing as it is.` : 'No signed client deal reads as finished right now. The scan checks each one every hour against the client’s recent messages.'));
     const list = (arr) => {
       const ul = el('ul', 'cc-op-list');
       arr.forEach((f) => {
