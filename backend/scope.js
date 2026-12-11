@@ -2,7 +2,8 @@
    well: the data shouldn't be sent to his browser as well"). Until then a login's tabs only hid tab buttons; every
    signed-in device opened the same data.
 
-   Each login now has one or more roles, set on the Logins screen: Sales, Accounting, Legal (everyone starts as Sales).
+   Each login now has one or more roles, set on the Logins screen: Sales, Accounting, Legal, Marketing (everyone starts
+   as Sales).
    The rule, which Hemang accepted the same day:
    - The Sales role, or every tab, or any tab that is not listed below, gets all the data. The sales tabs read almost
      everything there is, so there is no smaller slice that would still draw them.
@@ -12,14 +13,22 @@
    Which rows each part holds is decided where the build writes them (scripts/data_parts.mjs); the part names here and
    there must match (tests/roles.test.mjs checks it). */
 
-export const ROLES = ['sales', 'accounting', 'legal'];
-export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal' };
+export const ROLES = ['sales', 'accounting', 'legal', 'marketing'];
+export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal', marketing: 'Marketing' };
 export const PARTS = ['accounting', 'legal', 'deals'];
 /* A tab that needs only some of the data, and which parts it needs. A tab not listed needs all of it. Legal review
    draws nothing from the data (a document is pasted in), and My day draws the person's role parts. */
 export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pipeline: ['deals'], legal: [] };
-/* null: the role needs all the data. */
-export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'] };
+/* null: the role needs all the data. Marketing (Dec 11, 2026, for Bilal) draws only the person's own tasks. */
+export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [] };
+
+/* Each person's tasks (Jira, WhatsApp, calls; scripts/ops_scan.mjs) travel as a part of their own, named from the
+   first word of their name: the task owner's in the build, the login's here. Every signed-in person is handed the key
+   to their own tasks part and nobody else's, whatever their role, so a limited login never receives a colleague's
+   tasks. Two logins whose names start with the same word would share one tasks part. */
+export const personSlug = (name) => String(name == null ? '' : name).trim().split(/\s+/)[0].toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
+export const tasksPart = (name) => { const s = personSlug(name); return s ? `tasks-${s}` : null; };
+export const TASKS_PART_RE = /^tasks-[a-z]{1,40}$/;
 
 const str = (v) => (v == null ? '' : String(v));
 const parse = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };

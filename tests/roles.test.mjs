@@ -57,7 +57,8 @@ test('the rule: Sales, every tab or a sales tab gets all the data; anyone else g
   assert.deepEqual(PARTS, PART_NAMES, 'the backend hands out exactly the parts the build writes');
   assert.ok(Object.values(TAB_PARTS).flat().every((p) => PARTS.includes(p)));
   assert.deepEqual(Object.keys(PART_DATASETS), PART_NAMES);
-  assert.deepEqual(ROLES, ['sales', 'accounting', 'legal']);
+  assert.deepEqual(ROLES, ['sales', 'accounting', 'legal', 'marketing']);
+  assert.deepEqual(scopeOf(['marketing'], ['myday']), { full: false, parts: [] }, 'Marketing with My day alone gets no shared part, only its own tasks');
 });
 
 test('the backend and the build work out the same part keys, and a part key is not the data key', async () => {
@@ -72,25 +73,31 @@ test('a login limited to the accounting data is handed only that key, at sign-in
   assert.equal(added.status, 200);
   const p = added.json.people.find((x) => x.name === 'Devjet');
   assert.deepEqual([p.roles, p.scope], [['accounting'], { full: false, parts: ['accounting'] }]);
-  assert.deepEqual(added.json.roles.map((r) => r.key), ['sales', 'accounting', 'legal']);
+  assert.deepEqual(added.json.roles.map((r) => r.key), ['sales', 'accounting', 'legal', 'marketing']);
   assert.deepEqual(added.json.rules.parts, PARTS);
   const r = await signin({ v: v('devjet'), epoch: 1, remember: true });
   assert.equal(r.status, 200);
   assert.equal(r.json.key, undefined, 'never the data key');
-  assert.deepEqual(Object.keys(r.json.keys), ['accounting']);
+  assert.deepEqual(Object.keys(r.json.keys).sort(), ['accounting', 'tasks-devjet'], 'its part, and its own task list');
   assert.equal(r.json.keys.accounting, partKeyFor(ROOT, 1, 'accounting').toString('base64'));
+  assert.equal(r.json.keys['tasks-devjet'], partKeyFor(ROOT, 1, 'tasks-devjet').toString('base64'));
   assert.deepEqual(r.json.user.scope, { full: false, parts: ['accounting'] });
   assert.deepEqual(r.json.user.roles, ['accounting']);
   const s = await call('POST', '/auth/session', { user: 'Devjet', auth: r.json.token, body: { epoch: 1 } });
   assert.equal(s.status, 200);
   assert.equal(s.json.key, undefined);
-  assert.deepEqual(Object.keys(s.json.keys), ['accounting']);
+  assert.deepEqual(Object.keys(s.json.keys).sort(), ['accounting', 'tasks-devjet']);
   const me = await call('GET', '/me', { user: 'Devjet', auth: r.json.token });
   assert.deepEqual([me.json.roles, me.json.scope, me.json.can_acct, me.json.can_tick, me.json.can_change, me.json.can_save_drafts], [['accounting'], { full: false, parts: ['accounting'] }, true, true, false, false]);
-  /* a full login is still handed the data key, as before */
+  /* a full login is still handed the data key, as before, plus the key to its own task list and nobody else's */
   const mack = await call('POST', '/auth/session', { user: 'Mack', body: { epoch: 1 } });
   assert.equal(mack.json.key, dataKeyFor(ROOT, 1).toString('base64'));
-  assert.equal(mack.json.keys, undefined);
+  assert.deepEqual(Object.keys(mack.json.keys), ['tasks-mack']);
+  assert.equal(mack.json.keys['tasks-mack'], partKeyFor(ROOT, 1, 'tasks-mack').toString('base64'));
+  /* the shared passcode has no task list */
+  const team = await call('POST', '/auth/session', { user: 'Team', body: { epoch: 1 } });
+  assert.equal(team.status, 200);
+  assert.ok(!team.json.keys || !Object.keys(team.json.keys).length, 'the shared login holds no task list');
   assert.deepEqual(mack.json.user.roles, ['sales']);
 });
 

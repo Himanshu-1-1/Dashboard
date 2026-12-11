@@ -207,3 +207,82 @@ CREATE TABLE IF NOT EXISTS acct_tick_log (
   item TEXT NOT NULL,
   action TEXT NOT NULL
 );
+-- work_ticks: items marked done on the dashboard that no other system tracks (Round 2, Dec 11, 2026): a person's own
+-- tasks from WhatsApp and calls (kind task, key "<owner>|<task key>"), finance items on the Accounting tab (fin) and
+-- open legal items (legal). Jira tasks are never ticked here. work_tick_log keeps every tick and untick with who.
+CREATE TABLE IF NOT EXISTS work_ticks (
+  kind TEXT NOT NULL,
+  key TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (kind, key)
+);
+CREATE TABLE IF NOT EXISTS work_tick_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  key TEXT NOT NULL,
+  action TEXT NOT NULL
+);
+-- deal_checks: the team's answer to "does this project look finished?" on a signed client deal (Finished, or Not
+-- finished with why). flag_at is the time of the flag the answer was given to, so a newer flag asks again.
+CREATE TABLE IF NOT EXISTS deal_checks (
+  deal_id TEXT PRIMARY KEY,
+  verdict TEXT NOT NULL,
+  reason TEXT,
+  flag_at TEXT,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deal_check_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  deal_id TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  reason TEXT
+);
+-- legal_docs and legal_versions: the legal history (Dec 11, 2026). A document is a thread of versions; the name, the
+-- sender, the text and the review are encrypted (meta, body) with a key only the backend holds. Nothing is deleted:
+-- a document is archived and restored. src_key marks a document the hourly ops job reviewed on its own, once each.
+CREATE TABLE IF NOT EXISTS legal_docs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  source TEXT NOT NULL,
+  src_key TEXT UNIQUE,
+  mode TEXT NOT NULL,
+  meta TEXT NOT NULL,
+  latest INTEGER NOT NULL,
+  updated_at TEXT NOT NULL,
+  received_at TEXT,
+  reviewed_at TEXT,
+  reviewed_by TEXT,
+  archived_at TEXT,
+  archived_by TEXT
+);
+CREATE TABLE IF NOT EXISTS legal_versions (
+  doc_id INTEGER NOT NULL,
+  n INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  source TEXT NOT NULL,
+  score INTEGER,
+  band TEXT,
+  crit INTEGER NOT NULL DEFAULT 0,
+  high INTEGER NOT NULL DEFAULT 0,
+  med INTEGER NOT NULL DEFAULT 0,
+  low INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL,
+  PRIMARY KEY (doc_id, n)
+);
+CREATE TABLE IF NOT EXISTS legal_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  action TEXT NOT NULL,
+  doc_id INTEGER,
+  n INTEGER
+);
+CREATE INDEX IF NOT EXISTS legal_log_by ON legal_log (by, at);
