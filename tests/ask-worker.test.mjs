@@ -1,21 +1,20 @@
 /* The Ask Claude backend (backend/worker.js) against a fake database and a fake Claude. Synthetic data only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
+import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const AUTH_KEY = Buffer.from('synthetic-auth-key-0123456789abcdef');
-const TEAM_AUTH = Buffer.from('synthetic-team-auth-0123456789abcdef').toString('base64');
-const authFor = (name) => createHmac('sha256', AUTH_KEY).update(name).digest('base64');
+const TEAM_AUTH = authFor('Team');
 const ORIGIN = 'https://dash.example';
 
 const setup = (over = {}) => {
   const calls = [];
-  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_AUTH_KEY: AUTH_KEY.toString('base64'), ASK_TEAM_AUTH: TEAM_AUTH, ANTHROPIC_API_KEY: 'sk-test', ASK_ORIGINS: ORIGIN, ASK_API: 'https://claude.test/v1/messages', ...over };
+  const env = { DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ANTHROPIC_API_KEY: 'sk-test', ASK_ORIGINS: ORIGIN, ASK_API: 'https://claude.test/v1/messages', ...loginEnv(over) };
+  seedLogins(env.DB.sqlite, { Ann: [], Bo: [], Team: [] });
   let reply = (body) => ({ status: 200, json: { content: [{ type: 'text', text: 'Answer for ' + body.messages[body.messages.length - 1].content.slice(-20) }], usage: { input_tokens: 1000, output_tokens: 200 }, stop_reason: 'end_turn' } });
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -39,20 +38,20 @@ test('health needs no sign-in and tells nothing private', async () => {
   const { call } = setup();
   const r = await call('GET', '/health', { user: null, auth: null });
   assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.json).sort(), ['cap_usd', 'db', 'key', 'model', 'ok', 'per_day', 'rebuild', 'service', 'team', 'zoho']);
+  assert.deepEqual(Object.keys(r.json).sort(), ['cap_usd', 'db', 'epoch', 'key', 'model', 'ok', 'per_day', 'rebuild', 'root', 'service', 'signin', 'team', 'zoho']);
   assert.equal(r.json.db, true);
 });
 
-test('only a real login gets in: a person by their own auth, the team by the shared one', async () => {
+test('only a real login gets in: a person by their own session, the team by the shared one', async () => {
   const { call, calls } = setup();
   assert.equal((await call('POST', '/ask', { body: ASK })).status, 200);
   assert.equal((await call('POST', '/ask', { user: 'Bo', auth: authFor('Ann'), body: ASK })).status, 401, 'Ann’s auth does not work for Bo');
   assert.equal((await call('POST', '/ask', { auth: 'not-base64!!', body: ASK })).status, 401);
   assert.equal((await call('POST', '/ask', { user: null, auth: null, body: ASK })).status, 401);
   assert.equal((await call('POST', '/ask', { user: 'Team', auth: TEAM_AUTH, body: ASK })).status, 200);
-  assert.equal((await call('POST', '/ask', { user: 'Team', auth: authFor('Team'), body: ASK })).status, 401, 'a person’s key cannot sign in as the team');
+  assert.equal((await call('POST', '/ask', { user: 'Team', auth: authFor('Ann'), body: ASK })).status, 401, 'a person’s session cannot sign in as the team');
   assert.equal(calls.length, 2, 'Claude was called only for the two real logins');
-  const off = setup({ ASK_ALLOW_TEAM: '0' });
+  const off = setup({ TEAM_VHASH: '' });
   assert.equal((await off.call('POST', '/ask', { user: 'Team', auth: TEAM_AUTH, body: ASK })).status, 401);
 });
 

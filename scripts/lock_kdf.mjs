@@ -1,3 +1,35 @@
-/* How the data key is derived from DASH_PASSCODE. One copy, read by scripts/lock_site.mjs (which locks the data) and
-   backend/derive.mjs (which tells the Ask Claude backend how to recognize an unlocked dashboard). */
-export const KDF = { name: 'PBKDF2-SHA256', iterations: 600000, salt: 'campaign-command-center|Himanshu-1-1/Dashboard|v1' };
+/* The keys behind the dashboard's sign-in, in one place (Hemang, Dec 11, 2026: logins are managed from the dashboard).
+
+   Everything comes from one root, worked out from the MAIL_KEY secret: nobody on the team holds that key, unlike the
+   old shared passcode, so knowing a password or the passcode never lets anyone derive the data key.
+
+     data root   HMAC-SHA256 over MAIL_KEY's private key (PKCS#8 DER), label cc-data-root-v1. The Ask Claude backend
+                 holds it as the DATA_ROOT secret (backend/derive.mjs puts it there).
+     data key    HMAC-SHA256(root, cc-data-key-v1|<epoch>). The build locks the data with the key for the epoch the
+                 backend names; the backend hands that key to a signed-in device. Removing someone, resetting a
+                 password, signing a person out everywhere or retiring the shared passcode moves the epoch on, so the
+                 next build is locked with a key the removed device never had.
+     pepper      HMAC-SHA256(root, cc-signin-pepper-v1). The backend keeps HMAC(pepper, verifier) for each person.
+     verifier    PBKDF2-SHA256(password, SIGNIN.salt, 600,000), worked out in the browser, so a password never leaves it.
+
+   Read by scripts/lock_site.mjs, backend/derive.mjs and the tests. backend/logins.js works out the same values with
+   WebCrypto from DATA_ROOT; tests/logins.test.mjs checks that the two agree. Node only. */
+import { createHash, createHmac, createPrivateKey, pbkdf2Sync } from 'node:crypto';
+
+export const SIGNIN = { kdf: 'PBKDF2-SHA256', iterations: 600000, salt: 'campaign-command-center|signin|v1' };
+
+const hmac = (key, label) => createHmac('sha256', key).update(label).digest();
+
+/* `pem` is MAIL_KEY's text or a KeyObject. The DER form is canonical, so the same key gives the same root however
+   the PEM was wrapped or spaced. */
+export const dataRootFrom = (pem) => {
+  const key = typeof pem === 'string' ? createPrivateKey(pem) : pem;
+  return hmac(key.export({ type: 'pkcs8', format: 'der' }), 'cc-data-root-v1');
+};
+export const dataKeyFor = (root, epoch) => hmac(root, 'cc-data-key-v1|' + Number(epoch));
+export const rootIdOf = (root) => createHash('sha256').update(root).digest('hex').slice(0, 12);
+export const pepperOf = (root) => hmac(root, 'cc-signin-pepper-v1');
+export const deployAuthOf = (root) => hmac(root, 'cc-deploy-check-v1').toString('base64url');
+export const verifierOf = (password) => pbkdf2Sync(Buffer.from(String(password), 'utf8'), Buffer.from(SIGNIN.salt, 'utf8'), SIGNIN.iterations, 32, 'sha256');
+/* What the backend stores for a password: the verifier under the pepper, as hex. */
+export const vhashOf = (root, verifier) => createHmac('sha256', pepperOf(root)).update(verifier).digest('hex');

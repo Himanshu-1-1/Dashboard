@@ -1,8 +1,9 @@
 name: Deploy the Ask Claude backend
 
 # The dashboard's backend: a Cloudflare Worker (backend/worker.js) with a D1 database, on the free tier.
-# It runs when the backend changes, and by hand after DASH_PASSCODE changes, because the logins it recognizes are
-# derived from that passcode. Nothing here touches the dashboard site itself.
+# It keeps the logins (managed on the dashboard's Logins screen) and hands a signed-in device the data key, which it
+# works out from the MAIL_KEY secret, as the site build does. Run it by hand after MAIL_KEY or DASH_PASSCODE changes.
+# Nothing here touches the dashboard site itself.
 on:
   workflow_dispatch:
   push:
@@ -34,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs
 
       - name: Find or create the database
         run: |
@@ -70,12 +71,27 @@ jobs:
         working-directory: backend
         run: npx --yes wrangler@4 d1 execute dash-ask --remote --file schema.sql --yes
 
+      - name: Carry the logins over (once)
+        env:
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DASH_USERS: ${{ secrets.DASH_USERS }}
+          DASH_PASSCODE: ${{ secrets.DASH_PASSCODE }}
+        run: |
+          # The people in DASH_USERS become logins on the backend the first time it runs with the Logins screen.
+          # The SQL inserts nothing when the backend already holds a login, so this changes nothing afterwards.
+          set -euo pipefail
+          file="$RUNNER_TEMP/logins.sql"
+          node backend/derive.mjs seed-sql "$file"
+          if grep -q '^INSERT' "$file"; then (cd backend && npx --yes wrangler@4 d1 execute dash-ask --remote --file "$file" --yes > /dev/null); fi
+          rm -f "$file"
+
       - name: Deploy the Worker
         working-directory: backend
         run: npx --yes wrangler@4 deploy
 
       - name: Give the Worker its secrets
         env:
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
           DASH_PASSCODE: ${{ secrets.DASH_PASSCODE }}
           ASK_ANTHROPIC_API_KEY: ${{ secrets.ASK_ANTHROPIC_API_KEY }}
           ZOHO_WRITE_CLIENT_ID: ${{ secrets.ZOHO_WRITE_CLIENT_ID }}
@@ -91,11 +107,12 @@ jobs:
 
       - name: Check it answers
         env:
-          DASH_PASSCODE: ${{ secrets.DASH_PASSCODE }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
         run: |
           set -euo pipefail
-          auth=$(node backend/derive.mjs auth "Deploy check")
+          auth=$(node backend/derive.mjs deploy-auth)
           echo "::add-mask::$auth"
+          root=$(node backend/derive.mjs root-id)
           ok=""
           # A workers.dev address registered minutes ago has no certificate yet, so this waits up to ten minutes.
           for i in $(seq 1 40); do
@@ -106,6 +123,12 @@ jobs:
           echo "Health: $health"
           echo "$health" | grep -q '"db":true' || { echo "::error::The Worker cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The Worker has no Claude API key."; exit 1; }
+          # The site build locks the data with the key this backend hands out, so both must hold the same key root.
+          for i in $(seq 1 12); do
+            echo "$health" | grep -q "\"root\":\"$root\"" && break
+            sleep 10; health=$(curl -fsS --max-time 20 "$ASK_URL/health")
+          done
+          echo "$health" | grep -q "\"root\":\"$root\"" || { echo "::error::The Worker does not hold the key root MAIL_KEY gives, so sign-in would hand out the wrong key."; exit 1; }
           code=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/ping.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"ping"}')
           echo "Signed-in test ask: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:j.answer,usage:j.usage}))' "$RUNNER_TEMP/ping.json")"
           [ "$code" = "200" ] || { echo "::error::A signed-in ask did not go through."; exit 1; }
@@ -130,5 +153,12 @@ jobs:
           code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/legal.json" -w '%{http_code}' -X POST "$ASK_URL/legal" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"name":"Deploy check","text":"x"}')
           [ "$code" = "403" ] || { echo "::error::Legal review did not refuse a login that may not use it (HTTP $code)."; exit 1; }
           echo "Legal review refuses the deploy check: HTTP $code"
+          # Signing in: a password the backend does not know is refused, and the deploy check may not manage logins.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/auth/signin" -H 'content-type: application/json' -d '{"v":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","remember":false}')
+          [ "$code" = "401" ] || { echo "::error::Signing in with a password nobody has was not refused (HTTP $code)."; exit 1; }
+          echo "An unknown password is refused: HTTP $code"
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/logins" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          [ "$code" = "403" ] || { echo "::error::The logins list did not refuse the deploy check (HTTP $code)."; exit 1; }
+          echo "The logins list refuses the deploy check: HTTP $code"
           echo "Backend address: $ASK_URL"
           echo "Backend address: $ASK_URL" >> "$GITHUB_STEP_SUMMARY"

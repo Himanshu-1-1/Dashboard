@@ -136,3 +136,49 @@ CREATE TABLE IF NOT EXISTS prefs (
   at TEXT NOT NULL,
   PRIMARY KEY (user, key)
 );
+-- logins (backend/logins.js): the people who may open the dashboard, managed on the dashboard's Logins screen. vhash is
+-- HMAC(pepper, verifier); a password never reaches the backend. perms is a JSON list (zoho, legal, activity, manage),
+-- tabs a JSON list of tab ids or NULL for every tab. A removed person keeps their row, with vhash cleared.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  vhash TEXT,
+  perms TEXT NOT NULL DEFAULT '[]',
+  tabs TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  pw_at TEXT NOT NULL,
+  pw_by TEXT NOT NULL,
+  removed_at TEXT,
+  removed_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS users_active_name ON users (name_key) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS users_vhash ON users (vhash) WHERE vhash IS NOT NULL;
+-- sessions: one row per signed-in device. id is SHA-256 of the token the device holds; user_id 0 is the shared
+-- passcode (Team). expires_at is NULL for a device kept signed in.
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  expires_at TEXT,
+  device TEXT,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+-- login_state: the data key's epoch, whether the shared passcode is retired, and the count of recent wrong passwords.
+CREATE TABLE IF NOT EXISTS login_state (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+-- login_log: every change made on the Logins screen, with who made it.
+CREATE TABLE IF NOT EXISTS login_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT
+);
