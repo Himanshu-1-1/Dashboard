@@ -1,0 +1,45 @@
+name: Google sign-in check (temporary)
+
+# Throwaway check, run once from the google-wif-check branch and then deleted with it: GitHub signs in
+# to Google through workload identity federation (no key) as the dashboard's sheet reader and opens the
+# accounting sheet. The log says only whether that worked and how many tabs the sheet has.
+on:
+  push:
+    branches: [google-wif-check]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/73469480600/locations/global/workloadIdentityPools/github-actions/providers/dashboard-repository
+          service_account: dashboard-sheets-reader@campaign-dashboard-517522.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 300s
+          access_token_scopes: https://www.googleapis.com/auth/spreadsheets.readonly
+          create_credentials_file: false
+
+      - name: Open the accounting sheet
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          SHEET_ID: ${{ secrets.ACCT_SHEET_ID }}
+        run: |
+          set -u
+          if [ -z "$SHEET_ID" ]; then echo "RESULT: ACCT_SHEET_ID is not set"; exit 1; fi
+          code=$(curl -sS -o /tmp/r.json -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+            "https://sheets.googleapis.com/v4/spreadsheets/$SHEET_ID?fields=sheets.properties.sheetId")
+          if [ "$code" = 200 ]; then
+            echo "RESULT: signed in to Google without a key and opened the sheet ($(jq '.sheets | length' /tmp/r.json) tabs)"
+          else
+            status=$(jq -r '.error.status // "unknown"' /tmp/r.json 2>/dev/null || echo unknown)
+            echo "RESULT: signed in, but the sheet did not open (HTTP $code, $status)"
+            exit 1
+          fi
