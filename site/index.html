@@ -1500,7 +1500,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     </article>
   </section>
 
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div></section>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div></section>
 
   <section class="cc-page" id="ref" role="tabpanel" aria-labelledby="tab-ref" hidden><link rel="stylesheet" href="partner-view.css">
     <p class="cc-intro">Which partner sent us which client, where each referred deal stands, and whether that partner's agreement is signed.</p>
@@ -3306,7 +3306,7 @@ dash.calc('agreements', {
       const state = signed ? 'Signed' : /out for signature|inprogress|in progress/i.test(status) ? 'Out for signature' : /expired|declined/i.test(status) ? 'Expired, not re-sent' : status;
       out.push({
         key, kind: key.split('|')[0], partner: doc.zohosign__Contact || doc.zohosign__Account, contact_id: doc.zohosign__Contact_id || null,
-        account: doc.zohosign__Account || '—', account_id: doc.zohosign__Account_id || null, state,
+        account: doc.zohosign__Account || '—', account_id: doc.zohosign__Account_id || null, state, doc_id: doc.id != null ? String(doc.id) : null,
         sent: doc.zohosign__Date_Sent || null, deadline: doc.zohosign__Document_Deadline || null, completed: doc.zohosign__Date_Completed || (signed && doc.Created_Time ? String(doc.Created_Time).slice(0, 10) : null),
         days_left: state === 'Out for signature' ? days(doc.zohosign__Document_Deadline) : null, copies: list.length,
       });
@@ -7271,6 +7271,7 @@ dash.calc('attention', {
 <script src="spoke.js"></script>
 <script src="p3check.js"></script>
 <script src="p3quiet.js"></script>
+<script src="p99check.js"></script>
 <script src="meetbrief.js"></script>
 <script src="upcoming.js"></script>
 <script src="p1move.js"></script>

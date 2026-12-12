@@ -1,0 +1,10 @@
+/* Signed referral agreements and Priority 99 (p99check.js): on B2B Today under the Partner Funnel Overview. The card
+   reuses the account gaps card's look (b2b-today.css: .cc-na, .cc-na-tile, .cc-pm-tile), with two tiles instead of
+   three. */
+.cc-na-tiles.cc-p99-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 720px) { .cc-na-tiles.cc-p99-tiles { grid-template-columns: 1fr; } }
+.cc-p99.cc-na-bad #b2-p99-title { color: var(--color-bad); }
+.cc-p99-sub { display: block; margin-top: 2px; color: var(--color-fg-muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
+.cc-p99-warn { color: var(--color-warn); font-weight: var(--cds-font-weight-medium); }
+.cc-p99-step { display: block; min-width: 22ch; max-width: 46ch; font-size: 13px; line-height: 1.4; }
+.cc-p99-tbl td { vertical-align: top; }
