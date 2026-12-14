@@ -53,10 +53,11 @@
     /* meetings by person: held days, the next one booked, cancelled ones, and where each was seen */
     const mtg = new Map();
     const mOf = (k) => { if (!mtg.has(k)) mtg.set(k, { held: [], booked: [], cancelled: [], unconfirmed: [] }); return mtg.get(k); };
-    const unmatched = [];
+    const unmatched = []; const known = [];
     (bbMeet || []).forEach((r) => {
       if (!r) return;
       if (r.kind === 'unmatched') { unmatched.push(r); return; }
+      if (r.kind === 'known') { known.push(r); return; }
       if (r.kind !== 'meet') return;
       const k = r.s ? 's:' + r.s : r.zid ? 'z:' + r.zid : null; if (!k) return;
       const list = mOf(k)[r.state]; if (list) list.push(r);
@@ -113,7 +114,7 @@
     const unknownLow = unknown.filter((u) => u.priority === '3' || u.priority === '5' || !u.priority);
     const owed = leads.filter((p) => p.owed).sort((a, b) => str(b.li).localeCompare(str(a.li)));
     const handoffs = list.filter((p) => p.ho).sort((a, b) => str(b.ho).localeCompare(str(a.ho)));
-    return { people: list, leads, notInZoho, notCredited, prio, unknown, unknownLow, owed, handoffs, months, exports, taggedTotal: tagged.length, metNoZoho, metList, bookedList, unmatched: unmatched.sort((a, b) => b.at.localeCompare(a.at)), haveBB };
+    return { people: list, leads, notInZoho, notCredited, prio, unknown, unknownLow, owed, handoffs, months, exports, taggedTotal: tagged.length, metNoZoho, metList, bookedList, unmatched: unmatched.sort((a, b) => b.at.localeCompare(a.at)), known: known.sort((a, b) => str(a.name).localeCompare(str(b.name))), haveBB };
   };
 
   /* Funnel for one account or all ('' = all): from the monthly rows and the people. */
@@ -612,6 +613,13 @@
         table([['When', (r) => dayF(r.day)], ['Name on the booking', (r) => r.name || 'No name'], ['State', (r) => (r.state === 'booked' ? 'Booked' : 'Past')], ['Calendar', (r) => (r.cals || []).join(', ')]], d.unmatched, 'Box Byte bookings with no match'),
         el('p', 'cc-bbt-sub', 'A meeting titled “BB:” whose guest is not one of the people Box Byte wrote to from our four accounts. Usually a lead reached another way, or a name spelled differently on the booking.'));
       card2.append(um);
+    }
+    if (d.known && d.known.length) {
+      const kn = el('details', 'cc-bbt-fold');
+      kn.append(el('summary', null, `${d.known.length === 1 ? '1 person' : d.known.length + ' people'} Box Byte wrote to had already met us, so their meetings are not counted`),
+        table([['Person', (r) => r.name || 'No name'], ['First met us', (r) => dayF(r.day)], ['Box Byte first wrote', (r) => dayF(r.touch)]], d.known, 'Already known before Box Byte'),
+        el('p', 'cc-bbt-sub', 'Someone the team had met before Box Byte’s first request or message is an existing relationship, not Box Byte’s lead. Only a meeting titled “BB:” would still count for them.'));
+      card2.append(kn);
     }
   };
 

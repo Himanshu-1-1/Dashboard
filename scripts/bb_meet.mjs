@@ -21,11 +21,17 @@ const CANCEL_RE = /^\s*(?:canceled|cancelled)\s*:/i;
 const VIVEK_ID = '6988700000008322020';
 const BOXBYTE_CO = /^\s*box\s*byte\b/i;
 const alnum = (v) => normName(v).replace(/[^a-z0-9]+/g, '');
-const DROP = /^(dr|mr|mrs|ms|prof|md|mba|phd|jr|sr|ii|iii|iv|esq|rn|pa|cpa|dds|dmd|do|np|dnp)$/;
+const DROP = /^(dr|mr|mrs|ms|prof|md|mba|emba|exec|phd|jr|sr|ii|iii|iv|esq|rn|pa|cpa|dds|dmd|do|np|dnp|dc|pmp|cfa|msph)$/;
+const CALS = new Set(['info', 'mack', 'hemang', 'shruti']);
+export const BB_START = '2026-08-18';
 
-/* first and last word of a person's name, degrees, honorifics and bracketed nicknames left out */
+/* first and last word of a person's name: everything after the first comma, credentials written in capitals
+   ("DC", "LSSMBB"), degrees, honorifics and quoted or bracketed nicknames left out */
 export const firstLast = (v) => {
-  const w = normName(str(v).replace(/"[^"]*"/g, ' ')).replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter((x) => x && !DROP.test(x.replace(/[.'-]/g, '')));
+  const raw = str(v).replace(/"[^"]*"|\([^)]*\)/g, ' ').split(',')[0];
+  const mixed = /[a-z]/.test(raw);
+  const kept = raw.split(/\s+/).filter((x) => x && !(mixed && /^[A-Z]{2,}[^a-z]*$/.test(x))).join(' ');
+  const w = normName(kept).replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter((x) => x && !DROP.test(x.replace(/[.'-]/g, '')));
   return w.length >= 2 ? `${w[0]} ${w[w.length - 1]}` : null;
 };
 const slugOf = (u) => {
@@ -47,7 +53,10 @@ export function bbMeetings({ feed, contacts, zohoMeetings, ffSummaries, bbTrack,
   const leads = new Map();
   for (const r of bbTrack || []) {
     if (!r || (r.kind !== 'lead' && r.kind !== 'handoff') || !r.s) continue;
-    if (!leads.has(r.s)) leads.set(r.s, { s: str(r.s), n: str(r.n).replace(/,\s*$/, '').trim() });
+    if (!leads.has(r.s)) leads.set(r.s, { s: str(r.s), n: str(r.n).replace(/,\s*$/, '').trim(), touch: null });
+    /* Box Byte's first touch: the earliest request or message from our side on any of its accounts */
+    const l = leads.get(r.s);
+    for (const d of [r.inv, r.fo]) { const day = !d ? '' : /^\d{4}-\d{2}-\d{2}$/.test(str(d)) ? str(d) : ctDay(d); if (day && (!l.touch || day < l.touch)) l.touch = day; }
   }
   const leadByName = new Map();
   const leadByFirst = new Map();
@@ -135,12 +144,12 @@ export function bbMeetings({ feed, contacts, zohoMeetings, ffSummaries, bbTrack,
     }
     if (ownOnly && pids.length) continue;
     if (!hits.length) {
-      if (bb && !cancelled && !ownNames.has(firstLast(titleName(m.title)) || '')) unmatched.push({ t, name: titleName(m.title) || null, box: str(m.box).split('@')[0] });
+      if (bb && !cancelled && !ownNames.has(firstLast(titleName(m.title)) || '')) unmatched.push({ t, name: titleName(m.title) || null, box: CALS.has(str(m.box).split('@')[0].toLowerCase()) ? str(m.box).split('@')[0].toLowerCase() : '' });
       continue;
     }
     for (const h of hits) {
       const e = put(keyOf(h), baseOf(h), t);
-      e.src.add('outlook'); e.cals.add(str(m.box).split('@')[0].toLowerCase());
+      e.src.add('outlook'); { const c = str(m.box).split('@')[0].toLowerCase(); if (CALS.has(c)) e.cals.add(c); }
       if (cancelled) e.dead = true; else e.live = true;
       if (bb) e.bb = true;
       if (h.by === 'bb') e.byTitle = true;
@@ -183,8 +192,26 @@ export function bbMeetings({ feed, contacts, zohoMeetings, ffSummaries, bbTrack,
     const e = put('s:' + l.s, { s: l.s, zid: str(r.zid), name: l.n }, t); e.src.add('fireflies'); e.rec = true;
   }
 
-  const rows = [];
+  /* Box Byte's meetings start at its first touch. Someone we had already met before Box Byte wrote to them is an
+     existing relationship, not Box Byte's lead: only a meeting titled "BB:" still counts for them, and they are
+     listed apart as known before Box Byte. */
+  const met = new Map();
   for (const e of days.values()) {
+    if (!e.s) continue;
+    const l = leads.get(e.s); const touch = (l && l.touch) || BB_START;
+    const took = e.rec || e.done || (e.live && Date.parse(e.at) <= now);
+    if (took && e.day < touch && !e.bb) { const o = met.get(e.s); if (!o || e.day < o) met.set(e.s, e.day); }
+  }
+  const rows = [];
+  for (const [s, since] of met) {
+    const l = leads.get(s);
+    rows.push({ kind: 'known', s, zid: null, name: l ? l.n : null, day: since, at: since + 'T12:00:00.000Z', touch: (l && l.touch) || BB_START });
+  }
+  for (const e of days.values()) {
+    if (e.s) {
+      const l = leads.get(e.s); const touch = (l && l.touch) || BB_START;
+      if (!e.bb && (met.has(e.s) || e.day < touch)) continue;
+    }
     const t = Date.parse(e.at); const past = t <= now;
     /* held: a recording, Zoho marked Completed, or a past calendar copy that was not cancelled; booked: ahead and not
        cancelled; cancelled: only cancelled calendar copies; a past Zoho Meeting nothing else confirms is not counted */
@@ -195,9 +222,11 @@ export function bbMeetings({ feed, contacts, zohoMeetings, ffSummaries, bbTrack,
     rows.push({ kind: 'meet', s: e.s, zid: e.zid, name: e.name, day: e.day, at: e.at, state, src: [...e.src].sort(), cals: [...e.cals].sort(), bb: e.bb });
   }
   const seenU = new Set();
+  const matchedBB = new Set([...days.values()].filter((e) => e.bb).map((e) => e.day));
   for (const u of unmatched) {
+    if (u.name && matchedBB.has(ctDay(u.t)) && [...days.values()].some((e) => e.bb && e.day === ctDay(u.t) && firstLast(e.name) === firstLast(u.name))) continue;
     const k = ctDay(u.t) + '|' + str(u.name).toLowerCase(); if (seenU.has(k)) continue; seenU.add(k);
-    rows.push({ kind: 'unmatched', s: null, zid: null, name: u.name, day: ctDay(u.t), at: new Date(u.t).toISOString(), state: u.t <= now ? 'held' : 'booked', src: ['outlook'], cals: [u.box], bb: true });
+    rows.push({ kind: 'unmatched', s: null, zid: null, name: u.name, day: ctDay(u.t), at: new Date(u.t).toISOString(), state: u.t <= now ? 'held' : 'booked', src: ['outlook'], cals: u.box ? [u.box] : [], bb: true });
   }
   rows.sort((a, b) => a.at.localeCompare(b.at));
   return rows;

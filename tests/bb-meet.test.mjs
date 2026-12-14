@@ -119,3 +119,41 @@ test('the tab counts met and booked, and asks for Priority 1 after a meeting', a
   assert.equal(ann.want, '1');
   assert.equal(d.metNoZoho.map((p) => p.s).sort().join(','), 'zed-quorrim');
 });
+
+test('names keep first and last word when credentials follow, in capitals or after a comma', () => {
+  assert.equal(firstLast('Andrew D. Nguyen DC, MSPH, BCNCₙ'), 'andrew nguyen');
+  assert.equal(firstLast('Santos Alcaraz Exec MBA, LSSMBB, CSSBB'), 'santos alcaraz');
+  assert.equal(firstLast('Wesley (Wes) Stanfield'), 'wesley stanfield');
+  assert.equal(firstLast('JOHN SMITH'), 'john smith');
+});
+
+test('meetings count only from Box Byte\'s first touch, and someone met before it is known, not Box Byte\'s', () => {
+  const track = [
+    { kind: 'lead', s: 'old-friend', n: 'Dana Velm', acc: 'hemang', fo: '2026-10-15T18:00:00Z', lab: 'yes' },
+    { kind: 'lead', s: 'new-lead', n: 'Ravi Ostrander, PMP', acc: 'arjun', inv: '2026-10-01', fo: '2026-10-03T08:00:00Z', lab: 'yes' },
+    { kind: 'lead', s: 'booked-lead', n: 'Santos Alcaraz Exec MBA, LSSMBB', acc: 'arjun', fo: '2026-12-04T10:00:00Z', lab: 'yes' },
+  ];
+  const fd = {
+    people: [
+      { id: 'p-dana', name: 'Dana Velm', rel: 'friend', ids: [['email', 'dana@velm.co']] },
+      { id: 'p-ravi', name: 'Ravi Ostrander', rel: 'prospect', ids: [['email', 'ravi@ost.io']] },
+      { id: 'p-santos', name: 'santosalcaraz17@gmail.com', rel: 'unknown', ids: [['email', 'santosalcaraz17@gmail.com']] },
+    ],
+    meetings: [
+      { box: 'mack@techtranspire.com', title: 'Catch up', at: '2026-03-12T15:00:00Z', p: ['p-dana'] },
+      { box: 'mack@techtranspire.com', title: 'Catch up', at: '2026-11-20T15:00:00Z', p: ['p-dana'] },
+      { box: 'success@techtranspire.com', title: 'Canceled: Intro', at: '2026-09-20T15:00:00Z', p: ['p-ravi'], cancelled: true },
+      { box: 'info@techtranspire.com', title: 'Intro', at: '2026-10-28T15:00:00Z', p: ['p-ravi'] },
+      { box: 'mack@techtranspire.com', title: 'BB: 30 - Min Meeting with Santos Alcaraz', at: '2026-12-17T22:30:00Z', p: ['p-santos'] },
+    ],
+    items: [],
+  };
+  const rows = bbMeetings({ feed: fd, contacts: [], zohoMeetings: [], ffSummaries: [], bbTrack: track, nowMs: NOW });
+  const meets = rows.filter((r) => r.kind === 'meet');
+  assert.deepEqual(rows.filter((r) => r.kind === 'known').map((r) => [r.s, r.day, r.touch]), [['old-friend', '2026-03-12', '2026-10-15']]);
+  assert.ok(!meets.some((r) => r.s === 'old-friend'), 'an existing relationship is not counted');
+  assert.deepEqual(meets.filter((r) => r.s === 'new-lead').map((r) => r.day), ['2026-10-28'], 'a meeting before the first touch is left out');
+  assert.deepEqual(meets.filter((r) => r.s === 'booked-lead').map((r) => [r.day, r.state]), [['2026-12-17', 'booked']]);
+  assert.equal(rows.filter((r) => r.kind === 'unmatched').length, 0, 'a name with credentials still matches its BB booking');
+  assert.ok(meets.every((r) => r.cals.every((c) => ['info', 'mack', 'hemang', 'shruti'].includes(c))), 'only team mailboxes are calendars');
+});
