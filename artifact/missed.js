@@ -257,6 +257,8 @@
       'It can only be as current as its sources: a LinkedIn message the bot has not captured reads as nothing sent.',
     ].forEach((t) => how.append(el('p', 'cc-ms-note', t)));
     const more = el('div', 'cc-ms-more');
+    more.id = c.id + '-more';
+    toggle.setAttribute('aria-controls', more.id);
     more.append(chips, body, how);
     c.append(head, sub, more);
     const st = { open: cfg.open, kind: '', all: false };

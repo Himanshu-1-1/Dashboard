@@ -237,6 +237,7 @@
   const body = el('div', 'cc-spk-body');
   body.setAttribute('aria-live', 'polite');
   const calBox = el('div', 'cc-spk-cal');
+  calBox.id = 'cc-spk-cal';
   calBox.hidden = true;
   card.append(head, bar, calBox, owners, stats, spanNote, covNote, sug, body);
 
@@ -294,6 +295,7 @@
     calBtn.title = st.cal ? 'Close the calendar' : 'Show the month: which days reached the goal';
     calBtn.setAttribute('aria-label', calBtn.title);
     calBtn.setAttribute('aria-expanded', String(st.cal));
+    calBtn.setAttribute('aria-controls', 'cc-spk-cal');
     bar.append(back, fwd, calBtn);
     if (P) {
       bar.append(P.control({

@@ -277,6 +277,7 @@
   /* ---------- an expandable task with its list ---------- */
   const taskRow = ({ key, tone, pill, title, detail, rows, heads, cells, empty, extra }) => {
     const li = el('li', 'cc-rd-task' + (tone ? ' ' + tone : ''));
+    const listId = 'cc-rd-list-' + String(key).replace(/[^\w-]/g, '_');
     const main = el('div', 'cc-rd-main');
     main.append(el('span', 'cc-pill cc-rd-pill ' + (tone || ''), pill));
     const what = el('span', 'cc-rd-what');
@@ -289,6 +290,7 @@
       const open = st.open.has(key);
       const b = btn('cc-chip cc-days-btn', open ? 'Hide' : `Show ${rows.length === 1 ? 'it' : 'them'}`, () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); redraw(); });
       b.setAttribute('aria-expanded', String(open));
+      b.setAttribute('aria-controls', listId);
       acts.append(b);
     }
     if (extra) acts.append(extra);
@@ -305,6 +307,7 @@
       (all ? rows : rows.slice(0, SHOW)).forEach((r) => { const tr = el('tr'); cells(r).forEach((c) => tr.append(typeof c === 'string' ? el('td', null, c) : c)); tb.append(tr); });
       t.append(tb); wrap.append(t);
       const box = el('div', 'cc-rd-list');
+      box.id = listId;
       box.append(wrap);
       if (rows.length > SHOW) box.append(btn('cc-md-go', all ? `Show the first ${SHOW}` : `Show all ${intF(rows.length)}`, () => { if (all) st.all.delete(key); else st.all.add(key); redraw(); }));
       li.append(box);

@@ -569,12 +569,13 @@
       const open = st.open.has(x.key);
       const b = btn('cc-chip cc-days-btn', open ? 'Hide' : 'Show them', () => { if (st.open.has(x.key)) st.open.delete(x.key); else st.open.add(x.key); redraw(); });
       b.setAttribute('aria-expanded', String(open));
+      b.setAttribute('aria-controls', 'cc-op-ct-' + String(x.key).replace(/[^\w-]/g, '_'));
       acts.append(b);
     }
     row.append(chip, what, acts);
     li.append(row);
     if (x.kind === 'finished') li.append(flagDetail(x.flag, 'task'));
-    if (x.kind === 'contract' && st.open.has(x.key)) li.append(contractTable(x.rows));
+    if (x.kind === 'contract' && st.open.has(x.key)) { const ct = contractTable(x.rows); ct.id = 'cc-op-ct-' + String(x.key).replace(/[^\w-]/g, '_'); li.append(ct); }
     if (flash.key === x.key && flash.msg) li.append(el('p', 'cc-rd-note cc-op-err', flash.msg));
     return li;
   };

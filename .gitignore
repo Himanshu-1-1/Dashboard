@@ -72,6 +72,8 @@ site/partners.js
 site/partners.css
 site/health.js
 site/health.css
+site/closer.js
+site/closer.css
 site/*.bin
 site/target.js
 site/target.css
