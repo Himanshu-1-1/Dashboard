@@ -158,14 +158,16 @@
     return s;
   };
 
-  const table = (cols, rows, cap) => {
+  const table = (cols0, rows, cap) => {
+    const cols = ed.can ? [...cols0, ['', act]] : cols0;
     const box = el('div', 'cc-bbt-list');
     box.append(el('p', 'cc-na-cap', `${cap} (${intF(rows.length)})`));
     if (!rows.length) { box.append(el('p', 'cc-pm-done', 'Nothing to show.')); return box; }
     const wrap = el('div', 'cc-scroll');
     const tbl = el('table', 'cc-tbl cc-bbt-tbl');
     const th = el('thead'); const hr = el('tr');
-    cols.forEach(([x]) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
+    /* the change column has no visible heading, so the table sorter leaves it alone */
+    cols.forEach(([x]) => { const c = el('th', null, x); c.scope = 'col'; if (!x) c.setAttribute('aria-label', 'Change in Zoho'); hr.append(c); });
     th.append(hr); tbl.append(th);
     const tb = el('tbody');
     rows.forEach((r) => {
@@ -181,6 +183,259 @@
     lastIn: ['Last from them', (p) => dayF(p.li) || '—'], lastOut: ['Last from us', (p) => dayF(p.lo) || '—'],
     zoho: ['In Zoho', zohoState], met: ['Met', (p) => (p.met ? dayF(new Date(p.met).toISOString()) : p.c ? 'No meeting in Zoho' : '—')],
     ho: ['Handed to Mack', (p) => dayF(p.ho) || '—'],
+  };
+
+  /* ---- adding and keeping Box Byte's leads in Zoho (backend/boxbyte.js) ----
+     Shown only to a login the backend says may change them (the Box Byte role, or a named login with all the data that
+     may change Zoho). Every change is reviewed before it is sent, and what was written is laid over the page until the
+     next build carries it. The BoxByte tag and Introduced By Vivek are set by the backend on every new lead, whatever
+     is typed here, and no tag is ever removed. */
+  const API_URL = 'https://dash-ask.tls-dashboard.workers.dev';
+  const base = () => str(window.CC_ASK_URL || API_URL).replace(/\/+$/, '');
+  const PRIORITY_WORDS = { 1: 'Priority 1: wants to talk', 9: 'Priority 9: declined', 11: 'Priority 11: asked us to stop' };
+  const ed = { can: false, loading: null, tried: false, priority: ['1', '9', '11'], start: '2026-08-18', today: null, handoffs: new Map(), over: new Map(), made: [] };
+  class Fail extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }
+  const call = async (method, path, body) => {
+    const u = window.CC_USER;
+    if (!(u && u.name && u.auth)) throw new Fail('who', 'Sign in with your own password to change Box Byte’s leads.');
+    let res;
+    try {
+      res = await fetch(base() + path, { method, headers: { 'content-type': 'application/json', 'x-cc-user': u.name, 'x-cc-auth': u.auth }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    } catch (err) { throw new Fail('net', 'No answer came back, so it is not known whether Zoho changed. Try again: the same request is never applied twice.'); }
+    let j = null;
+    try { j = await res.json(); } catch (err) { j = null; }
+    if (!res.ok || !j || !j.ok) throw new Fail((j && j.code) || 'error', (j && j.error) || `The change could not be made (HTTP ${res.status}).`, { current: j ? j.current : undefined, record: j && j.record ? str(j.record) : null });
+    return j;
+  };
+  const loadEd = () => {
+    if (ed.loading) return ed.loading;
+    if (!(window.CC_USER && window.CC_USER.auth) || !base()) return Promise.resolve(null);
+    ed.loading = (async () => {
+      try {
+        const j = await call('GET', '/bb/state');
+        ed.can = Boolean(j.can_bb);
+        if (Array.isArray(j.priority) && j.priority.length) ed.priority = j.priority.map(str);
+        ed.start = str(j.start) || ed.start; ed.today = str(j.today) || null;
+        ed.handoffs = new Map((j.handoffs || []).map((h) => [str(h.record), h]));
+      } catch (err) { ed.can = false; }
+      ed.tried = true; ed.loading = null;
+      render();
+    })();
+    return ed.loading;
+  };
+  const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2, 12));
+  const liSlugOf = (u) => { const m = str(u).match(/linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i); if (!m) return null; try { return decodeURIComponent(m[1]).toLowerCase().replace(/\/+$/, ''); } catch (e) { return m[1].toLowerCase(); } };
+  /* What was written from here, laid over the build until the next one carries it. */
+  const withChanges = (contacts, intros, rows) => {
+    const cs = contacts.map((c) => { const o = ed.over.get(str(c.id)); return o ? { ...c, ...o } : c; });
+    ed.made.forEach((m) => { if (!cs.some((c) => str(c.id) === m.id)) cs.push(m); });
+    const ins = [...intros, ...ed.made.map((m) => ({ id: m.id, Introduced_By_Contact_id: VIVEK_ID }))];
+    const byId = new Map(cs.map((c) => [str(c.id), c]));
+    const extra = [];
+    ed.handoffs.forEach((h, id) => { const c = byId.get(id); if (c && c.li_slug) extra.push({ kind: 'handoff', s: c.li_slug, n: c.name, at: h.day }); });
+    return { contacts: cs, intros: ins, rows: extra.length ? [...rows, ...extra] : rows };
+  };
+
+  let dlg = null;
+  const dialog = (titleText) => {
+    if (!dlg) {
+      dlg = el('dialog', 'cc-bbt-dlg');
+      dlg.setAttribute('aria-labelledby', 'bbt-dlg-title');
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      document.body.append(dlg);
+    }
+    const card = el('div', 'cc-bbt-dlgcard');
+    const top = el('div', 'cc-bbt-dlghead');
+    const h = el('h3', null, titleText); h.id = 'bbt-dlg-title';
+    const x = el('button', 'cc-bbt-x', 'Close'); x.type = 'button'; x.addEventListener('click', () => dlg.close());
+    top.append(h, x);
+    card.append(top);
+    dlg.replaceChildren(card);
+    if (!dlg.open) dlg.showModal();
+    return card;
+  };
+  const field = (label, input, hint) => {
+    const id = 'bbt-f-' + Math.random().toString(36).slice(2, 9);
+    input.id = id;
+    const w = el('div', 'cc-bbt-field');
+    const l = el('label', null, label); l.htmlFor = id;
+    w.append(l, input);
+    if (hint) { const hn = el('span', 'cc-bbt-sub', hint); hn.id = id + '-h'; input.setAttribute('aria-describedby', hn.id); w.append(hn); }
+    return w;
+  };
+  const input = (value, attrs) => { const i = el('input'); i.type = 'text'; i.value = value || ''; Object.entries(attrs || {}).forEach(([k, v]) => i.setAttribute(k, v)); return i; };
+  const prioritySelect = (cur) => {
+    const sel = el('select');
+    if (cur && !ed.priority.includes(str(cur))) { const o = el('option', null, `P${cur} (set by the team; choose one below to change it)`); o.value = ''; o.selected = true; sel.append(o); }
+    ed.priority.forEach((v) => { const o = el('option', null, PRIORITY_WORDS[v] || 'Priority ' + v); o.value = v; if (str(cur) === v) o.selected = true; sel.append(o); });
+    return sel;
+  };
+  const status = () => { const p = el('p', 'cc-bbt-status'); p.setAttribute('role', 'status'); return p; };
+  const say = (p, text, bad) => { p.textContent = text; p.classList.toggle('cc-bbt-bad', Boolean(bad)); };
+  const btn = (text, cls, onClick) => { const b = el('button', cls || 'cc-go', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+  /* The review step: what will be written, then one button that writes it. */
+  const review = (box, lines, yesText, onYes) => {
+    const r = el('div', 'cc-bbt-review');
+    r.append(el('p', 'cc-bbt-revtitle', 'Check before it goes to Zoho:'));
+    const ul = el('ul'); lines.forEach((l) => ul.append(el('li', null, l))); r.append(ul);
+    const row = el('div', 'cc-bbt-actions');
+    const yes = btn(yesText, 'cc-go', async () => { yes.disabled = true; back.disabled = true; try { await onYes(); } finally { yes.disabled = false; back.disabled = false; } });
+    const back = btn('Back', 'cc-bbt-ghost', () => r.remove());
+    row.append(yes, back); r.append(row);
+    box.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+    box.append(r);
+    yes.focus();
+    return r;
+  };
+  const nameParts = (n) => {
+    const w = str(n).split(',')[0].replace(/^(dr|mr|mrs|ms)\.?\s+/i, '').replace(/\s+(md|phd|mba|jr\.?|sr\.?)$/i, '').trim().split(/\s+/);
+    return { first: w[0] || '', last: w.slice(1).join(' ') };
+  };
+
+  const openAdd = (p) => {
+    const card = dialog('Add a Box Byte lead to Zoho');
+    card.append(el('p', 'cc-bbt-sub', 'The BoxByte tag and Introduced By Vivekanand Kirubanandan are set for you. Zoho is checked first, so nobody is added twice.'));
+    const np = nameParts(p && p.n);
+    const f = { first: input(np.first, { autocomplete: 'off', required: '' }), last: input(np.last, { autocomplete: 'off', required: '' }), title: input(p && p.t), company: input(p && p.co), linkedin: input(p && p.s ? 'https://www.linkedin.com/in/' + p.s + '/' : '', { inputmode: 'url', required: '' }), priority: prioritySelect(p ? WANT[p.lab] || '1' : '1'), note: el('textarea') };
+    f.note.rows = 3; f.note.maxLength = 2000;
+    const form = el('div', 'cc-bbt-form');
+    form.append(field('First name', f.first), field('Last name', f.last), field('Title', f.title), field('Company', f.company, 'The company’s Account is linked when Zoho has it, and created when it does not.'), field('LinkedIn profile', f.linkedin, 'Their profile link, like linkedin.com/in/their-name'), field('Priority', f.priority), field('Note (optional)', f.note, 'Saved to Zoho as a note on the new contact.'));
+    const st0 = status();
+    const key = newKey();
+    const go = btn('Review', 'cc-go', () => {
+      const v = { first: f.first.value.trim(), last: f.last.value.trim(), title: f.title.value.trim(), company: f.company.value.trim(), linkedin: f.linkedin.value.trim(), priority: f.priority.value, note: f.note.value.trim() };
+      if (!v.first || !v.last) { say(st0, 'Add their first and last name.', true); (v.first ? f.last : f.first).focus(); return; }
+      if (!/linkedin\.com\/in\/[^/?#\s]+/i.test(v.linkedin)) { say(st0, 'Add their LinkedIn profile link (linkedin.com/in/their-name).', true); f.linkedin.focus(); return; }
+      say(st0, '');
+      review(card, [`${v.first} ${v.last}${v.title ? ', ' + v.title : ''}${v.company ? ' at ' + v.company : ''}`, `LinkedIn: ${v.linkedin}`, PRIORITY_WORDS[v.priority] || 'Priority ' + v.priority, 'Tag BoxByte, introduced by Vivekanand Kirubanandan', v.note ? 'With a note' : 'No note'], 'Add to Zoho', async () => {
+        say(st0, 'Adding…');
+        try {
+          const j = await call('POST', '/bb/change', { op: 'create', key, value: v });
+          const id = str(j.record || (j.change && j.change.record));
+          ed.made.push({ id, name: `${v.first} ${v.last}`, first: v.first, last: v.last, title: v.title || null, account: v.company || null, linkedin: v.linkedin, li_slug: liSlugOf(v.linkedin), tags: 'BoxByte', priority: v.priority, staff: false });
+          card.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+          say(st0, `${v.first} ${v.last} is in Zoho${j.account && j.account.created ? `, with a new company record for ${j.account.name}` : ''}.${j.note_error ? ' The note did not save: ' + j.note_error : ''} The lists below show it now; the rest of the dashboard catches up within the hour.`);
+          go.disabled = true;
+          render();
+          loadEd();
+        } catch (err) {
+          card.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+          say(st0, err.message, true);
+          if (err.code === 'exists' && err.record) {
+            const c = (rowsOf('qa_contact_rows') || []).find((x) => str(x.id) === err.record);
+            if (c) st0.append(' ', btn('Change that record', 'cc-bbt-ghost', () => openEdit({ zid: err.record, c, n: c.name, tagged: true })));
+          }
+        }
+      });
+    });
+    const row = el('div', 'cc-bbt-actions'); row.append(go);
+    card.append(form, row, st0);
+    f.first.focus();
+  };
+
+  const openEdit = (p) => {
+    const c = p.c || {};
+    const zid = str(p.zid);
+    const card = dialog(c.name || p.n || 'Box Byte lead');
+    card.append(el('p', 'cc-bbt-sub', [c.title, c.account].filter(Boolean).join(', ') || 'Box Byte lead in Zoho'));
+    /* details */
+    const sec1 = el('section', 'cc-bbt-sec'); sec1.append(el('h4', null, 'Details'));
+    const cur = { priority: c.priority ? str(c.priority) : null, title: c.title || '', company: c.account || '', linkedin: c.linkedin || '' };
+    const f = { priority: prioritySelect(cur.priority), title: input(cur.title), company: input(cur.company), linkedin: input(cur.linkedin, { inputmode: 'url' }) };
+    const form = el('div', 'cc-bbt-form');
+    form.append(field('Priority', f.priority), field('Title', f.title), field('Company', f.company), field('LinkedIn profile', f.linkedin));
+    const st1 = status();
+    let key1 = newKey();
+    const save = btn('Review the change', 'cc-go', () => {
+      const want = {}; const lines = [];
+      const fmt = (k, v) => (k === 'priority' ? (v ? 'P' + v : 'Not set') : v || 'Not set');
+      if (f.priority.value && f.priority.value !== cur.priority) want.priority = f.priority.value;
+      ['title', 'company', 'linkedin'].forEach((k) => { const v = f[k].value.trim(); if (v !== cur[k]) want[k] = v; });
+      if (want.linkedin && !/linkedin\.com\/in\/[^/?#\s]+/i.test(want.linkedin)) { say(st1, 'That is not a LinkedIn profile link (linkedin.com/in/their-name).', true); f.linkedin.focus(); return; }
+      const NAMES = { priority: 'Priority', title: 'Title', company: 'Company', linkedin: 'LinkedIn' };
+      Object.keys(want).forEach((k) => lines.push(`${NAMES[k]}: ${fmt(k, cur[k])} → ${fmt(k, want[k])}`));
+      if (!lines.length) { say(st1, 'Nothing has changed yet.', true); return; }
+      say(st1, '');
+      review(sec1, lines, 'Write to Zoho', async () => {
+        say(st1, 'Writing…');
+        const expect = {}; Object.keys(want).forEach((k) => { expect[k] = cur[k] || null; });
+        try {
+          const j = await call('POST', '/bb/change', { op: 'update', id: zid, key: key1, expect, value: want });
+          key1 = newKey();
+          const o = { ...(ed.over.get(zid) || {}) };
+          if ('priority' in want) o.priority = want.priority;
+          if ('title' in want) o.title = want.title || null;
+          if ('company' in want) o.account = (j.account && j.account.name) || want.company || null;
+          if ('linkedin' in want) { o.linkedin = want.linkedin || null; o.li_slug = liSlugOf(want.linkedin); }
+          ed.over.set(zid, o);
+          Object.assign(cur, { priority: o.priority ?? cur.priority, title: 'title' in want ? want.title : cur.title, company: 'company' in want ? o.account || '' : cur.company, linkedin: 'linkedin' in want ? want.linkedin : cur.linkedin });
+          sec1.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+          say(st1, j.unchanged ? 'Zoho already held these values; nothing was written.' : 'Written to Zoho.');
+          if (j.change && !j.unchanged) st1.append(' ', btn('Undo', 'cc-bbt-ghost', async () => {
+            try { await call('POST', '/bb/undo', { id: j.change.id }); ed.over.delete(zid); say(st1, 'Undone in Zoho.'); render(); } catch (err) { say(st1, err.message, true); }
+          }));
+          render();
+        } catch (err) {
+          key1 = newKey();
+          sec1.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+          say(st1, err.message, true);
+          if (err.code === 'moved' && err.current) {
+            Object.assign(cur, { priority: err.current.priority, title: err.current.title || '', company: err.current.company || '', linkedin: err.current.linkedin || '' });
+            f.title.value = cur.title; f.company.value = cur.company; f.linkedin.value = cur.linkedin; f.priority.replaceWith(f.priority = prioritySelect(cur.priority));
+          }
+        }
+      });
+    });
+    const r1 = el('div', 'cc-bbt-actions'); r1.append(save);
+    sec1.append(form, r1, st1);
+    /* handed to Mack */
+    const sec2 = el('section', 'cc-bbt-sec'); sec2.append(el('h4', null, 'Handed to Mack'));
+    const h = ed.handoffs.get(zid);
+    const st2 = status();
+    const day = el('input'); day.type = 'date'; day.min = ed.start; if (ed.today) day.max = ed.today; day.value = h ? h.day : ed.today || '';
+    sec2.append(el('p', 'cc-bbt-sub', h ? `Recorded: ${dayF(h.day)}, by ${h.by}.` : p.ho ? `Box Byte’s records say ${dayF(p.ho)}.` : 'Not recorded yet.'), field('Day you handed them to Mack', day));
+    const r2 = el('div', 'cc-bbt-actions');
+    r2.append(btn('Review', 'cc-go', () => {
+      if (!day.value) { say(st2, 'Pick the day.', true); day.focus(); return; }
+      say(st2, '');
+      review(sec2, [`Handed to Mack on ${dayF(day.value)}`, 'A note saying so is added in Zoho'], 'Write to Zoho', async () => {
+        try {
+          await call('POST', '/bb/change', { op: 'handoff', id: zid, key: newKey(), value: { day: day.value } });
+          ed.handoffs.set(zid, { record: zid, day: day.value, by: (window.CC_USER && window.CC_USER.name) || '', at: new Date().toISOString() });
+          sec2.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove());
+          say(st2, 'Recorded and written to Zoho.'); render();
+        } catch (err) { sec2.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove()); say(st2, err.message, true); }
+      });
+    }));
+    if (h) r2.append(btn('Clear the handoff', 'cc-bbt-ghost', () => {
+      review(sec2, ['Clear the recorded handoff', 'A note saying so is added in Zoho'], 'Clear it', async () => {
+        try { await call('POST', '/bb/change', { op: 'handoff', id: zid, key: newKey(), value: { day: null } }); ed.handoffs.delete(zid); sec2.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove()); say(st2, 'Cleared.'); render(); } catch (err) { say(st2, err.message, true); }
+      });
+    }));
+    sec2.append(r2, st2);
+    /* a note */
+    const sec3 = el('section', 'cc-bbt-sec'); sec3.append(el('h4', null, 'Add a note'));
+    const note = el('textarea'); note.rows = 3; note.maxLength = 2000;
+    const st3 = status();
+    const r3 = el('div', 'cc-bbt-actions');
+    r3.append(btn('Review', 'cc-go', () => {
+      const t = note.value.trim();
+      if (!t) { say(st3, 'Write the note first.', true); note.focus(); return; }
+      say(st3, '');
+      review(sec3, [t.length > 160 ? t.slice(0, 160) + '…' : t, 'Saved to Zoho as a note on this contact, with your name'], 'Add to Zoho', async () => {
+        try { await call('POST', '/bb/change', { op: 'note', id: zid, key: newKey(), value: { note: t } }); note.value = ''; sec3.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove()); say(st3, 'Note added in Zoho.'); } catch (err) { sec3.querySelectorAll('.cc-bbt-review').forEach((n) => n.remove()); say(st3, err.message, true); }
+      });
+    }));
+    sec3.append(field('Note', note), r3, st3);
+    card.append(sec1, sec2, sec3);
+    f.priority.focus();
+  };
+
+  const act = (p) => {
+    if (p.zid && p.tagged) return btn('Change', 'cc-bbt-ghost cc-bbt-small', () => openEdit(p));
+    if (p.zid) return el('span', 'cc-bbt-sub', 'Not tagged BoxByte: ask Mack’s team');
+    if (p.s) return btn('Add to Zoho', 'cc-bbt-ghost cc-bbt-small', () => openAdd(p));
+    return '';
   };
 
   /* ---- layout ---- */
@@ -286,6 +541,11 @@
     }
     const open = T.reduce((n, x) => n + x[2].length, 0);
     card2.classList.toggle('cc-na-bad', !!open); card2.classList.toggle('cc-na-good', !open);
+    if (ed.can) {
+      const bar = el('div', 'cc-bbt-actions');
+      bar.append(btn('Add a lead to Zoho', 'cc-go', () => openAdd(null)), el('span', 'cc-bbt-sub', 'For someone not on these lists yet. Each person on a list also has a Change or Add to Zoho button.'));
+      card2.append(bar);
+    }
     card2.append(tiles, list, el('p', 'cc-insight', `Matched by LinkedIn profile, or by first and last name when Zoho holds no profile and only one contact has that name. ${intF(d.leads.length)} people replied or were handed over; ${intF(d.leads.filter((p) => p.c).length)} are in Zoho.`));
   };
 
@@ -299,9 +559,12 @@
   };
 
   const render = () => {
-    const rows = rowsOf('bb_track');
-    const contacts = rowsOf('qa_contact_rows');
-    const d = rows && rows.length ? build(rows, contacts, rowsOf('introductions') || [], rowsOf('meetings') || []) : null;
+    if (!ed.tried && !ed.loading) loadEd();
+    const rows0 = rowsOf('bb_track');
+    const contacts0 = rowsOf('qa_contact_rows');
+    const w = rows0 && contacts0 ? withChanges(contacts0, rowsOf('introductions') || [], rows0) : null;
+    const rows = w ? w.rows : rows0;
+    const d = rows && rows.length && w ? build(rows, w.contacts, w.intros, rowsOf('meetings') || []) : null;
     if (!d) {
       const failed = (rows && !rows.length) || dataOf('bb_track').status === 'error';
       [[card1, 'What Box Byte’s outreach has done'], [card2, 'Box Byte’s leads in Zoho'], [card3, 'Replies we owe'], [card4, 'Handed to Mack']].forEach(([c, t]) => waiting(c, t, failed));
@@ -317,6 +580,11 @@
     if (intro) intro.after(root); else sec.prepend(root);
     return true;
   };
-  const start = () => { if (mount()) window.dash.onData(render, 'bb'); };
+  const start = () => {
+    if (!mount()) return;
+    window.dash.onData(render, 'bb');
+    window.addEventListener('cc-signin', () => { ed.tried = false; ed.can = false; });
+    window.addEventListener('cc-perms', () => { ed.tried = false; loadEd(); });
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

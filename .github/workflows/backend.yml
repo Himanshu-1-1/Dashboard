@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs
 
       - name: Find or create the database
         run: |
@@ -166,7 +166,10 @@ jobs:
           echo "The month-end checklist refuses the deploy check: HTTP $code"
           # Round 2: the legal history, task ticks and finished-project checks answer and refuse the deploy check, and
           # the ops job's route refuses anything without the job's proof.
-          for route in legal/history 'work/ticks?kind=task' deal-checks; do
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/bb/change" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"op":"note","id":"1000000","value":{"note":"x"}}')
+          [ "$code" = "403" ] || { echo "::error::Box Byte changes did not refuse the deploy check (HTTP $code)."; exit 1; }
+          echo "Box Byte changes refuse the deploy check: HTTP $code"
+          for route in legal/history 'work/ticks?kind=task' deal-checks bb/state; do
             code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/$route" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
             [ "$code" = "403" ] || { echo "::error::/$route did not refuse the deploy check (HTTP $code)."; exit 1; }
             echo "/$route refuses the deploy check: HTTP $code"

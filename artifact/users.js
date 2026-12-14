@@ -33,11 +33,13 @@
     accounting: 'My day shows their tasks, what falls due in the next few days (the month-end countdown, bills to pay, projects that may be finished) and the billing work; the Accounting tab. On its own, opens only the accounting data.',
     legal: 'My day is one task list: reviews waiting to be signed off, open legal items, documents out for signature and their own tasks. On its own, opens only the legal data.',
     marketing: 'My day is their own task list, from Jira, their WhatsApp chats and their calls. On its own, opens nothing else.',
+    boxbyte: 'For Box Byte’s own people: the Box Byte tab, where they add Box Byte’s leads to Zoho and keep them up to date (Priority, title, company, LinkedIn, handoff to Mack, notes). With only the Box Byte tab, opens only Box Byte’s leads.',
   };
   const PART_WORDS = {
     accounting: 'the accounting data (signed client deals with their stage history and contracts, the finance mail list, projects that may be finished)',
     legal: 'the legal data (Zoho Sign documents, client deals at Proposals or signed, open legal items)',
     deals: 'every deal, with its stage history',
+    boxbyte: 'Box Byte’s leads (their outreach records and the Zoho contacts that are Box Byte’s, with no email or phone)',
   };
   const NEEDS_ALL = ['zoho', 'activity'];
   const ACTION_WORD = { add: 'Added', update: 'Changed', password: 'New password', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
@@ -318,7 +320,7 @@
     radioSome.addEventListener('change', () => { form.some = true; fill(); if (form.onChange) form.onChange(); });
     fill();
     fs.append(all, some, grid,
-      el('p', 'cc-usr-hint', 'With their role, the tabs decide what data reaches their browser: any sales tab opens all of it, while My day, Accounting, Deals and Pipeline need only their part. Legal review follows its own tick above.'));
+      el('p', 'cc-usr-hint', 'With their role, the tabs decide what data reaches their browser: any sales tab opens all of it, while My day, Accounting, Deals, Pipeline and Box Byte need only their part. Legal review follows its own tick above.'));
     return fs;
   };
   const pwField = (form, label) => {
