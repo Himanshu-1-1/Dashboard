@@ -2,8 +2,8 @@
    well: the data shouldn't be sent to his browser as well"). Until then a login's tabs only hid tab buttons; every
    signed-in device opened the same data.
 
-   Each login now has one or more roles, set on the Logins screen: Sales, Accounting, Legal, Marketing (everyone starts
-   as Sales).
+   Each login now has one or more roles, set on the Logins screen: Sales, Accounting, Legal, Marketing, Box Byte
+   (everyone starts as Sales).
    The rule, which Hemang accepted the same day:
    - The Sales role, or every tab, or any tab that is not listed below, gets all the data. The sales tabs read almost
      everything there is, so there is no smaller slice that would still draw them.
@@ -13,14 +13,16 @@
    Which rows each part holds is decided where the build writes them (scripts/data_parts.mjs); the part names here and
    there must match (tests/roles.test.mjs checks it). */
 
-export const ROLES = ['sales', 'accounting', 'legal', 'marketing'];
-export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal', marketing: 'Marketing' };
-export const PARTS = ['accounting', 'legal', 'deals'];
+export const ROLES = ['sales', 'accounting', 'legal', 'marketing', 'boxbyte'];
+export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal', marketing: 'Marketing', boxbyte: 'Box Byte' };
+export const PARTS = ['accounting', 'legal', 'deals', 'boxbyte'];
 /* A tab that needs only some of the data, and which parts it needs. A tab not listed needs all of it. Legal review
    draws nothing from the data (a document is pasted in), and My day draws the person's role parts. */
-export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pipeline: ['deals'], legal: [] };
-/* null: the role needs all the data. Marketing (Dec 11, 2026, for Bilal) draws only the person's own tasks. */
-export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [] };
+export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pipeline: ['deals'], legal: [], bb: ['boxbyte'] };
+/* null: the role needs all the data. Marketing (Dec 11, 2026, for Bilal) draws only the person's own tasks. Box Byte
+   (Dec 14, 2026, for Akash at Box Byte, an outside firm) draws only Box Byte's leads, and may create and maintain them
+   in Zoho (backend/boxbyte.js). */
+export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [], boxbyte: ['boxbyte'] };
 
 /* Each person's tasks (Jira, WhatsApp, calls; scripts/ops_scan.mjs) travel as a part of their own, named from the
    whole login name ("Jo Example" is jo-example, "Devjet" is devjet), so two logins never share one: login names

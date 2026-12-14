@@ -233,7 +233,7 @@ const checkFor = (k) => {
 const parts = {};
 for (const name of PART_NAMES) {
   const pk = partKeyFor(root, epoch, name);
-  const pb = buildPart(name, bundle.__DASH_DATA__, sealedAll);
+  const pb = buildPart(name, bundle.__DASH_DATA__, sealedAll, { boxbyte: bundle.__BOXBYTE__ });
   const pjson = Buffer.from(JSON.stringify(pb), 'utf8');
   parts[name] = { ...lockPart('p-' + name, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: partDs(name), enc: 'gzip-json' };
   const counts = [...Object.entries(pb.__DASH_DATA__.datasets).map(([id, a]) => `${id} ${rowsOfPart(a).length}`), ...Object.entries((pb.__SEALED__ || {}).datasets || {}).map(([id, r]) => `${id} ${r.length}`)].join(', ');

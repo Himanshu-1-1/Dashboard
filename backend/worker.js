@@ -20,6 +20,7 @@ import { VOICE } from './voice.mjs';
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
+import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
 import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
@@ -298,7 +299,7 @@ async function route(req, env, now, ctx, headers) {
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), prefs: await readPrefs(env, who),
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), can_bb: canBB(who) && zohoReady(env), prefs: await readPrefs(env, who),
       /* Round 2 (Dec 11, 2026): a person's own task list, the finance list, legal items and the finished-project checks */
       me_slug: who.team || who.deploy ? null : personSlug(who.name), can_tasks: !who.team && !who.deploy, can_fin_tick: canTickWork(who, 'fin', ''), can_see_checks: canSeeChecks(who), can_check: canAnswerCheck(who) };
   }
@@ -321,6 +322,17 @@ async function route(req, env, now, ctx, headers) {
   if (path === '/acct/ticks') {
     if (req.method === 'GET') return listTicks(env, now, who);
     if (req.method === 'POST') return setTick(env, now, who, await readBody(req));
+  }
+  /* Box Byte's own leads (backend/boxbyte.js): a Box Byte login, limited to Box Byte's part of the data, may create and
+     maintain them; so may a named login with all the data that may change Zoho. */
+  if (path === '/bb/state' && req.method === 'GET') {
+    if (!canBB(who)) throw new Refuse(403, 'forbidden', 'That is not part of the data this login opens.');
+    return bbState(env, now, who);
+  }
+  if (req.method === 'POST' && (path === '/bb/change' || path === '/bb/undo')) {
+    const out = path === '/bb/change' ? await bbChange(env, now, who, await readBody(req)) : await bbUndo(env, now, who, await readBody(req));
+    if (out.change && !out.repeated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
+    return out;
   }
   /* Everything below reads or writes records a login limited by role does not have in its data (backend/scope.js):
      the log of Zoho changes, the team's marks on contacts, and the edited messages to contacts. */

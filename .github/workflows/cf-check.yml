@@ -90,7 +90,8 @@ jobs:
             --data-urlencode "client_secret=$ZW_SECRET" \
             --data-urlencode "refresh_token=$ZW_REFRESH" | python3 -c '
           import json, sys
-          want = ["contacts.READ", "contacts.UPDATE", "tasks.READ", "tasks.UPDATE", "events.READ", "events.UPDATE", "deals.READ", "deals.CREATE", "deals.UPDATE"]
+          # Box Byte (Dec 14, 2026; backend/boxbyte.js) adds new contacts, their companies and notes.
+          want = ["contacts.READ", "contacts.CREATE", "contacts.UPDATE", "accounts.READ", "accounts.CREATE", "notes.CREATE", "tasks.READ", "tasks.UPDATE", "events.READ", "events.UPDATE", "deals.READ", "deals.CREATE", "deals.UPDATE"]
           try:
               r = json.loads(sys.stdin.read())
           except Exception:

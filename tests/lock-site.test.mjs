@@ -128,7 +128,7 @@ test('each part opens only with its own key and holds only its own rows; the dat
   } };
   const { run, lock: l } = await lock({}, data);
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'deals', 'legal']);
+  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'boxbyte', 'deals', 'legal']);
   const open = async (raw, p) => {
     const key = await aes(raw);
     await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.check.iv) }, key, b64(p.check.data));
@@ -149,6 +149,8 @@ test('each part opens only with its own key and holds only its own rows; the dat
   assert.deepEqual(ids(deals, 'deals'), ['d1', 'd2']);
   assert.deepEqual(ids(deals, 'rb_deals'), ['d1', 'd2', 'd3', 'd4', 'd5']);
   assert.equal(ids(deals, 'qa_contacts'), null);
+  const bb = await open(partKeyFor(ROOT, 1, 'boxbyte'), l.parts.boxbyte);
+  assert.deepEqual(ids(bb, 'qa_contacts'), [], 'a contact that is not Box Byte’s never reaches the Box Byte part');
   for (const [k, p] of Object.entries(l.parts)) assert.deepEqual(p.ds, partDs(k));
   await assert.rejects(() => open(dataKeyFor(ROOT, 1), l.parts.accounting), 'the data key does not open a part');
   await assert.rejects(() => open(partKeyFor(ROOT, 1, 'legal'), l.parts.accounting), 'one part’s key does not open another');

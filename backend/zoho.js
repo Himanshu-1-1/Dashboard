@@ -38,8 +38,8 @@ const listFrom = (env, name, fallback) => {
 };
 const fieldsFor = (env) => ({ ...FIELDS, assigned: listFrom(env, 'CHANGE_ASSIGNED', FIELDS.assigned) });
 
-const realDay = (s) => { if (!DAY_RE.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
-const ctDay = (now) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+export const realDay = (s) => { if (!DAY_RE.test(s)) return false; const d = new Date(s + 'T12:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+export const ctDay = (now) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 /* kind -> where it writes and what it accepts. `value` returns the value to send, or throws. */
@@ -95,7 +95,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /* Only a login with all the data (backend/scope.js): the records a change names are not in a limited login's data. */
 export const canChange = (env, who) => Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('zoho') && isFull(who));
 export const zohoReady = (env) => Boolean(env.ZOHO_WRITE_CLIENT_ID && env.ZOHO_WRITE_CLIENT_SECRET && env.ZOHO_WRITE_REFRESH_TOKEN);
-const perDay = (env) => { const n = Number(env.CHANGE_PER_DAY); return Number.isFinite(n) && n > 0 ? Math.round(n) : 300; };
+export const perDay = (env) => { const n = Number(env.CHANGE_PER_DAY); return Number.isFinite(n) && n > 0 ? Math.round(n) : 300; };
 
 /* ---------- Zoho ---------- */
 const accounts = (env) => (str(env.ZOHO_ACCOUNTS_URL) || 'https://accounts.zoho.com').replace(/\/+$/, '');
@@ -124,7 +124,7 @@ async function accessToken(env, now, fresh) {
   return tokenMemo.v;
 }
 
-async function zoho(env, now, method, path, payload) {
+export async function zoho(env, now, method, path, payload) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const token = await accessToken(env, now, attempt === 1);
     let res; let text = '';
@@ -140,7 +140,7 @@ async function zoho(env, now, method, path, payload) {
   throw new ChangeRefused(502, 'zoho', 'Zoho did not accept the dashboard’s connection. Nothing was changed. Tell Hemang.');
 }
 
-async function readRecord(env, now, spec, id, extra) {
+export async function readRecord(env, now, spec, id, extra) {
   const fields = [spec.field === 'create' ? 'id' : spec.field, ...(spec.who ? ['Who_Id'] : []), ...(spec.past ? ['Start_DateTime'] : []), ...(extra || [])];
   const r = await zoho(env, now, 'GET', `/${spec.module}/${id}?fields=${encodeURIComponent([...new Set(fields)].join(','))}`);
   const rec = r.status === 200 && r.body && Array.isArray(r.body.data) ? r.body.data[0] : null;
@@ -148,27 +148,27 @@ async function readRecord(env, now, spec, id, extra) {
   return rec;
 }
 
-const zohoRow = (r) => (r.body && Array.isArray(r.body.data) ? r.body.data[0] : null);
-const zohoWhy = (row) => {
+export const zohoRow = (r) => (r.body && Array.isArray(r.body.data) ? r.body.data[0] : null);
+export const zohoWhy = (row) => {
   const code = str(row && row.code) || 'no reason given';
   const at = row && row.details && row.details.api_name;
   return at ? `${code} (${at})` : code;
 };
 
 /* ---------- the log ---------- */
-const rowOut = (r) => ({
+export const rowOut = (r) => ({
   id: Number(r.id), at: str(r.at), by: str(r.user), kind: str(r.kind), module: str(r.module), record: str(r.record), about: r.about == null ? null : str(r.about), field: str(r.field),
   old: r.old == null ? null : JSON.parse(r.old), new: r.new == null ? null : JSON.parse(r.new), undo_of: r.undo_of == null ? null : Number(r.undo_of), undone_by: r.undone_by == null ? null : Number(r.undone_by),
 });
 const COLS = 'id, at, user, kind, module, record, about, field, old, new, undo_of, undone_by';
 
-async function begin(env, now, who, kind, spec, record, about, oldV, newV, key, undoOf) {
+export async function begin(env, now, who, kind, spec, record, about, oldV, newV, key, undoOf) {
   const r = await env.DB.prepare('INSERT INTO changes (key, at, day, user, kind, module, record, about, field, old, new, state, undo_of) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)')
     .bind(key, now.toISOString(), ctDay(now), who.name, kind, spec.module, record, about, spec.field, oldV === undefined ? null : JSON.stringify(oldV), JSON.stringify(newV), 'pending', undoOf == null ? null : undoOf).run();
   return Number(r.meta.last_row_id);
 }
-const finish = (env, id, state, error, record) => env.DB.prepare('UPDATE changes SET state = ?2, error = ?3, record = COALESCE(?4, record) WHERE id = ?1').bind(id, state, error || null, record || null).run();
-const loadChange = async (env, id) => { const r = await env.DB.prepare(`SELECT ${COLS}, state FROM changes WHERE id = ?1`).bind(id).first(); return r || null; };
+export const finish = (env, id, state, error, record) => env.DB.prepare('UPDATE changes SET state = ?2, error = ?3, record = COALESCE(?4, record) WHERE id = ?1').bind(id, state, error || null, record || null).run();
+export const loadChange = async (env, id) => { const r = await env.DB.prepare(`SELECT ${COLS}, state FROM changes WHERE id = ?1`).bind(id).first(); return r || null; };
 
 async function guard(env, now, who) {
   if (!who || who.team) throw new ChangeRefused(403, 'who', 'Sign in with your own password to change Zoho. The shared login can only look.');
@@ -178,7 +178,7 @@ async function guard(env, now, who) {
   if (Number((n && n.n) || 0) >= perDay(env)) throw new ChangeRefused(429, 'limit', 'You have reached today’s limit for changes from the dashboard. Make the rest in Zoho.');
 }
 
-async function replay(env, who, key) {
+export async function replay(env, who, key) {
   if (key == null) return null;
   if (!KEY_RE.test(key)) throw new ChangeRefused(400, 'bad', 'The request was not readable.');
   const r = await env.DB.prepare(`SELECT ${COLS}, state FROM changes WHERE key = ?1`).bind(key).first();
@@ -218,7 +218,7 @@ async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
 }
 
 /* ---------- a new deal ---------- */
-const text = (v, max, what, min) => { const s = str(v).replace(/\s+/g, ' ').trim(); if (s.length > max) throw new ChangeRefused(400, 'bad', `${what} is too long.`); if (min && s.length < min) throw new ChangeRefused(400, 'bad', `${what} is missing.`); return s; };
+export const text = (v, max, what, min) => { const s = str(v).replace(/\s+/g, ' ').trim(); if (s.length > max) throw new ChangeRefused(400, 'bad', `${what} is too long.`); if (min && s.length < min) throw new ChangeRefused(400, 'bad', `${what} is missing.`); return s; };
 async function createDeal(env, now, who, value, key) {
   const F = fieldsFor(env);
   const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -277,6 +277,7 @@ export async function undoChange(env, now, who, body) {
   const c = await loadChange(env, id);
   if (!c || str(c.state) !== 'done') throw new ChangeRefused(404, 'gone', 'That change is not on record.');
   if (str(c.kind) === 'deal_create') throw new ChangeRefused(400, 'bad', 'A deal created from here cannot be removed from here. Close it or delete it in Zoho.');
+  if (!KINDS[str(c.kind)]) throw new ChangeRefused(400, 'bad', 'That change cannot be undone from here.');
   if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo. Make the change again instead.');
   if (c.undone_by != null) throw new ChangeRefused(409, 'bad', 'That change was already undone.');
   const spec = KINDS[str(c.kind)];
@@ -307,7 +308,8 @@ export async function listChanges(env, now, since) {
   const floor = new Date(now.getTime() - 14 * 86400000).toISOString();
   const t = Date.parse(str(since));
   const from = Number.isFinite(t) && new Date(t).toISOString() > floor ? new Date(t).toISOString() : floor;
-  const rows = await env.DB.prepare(`SELECT ${COLS} FROM changes WHERE state = 'done' AND at >= ?1 ORDER BY id ASC LIMIT 2000`).bind(from).all();
+  /* Box Byte's changes (backend/boxbyte.js) have their own list, GET /bb/state, and their own undo. */
+  const rows = await env.DB.prepare(`SELECT ${COLS} FROM changes WHERE state = 'done' AND kind NOT LIKE 'bb\\_%' ESCAPE '\\' AND at >= ?1 ORDER BY id ASC LIMIT 2000`).bind(from).all();
   return (rows.results || []).map(rowOut);
 }
 
