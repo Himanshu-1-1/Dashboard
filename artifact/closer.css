@@ -1,10 +1,10 @@
-/* A Close on every drop-down (closer.js; Hemang, Dec 14, 2026). The buttons are .cc-go, the dashboard's own Close. */
-.cc-closer { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; grid-column: 1 / -1; margin: 0 0 10px; padding: 0; }
-details > .cc-closer { margin-top: 8px; }
-.cc-closer-btn { flex: none; }
-/* The panel's own Close moves to the top-left, so the one in its header is hidden rather than shown twice. */
+/* A Close on every drop-down (closer.js). Top right of the panel: hanging over its first row when that is clear,
+   else on a row of its own; the floating Close keeps it in view while you read inside a long panel. */
+.cc-closer { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; grid-column: 1 / -1; margin: 0 0 8px; padding: 0; }
+details > .cc-closer { margin-top: 6px; }
+.cc-closer.cc-closer-hang { display: block; position: absolute; z-index: 2; margin: 0; grid-column: auto; grid-row: auto; }
+.cc-closer-btn { flex: none; white-space: nowrap; }
 .cc-closer-twin { display: none !important; }
-/* While a panel's top is scrolled away, its Close floats at the top-left of the screen. */
-.cc-closer-float { position: fixed; z-index: 60; display: inline-flex; align-items: baseline; gap: 8px; max-width: min(60vw, 26rem); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.cc-closer-float { position: fixed; z-index: 60; display: inline-flex; align-items: baseline; gap: 8px; max-width: min(60vw, 26rem); white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
 .cc-closer-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-fg-muted); }
 @media print { .cc-closer, .cc-closer-float { display: none !important; } }

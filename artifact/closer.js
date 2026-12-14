@@ -1,13 +1,19 @@
-/* A Close on every drop-down (Hemang, Dec 14, 2026: "add close button on the left top corner whenever the drop down
-   section shows some content so that i can easily close and move to the next point instead of scrolling").
+/* A Close on every drop-down (Hemang, Dec 14, 2026: "add close button ... whenever the drop down section shows some
+   content so that i can easily close and move to the next point instead of scrolling"; the same day he moved it to the
+   top right, where the contact brief keeps its own Close).
    Public passcode-locked site only; a self-contained add-on that watches the page, so undo is dropping closer.js and
    closer.css. Nothing here knows the dashboard's panels by name: an open panel is read from the page itself.
-     own     a panel whose first row carries its own Close: ours replaces it at the top-left, theirs is hidden.
+     own     a panel whose first row carries its own Close.
      toggle  a control with aria-expanded="true" that names its panel in aria-controls.
      row     a row toggle (aria-expanded="true", no aria-controls) whose detail row sits right under its row.
-     fold    an open <details>; the Close goes right under its summary.
+     fold    an open <details>.
+   Where the Close sits, best first:
+     theirs  the panel's own Close is already at its top right: it stays, and nothing is added.
+     hang    ours hangs at the top right of the panel's first row (a fold's summary row, or the header row of a card that
+             fills the panel), only when nothing a reader can see would be covered there.
+     row     ours takes a row of its own at the top right, above the panel's content.
    Each Close works through the panel's own control, so every script keeps its own state. While a panel's top is
-   scrolled out of view, the same Close floats at the top-left of the screen for the innermost panel being read.
+   scrolled out of view, the same Close floats at the top right of the screen for the innermost panel being read.
    Closing with the panel's top in view leaves the page where it is (Hemang's choice); closing from inside a panel
    brings what followed it up to where it began, because keeping the scroll position there would skip past it.
    Never: a dialog's own Close, search and pick lists, the partner view, anything under [data-nocloser]. */
@@ -25,6 +31,12 @@
   const ours = (n) => n.classList && (n.classList.contains('cc-closer') || n.classList.contains('cc-closer-float'));
   const firstReal = (p) => { let c = p.firstElementChild; while (c && ours(c)) c = c.nextElementSibling; return c; };
   const modalOpen = () => { try { return doc.querySelector('dialog:modal'); } catch (e) { return null; } };
+  const num = (s, k) => parseFloat(s[k]) || 0;
+  const contentBox = (e) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return { l: r.left + num(s, 'borderLeftWidth') + num(s, 'paddingLeft'), r: r.right - num(s, 'borderRightWidth') - num(s, 'paddingRight'), t: r.top + num(s, 'borderTopWidth') + num(s, 'paddingTop') };
+  };
 
   /* ---------- finding open panels ---------- */
   const HEAD_TITLE = 'h1, h2, h3, h4, h5, h6, strong, b, p';
@@ -78,9 +90,9 @@
     return out;
   };
 
-  /* ---------- the Close at a panel's top-left ---------- */
-  /* What a Close shuts, for its spoken label and the floating Close: a fold's summary, a list's own title, the heading
-     beside a card's toggle, or a brief's heading with the name on its row. */
+  /* ---------- what a Close shuts ---------- */
+  /* For its spoken label and the floating Close: a fold's summary, a list's own title, the heading beside a card's
+     toggle, or a brief's heading with the name on its row. */
   const HEADS = 'h1, h2, h3, h4, h5, h6';
   const noVerb = (s) => one(s).replace(/^(show|hide|open|close)\b\s*(the\s+)?/i, '').split(/[.:]\s/)[0];
   const labelOf = (p, info) => {
@@ -99,10 +111,145 @@
     }
     return t.length > 60 ? t.slice(0, 59) + '…' : t;
   };
-  const placed = (p, v) => Boolean(v.strip && v.strip.isConnected && (v.kind === 'fold' ? v.strip.previousElementSibling === v.op : v.strip.parentElement === p && p.firstElementChild === v.strip));
+
+  /* ---------- where the Close sits ---------- */
+  /* Their own Close already at the panel's top right stays where their script put it. */
+  const theirsAtTopRight = (p, b) => {
+    const r = b.getBoundingClientRect();
+    if (!r.width) return false;
+    const c = contentBox(p);
+    return c.r - r.right <= 72 && r.top - c.t <= 56 && r.left > (c.l + c.r) / 2;
+  };
+  const CLEAR = /^(transparent|rgba\([^)]*,\s*0\))$/;
+  const boxed = (e) => {
+    const s = getComputedStyle(e);
+    if (!CLEAR.test(s.backgroundColor) || s.backgroundImage !== 'none' || s.boxShadow !== 'none') return true;
+    return ['Top', 'Right', 'Bottom', 'Left'].some((d) => num(s, `border${d}Width`) > 0 && s[`border${d}Style`] !== 'none' && !CLEAR.test(s[`border${d}Color`]));
+  };
+  const SOLID = /^(BUTTON|INPUT|SELECT|TEXTAREA|IMG|SVG|CANVAS|VIDEO|IFRAME|PROGRESS|METER|OBJECT|EMBED)$/;
+  const meets = (r, z) => r.width > 0 && r.height > 0 && r.right > z.l && r.left < z.r && r.bottom > z.t && r.top < z.b;
+  /* Would a Close in the box z cover anything a reader can see: text, a control, a picture, a border or a fill? */
+  const busy = (scope, z, skip) => {
+    const range = doc.createRange();
+    const walk = (e) => {
+      let below = 0;
+      for (let c = e.firstChild; c; c = c.nextSibling) {
+        if (c === skip) continue;
+        if (c.nodeType === 3) {
+          if (!c.data.trim()) continue;
+          range.selectNodeContents(c);
+          for (const r of range.getClientRects()) if (meets(r, z)) return true;
+          continue;
+        }
+        if (c.nodeType !== 1 || ours(c)) continue;
+        const r = c.getBoundingClientRect();
+        if (!r.width && !r.height) { if (getComputedStyle(c).display === 'contents' && walk(c)) return true; continue; }
+        if (r.top > z.b) { below += 1; if (below > 4) break; continue; }
+        below = 0;
+        if (!meets(r, z) || getComputedStyle(c).visibility === 'hidden') continue;
+        if (SOLID.test(c.tagName.toUpperCase()) || boxed(c) || walk(c)) return true;
+      }
+      return false;
+    };
+    return walk(scope);
+  };
+  /* Where a hanging Close may live, innermost first: a card that fills the panel's top and reaches its right side,
+     then the panel itself. */
+  const NOT_HOST = /^(TABLE|THEAD|TBODY|TR|UL|OL|DL|DETAILS|SUMMARY|A|LABEL)$/;
+  const nests = (p) => {
+    const list = [p];
+    let h = p;
+    for (let i = 0; i < 3; i += 1) {
+      const c = firstReal(h);
+      if (!c || NOT_HOST.test(c.tagName) || SOLID.test(c.tagName.toUpperCase()) || !shown(c) || !boxed(c)) break;
+      const hb = contentBox(h);
+      const cr = c.getBoundingClientRect();
+      if (cr.top - hb.t > 12 || hb.r - cr.right > 12) break;
+      list.unshift(c);
+      h = c;
+    }
+    return list;
+  };
+  const setStyle = (n, k, val) => { if (n.style[k] !== val) n.style[k] = val; };
+  /* A hanging Close is placed against its host's padding edge, so a host that is not positioned becomes relative while
+     it holds one, and gets its own position back when the Close goes. */
+  const pin = (v, h) => {
+    if (v.pinned === h) return;
+    unpin(v);
+    if (getComputedStyle(h).position !== 'static') return;
+    v.pinned = h;
+    v.pinnedWas = h.style.position;
+    h.style.position = 'relative';
+  };
+  function unpin(v) {
+    if (!v.pinned) return;
+    v.pinned.style.position = v.pinnedWas || '';
+    v.pinned = null;
+  }
+  /* Where a hanging Close goes in its host: the top right of the content box (kept off a card's border), or level with
+     a fold's summary and its right edge. */
+  const hangAt = (v, h) => {
+    const hs = getComputedStyle(h);
+    const inset = boxed(h) ? 8 : 0;
+    let top = Math.max(num(hs, 'paddingTop'), inset);
+    let right = Math.max(num(hs, 'paddingRight'), inset);
+    if (v.kind === 'fold') {
+      const hr = h.getBoundingClientRect();
+      const sm = v.op.getBoundingClientRect();
+      const ss = getComputedStyle(v.op);
+      top = Math.max(0, sm.top - hr.top - num(hs, 'borderTopWidth') + (sm.height - v.btn.getBoundingClientRect().height) / 2);
+      right = Math.max(0, hr.right - num(hs, 'borderRightWidth') - (sm.right - num(ss, 'paddingRight') - num(ss, 'borderRightWidth')));
+    }
+    return { top: Math.round(top) + 'px', right: Math.round(right) + 'px' };
+  };
+  /* A hanging Close must sit wholly inside its host, and cover nothing a reader can see there. */
+  const coversSomething = (v) => {
+    const h = v.host;
+    const br = v.btn.getBoundingClientRect();
+    const hr = h.getBoundingClientRect();
+    const hs = getComputedStyle(h);
+    if (br.top < hr.top + num(hs, 'borderTopWidth') - 1 || br.bottom > hr.bottom - num(hs, 'borderBottomWidth') + 1
+      || br.left < hr.left + num(hs, 'borderLeftWidth') - 1 || br.right > hr.right - num(hs, 'borderRightWidth') + 1) return true;
+    const z = { l: br.left - 8, r: br.right + 2, t: br.top - 2, b: br.bottom + 2 };
+    return v.kind === 'fold' ? busy(v.op, z) || busy(h, z, v.op) : busy(h, z);
+  };
+  const fit = (p, v) => {
+    const s = v.strip;
+    const tryHang = (h) => {
+      if (v.kind !== 'fold' && h.firstElementChild !== s) h.prepend(s);
+      v.host = h;
+      pin(v, h);
+      if (s.className !== 'cc-closer cc-closer-hang') s.className = 'cc-closer cc-closer-hang';
+      const at = hangAt(v, h);
+      setStyle(s, 'top', at.top);
+      setStyle(s, 'right', at.right);
+      return !coversSomething(v);
+    };
+    for (const h of (v.kind === 'fold' ? [p] : nests(p))) if (tryHang(h)) { v.mode = 'hang'; return; }
+    unpin(v);
+    if (v.kind !== 'fold' && p.firstElementChild !== s) p.prepend(s);
+    v.host = p;
+    v.mode = 'row';
+    s.className = 'cc-closer cc-closer-row';
+    setStyle(s, 'top', '');
+    setStyle(s, 'right', '');
+  };
+  /* A hanging Close stays put while its place is still clear; a row of its own never moves. */
+  const stillFits = (v) => {
+    if (v.mode !== 'hang') return true;
+    const at = hangAt(v, v.host);
+    if (v.strip.style.top !== at.top || v.strip.style.right !== at.right) return false;
+    return !coversSomething(v);
+  };
+  const placed = (p, v) => {
+    const s = v.strip;
+    if (!s || !s.isConnected) return false;
+    if (v.kind === 'fold') return s.previousElementSibling === v.op;
+    return Boolean(v.host) && s.parentElement === v.host && v.host.firstElementChild === s && (v.host === p || p.contains(v.host));
+  };
   const mount = (p, v) => {
     const s = doc.createElement('div');
-    s.className = 'cc-closer';
+    s.className = 'cc-closer cc-closer-hang';   // out of the flow until fit() settles where it goes, so nothing moves while it measures
     const b = doc.createElement('button');
     b.type = 'button';
     b.className = 'cc-go cc-closer-btn';
@@ -112,9 +259,12 @@
     if (v.kind === 'fold') v.op.after(s); else p.prepend(s);
     v.strip = s;
     v.btn = b;
+    v.host = p;
   };
   const unmount = (v) => {
+    if (v.keep) return;
     if (v.strip && v.strip.isConnected) v.strip.remove();
+    unpin(v);
     if (v.twin) v.twin.classList.remove('cc-closer-twin');
   };
 
@@ -126,14 +276,20 @@
       hosts.forEach((v, p) => {
         const n = next.get(p);
         if (!n || n.kind !== v.kind || n.twin !== v.twin || n.op !== v.op) unmount(v);
-        else { n.strip = v.strip; n.btn = v.btn; }
+        else Object.assign(n, { strip: v.strip, btn: v.btn, keep: v.keep, host: v.host, mode: v.mode, pinned: v.pinned, pinnedWas: v.pinnedWas });
       });
       next.forEach((v, p) => {
-        if (!placed(p, v)) { if (v.strip && v.strip.isConnected) v.strip.remove(); mount(p, v); }
-        if (v.twin) v.twin.classList.add('cc-closer-twin');
+        if (v.kind === 'own') {
+          if (v.keep === undefined) v.keep = theirsAtTopRight(p, v.twin);
+          if (v.keep) { v.btn = v.twin; v.label = labelOf(p, v); return; }
+          v.twin.classList.add('cc-closer-twin');
+        }
+        if (!placed(p, v)) { if (v.strip && v.strip.isConnected) v.strip.remove(); unpin(v); mount(p, v); fit(p, v); }
+        else if (!stillFits(v)) fit(p, v);
         const label = labelOf(p, v);
         v.label = label;
-        if (label) v.btn.setAttribute('aria-label', 'Close ' + label); else v.btn.removeAttribute('aria-label');
+        const aria = label ? 'Close ' + label : null;
+        if (v.btn.getAttribute('aria-label') !== aria) { if (aria) v.btn.setAttribute('aria-label', aria); else v.btn.removeAttribute('aria-label'); }
       });
       hosts = next;
     } finally {
@@ -159,6 +315,13 @@
     return t;
   };
   const viewBottom = (sc) => (sc ? sc.getBoundingClientRect().bottom : root.innerHeight);
+  /* The right edge of what can be seen, inside any scroll bar. */
+  const viewRight = (sc) => {
+    if (!sc) return doc.documentElement.clientWidth;
+    const r = sc.getBoundingClientRect();
+    return r.left + sc.clientLeft + sc.clientWidth;
+  };
+  const viewLeft = (sc) => (sc ? sc.getBoundingClientRect().left + sc.clientLeft : 0);
 
   /* ---------- closing ---------- */
   function shut(p) {
@@ -170,7 +333,8 @@
     const top = p.getBoundingClientRect().top;
     const inside = top < vt - 1;
     const target = (sc ? sc.scrollTop : root.scrollY) + (top - scTop) - (vt - scTop) - GAP;
-    const focused = doc.activeElement && doc.activeElement.classList && doc.activeElement.classList.contains('cc-closer-btn');
+    const a = doc.activeElement;
+    const focused = Boolean(a && a.closest && a.closest('.cc-closer-btn, .cc-closer-float'));
     v.close();
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (inside) {
@@ -226,9 +390,18 @@
           f.setAttribute('aria-label', 'Close ' + v.label);
         } else f.removeAttribute('aria-label');
       }
-      const left = Math.max(pr.left, sc ? sc.getBoundingClientRect().left : 0) + 4;
-      f.style.top = Math.round(vt + GAP) + 'px';
-      f.style.left = Math.round(Math.min(left, root.innerWidth - 120)) + 'px';
+      /* Top right of the panel as it shows, never past the visible edge; on the page, clear of the data-health pill. */
+      const fw = f.offsetWidth;
+      const fh = f.offsetHeight;
+      const left = Math.max(viewLeft(sc) + 4, Math.min(pr.right, viewRight(sc)) - 4 - fw);
+      let top = vt + GAP;
+      const pill = sc ? null : doc.getElementById('cc-health');
+      if (pill && shown(pill)) {
+        const hr = pill.getBoundingClientRect();
+        if (left < hr.right + 8 && left + fw > hr.left - 8 && top < hr.bottom + 4 && top + fh > hr.top - 4) top = hr.bottom + GAP;
+      }
+      f.style.left = Math.round(left) + 'px';
+      f.style.top = Math.round(top) + 'px';
     });
   }
 
@@ -248,10 +421,13 @@
   const start = () => {
     watch();
     doc.addEventListener('scroll', schedulePlace, { capture: true, passive: true });
-    root.addEventListener('resize', schedulePlace, { passive: true });
+    root.addEventListener('resize', schedule, { passive: true });
     doc.addEventListener('toggle', schedule, true);
     scan();
   };
-  root.CC_CLOSER = { scan: () => scan(), panels: () => [...hosts.entries()].map(([p, v]) => ({ panel: p, kind: v.kind, label: v.label || '' })) };
+  root.CC_CLOSER = {
+    scan: () => scan(),
+    panels: () => [...hosts.entries()].map(([p, v]) => ({ panel: p, kind: v.kind, label: v.label || '', at: v.keep ? 'theirs' : v.mode, button: v.btn || null })),
+  };
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })();
