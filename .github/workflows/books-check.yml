@@ -1,0 +1,51 @@
+name: Zoho Books token check (temporary)
+
+# Throwaway check, run from the books-check branch and then deleted with it: refreshes
+# ZOHO_BOOKS_REFRESH_TOKEN with each Zoho API client the repo holds, reports which client it
+# belongs to, the scopes it carries and how many Books organizations it can open. Prints no value.
+on:
+  push:
+    branches: [books-check]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RT: ${{ secrets.ZOHO_BOOKS_REFRESH_TOKEN }}
+      R_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+      R_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+      W_ID: ${{ secrets.ZOHO_WRITE_CLIENT_ID }}
+      W_SECRET: ${{ secrets.ZOHO_WRITE_CLIENT_SECRET }}
+      ACC: ${{ vars.ZOHO_ACCOUNTS_URL }}
+    steps:
+      - name: Refresh the Books token and open Zoho Books
+        run: |
+          set -u
+          if [ -z "$RT" ]; then echo "RESULT: ZOHO_BOOKS_REFRESH_TOKEN is not set"; exit 1; fi
+          acc="${ACC:-https://accounts.zoho.com}"
+          try() {
+            [ -z "$2" ] && { echo "$1 client: not in the repo"; return 1; }
+            curl -s -X POST "${acc%/}/oauth/v2/token" \
+              --data-urlencode "grant_type=refresh_token" --data-urlencode "refresh_token=$RT" \
+              --data-urlencode "client_id=$2" --data-urlencode "client_secret=$3" > /tmp/t.json
+            if jq -e '.access_token' /tmp/t.json >/dev/null 2>&1; then echo "$1 client: the token refreshes"; return 0; fi
+            echo "$1 client: refused ($(jq -r '.error // "no reason"' /tmp/t.json))"; return 1
+          }
+          if try "Read (ZOHO_CLIENT_ID)" "$R_ID" "$R_SECRET"; then :;
+          elif try "Write (ZOHO_WRITE_CLIENT_ID)" "$W_ID" "$W_SECRET"; then :;
+          else echo "RESULT: the Books token refreshes with neither client in the repo"; exit 1; fi
+          echo "Scopes: $(jq -r '.scope // "not reported"' /tmp/t.json)"
+          api=$(jq -r '.api_domain // "https://www.zohoapis.com"' /tmp/t.json)
+          tok=$(jq -r '.access_token' /tmp/t.json)
+          code=$(curl -s -o /tmp/o.json -w '%{http_code}' -H "Authorization: Zoho-oauthtoken $tok" "$api/books/v3/organizations")
+          if [ "$code" = 200 ]; then
+            echo "RESULT: Zoho Books opens: $(jq '.organizations | length' /tmp/o.json) organization(s)"
+          else
+            echo "RESULT: the token refreshes but Zoho Books answered HTTP $code ($(jq -r '.message // "no message"' /tmp/o.json 2>/dev/null))"
+            exit 1
+          fi
