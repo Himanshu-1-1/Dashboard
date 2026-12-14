@@ -1,0 +1,25 @@
+/* Box Byte outreach tracker (bbtrack.js): the top of the Box Byte tab. The Zoho check reuses the account gaps card's
+   tiles (b2b-today.css: .cc-na-tile, .cc-pm-tile); everything else is the page's own card, chip and table styles. */
+.cc-bbt { display: grid; gap: var(--cds-gap-md); margin-bottom: var(--cds-gap-md); }
+.cc-bbt-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
+.cc-bbt-step { appearance: none; font: inherit; color: inherit; text-align: left; display: grid; gap: 2px; align-content: start; padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); }
+button.cc-bbt-step { cursor: pointer; }
+button.cc-bbt-step:hover { border-color: var(--color-fg-muted); }
+button.cc-bbt-step[aria-expanded="true"] { border-color: var(--color-fg); box-shadow: inset 0 0 0 1px var(--color-fg); }
+.cc-bbt-step.cc-bbt-good .cc-bbt-num { color: var(--color-ok); }
+.cc-bbt-num { font-size: 24px; font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.cc-bbt-label { font-weight: var(--cds-font-weight-medium); font-size: 13px; }
+.cc-bbt-sub { display: block; color: var(--color-fg-muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
+.cc-bbt-warn { color: var(--color-warn); }
+.cc-bbt-who strong { font-weight: var(--cds-font-weight-medium); }
+.cc-bbt-tbl td { vertical-align: top; }
+.cc-bbt-list { display: grid; gap: 8px; }
+.cc-bbt-list .cc-scroll { max-height: 460px; overflow: auto; }
+.cc-bbt-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .cc-bbt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .cc-bbt-tiles { grid-template-columns: 1fr; } }
+.cc-bbt-fold > summary { cursor: pointer; font-size: 13px; color: var(--color-fg-muted); }
+.cc-bbt-months { margin-top: 8px; }
+.cc-bbt-months td, .cc-bbt-months th { text-align: right; font-variant-numeric: tabular-nums; }
+.cc-bbt-months td:first-child, .cc-bbt-months th:first-child { text-align: left; }
+.cc-bbt-card.cc-na-bad > .cc-card-head h3 { color: var(--color-bad); }
