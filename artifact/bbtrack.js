@@ -30,8 +30,10 @@
   const firstLast = (s) => { const w = normName(s).split(' ').filter(Boolean); return w.length >= 2 ? w[0] + ' ' + w[w.length - 1] : null; };
 
   /* rows: bb_track; contacts: qa_contact_rows; intros: introductions (id, Introduced_By_Contact(_id)); meetings: Zoho
-     Events (Who_Id_id, Start_DateTime); now: ms. Returns null until rows and contacts are there. */
-  const build = (rows, contacts, intros, meetings, now) => {
+     Events (Who_Id_id, Start_DateTime), read only when bbMeet is not in the build; bbMeet: bb_meet (scripts/bb_meet.mjs:
+     one row per person per Central-time day from Outlook, Fireflies and Zoho); now: ms. Returns null until rows and
+     contacts are there. */
+  const build = (rows, contacts, intros, meetings, now, bbMeet) => {
     if (!Array.isArray(rows) || !Array.isArray(contacts) || !contacts.length) return null;
     const t = now || Date.now();
     const bySlug = new Map(); const byName = new Map();
@@ -43,9 +45,21 @@
     const vivek = new Set();
     (intros || []).forEach((r) => { if (r && (str(r.Introduced_By_Contact_id) === VIVEK_ID || VIVEK.test(str(r.Introduced_By_Contact)))) vivek.add(str(r.id)); });
     const met = new Map();
-    (meetings || []).forEach((m) => {
+    const haveBB = Array.isArray(bbMeet) && bbMeet.length > 0;
+    if (!haveBB) (meetings || []).forEach((m) => {
       const id = str(m && m.Who_Id_id); const at = Date.parse(m && m.Start_DateTime);
       if (id && at && at <= t) met.set(id, Math.max(met.get(id) || 0, at));
+    });
+    /* meetings by person: held days, the next one booked, cancelled ones, and where each was seen */
+    const mtg = new Map();
+    const mOf = (k) => { if (!mtg.has(k)) mtg.set(k, { held: [], booked: [], cancelled: [], unconfirmed: [] }); return mtg.get(k); };
+    const unmatched = [];
+    (bbMeet || []).forEach((r) => {
+      if (!r) return;
+      if (r.kind === 'unmatched') { unmatched.push(r); return; }
+      if (r.kind !== 'meet') return;
+      const k = r.s ? 's:' + r.s : r.zid ? 'z:' + r.zid : null; if (!k) return;
+      const list = mOf(k)[r.state]; if (list) list.push(r);
     });
     const handed = new Map();
     const people = new Map(); const months = []; const exports = [];
@@ -72,23 +86,34 @@
       if (c) matchedIds.add(str(c.id));
       const owed = p.rows.some((r) => r.li && (!r.lo || r.li > r.lo)) && LIVE.has(p.lab);
       const zid = c ? str(c.id) : null;
+      const m0 = mtg.get('s:' + p.s) || (zid && mtg.get('z:' + zid)) || null;
+      const held = m0 ? [...m0.held].sort((a, b) => a.at.localeCompare(b.at)) : [];
+      const ahead = m0 ? [...m0.booked].sort((a, b) => a.at.localeCompare(b.at)) : [];
       return {
         ...p, rows: undefined, c, by, zid, tagged: !!(c && TAG.test(str(c.tags))), vivek: !!(zid && vivek.has(zid)),
-        priority: c ? c.priority : null, met: zid ? met.get(zid) || null : null, owed, live: LIVE.has(p.lab),
+        priority: c ? c.priority : null, owed, live: LIVE.has(p.lab),
+        met: held.length ? Date.parse(held[held.length - 1].at) : (zid ? met.get(zid) || null : null),
+        held, ahead, cancelled: m0 ? m0.cancelled : [], unconfirmed: m0 ? m0.unconfirmed : [],
         replied: p.rows.some((r) => r.ni > 0), written: p.rows.some((r) => r.no > 0),
         hoRows: p.rows,
       };
     });
-    const leads = list.filter((p) => p.replied || p.ho);
+    const leads = list.filter((p) => p.replied || p.ho || p.held.length || p.ahead.length);
     const notInZoho = leads.filter((p) => !p.c && (p.live || p.ho)).sort((a, b) => str(b.li || b.ho).localeCompare(str(a.li || a.ho)));
+    const lastMet = (p) => (p.held.length ? p.held[p.held.length - 1].at : '');
+    const metNoZoho = leads.filter((p) => !p.c && p.held.length).sort((a, b) => lastMet(b).localeCompare(lastMet(a)));
+    const metList = leads.filter((p) => p.held.length).sort((a, b) => lastMet(b).localeCompare(lastMet(a)));
+    const bookedList = leads.filter((p) => p.ahead.length).sort((a, b) => a.ahead[0].at.localeCompare(b.ahead[0].at));
+    /* what Priority they should be at: met (and not since declined) or wants to talk is 1; declined 9; stop 11 */
+    const wantOf = (p) => (p.lab === 'stop' ? '11' : p.lab === 'no' ? '9' : p.held.length || p.ahead.length ? '1' : WANT[p.lab] || null);
     const notCredited = leads.filter((p) => p.c && !p.c.staff && (!p.tagged || !p.vivek)).sort((a, b) => str(a.n).localeCompare(str(b.n)));
-    const prio = leads.filter((p) => p.c && !p.c.staff && WANT[p.lab] && p.priority !== WANT[p.lab] && !(WANT[p.lab] === '1' && p.priority === '99')).map((p) => ({ ...p, want: WANT[p.lab] }));
+    const prio = leads.filter((p) => { const w = wantOf(p); return p.c && !p.c.staff && w && p.priority !== w && !(w === '1' && p.priority === '99'); }).map((p) => ({ ...p, want: wantOf(p), wantWhy: p.lab === 'no' || p.lab === 'stop' ? READ[p.lab] : p.held.length ? 'Met' : p.ahead.length ? 'Meeting booked' : READ[p.lab] }));
     const tagged = contacts.filter((c) => c && TAG.test(str(c.tags)));
     const unknown = tagged.filter((c) => !matchedIds.has(str(c.id))).map((c) => ({ c, zid: str(c.id), n: c.name, co: c.account, priority: c.priority, tagged: true, vivek: vivek.has(str(c.id)) }));
     const unknownLow = unknown.filter((u) => u.priority === '3' || u.priority === '5' || !u.priority);
     const owed = leads.filter((p) => p.owed).sort((a, b) => str(b.li).localeCompare(str(a.li)));
     const handoffs = list.filter((p) => p.ho).sort((a, b) => str(b.ho).localeCompare(str(a.ho)));
-    return { people: list, leads, notInZoho, notCredited, prio, unknown, unknownLow, owed, handoffs, months, exports, taggedTotal: tagged.length };
+    return { people: list, leads, notInZoho, notCredited, prio, unknown, unknownLow, owed, handoffs, months, exports, taggedTotal: tagged.length, metNoZoho, metList, bookedList, unmatched: unmatched.sort((a, b) => b.at.localeCompare(a.at)), haveBB };
   };
 
   /* Funnel for one account or all ('' = all): from the monthly rows and the people. */
@@ -101,7 +126,11 @@
     const replied = written.filter((p) => rowsOf(p).some((r) => r.ni > 0));
     const lab = (p) => { const rs = rowsOf(p).filter((r) => r.lab).sort((a, b) => str(b.li).localeCompare(str(a.li))); return rs.length ? rs[0].lab : null; };
     const by = (set) => replied.filter((p) => set.includes(lab(p)));
+    /* met and booked: everyone reached through this account (or any) with a meeting held or ahead */
+    const met = ppl.filter((p) => p.held.length);
+    const booked = ppl.filter((p) => p.ahead.length);
     return {
+      met, booked,
       inv: sum('inv'), accepted: sum('acc_n'), written, replied,
       yes: by(['yes']), asked: by(['ask', 'open', 'later']), no: by(['no', 'stop']), pitch: by(['pitch']),
       months: [...new Set(mo.map((m) => m.m))].sort().map((m) => {
@@ -149,6 +178,28 @@
   };
   const accs = (p) => (p.accs && p.accs.length ? p.accs.map((a) => ACC[a] || a).join(', ') : 'In the group chat only');
   const reading = (p) => (p.lab ? READ[p.lab] : p.ho ? 'Handed to Mack' : 'No reply yet');
+  const SRC = { outlook: 'Outlook', fireflies: 'Fireflies', zoho: 'Zoho' };
+  const srcOf = (r) => (r.src || []).map((x) => SRC[x] || x).join(', ');
+  const metCell = (p) => {
+    if (p.held && p.held.length) {
+      const s = el('span');
+      s.append(document.createTextNode(p.held.map((r) => dayF(r.day)).join(', ')));
+      s.append(el('span', 'cc-bbt-sub', `${p.held.length === 1 ? '1 meeting' : p.held.length + ' meetings'}, seen in ${[...new Set(p.held.flatMap((r) => r.src || []))].map((x) => SRC[x] || x).join(', ')}`));
+      if (p.cancelled && p.cancelled.length) s.append(el('span', 'cc-bbt-sub', `${p.cancelled.length} cancelled`));
+      return s;
+    }
+    if (p.met) return dayF(new Date(p.met).toISOString());
+    if (p.unconfirmed && p.unconfirmed.length) return el('span', 'cc-bbt-sub', `In Zoho on ${p.unconfirmed.map((r) => dayF(r.day)).join(', ')}, not confirmed by a recording or a calendar`);
+    if (p.cancelled && p.cancelled.length) return el('span', 'cc-bbt-sub', `Cancelled ${p.cancelled.map((r) => dayF(r.day)).join(', ')}`);
+    return p.c ? 'No meeting on record' : '—';
+  };
+  const nextCell = (p) => {
+    if (!p.ahead || !p.ahead.length) return '—';
+    const r = p.ahead[0]; const s = el('span');
+    s.append(document.createTextNode(new Date(r.at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' CT'));
+    s.append(el('span', 'cc-bbt-sub', 'Seen in ' + srcOf(r)));
+    return s;
+  };
   const zohoState = (p) => {
     if (!p.c) return el('span', 'cc-bbt-warn', 'Not in Zoho');
     const s = el('span');
@@ -181,7 +232,7 @@
   const COL = {
     person: ['Person', person], acc: ['Through', accs], read: ['Their reply', reading],
     lastIn: ['Last from them', (p) => dayF(p.li) || '—'], lastOut: ['Last from us', (p) => dayF(p.lo) || '—'],
-    zoho: ['In Zoho', zohoState], met: ['Met', (p) => (p.met ? dayF(new Date(p.met).toISOString()) : p.c ? 'No meeting in Zoho' : '—')],
+    zoho: ['In Zoho', zohoState], met: ['Met', metCell], next: ['Next meeting', nextCell],
     ho: ['Handed to Mack', (p) => dayF(p.ho) || '—'],
   };
 
@@ -476,17 +527,22 @@
       ['yes', 'Want to talk', f.yes.length, f.yes, 'Said yes, asked for a call or to loop Mack in'],
       ['asked', 'Asked, or not yet', f.asked.length, f.asked, 'Asked what this is, were friendly, or said later'],
       ['no', 'Declined', f.no.length, f.no, 'Said no, or asked us to stop'],
+      ['met', 'Met', f.met.length, f.met, 'Recorded, marked Completed in Zoho, or on a team calendar and not cancelled'],
+      ['booked', 'Booked', f.booked.length, f.booked, 'A meeting on a team calendar or in Zoho still to come'],
     ];
     const dl = el('div', 'cc-bbt-steps');
     steps.forEach(([k, label, n, list, sub]) => {
-      const b = el(list ? 'button' : 'div', 'cc-bbt-step' + (k === 'yes' ? ' cc-bbt-good' : ''));
+      const b = el(list ? 'button' : 'div', 'cc-bbt-step' + (k === 'yes' || k === 'met' ? ' cc-bbt-good' : ''));
       if (list) { b.type = 'button'; b.setAttribute('aria-expanded', String(st.open === k)); b.setAttribute('aria-controls', 'bbt-funnel-list'); b.addEventListener('click', () => { st.open = st.open === k ? null : k; render(); }); }
       b.append(el('span', 'cc-bbt-num', intF(n)), el('span', 'cc-bbt-label', label), el('span', 'cc-bbt-sub', sub));
       dl.append(b);
     });
     const list = el('div'); list.id = 'bbt-funnel-list';
     const pick = steps.find(([k]) => k === st.open);
-    if (pick && pick[3]) list.append(table([COL.person, COL.acc, COL.read, COL.lastIn, COL.lastOut, COL.zoho], [...pick[3]].sort((a, b) => str(b.li || b.lo).localeCompare(str(a.li || a.lo))), pick[1] + (st.acc ? ' through ' + ACC[st.acc] : '')));
+    const mtgPick = pick && (pick[0] === 'met' || pick[0] === 'booked');
+    if (pick && pick[3]) list.append(mtgPick
+      ? table([COL.person, COL.acc, COL.read, COL.met, COL.next, COL.zoho], [...pick[3]], pick[1] + (st.acc ? ' through ' + ACC[st.acc] : ''))
+      : table([COL.person, COL.acc, COL.read, COL.lastIn, COL.lastOut, COL.zoho], [...pick[3]].sort((a, b) => str(b.li || b.lo).localeCompare(str(a.li || a.lo))), pick[1] + (st.acc ? ' through ' + ACC[st.acc] : '')));
     list.hidden = !pick;
     const mt = el('table', 'cc-tbl cc-bbt-months');
     const th = el('thead'); const hr = el('tr');
@@ -506,8 +562,9 @@
     const tiles = el('div', 'cc-na-tiles cc-bbt-tiles'); tiles.setAttribute('role', 'group'); tiles.setAttribute('aria-label', 'Box Byte leads against Zoho');
     const T = [
       ['nz', 'Want to talk, not in Zoho', d.notInZoho, 'Replied with a yes, a question or a later, or were handed to Mack, and have no contact in Zoho'],
+      ['mz', 'Met, not in Zoho', d.metNoZoho, 'A meeting took place and they have no contact in Zoho'],
       ['nc', 'In Zoho, not credited to Box Byte', d.notCredited, 'Missing the BoxByte tag, Introduced By Vivek, or both'],
-      ['pr', 'Priority does not match their reply', d.prio, 'Want to talk but not at Priority 1, or declined but not at 9 or 11'],
+      ['pr', 'Priority does not match', d.prio, 'Met, booked or want to talk but not at Priority 1; declined but not at 9; asked us to stop but not at 11'],
       ['uk', 'Tagged BoxByte, not in Box Byte’s records', d.unknown, `Of ${intF(d.taggedTotal)} tagged contacts, not found in the four exports or the group chat`],
     ];
     T.forEach(([k, label, list, sub]) => {
@@ -531,10 +588,12 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       });
       list.append(btn, el('p', 'cc-bbt-sub', 'The file carries name, title, company, LinkedIn, Priority, the BoxByte tag and a line on how they came in. Zoho’s importer cannot fill Introduced By, so set Vivekanand Kirubanandan on each record after the import.'));
+    } else if (k === 'mz') {
+      list.append(table([COL.person, COL.acc, COL.read, COL.met], d.metNoZoho, 'Met, not in Zoho'));
     } else if (k === 'nc') {
       list.append(table([COL.person, COL.acc, COL.read, COL.zoho], d.notCredited, 'In Zoho, not credited to Box Byte'));
     } else if (k === 'pr') {
-      list.append(table([COL.person, COL.acc, COL.read, ['Priority now', (p) => pr(p.priority)], ['Should be', (p) => 'P' + p.want]], d.prio, 'Priority does not match their reply'));
+      list.append(table([COL.person, COL.acc, ['Why', (p) => p.wantWhy], ['Priority now', (p) => pr(p.priority)], ['Should be', (p) => 'P' + p.want]], d.prio, 'Priority does not match'));
     } else if (k === 'uk') {
       list.append(table([['Person', (u) => { const s = el('span'); s.append(zlink(u.zid, u.n)); if (u.co) s.append(el('span', 'cc-bbt-sub', u.co)); return s; }], ['Priority', (u) => pr(u.priority)], ['Introduced by Vivek', (u) => (u.vivek ? 'Yes' : 'No')]], d.unknown, 'Tagged BoxByte, not in Box Byte’s records'),
         el('p', 'cc-bbt-sub', 'These may be leads from Mack’s own account, from a screenshot in the group, or tagged by mistake. Ask Box Byte, then keep the tag or take it off.'));
@@ -546,7 +605,14 @@
       bar.append(btn('Add a lead to Zoho', 'cc-go', () => openAdd(null)), el('span', 'cc-bbt-sub', 'For someone not on these lists yet. Each person on a list also has a Change or Add to Zoho button.'));
       card2.append(bar);
     }
-    card2.append(tiles, list, el('p', 'cc-insight', `Matched by LinkedIn profile, or by first and last name when Zoho holds no profile and only one contact has that name. ${intF(d.leads.length)} people replied or were handed over; ${intF(d.leads.filter((p) => p.c).length)} are in Zoho.`));
+    card2.append(tiles, list, el('p', 'cc-insight', `Matched by LinkedIn profile, or by first and last name when Zoho holds no profile and only one contact has that name. ${intF(d.leads.length)} people replied, were handed over or met us; ${intF(d.leads.filter((p) => p.c).length)} are in Zoho.`));
+    if (d.unmatched.length) {
+      const um = el('details', 'cc-bbt-fold');
+      um.append(el('summary', null, `${d.unmatched.length === 1 ? '1 Box Byte booking matches' : d.unmatched.length + ' Box Byte bookings match'} nobody in Box Byte’s records`),
+        table([['When', (r) => dayF(r.day)], ['Name on the booking', (r) => r.name || 'No name'], ['State', (r) => (r.state === 'booked' ? 'Booked' : 'Past')], ['Calendar', (r) => (r.cals || []).join(', ')]], d.unmatched, 'Box Byte bookings with no match'),
+        el('p', 'cc-bbt-sub', 'A meeting titled “BB:” whose guest is not one of the people Box Byte wrote to from our four accounts. Usually a lead reached another way, or a name spelled differently on the booking.'));
+      card2.append(um);
+    }
   };
 
   const drawOwed = (d) => {
@@ -554,8 +620,10 @@
     card3.append(table([COL.person, COL.acc, COL.read, COL.lastIn, COL.zoho], d.owed, 'Waiting on us'));
   };
   const drawHanded = (d) => {
-    head(card4, 'Handed to Mack', 'People Box Byte posted in the group for Mack to take over, newest first, with where they stand in Zoho and whether a meeting is in Zoho.');
-    card4.append(table([COL.person, COL.ho, COL.read, COL.zoho, COL.met], d.handoffs, 'Handed to Mack'));
+    head(card4, 'Handed to Mack', d.haveBB
+      ? 'People Box Byte posted in the group for Mack to take over, newest first, with where they stand in Zoho and their meetings from the team Outlook calendars, Fireflies and Zoho.'
+      : 'People Box Byte posted in the group for Mack to take over, newest first, with where they stand in Zoho and whether a meeting is in Zoho.');
+    card4.append(table([COL.person, COL.ho, COL.read, COL.zoho, COL.met, COL.next], d.handoffs, 'Handed to Mack'));
   };
 
   const render = () => {
@@ -564,7 +632,7 @@
     const contacts0 = rowsOf('qa_contact_rows');
     const w = rows0 && contacts0 ? withChanges(contacts0, rowsOf('introductions') || [], rows0) : null;
     const rows = w ? w.rows : rows0;
-    const d = rows && rows.length && w ? build(rows, w.contacts, w.intros, rowsOf('meetings') || []) : null;
+    const d = rows && rows.length && w ? build(rows, w.contacts, w.intros, rowsOf('meetings') || [], undefined, rowsOf('bb_meet') || []) : null;
     if (!d) {
       const failed = (rows && !rows.length) || dataOf('bb_track').status === 'error';
       [[card1, 'What Box Byte’s outreach has done'], [card2, 'Box Byte’s leads in Zoho'], [card3, 'Replies we owe'], [card4, 'Handed to Mack']].forEach(([c, t]) => waiting(c, t, failed));

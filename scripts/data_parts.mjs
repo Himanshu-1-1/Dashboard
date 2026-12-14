@@ -48,7 +48,7 @@ export const PART_SEALED = {
   accounting: ['acct_inbox', 'deal_finished', 'ops_run'],
   legal: ['legal_items', 'ops_run'],
   deals: [],
-  boxbyte: ['bb_track'],
+  boxbyte: ['bb_track', 'bb_meet'],
 };
 
 export const PART_DATASETS = {

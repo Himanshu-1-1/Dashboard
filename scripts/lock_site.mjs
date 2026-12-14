@@ -38,6 +38,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { deriveAll, rowsOf } from './feed_derive.mjs';
+import { bbMeetings } from './bb_meet.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
@@ -157,6 +158,20 @@ if (sealedFiles.length) {
       console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}).`);
     } catch (err) {
       console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
+    }
+  }
+  /* Box Byte's meetings (scripts/bb_meet.mjs): Outlook and Fireflies from the feed, Zoho Meetings and Fireflies
+     summaries, matched to Box Byte's outreach records. Works without the feed too, from Zoho and the summaries. */
+  if (Array.isArray(sealed.bb_track) && !sealed.bb_meet) {
+    try {
+      const feedObj = lazy.cos_feed ? JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')) : null;
+      const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+      const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
+      sealed.bb_meet = bbMeetings({ feed: feedObj, contacts, zohoMeetings: rowsOf(zoho.meetings), ffSummaries: sealed.ff_summaries || [], bbTrack: sealed.bb_track, nowMs: Date.now() });
+      const by = sealed.bb_meet.reduce((o, r) => { const k = r.kind === 'unmatched' ? 'unmatched' : r.state; o[k] = (o[k] || 0) + 1; return o; }, {});
+      console.log(`Box Byte meetings: ${sealed.bb_meet.length} person-days (${JSON.stringify(by)}), ${new Set(sealed.bb_meet.filter((r) => r.s).map((r) => r.s)).size} leads${feedObj ? '' : '; the feed was not in the build, so Outlook and Fireflies calls are missing'}.`);
+    } catch (err) {
+      console.log(`::warning::Box Byte's meetings could not be worked out (${err.message}); the site goes out without them.`);
     }
   }
   if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
