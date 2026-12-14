@@ -190,7 +190,7 @@
   const st = { owner: null, picked: false, open: new Set(), briefs: new Set(), allOwed: false, allNext: false, fnAsked: false, fnTried: false, others: false };
 
   /* ---------- which tab the dashboard opens on ---------- */
-  const pageAt = (hash) => { const n = hash ? document.getElementById(hash) : null; const p = n ? n.closest('.cc-page') : null; return p ? p.id : null; };
+  const pageAt = (hash) => { const id = String(hash || '').split('=')[0]; const n = id ? document.getElementById(id) : null; const p = n ? n.closest('.cc-page') : null; return p ? p.id : null; };
   const start = { named: Boolean(pageAt(root.location.hash.slice(1))), moved: false, saved: null, state: '', user: null };
   /* the tabs this person can see (the Logins screen can hide some) */
   const tabs = () => [...document.querySelectorAll('.cc-tab[data-tab]:not([data-nostart]):not([hidden])')].map((t) => [t.dataset.tab, t.textContent.trim()]);

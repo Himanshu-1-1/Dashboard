@@ -42,7 +42,12 @@ const KINDS = {
   person: { max: 6000, effort: 'medium' },
   insights: { max: 8000, effort: 'medium' },
   ping: { max: 32, effort: 'low', direct: true },
+  /* Find a resource, read by Claude (Dec 15, 2026): find_q reads the request, find ranks the page's shortlist. Both
+     answer in JSON; one search counts once toward the day (find), find_q is costed but not counted. */
+  find_q: { max: 2500, effort: 'low' },
+  find: { max: 9000, effort: 'low' },
 };
+const FIND_KINDS = new Set(['find_q', 'find']);
 const API = 'https://api.anthropic.com/v1/messages';
 
 const str = (v) => (v == null ? '' : String(v));
@@ -82,7 +87,7 @@ class Refuse extends Error {
 async function usage(env, who, now) {
   const t = ctParts(now);
   const [d, m] = await env.DB.batch([
-    env.DB.prepare('SELECT COUNT(*) AS n FROM asks WHERE user = ?1 AND day = ?2').bind(who.name, t.day),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM asks WHERE user = ?1 AND day = ?2 AND kind != 'find_q'").bind(who.name, t.day),
     env.DB.prepare('SELECT COALESCE(SUM(micro_usd), 0) AS s FROM asks WHERE month = ?1').bind(t.month),
   ]);
   return { day: t.day, month: t.month, dayUsed: Number(d.results[0].n || 0), monthMicro: Number(m.results[0].s || 0) };
@@ -112,6 +117,22 @@ the full revised message, ready to copy
   person: (who) => `Task: answer the teammate's question about one person, from everything on record with them. When they ask for a message, write it ready to copy${VOICE[who.name] ? `, in this voice unless told otherwise: ${VOICE[who.name]}` : ', short and in a professional, warm voice'}. Open on the recipient, keep it short, make one clear ask, say which channel it suits, and put it after a line reading "Message:".`,
   insights: (who, d, screen) => `Task: answer the teammate's question about this part of the dashboard: ${screen || 'the dashboard'}. The records hold the figures on that screen and the people behind them. ${who.team ? '' : `"Mine" and "my" mean records whose CRM owner is ${who.name.split(' ')[0]}. `}When asked what to do, be specific: who, why, and the next step for each, most important first. Say which figures you used.`,
   ping: () => 'Task: reply with the single word OK.',
+  find_q: () => `Task: read a teammate's search for people or firms in our network and turn it into what to look for. The records list the skill keys this dashboard knows and the countries in our data.
+This task overrides the plain text rule: reply with one JSON object and nothing else, in this shape:
+{"need": "the request restated in a few words", "skills": ["up to 4 skill keys from the records that fit, best first"], "terms": ["up to 30 lowercase words or short phrases that a person's title, a firm's description, a resume or a message would contain if they fit: job titles, certifications, tools, close synonyms, and the same in the local language of the place asked about"], "places": [{"name": "the place as asked", "country": "its country in English", "alts": ["up to 15 other names for it: its main cities, states or regions, local spellings, and the country"]}], "nearby": true or false, "kinds": ["does", "leads", "supplies", "sources"], "seniority": "junior", "mid", "senior", "leader" or null}
+"nearby" is true when a neighboring country or remote work would still help. "kinds" lists the answers that would help: does (does the work), leads (manages it), supplies (a firm that delivers it), sources (a recruiter or staffing firm that can find someone); leave out any that would not. Use only skill keys listed in the records. Leave places empty when no place is asked for. When the request names a person or a company, put the name in terms as written.`,
+  find: () => `Task: pick who in our network best meets the teammate's request, from the candidates in the records. Each candidate has a P id, and the lines under it are lines from our records with E ids: their title, where they are, what their firm does, what they said on calls or in messages, our notes. Judge only on those lines.
+Someone who does the work counts most, then someone who leads it, then a firm that supplies it, then a recruiter or staffing firm that can source it, and only for work it covers. When a place was asked for, being there matters: "matches" only when a line shows they or their firm are there, "nearby" for a neighboring country or a line showing they work there remotely, "elsewhere" when a line puts them somewhere else, "unknown" when no line says. Never rank someone highly for the place alone.
+This task overrides the plain text rule: reply with one JSON object and nothing else, in this shape:
+{"summary": "one or two sentences answering the request plainly; when nobody in the records fits, say so and name the best way in instead", "results": [{"id": "P3", "fit": "strong", "good" or "possible", "role": "does", "leads", "supplies", "sources" or "knows", "where": "matches", "nearby", "elsewhere" or "unknown", "why": "one sentence naming what in the lines makes them fit", "evidence": ["E12", "E14"]}], "gaps": "one sentence on what our records do not show that would settle it"}
+At most 20 results, best first. Use only P and E ids from the records; every result needs at least one E id listed under that same candidate that supports the fit. Leave out anyone the lines do not support. Never invent a fact.`,
+};
+/* The JSON object in an answer: the first opening brace to the last closing one. */
+const readJson = (text) => {
+  const t = str(text);
+  const a = t.indexOf('{'); const b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { const o = JSON.parse(t.slice(a, b + 1)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (err) { return null; }
 };
 
 const fence = (s) => str(s).replace(/<\/?(records|draft|message|note)>/gi, (m) => m.replace('<', '< '));
@@ -215,6 +236,8 @@ async function ask(req, env, who, now) {
     if (!str(body.context).trim()) throw new Refuse(400, 'bad', 'The dashboard sent no records with the ask.');
     if (str(body.context).length > MAX.context) throw new Refuse(413, 'bad', 'The records sent with the ask are too long.');
   }
+  /* Claude's search reads records from all of the data, so a login limited by role to part of it cannot ask it. */
+  if (FIND_KINDS.has(kind) && !isFull(who)) throw new Refuse(403, 'forbidden', 'That is not part of the data this login opens.');
   if (kind === 'draft') {
     if (!str(body.text).trim()) throw new Refuse(400, 'bad', 'There is no draft to revise.');
     if (str(body.text).length > MAX.text) throw new Refuse(400, 'bad', 'The draft is too long to revise here.');
@@ -244,7 +267,12 @@ async function ask(req, env, who, now) {
   const micro = cost();
   await book(1);
 
-  const used = usageView({ ...u, dayUsed: u.dayUsed + 1, monthMicro: u.monthMicro + micro }, set);
+  const used = usageView({ ...u, dayUsed: u.dayUsed + (kind === 'find_q' ? 0 : 1), monthMicro: u.monthMicro + micro }, set);
+  if (FIND_KINDS.has(kind)) {
+    const result = readJson(out.text);
+    if (!result) throw new Refuse(502, 'model', 'Claude’s answer could not be read this time. Search again.');
+    return { ok: true, result, cut: out.cut, usage: used };
+  }
   if (kind === 'draft') {
     const r = readDraft(out.text);
     let saved = null;

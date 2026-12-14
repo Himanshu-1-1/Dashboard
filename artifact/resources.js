@@ -260,7 +260,8 @@
     rowsOf('account_caps').forEach((a) => {
       const caps = (Array.isArray(a.Capability_Areas) ? a.Capability_Areas : String(a.Capability_Areas || '').split(';')).map((x) => String(x).trim()).filter(Boolean);
       const inferred = /inferred/i.test(a.Capability_Confidence || '');
-      const r = { id: String(a.id), jobs: blank(a.Jobs_Delivered_With_Us) ? null : String(a.Jobs_Delivered_With_Us), rating: blank(a.Quality_Rating) ? null : String(a.Quality_Rating), avail: blank(a.Availability) ? null : String(a.Availability), rate: blank(a.Rate_Commercial_Terms) ? null : String(a.Rate_Commercial_Terms), country: blank(a.Billing_Country) ? null : a.Billing_Country, state: blank(a.Billing_State) ? null : a.Billing_State, name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries };
+      const r = { id: String(a.id), jobs: blank(a.Jobs_Delivered_With_Us) ? null : String(a.Jobs_Delivered_With_Us), rating: blank(a.Quality_Rating) ? null : String(a.Quality_Rating), avail: blank(a.Availability) ? null : String(a.Availability), rate: blank(a.Rate_Commercial_Terms) ? null : String(a.Rate_Commercial_Terms), country: blank(a.Billing_Country) ? null : a.Billing_Country, state: blank(a.Billing_State) ? null : a.Billing_State, name: a.Account_Name || '', caps: inferred ? [] : caps, skills: blank(a.Skills_Tools) ? '' : a.Skills_Tools, ind: blank(a.Industries) ? '' : a.Industries,
+        coverage: blank(a.Coverage) ? null : String(a.Coverage), about: blank(a.Description) ? null : String(a.Description), cert: blank(a.Certifications) ? null : String(a.Certifications), sourcing: blank(a.Sourcing_Model) ? null : (Array.isArray(a.Sourcing_Model) ? a.Sourcing_Model.join(', ') : String(a.Sourcing_Model)), type: blank(a.Account_Type_s) ? null : (Array.isArray(a.Account_Type_s) ? a.Account_Type_s.join(', ') : String(a.Account_Type_s)) };
       accById.set(String(a.id), r);
       const k = normCo(a.Account_Name);
       if (k && !accByName.has(k)) accByName.set(k, r);
@@ -350,7 +351,7 @@
       (p.c.ind.length ? p.c.ind : ['none']).forEach((k) => { facet.ind[k] = (facet.ind[k] || 0) + 1; });
       facet.sen[p.c.sen] = (facet.sen[p.c.sen] || 0) + 1;
     });
-    model = { ready: true, people, counts, buyers, exports, unconnected, facet,
+    model = { ready: true, people, counts, buyers, exports, unconnected, facet, accounts: [...accById.values()],
       cands: people.filter((p) => p.grp === E.CAND_GROUP).length,
       noSkill: people.filter((p) => !p.c.skills.length && !(p.c.caps || []).length).length,
       uncat: people.filter(uncategorized).length };
@@ -432,6 +433,7 @@
     input.value = q;
     closeSug();
     drawResults();
+    smartRun(q);
     try { history.replaceState(null, '', '#res' + (q ? '=' + encodeURIComponent(q) : '')); } catch (err) { /* sandboxed frame */ }
   };
 
@@ -1060,6 +1062,163 @@
   };
 
   /* ---------- mount ---------- */
+  /* ---------- Claude's search (Hemang, Dec 15, 2026) ----------
+     The keyword search above stays, and answers at once. Beside it, for a login that holds all the data, Claude reads
+     the request (backend kind find_q), the page scores everything it holds with that reading (smart-search.js), and
+     Claude ranks the shortlist (kind find) and points at the lines behind each pick. One search counts as one ask
+     toward the person's day; reading the request is not counted on its own. */
+  let smartBox = null;
+  let smartPending = null;
+  const SM = window.CC_SMART;
+  const smartCache = new Map();
+  let smartSeq = 0;
+  let smartDocs = { built: null, docs: null };
+  const smartBase = () => String(window.CC_ASK_URL || 'https://dash-ask.tls-dashboard.workers.dev').replace(/\/+$/, '');
+  const smartOn = () => Boolean(SM) && Boolean(window.CC_USER && window.CC_USER.name && window.CC_USER.auth) && !(window.CC_SCOPE && window.CC_SCOPE.full === false);
+  const smartAsk = async (body) => {
+    const u = window.CC_USER;
+    const res = await fetch(smartBase() + '/ask', { method: 'POST', headers: { 'content-type': 'application/json', 'x-cc-user': u.name, 'x-cc-auth': u.auth }, body: JSON.stringify(body), cache: 'no-store' }).catch(() => null);
+    if (!res) throw new Error('Claude could not be reached. The keyword matches below still stand.');
+    let j = null;
+    try { j = await res.json(); } catch (err) { j = null; }
+    if (!res.ok || !j || !j.ok) throw new Error((j && j.error) || `Claude's search returned an error (HTTP ${res.status}).`);
+    return j;
+  };
+  const OWN_CO = /^(tech ?transpire|true lean|akhani)/i;
+  const stripHtml = (t) => String(t || '').replace(/<br\s*\/?>/gi, '. ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+  const smartDocsOf = (m) => {
+    if (smartDocs.built === built && smartDocs.docs) return smartDocs.docs;
+    const notesByZ = new Map();
+    rowsOf('contact_notes').forEach((n) => {
+      if (!n.Parent_Id_id || !/^conversation note:/i.test(n.Note_Title || '')) return;
+      const k = String(n.Parent_Id_id);
+      if (!notesByZ.has(k)) notesByZ.set(k, []);
+      notesByZ.get(k).push({ at: n.Created_Time || null, text: stripHtml(n.Note_Content).replace(/\bNext:.*$/s, '') });
+    });
+    notesByZ.forEach((v) => v.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)));
+    const intelByA = new Map();
+    rowsOf('acct_intel').forEach((r) => { if (!r.aid) return; const k = String(r.aid); if (!intelByA.has(k)) intelByA.set(k, []); intelByA.get(k).push(r); });
+    const docs = SM.docsOf({ people: m.people, accounts: m.accounts || [], notesByZ, intelByA, skillLabel: (k) => (E.SKILL.get(k) ? E.SKILL.get(k).label : null), ownCo: OWN_CO });
+    smartDocs = { built, docs };
+    return docs;
+  };
+  const AI_ROLE = { does: 'Does this work', leads: 'Leads this work', supplies: 'Firm that supplies it', sources: 'Can source someone', knows: 'Knows the area' };
+  const AI_FIT = { strong: 'Strong fit', good: 'Good fit', possible: 'Possible' };
+  const AI_WHERE = { matches: 'In the place asked', nearby: 'Nearby or remote', elsewhere: 'Based elsewhere', unknown: 'Location not on record' };
+  const smartHead = (status, busy) => {
+    const h = el('div', 'cc-res-ai-head');
+    const t = el('h3', null, 'Claude’s search');
+    const s = el('span', 'cc-res-ai-status' + (busy ? ' cc-res-ai-busy' : ''), status);
+    h.append(t, s);
+    return h;
+  };
+  const readAs = (it) => {
+    const bits = [];
+    if (it.terms.length) bits.push('Looked for: ' + it.terms.slice(0, 12).join(', ') + (it.terms.length > 12 ? ` and ${it.terms.length - 12} more` : ''));
+    if (it.places.length) bits.push('Place: ' + it.places.map((p) => p.name + (p.alts.length > 2 ? ' (' + p.alts.filter((a) => a !== SM.fold(p.name) && a !== SM.fold(p.country || '')).slice(0, 6).join(', ') + ')' : '')).join('; ') + (it.nearby ? ', nearby is fine' : ''));
+    bits.push('Answers: ' + it.kinds.map((k) => ({ does: 'does it', leads: 'leads it', supplies: 'a firm that supplies it', sources: 'someone who can source it' })[k]).join(', '));
+    return bits.join(' · ');
+  };
+  const drawSmart = (q, r) => {
+    smartBox.replaceChildren();
+    smartBox.hidden = false;
+    if (r.state === 'busy') { smartBox.append(smartHead(r.step, true)); return; }
+    if (r.state === 'error') {
+      smartBox.append(smartHead('Not available', false), el('p', 'cc-res-note', r.error));
+      return;
+    }
+    const v = r.view;
+    smartBox.append(smartHead(v.results.length ? `${intF(v.results.length)} picked from ${intF(v.shortlist)} on the shortlist` : 'No one fits on our records', false));
+    if (v.summary) smartBox.append(el('p', 'cc-res-ai-summary', v.summary));
+    smartBox.append(el('p', 'cc-res-ai-read', readAs(r.intent) + (r.intent.by === 'page' ? ' · Claude could not read the request, so the page’s own reading was used' : '')));
+    if (v.results.length) {
+      const list = el('ol', 'cc-res-ai-list');
+      v.results.forEach((x) => {
+        const d = x.x.d;
+        const li = el('li', 'cc-res-ai-item');
+        const top = el('div', 'cc-res-ai-top');
+        if (d.kind === 'firm') {
+          const b = el('button', 'cc-res-name', d.name);
+          b.type = 'button';
+          b.title = 'Open their profile on Partners';
+          b.addEventListener('click', () => { if (typeof window.CC_PARTNER === 'function') window.CC_PARTNER(d.name); });
+          top.append(b);
+        } else top.append(nameNode(d.p));
+        top.append(el('span', 'cc-res-ai-pill cc-res-ai-role', AI_ROLE[x.role]), el('span', 'cc-res-ai-pill cc-res-ai-fit-' + x.fit, AI_FIT[x.fit]));
+        if (r.intent.places.length) top.append(el('span', 'cc-res-ai-pill cc-res-ai-where-' + x.where, AI_WHERE[x.where]));
+        li.append(top);
+        const p = d.p || {};
+        const sub = d.kind === 'firm' ? [d.acct && d.acct.type, [d.loc.state, d.loc.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
+          : [[p.position, p.company].filter(Boolean).join(' at '), via(p) !== '—' ? via(p) : ''].filter(Boolean).join(' · ');
+        if (sub) li.append(el('p', 'cc-res-ai-sub', sub));
+        if (x.why) li.append(el('p', 'cc-res-ai-why', x.why));
+        const ev = el('ul', 'cc-res-ai-ev');
+        x.ev.forEach((l) => {
+          const e = el('li');
+          e.append(el('span', 'cc-res-ai-src', (SM.LINE_SRC[l.src] || l.src) + (l.at && dayF(String(l.at).slice(0, 10)) ? ', ' + dayF(String(l.at).slice(0, 10)) : '')), document.createTextNode(' ' + l.text));
+          ev.append(e);
+        });
+        li.append(ev);
+        if (d.kind !== 'firm') {
+          const act = el('div', 'cc-res-ai-act');
+          const sl = el('button', 'cc-chip', inShort(p) ? 'On the shortlist' : '+ Shortlist');
+          sl.type = 'button';
+          sl.addEventListener('click', () => { toggleShort(p, q, x.role === 'supplies' ? 'firm' : x.role === 'sources' ? 'sources' : x.role === 'leads' ? 'leads' : 'does'); sl.textContent = inShort(p) ? 'On the shortlist' : '+ Shortlist'; });
+          act.append(sl);
+          li.append(act);
+        }
+        list.append(li);
+      });
+      smartBox.append(list);
+    }
+    if (v.gaps) smartBox.append(el('p', 'cc-res-ai-gaps', 'Not on our records: ' + v.gaps));
+    const u = r.usage;
+    smartBox.append(el('p', 'cc-res-ai-foot', `Searched ${intF(v.docs)} people and firms, with what they told us and our notes; ${intF(v.reached)} matched the request and ${intF(v.shortlist)} went to Claude. Every reason above points at the lines shown under it.` + (u ? ` ${intF(u.day_used)} of ${intF(u.day_limit)} asks used today.` : '') + ' The keyword matches follow below.'));
+  };
+  const smartRun = async (q) => {
+    if (!smartBox) return;
+    const query = String(q || '').trim();
+    if (!query || !smartOn()) { smartBox.hidden = true; smartBox.replaceChildren(); return; }
+    const m = build();
+    if (!m.ready) { smartPending = query; return; }
+    const key = query.toLowerCase();
+    if (smartCache.has(key)) { drawSmart(query, smartCache.get(key)); return; }
+    const seq = ++smartSeq;
+    const live = () => seq === smartSeq;
+    drawSmart(query, { state: 'busy', step: 'Claude is reading the request…' });
+    let intent;
+    try {
+      const countries = [...new Set(m.people.map((p) => p.country).filter(Boolean))];
+      const j = await smartAsk({ kind: 'find_q', ask: query, context: SM.vocabOf(E, countries), screen: 'Find a resource' });
+      intent = SM.normIntent(j.result, E, query);
+    } catch (err) {
+      const req = parseRequest(query, m);
+      intent = SM.localIntent(query, E, req && req.place);
+    }
+    if (!live()) return;
+    drawSmart(query, { state: 'busy', step: 'Searching everyone and every firm on record…' });
+    await new Promise((r) => setTimeout(r, 0));
+    const docs = smartDocsOf(m);
+    const got = SM.retrieve(docs, intent, E);
+    if (!got.list.length) {
+      const r = { state: 'done', intent, view: { summary: 'Nothing on our records names this work' + (intent.places.length ? ' or anyone there' : '') + '.', gaps: '', results: [], shortlist: 0, reached: 0, docs: got.docs } };
+      smartCache.set(key, r);
+      if (live()) drawSmart(query, r);
+      return;
+    }
+    const pack = SM.packOf(query, intent, got.list, got.C);
+    drawSmart(query, { state: 'busy', step: `Claude is reading ${intF(got.list.length)} people and firms…` });
+    try {
+      const j = await smartAsk({ kind: 'find', ask: query, context: pack.text, screen: 'Find a resource' });
+      const rk = SM.readRank(j.result, pack.map);
+      const r = { state: 'done', intent, usage: j.usage || null, view: { ...rk, shortlist: got.list.length, reached: got.reached, docs: got.docs } };
+      smartCache.set(key, r);
+      if (live()) drawSmart(query, r);
+    } catch (err) {
+      if (live()) drawSmart(query, { state: 'error', error: err.message });
+    }
+  };
+
   const mount = () => {
     const sec = document.getElementById('res');
     if (!sec) return false;
@@ -1104,7 +1263,10 @@
     facetBox.setAttribute('role', 'group');
     facetBox.setAttribute('aria-label', 'Narrow by function, seniority, industry and country');
     shortBox = el('div', 'cc-res-shortbox');
-    card.append(headc, box, shortBox, facetBox, resultsBox, overview);
+    smartBox = el('div', 'cc-res-ai');
+    smartBox.hidden = true;
+    smartBox.setAttribute('aria-live', 'polite');
+    card.append(headc, box, shortBox, facetBox, smartBox, resultsBox, overview);
     drawShort();
     root.append(card);
     sec.append(root);
@@ -1115,7 +1277,7 @@
      event while it is closed only marks the view stale. */
   let stale = true;
   const visible = () => { const sec = document.getElementById('res'); return Boolean(sec && !sec.hidden); };
-  const draw = () => { if (!root) return; if (!visible()) { stale = true; return; } stale = false; drawOverview(); drawResults(); };
+  const draw = () => { if (!root) return; if (!visible()) { stale = true; return; } stale = false; drawOverview(); drawResults(); if (smartPending && smartOn() && build().ready) { const q = smartPending; smartPending = null; smartRun(q); } };
   const start = () => {
     if (!window.dash || !mount()) return;
     const sec = document.getElementById('res');
@@ -1126,6 +1288,7 @@
       input.value = st.q;
       const tab = document.getElementById('tab-res');
       if (tab) tab.click();
+      smartPending = st.q;
     }
     window.dash.onData(draw);
     draw();
