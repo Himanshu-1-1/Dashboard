@@ -237,3 +237,35 @@ test('a model that refuses the effort or thinking fields is asked the plain way'
   assert.equal(calls[1].body.output_config, undefined);
   assert.equal(calls[1].body.max_tokens, 8000);
 });
+
+test('Claude’s search answers in JSON, counts one ask per search, and is closed to a login limited to part of the data', async () => {
+  const { call, calls, env, setReply } = setup();
+  setReply((body) => {
+    const sys = String(body.system);
+    const text = /turn it into what to look for/.test(sys)
+      ? 'Here it is: {"need": "network engineer in Mexico", "skills": ["networking"], "terms": ["noc"], "places": [], "kinds": ["does"]}'
+      : '{"summary": "Ana fits.", "results": [{"id": "P1", "fit": "strong", "role": "does", "where": "matches", "why": "Title.", "evidence": ["E1"]}], "gaps": ""}';
+    return { status: 200, json: { content: [{ type: 'text', text }], usage: { input_tokens: 500, output_tokens: 100 }, stop_reason: 'end_turn' } };
+  });
+  const q = await call('POST', '/ask', { body: { kind: 'find_q', ask: 'network engineer in Mexico', context: 'Skill keys: networking | Networking', screen: 'Find a resource' } });
+  assert.equal(q.status, 200);
+  assert.deepEqual(q.json.result.skills, ['networking']);
+  assert.match(calls[0].body.system, /reply with one JSON object/);
+  const f = await call('POST', '/ask', { body: { kind: 'find', ask: 'network engineer in Mexico', context: 'P1 | Ana\n  E1 [Title] Network Engineer', screen: 'Find a resource' } });
+  assert.equal(f.status, 200);
+  assert.equal(f.json.result.results[0].id, 'P1');
+  assert.equal(f.json.usage.day_used, 1, 'reading the request is costed but not counted toward the day');
+  const rows = env.DB.sqlite.prepare("SELECT kind, micro_usd FROM asks WHERE user = 'Ann' ORDER BY id").all();
+  assert.deepEqual(rows.map((r) => r.kind), ['find_q', 'find']);
+  assert.ok(rows.every((r) => r.micro_usd > 0), 'both are costed toward the month');
+  setReply(() => ({ status: 200, json: { content: [{ type: 'text', text: 'I could not decide.' }], usage: { input_tokens: 10, output_tokens: 5 }, stop_reason: 'end_turn' } }));
+  const bad = await call('POST', '/ask', { body: { kind: 'find', ask: 'x', context: 'P1 | A' } });
+  assert.equal(bad.status, 502, 'an answer with no JSON is refused in plain words');
+  const cy = env.DB.sqlite.prepare("SELECT id FROM users WHERE name = 'Cy'").get();
+  env.DB.sqlite.prepare("UPDATE users SET tabs = ? WHERE id = ?").run(JSON.stringify(['myday', 'acct']), cy.id);
+  env.DB.sqlite.prepare("INSERT INTO user_roles (user_id, roles, at, by) VALUES (?, ?, ?, ?)").run(cy.id, JSON.stringify(['accounting']), new Date().toISOString(), 'Ann');
+  const n = calls.length;
+  const lim = await call('POST', '/ask', { user: 'Cy', auth: authFor('Cy'), body: { kind: 'find', ask: 'x', context: 'P1 | A' } });
+  assert.equal(lim.status, 403);
+  assert.equal(calls.length, n, 'Claude is not called for a limited login');
+});

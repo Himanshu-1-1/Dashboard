@@ -5706,7 +5706,9 @@ dash.calc('attention', {
     }
   }
 
-  const named = location.hash.slice(1) ? document.getElementById(location.hash.slice(1)) : null;
+  /* an address can carry a value after its place (#res=network engineer, #pt=<firm>): the place is what comes before = */
+  const hashPlace = location.hash.slice(1).split('=')[0];
+  const named = hashPlace ? document.getElementById(hashPlace) : null;
   const namedPage = named ? named.closest('.cc-page') : null;
   show(namedPage ? namedPage.id : 'overview', false);
   if (named && namedPage && named !== namedPage) requestAnimationFrame(() => named.scrollIntoView({ block: 'start' }));
@@ -7278,6 +7280,7 @@ dash.calc('attention', {
 <script src="p1move.js"></script>
 <script src="follow.js"></script>
 <script src="resource-engine.js"></script>
+<script src="smart-search.js"></script>
 <script src="resources.js"></script>
 <script src="partners.js"></script>
 <script src="fn-today.js"></script>
