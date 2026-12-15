@@ -235,11 +235,11 @@
     const noDept = [];
     const quiet = [];
     (deals || []).forEach((d) => {
-      if (!SETTLED_STAGES.has(d.stage)) return;
+      /* Only work still in progress (Hemang, Dec 15, 2026: a finished project such as one already settled should not show). */
+      if (d.stage !== 'Closed') return;
       const k = str(d.account_id) || 'n:' + nameKey(d.account);
       const ds = clientDept.get(k) || [];
       if (!ds.length) { noDept.push({ deal: d, reason: 'No department for this client in TimeStation' }); return; }
-      if (d.stage !== 'Closed') return;
       const ids = new Set(ds.map((x) => x.id));
       const members = (people || []).filter((p) => (p.depts || []).some((x) => ids.has(x.id)));
       if (!members.length) { quiet.push({ deal: d, depts: ds, nobody: true, people: [] }); return; }
