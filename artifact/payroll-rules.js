@@ -22,10 +22,12 @@
   const SETTLED_STAGES = new Set(['Closed', 'Work completed', 'Amount settled']);
   /* TimeStation departments that are our own teams, not clients (Hemang's TimeStation, Apr 2026: Tech, Sales and
      Marketting with its double t). Any department can be tied to a Zoho account or marked internal in DEPT_MAP. */
-  const INTERNAL_RE = /^(tech|technology|sales|market+ing|admin|administration|internal|operations|ops|hr|recruiting|recruitment|management|training|self)$/i;
+  const INTERNAL_RE = /^(tech|technology|legal|sales|market+ing|admin|administration|internal|operations|ops|hr|recruiting|recruitment|management|training|self)$/i;
   /* Department id to Zoho Account id, or 'internal'. Ids only: the repository is public. */
   const DEPT_MAP = {
     dpt_m82pjgegx6: 'internal', // Tech
+    dpt_1xvnj35j83: '6988700000011796001', // the courier client's department (read Dec 15, 2026)
+    dpt_3qdzm9d2xp: '6988700000001885001', // the Golang engagement's department (read Dec 15, 2026)
   };
 
   const str = (v) => (v == null ? '' : String(v).trim());
@@ -233,11 +235,11 @@
     const noDept = [];
     const quiet = [];
     (deals || []).forEach((d) => {
-      if (!SETTLED_STAGES.has(d.stage)) return;
+      /* Only work still in progress (Hemang, Dec 15, 2026: a finished project such as one already settled should not show). */
+      if (d.stage !== 'Closed') return;
       const k = str(d.account_id) || 'n:' + nameKey(d.account);
       const ds = clientDept.get(k) || [];
       if (!ds.length) { noDept.push({ deal: d, reason: 'No department for this client in TimeStation' }); return; }
-      if (d.stage !== 'Closed') return;
       const ids = new Set(ds.map((x) => x.id));
       const members = (people || []).filter((p) => (p.depts || []).some((x) => ids.has(x.id)));
       if (!members.length) { quiet.push({ deal: d, depts: ds, nobody: true, people: [] }); return; }

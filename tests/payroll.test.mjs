@@ -93,9 +93,10 @@ test('checks: a signed client with no department; nobody logging on a project in
     { id: 'p3', deal: 'Delta app', account: 'Delta Health', account_id: 'a4', stage: 'Work completed', signed: '2026-09-01' },
     { id: 'p4', deal: 'Gamma site', account: 'Gamma Studio Inc', account_id: 'a3', stage: 'Closed', signed: '2026-12-01' },
     { id: 'p5', deal: 'Lost one', account: 'Omega', account_id: 'a5', stage: 'Closed Lost' },
+    { id: 'p6', deal: 'Kappa build', account: 'Kappa Labs', account_id: 'a6', stage: 'Closed', signed: '2026-12-02' },
   ];
   const c = P.projectChecks({ deals, depts, people, hours, today: '2026-12-15' });
-  assert.deepEqual(c.noDept.map((x) => x.deal.id), ['p3'], 'a signed client with no department, whatever the stage; a lost deal never');
+  assert.deepEqual(c.noDept.map((x) => x.deal.id), ['p6'], 'a project in progress with no department; finished work (Work completed, settled) and a lost deal never');
   const q = Object.fromEntries(c.quiet.map((x) => [x.deal.id, x]));
   assert.deepEqual(q.p1.people.map((p) => [p.name, p.last, p.days]), [['Ada Lane', '2026-12-01', 14]]);
   assert.deepEqual(q.p2.people.map((p) => [p.name, p.last]), [['Sam Moe', '2026-11-06']]);
@@ -142,4 +143,12 @@ test('TimeStation reader: GET only, Basic auth, a full answer asked again by mon
   assert.deepEqual(r.hours.map((x) => x.day), ['2026-01-01', '2026-02-01'], 'asked again for January and February');
   assert.equal(JSON.stringify(r).includes('"9"'), false, 'no PIN');
   await assert.rejects(() => readTimeStation('bad', '2026-02-10', async () => json({}, 401)), /refused the API key/);
+});
+
+test('a department tied in DEPT_MAP links its client whatever its name, and Legal is our own team', () => {
+  const R = P;
+  const id = Object.keys(R.DEPT_MAP).find((k) => R.DEPT_MAP[k] !== 'internal');
+  const acct = { id: R.DEPT_MAP[id], name: 'Some Client, LLC' };
+  assert.equal(R.deptClient({ id, name: 'Anything AZ' }, [acct]), acct);
+  assert.equal(R.deptClient({ id: 'dpt_other', name: 'Legal' }, [acct]), 'internal');
 });

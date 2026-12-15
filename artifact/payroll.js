@@ -7,7 +7,7 @@
    - Payroll: each person's hours from TimeStation, what is due (hours times the TimeStation rate, or the monthly
      amount in the accounting sheet's Pay Terms), what the sheet's PEOPLE tab says was paid, and what to check.
    - Hours by client: hours per TimeStation department, with the Zoho client each stands for. Hours only, no amounts.
-   - Signed projects TimeStation does not show: no department for the client, or nobody logging hours there.
+   - Projects in progress TimeStation does not show: no department for the client, or nobody logging hours there.
    Read-only: nothing is written to TimeStation, the sheet or Zoho. */
 (function () {
   'use strict';
@@ -110,11 +110,11 @@
 
   const checksBlock = (c, today) => {
     const box = el('section', 'cc-acct-section');
-    box.append(el('h4', 'cc-acct-h', 'Signed projects TimeStation does not show'));
+    box.append(el('h4', 'cc-acct-h', 'Projects in progress TimeStation does not show'));
     const n = c.noDept.length + c.quiet.length;
     box.append(el('p', 'cc-acct-note', n
-      ? `${intF(c.noDept.length)} signed ${plural(c.noDept.length, 'project has', 'projects have')} no client department in TimeStation, and ${intF(c.quiet.length)} in progress ${plural(c.quiet.length, 'has', 'have')} someone not logging hours there in the last ${P.QUIET_DAYS} days.`
-      : `Every signed project has its client in TimeStation, and everyone on the projects in progress logged hours in the last ${P.QUIET_DAYS} days.`));
+      ? `${intF(c.noDept.length)} ${plural(c.noDept.length, 'project', 'projects')} in progress ${plural(c.noDept.length, 'has', 'have')} no client department in TimeStation, and ${intF(c.quiet.length)} ${plural(c.quiet.length, 'has', 'have')} someone not logging hours there in the last ${P.QUIET_DAYS} days.`
+      : `Every project in progress has its client in TimeStation, and everyone on them logged hours in the last ${P.QUIET_DAYS} days.`));
     if (c.noDept.length) {
       box.append(el('p', 'cc-pay-sub', 'Client not set up in TimeStation'));
       box.append(table(['Project', 'Client', 'Stage', 'Signed', 'What to do'], c.noDept.map((x) => [
@@ -200,7 +200,7 @@
       'Paid is what the sheet’s PEOPLE tab records for that month. A payment that includes a bonus is not compared with what is due.',
       'Hours are counted on the Central-time day each shift started. A shift not clocked out counts the minutes TimeStation reports so far and is flagged.',
       'Hours by client shows hours only. A department is tied to the Zoho client whose account name it matches.',
-      `A project counts once its client deal is signed in Zoho (Closed, Work completed, or Amount settled in the last 90 days). It is flagged when its client has no TimeStation department, or, while it is Closed, when someone in that department has logged no hours there for ${P.QUIET_DAYS} days.`,
+      `A project is in progress while its client deal is signed and at Closed in Zoho; once it reaches Work completed or Amount settled it is finished and not checked. A project in progress is flagged when its client has no TimeStation department, or when someone in that department has logged no hours there for ${P.QUIET_DAYS} days.`,
       'TimeStation is read every hour. The accounting sheet is imported by hand until the dashboard can read it on its own; Data health shows how old each is.',
       'Only logins that see the Accounting tab receive this data.',
     ].forEach((t) => hb.append(el('p', null, t)));
@@ -216,7 +216,7 @@
     card.id = 'cc-pay';
     card.hidden = true;
     const head = el('div', 'cc-card-head');
-    head.append(el('h3', null, 'Payroll and TimeStation'), el('p', null, 'Hours and pay for the month, hours by client, and signed projects TimeStation does not show yet.'));
+    head.append(el('h3', null, 'Payroll and TimeStation'), el('p', null, 'Hours and pay for the month, hours by client, and projects in progress TimeStation does not show yet.'));
     host = el('div', 'cc-acct-body');
     card.append(head, host);
     slot.append(card);
