@@ -27,6 +27,7 @@ import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, li
 import { isFull, personSlug } from './scope.js';
 import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
 import { WorkRefused, listWorkTicks, setWorkTick, listDealChecks, setDealCheck, canSeeChecks, canAnswerCheck, canTick as canTickWork } from './work.js';
+import { runTimer, timerState } from './timer.js';
 import { HistoryRefused, listHistory, readDoc, saveReview, docAction, saveAuto, autoKeys } from './legal_history.js';
 
 const TZ = 'America/Chicago';
@@ -296,7 +297,9 @@ async function route(req, env, now, ctx, headers) {
     let team = false;
     if (db) { try { epoch = await epochNow(env); team = await teamOpen(env); } catch (err) { epoch = null; } }
     try { root = env.DATA_ROOT ? await rootId(env) : null; } catch (err) { root = null; }
-    return { ok: true, service: 'dash-ask', build: env.BUILD || null, db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+    let timer = null;
+    if (db) { try { timer = await timerState(env); } catch (err) { timer = null; } }
+    return { ok: true, service: 'dash-ask', build: env.BUILD || null, db, signin: Boolean(root), epoch, root, model: set.model, per_day: set.perDay, cap_usd: set.capMicro / 1e6, team, key: Boolean(env.ANTHROPIC_API_KEY), zoho: zohoReady(env), rebuild: Boolean(env.REFRESH_GH_TOKEN), timer };
   }
   /* Signing in, and a page load or heartbeat on a signed-in device (backend/logins.js). */
   if (req.method === 'POST' && path === '/auth/signin') return signIn(env, now, req, await readBody(req));
@@ -445,5 +448,9 @@ export default {
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);
     }
+  },
+  /* Cloudflare's timer, every 5 minutes: starts the GitHub jobs whose slot this is (backend/timer.js). */
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runTimer(env, controller.scheduledTime).then((done) => { if (done.length) console.log('Timer: ' + done.map((d) => `${d.wf} ${d.result}`).join('; ')); }).catch((err) => console.log('Timer failed: ' + (err && err.message))));
   },
 };

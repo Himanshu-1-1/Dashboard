@@ -28,6 +28,11 @@ ACTIVITY_KEEP_DAYS = "90"
 # How many legal reviews a person may run a Central-time day.
 LEGAL_PER_DAY = "15"
 
+# Cloudflare's timer (backend/timer.js): every 5 minutes it starts the GitHub jobs whose slot this is, since GitHub
+# starts scheduled runs late or not at all. Needs REFRESH_GH_TOKEN. GitHub's own schedules stay on as a backup.
+[triggers]
+crons = ["*/5 * * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "dash-ask"

@@ -38,7 +38,7 @@ test('health needs no sign-in and tells nothing private', async () => {
   const { call } = setup();
   const r = await call('GET', '/health', { user: null, auth: null });
   assert.equal(r.status, 200);
-  assert.deepEqual(Object.keys(r.json).sort(), ['build', 'cap_usd', 'db', 'epoch', 'key', 'model', 'ok', 'per_day', 'rebuild', 'root', 'service', 'signin', 'team', 'zoho']);
+  assert.deepEqual(Object.keys(r.json).sort(), ['build', 'cap_usd', 'db', 'epoch', 'key', 'model', 'ok', 'per_day', 'rebuild', 'root', 'service', 'signin', 'team', 'timer', 'zoho']);
   assert.equal(r.json.db, true);
   assert.equal(r.json.build, null, 'the commit is reported only when the deploy set it');
 });

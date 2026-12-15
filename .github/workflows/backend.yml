@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs
 
       - name: Find or create the database
         run: |
@@ -130,6 +130,8 @@ jobs:
           echo "Health: $health"
           echo "$health" | grep -q '"db":true' || { echo "::error::The Worker cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The Worker has no Claude API key."; exit 1; }
+          echo "$health" | grep -q '"timer":\[' || { echo "::error::The Worker does not report its hourly timer."; exit 1; }
+          echo "$health" | grep -q '"rebuild":true' && echo "Hourly timer: on (it can start GitHub jobs)." || echo "::warning::REFRESH_GH_TOKEN is not set, so Cloudflare's hourly timer cannot start the GitHub jobs; only GitHub's own schedules run."
           # The site build locks the data with the key this backend hands out, so both must hold the same key root.
           for i in $(seq 1 12); do
             echo "$health" | grep -q "\"root\":\"$root\"" && break
