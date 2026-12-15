@@ -128,7 +128,7 @@ test('each part opens only with its own key and holds only its own rows; the dat
   } };
   const { run, lock: l } = await lock({}, data);
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'boxbyte', 'deals', 'legal']);
+  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'boxbyte', 'deals', 'legal', 'pay']);
   const open = async (raw, p) => {
     const key = await aes(raw);
     await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.check.iv) }, key, b64(p.check.data));
@@ -151,7 +151,7 @@ test('each part opens only with its own key and holds only its own rows; the dat
   assert.equal(ids(deals, 'qa_contacts'), null);
   const bb = await open(partKeyFor(ROOT, 1, 'boxbyte'), l.parts.boxbyte);
   assert.deepEqual(ids(bb, 'qa_contacts'), [], 'a contact that is not Box Byte’s never reaches the Box Byte part');
-  for (const [k, p] of Object.entries(l.parts)) assert.deepEqual(p.ds, partDs(k));
+  for (const [k, p] of Object.entries(l.parts)) if (k !== 'pay') assert.deepEqual(p.ds, partDs(k));
   await assert.rejects(() => open(dataKeyFor(ROOT, 1), l.parts.accounting), 'the data key does not open a part');
   await assert.rejects(() => open(partKeyFor(ROOT, 1, 'legal'), l.parts.accounting), 'one part’s key does not open another');
   await assert.rejects(() => open(partKeyFor(ROOT, 2, 'accounting'), l.parts.accounting), 'nor a key for another epoch');
@@ -292,4 +292,38 @@ test('each person’s tasks open only with their own key; the whole data holds n
   const deals = await openPart(partKeyFor(ROOT, 1, 'deals'), l.parts.deals);
   assert.equal(deals.__SEALED__, undefined);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('payroll opens only with its own key; the whole data and the other parts hold no hours, rates or pay (Dec 15, 2026)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lockpay-'));
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"generated_at":"2026-12-15T10:00:00Z","datasets":{"x":[1]}};');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  sealTo(join(dir, 'timestation.sealed.json'), { sealed_at: '2026-12-15T10:05:00Z', datasets: {
+    ts_depts: [{ id: 'dpt_a', name: 'Acme' }],
+    ts_people: [{ id: 'emp_1', name: 'Pat Example', rate: 12, depts: [{ id: 'dpt_a', rate: null, primary: true }] }],
+    ts_hours: [{ e: 'emp_1', d: 'dpt_a', day: '2026-12-14', min: 480, n: 1, open: 0 }],
+    ts_run: [{ kind: 'run', at: '2026-12-15T10:05:00Z', ok: true }],
+  } });
+  sealTo(join(dir, 'pay.sealed.json'), { sealed_at: '2026-12-15T05:30:00Z', datasets: {
+    pay_terms: [{ name: 'Pat', amount: 12, currency: 'USD', unit: 'hour' }],
+    pay_paid: [{ name: 'Pat', period: '2026-11', usd: 960, paid: true }],
+    pay_import: [{ kind: 'run', at: '2026-12-15T05:30:00Z' }],
+  } });
+  const run = await runLock(dir, {});
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout, /Pat Example|Acme|\b960\b/, 'the public build log carries counts only');
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const whole = await openData(dataKeyFor(ROOT, 1), l);
+  const sd = (whole.__SEALED__ || {}).datasets || {};
+  for (const id of ['ts_depts', 'ts_people', 'ts_hours', 'ts_run', 'pay_terms', 'pay_paid', 'pay_import']) assert.equal(sd[id], undefined, id + ' is not in the whole data');
+  assert.match(l.parts.pay.file, /^p-pay\.[0-9a-f]{16}\.bin$/);
+  const pay = await openFile(partKeyFor(ROOT, 1, 'pay'), dir, l.parts.pay);
+  assert.deepEqual(Object.keys(pay.__SEALED__.datasets).sort(), ['pay_import', 'pay_paid', 'pay_terms', 'ts_depts', 'ts_hours', 'ts_people', 'ts_run']);
+  assert.equal(pay.__SEALED__.datasets.ts_hours[0].min, 480);
+  await assert.rejects(() => openFile(dataKeyFor(ROOT, 1), dir, l.parts.pay), 'the data key does not open payroll');
+  await assert.rejects(() => openFile(partKeyFor(ROOT, 1, 'accounting'), dir, l.parts.pay), 'nor the accounting part key');
+  await assert.rejects(() => openFile(partKeyFor(ROOT, 2, 'pay'), dir, l.parts.pay), 'nor the next epoch’s key');
+  const acct = await openFile(partKeyFor(ROOT, 1, 'accounting'), dir, l.parts.accounting);
+  assert.equal(JSON.stringify(acct).includes('Pat'), false, 'the accounting part carries no pay');
+  assert.ok(!existsSync(join(dir, 'timestation.sealed.json')) && !existsSync(join(dir, 'pay.sealed.json')), 'the sealed files are gone');
 });

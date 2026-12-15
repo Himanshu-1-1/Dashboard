@@ -14,7 +14,7 @@
      carry a day. Hand-made exports get weeks, because nobody downloads one daily. */
   const LIMITS = {
     zohoH: 6, feedH: 26, notesH: 72, pendingH: 72, waH: 96, callsH: 96, reviewH: 36, draftsH: 36, briefsH: 24,
-    coverageDays: 2, messagesDays: 14, networkDays: 45,
+    coverageDays: 2, messagesDays: 14, networkDays: 45, timestationH: 3, paySheetDays: 35,
   };
 
   const str = (v) => (v == null ? '' : String(v));
@@ -93,6 +93,8 @@
     if (has('fn_drafts')) out.push(timed('drafts', 'Suggested messages', ms((runOf('fn_drafts') || {}).at), LIMITS.draftsH, now, 'The drafts and reactions on both follow-up lists', 'A daily job on GitHub'));
     if (has('meet_briefs')) out.push(timed('briefs', 'Meeting briefs', ms((runOf('meet_briefs') || {}).at), LIMITS.briefsH, now, 'The brief for each meeting booked', 'A job on GitHub, three times a day'));
 
+    if (has('ts_run')) out.push(timed('timestation', 'TimeStation', ms((runOf('ts_run') || {}).at), LIMITS.timestationH, now, 'Payroll hours, hours by client, the TimeStation check', 'A job on GitHub, every hour'));
+    if (has('pay_import')) { const imp = runOf('pay_import') || {}; out.push(dated('pay-sheet', 'Accounting sheet: pay terms and payments', str(imp.sheet_modified || imp.at).slice(0, 10) || null, LIMITS.paySheetDays, now, 'Payroll', 'Imported by hand from the 2026 TT & TLS Accounting sheet')); }
     if (has('li_dm')) out.push(dated('li-dm', 'LinkedIn export: Mack’s reviewed conversations', newestDay(rows('li_dm'), (r) => r.as_of), LIMITS.messagesDays, now, 'LinkedIn replies owed, two-way conversations', 'Mack downloads an export by hand'));
     const exp = new Map();
     for (const id of ['li_invites', 'li_twoway']) for (const r of rows(id)) if (r && r.kind === 'export' && r.who && r.as_of) { const k = str(r.who).toLowerCase(); const d = str(r.as_of).slice(0, 10); if (!exp.has(k) || d > exp.get(k)) exp.set(k, d); }

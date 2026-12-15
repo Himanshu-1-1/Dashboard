@@ -235,6 +235,13 @@
     rs.forEach((r) => (R.role_parts[r] || []).forEach((x) => parts.add(x)));
     return { full: false, parts: R.parts.filter((x) => parts.has(x)) };
   };
+  /* Payroll travels apart from the rest (backend/scope.js payOf): only to logins that see the Accounting tab. */
+  const payFor = (roles, tabs) => {
+    const R = S.data && S.data.rules;
+    if (!R || !R.pay_tab) return false;
+    const rs = roles && roles.length ? roles : ['sales'];
+    return rs.includes(R.pay_role) || !Array.isArray(tabs) || tabs.includes(R.pay_tab);
+  };
   const roleLabel = (k) => { const r = ((S.data && S.data.roles) || []).find((x) => x.key === k); return r ? r.label : k; };
   const scopeWords = (sc) => {
     if (!sc) return '';
@@ -252,7 +259,8 @@
       box.replaceChildren();
       if (!sc) return;
       const p = el('p', 'cc-usr-text');
-      p.append(el('strong', null, 'Data they get: '), scopeWords(sc));
+      const tl = form.some ? tabList().map((t) => t.id).filter((id) => form.tabs.has(id)) : null;
+      p.append(el('strong', null, 'Data they get: '), scopeWords(sc), payFor([...form.roles], tl) ? ' Payroll too, because they see the Accounting tab.' : ' No payroll.');
       box.append(p);
       const wasted = !sc.full ? NEEDS_ALL.filter((k) => form.perms.has(k)) : [];
       if (wasted.length) {
@@ -531,8 +539,8 @@
       (p.roles && p.roles.length ? p.roles : ['sales']).forEach((r) => { const x = el('span', 'cc-usr-pill cc-usr-role', roleLabel(r)); x.title = ROLE_HELP[r] || ''; rp.append(x); });
       role.append(rp);
       const sc = p.scope || scopeFor(p.roles, p.tabs);
-      const dl = el('span', 'cc-usr-quiet cc-usr-since', scopeShort(sc));
-      dl.title = scopeWords(scopeFor(p.roles, p.tabs)) || '';
+      const dl = el('span', 'cc-usr-quiet cc-usr-since', scopeShort(sc) + (p.pay ? ', with payroll' : ''));
+      dl.title = (scopeWords(scopeFor(p.roles, p.tabs)) || '') + (p.pay ? ' Payroll too.' : '');
       role.append(dl);
       const can = el('td'); can.append(permPills(p.perms));
       const idle = sc && !sc.full ? NEEDS_ALL.filter((k) => p.perms.includes(k)) : [];
