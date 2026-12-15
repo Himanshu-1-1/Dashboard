@@ -23,7 +23,8 @@ const realBox = { window: {} };
 vm.runInNewContext(realSrc, realBox);
 const real = realBox.window.__DASH_DATA__;
 if (!real || !real.datasets) { console.error('guard: the real data file has no datasets'); process.exit(2); }
-const rows = (id) => { const d = real.datasets[id]; return d && Array.isArray(d.data) ? d.data : Array.isArray(d) ? d : []; };
+// fetch_zoho.py writes each dataset as Zoho answered it: {status, data: {data: [rows], info}}
+const rows = (id) => { const d = real.datasets[id]; if (!d) return []; if (Array.isArray(d)) return d; if (Array.isArray(d.data)) return d.data; return d.data && Array.isArray(d.data.data) ? d.data.data : []; };
 const realPeople = new Set(); const realCos = new Set(); const realDomains = new Set();
 const realWritten = new Set(); // a real person's name as the CRM writes it, our own team left out
 const OURS = /tech ?transpire|true ?lean|akhani/i;
