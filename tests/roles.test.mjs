@@ -78,7 +78,8 @@ test('a login limited to the accounting data is handed only that key, at sign-in
   const r = await signin({ v: v('devjet'), epoch: 1, remember: true });
   assert.equal(r.status, 200);
   assert.equal(r.json.key, undefined, 'never the data key');
-  assert.deepEqual(Object.keys(r.json.keys).sort(), ['accounting', 'tasks-devjet'], 'its part, and its own task list');
+  assert.deepEqual(Object.keys(r.json.keys).sort(), ['accounting', 'pay', 'tasks-devjet'], 'its part, payroll because it sees the Accounting tab, and its own task list');
+  assert.equal(r.json.keys.pay, partKeyFor(ROOT, 1, 'pay').toString('base64'));
   assert.equal(r.json.keys.accounting, partKeyFor(ROOT, 1, 'accounting').toString('base64'));
   assert.equal(r.json.keys['tasks-devjet'], partKeyFor(ROOT, 1, 'tasks-devjet').toString('base64'));
   assert.deepEqual(r.json.user.scope, { full: false, parts: ['accounting'] });
@@ -86,13 +87,13 @@ test('a login limited to the accounting data is handed only that key, at sign-in
   const s = await call('POST', '/auth/session', { user: 'Devjet', auth: r.json.token, body: { epoch: 1 } });
   assert.equal(s.status, 200);
   assert.equal(s.json.key, undefined);
-  assert.deepEqual(Object.keys(s.json.keys).sort(), ['accounting', 'tasks-devjet']);
+  assert.deepEqual(Object.keys(s.json.keys).sort(), ['accounting', 'pay', 'tasks-devjet']);
   const me = await call('GET', '/me', { user: 'Devjet', auth: r.json.token });
   assert.deepEqual([me.json.roles, me.json.scope, me.json.can_acct, me.json.can_tick, me.json.can_change, me.json.can_save_drafts], [['accounting'], { full: false, parts: ['accounting'] }, true, true, false, false]);
   /* a full login is still handed the data key, as before, plus the key to its own task list and nobody else's */
   const mack = await call('POST', '/auth/session', { user: 'Mack', body: { epoch: 1 } });
   assert.equal(mack.json.key, dataKeyFor(ROOT, 1).toString('base64'));
-  assert.deepEqual(Object.keys(mack.json.keys), ['tasks-mack']);
+  assert.deepEqual(Object.keys(mack.json.keys).sort(), ['pay', 'tasks-mack'], 'every tab includes Accounting, so payroll too');
   assert.equal(mack.json.keys['tasks-mack'], partKeyFor(ROOT, 1, 'tasks-mack').toString('base64'));
   /* the shared passcode has no task list */
   const team = await call('POST', '/auth/session', { user: 'Team', body: { epoch: 1 } });
@@ -128,7 +129,7 @@ test('giving someone less data moves the data key on; more data, or a change of 
   assert.equal(less.status, 200);
   assert.equal(less.json.rotated, true);
   assert.equal(less.json.epoch, 2);
-  assert.match(less.json.log[0].detail, /Accounting; Changes Zoho, Legal review; 2 tabs; only accounting data; less data than before/);
+  assert.match(less.json.log[0].detail, /Accounting; Changes Zoho, Legal review; 2 tabs; only accounting data, with payroll; less data than before/);
   const more = await call('POST', '/logins/update', { body: { id, perms: ['zoho', 'legal'], tabs: ['myday', 'acct', 'deals'], roles: ['accounting'] } });
   assert.equal(more.json.rotated, false);
   assert.equal(more.json.epoch, 2);

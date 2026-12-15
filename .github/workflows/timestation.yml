@@ -1,0 +1,70 @@
+name: TimeStation
+
+# Every hour, reads TimeStation (scripts/timestation.mjs): departments, people with their departments and hourly rates,
+# and minutes per person, department and day since Jan 1, 2026. Read-only. The result is sealed with the public key and
+# force-pushed as the only commit on the orphan timestation-snapshot branch; the site build opens it and puts it only in
+# the payroll part, which only logins that see the Accounting tab are handed (scripts/lock_site.mjs, backend/scope.js).
+# When TimeStation can't be read, nothing is pushed, so the last good copy stands and Data health shows its age.
+# About 2 requests per person per run, well inside TimeStation's 5,000 a day. Needs TIMESTATION_API_KEY.
+on:
+  schedule:
+    - cron: "5 * * * *"  # before the site build at :17
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # force-push the sealed result to the orphan timestation-snapshot branch
+  actions: write   # start the site build when the hours changed
+
+concurrency:
+  group: timestation
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Read TimeStation
+        env:
+          TIMESTATION_API_KEY: ${{ secrets.TIMESTATION_API_KEY }}
+        run: node scripts/timestation.mjs "$RUNNER_TEMP/ts"
+
+      - name: Seal and push to timestation-snapshot
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+        run: |
+          out="$RUNNER_TEMP/ts"; pub="$RUNNER_TEMP/pub"; rm -rf "$pub"; mkdir -p "$pub"
+          if [ ! -e "$out/ts_people.json" ]; then echo "Nothing to publish this run; the last copy stands."; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Whether the hours changed since the last push: an HMAC of the content under MAIL_KEY, so the branch never
+          # carries a plain hash of pay data. The run row is left out of it: its time changes every hour.
+          sum=""
+          if [ -n "$MAIL_KEY" ]; then
+            sum=$(cat "$out/ts_depts.json" "$out/ts_people.json" "$out/ts_hours.json" | openssl dgst -sha256 -hmac "$MAIL_KEY" -r | cut -d' ' -f1)
+          fi
+          prev=""
+          if git fetch --depth=1 origin timestation-snapshot 2>/dev/null && git cat-file -e FETCH_HEAD:content.mac 2>/dev/null; then prev=$(git show FETCH_HEAD:content.mac); fi
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/timestation.sealed.json" \
+            "ts_depts?=$out/ts_depts.json" "ts_people?=$out/ts_people.json" "ts_hours?=$out/ts_hours.json" ts_run="$out/ts_run.json"
+          rm -rf "$out"
+          printf '%s' "$sum" > "$pub/content.mac"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan timestation-snapshot
+          git add timestation.sealed.json content.mac
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "TimeStation $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" timestation-snapshot
+          if [ -n "$sum" ] && [ "$sum" = "$prev" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Rebuild the site
+        if: steps.push.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main

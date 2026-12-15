@@ -56,6 +56,14 @@ export function scopeOf(roles, tabs) {
   return { full: false, parts: PARTS.filter((p) => parts.has(p)) };
 }
 
+/* Payroll (Hemang, Dec 15, 2026: TimeStation hours and pay, and the accounting sheet's pay terms, for "everyone with
+   access to accounting"). It travels as a part of its own, never inside the whole data, so a login with all the data
+   still gets it only when it sees the Accounting tab: every tab, a tab list that holds Accounting, or the Accounting
+   role. The shared passcode and the deploy check never get it. */
+export const PAY_PART = 'pay';
+export const PAY_TAB = 'acct';
+export const payOf = (roles, tabs) => rolesOf(roles).includes('accounting') || !Array.isArray(tabs) || tabs.includes(PAY_TAB);
+
 /* True when `after` lets the person open less than `before` did: the data key then moves on at the next build, so
    whatever their devices kept stops opening anything new. */
 export const narrowed = (before, after) => (before.full ? !after.full : !after.full && before.parts.some((p) => !after.parts.includes(p)));

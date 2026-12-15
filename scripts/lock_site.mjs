@@ -82,6 +82,11 @@ const bundle = {};
 let lazyParts = {};
 /* Each person's own task list (the ops job's ops_tasks): never in the whole data, only in that person's own part. */
 let opsTasks = null;
+/* Payroll (Dec 15, 2026): TimeStation (timestation.sealed.json, .github/workflows/timestation.yml) and the accounting
+   sheet's pay terms and payments (pay.sealed.json). Never in the whole data: only in the payroll part, whose key the
+   backend hands only to logins that see the Accounting tab (backend/scope.js payOf). */
+const PAY_DS = ['ts_depts', 'ts_people', 'ts_hours', 'ts_run', 'pay_terms', 'pay_paid', 'pay_import'];
+const payData = {};
 let opsTeam = [];
 let sealedAll = {};
 /* When each sealed source was written (dataset build_sources): the page's data-health indicator reads it. */
@@ -175,6 +180,7 @@ if (sealedFiles.length) {
     }
   }
   if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
+  for (const id of PAY_DS) if (Array.isArray(sealed[id])) { payData[id] = sealed[id]; delete sealed[id]; }
   if (Array.isArray(sealed.ops_tasks)) {
     opsTasks = sealed.ops_tasks;
     delete sealed.ops_tasks;
@@ -269,6 +275,14 @@ if (opsTasks) {
     parts[id] = { ...lockPart('p-' + id, gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: ['my_tasks', 'ops_run'], enc: 'gzip-json' };
   }
   console.log(`Locked ${by.size} task lists, one per person (${opsTasks.length} tasks).`);
+}
+/* The payroll part, always written (empty when neither source is in the build) so the page tells "not read yet" apart
+   from a key it was never handed. */
+{
+  const pk = partKeyFor(root, epoch, 'pay');
+  const pjson = Buffer.from(JSON.stringify({ __SEALED__: { datasets: payData } }), 'utf8');
+  parts.pay = { ...lockPart('p-pay', gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: PAY_DS, enc: 'gzip-json' };
+  console.log(`Locked the payroll part (${PAY_DS.map((id) => `${id} ${(payData[id] || []).length}`).join(', ')}).`);
 }
 const lockFile = {
   v: 3, epoch, root: rootId, backend,

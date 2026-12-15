@@ -20,7 +20,7 @@
    gets all the data and the data key; anyone else is handed only the keys to their parts of the data. Narrowing what
    a person gets moves the epoch on, like removing them, so what their devices kept stops opening the next build. */
 import { deviceOf } from './activity.js';
-import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart } from './scope.js';
+import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart, payOf, PAY_PART, PAY_TAB } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
@@ -68,6 +68,8 @@ const keysFor = async (env, epoch, view) => {
   const own = view && !view.team ? view.tasks : null;
   const keys = {};
   if (own) keys[own] = await partKey(env, epoch, own);
+  /* payroll is never inside the whole data: a login that sees the Accounting tab is handed its key on top */
+  if (view && !view.team && view.pay) keys[PAY_PART] = await partKey(env, epoch, PAY_PART);
   if (!scope || scope.full) return { key: await dataKey(env, epoch), keys };
   for (const p of scope.parts) keys[p] = await partKey(env, epoch, p);
   return { keys };
@@ -111,7 +113,7 @@ const permsOf = (raw) => (list(raw) || []).filter((p) => PERMS.includes(p));
 const tabsOf = (raw) => (raw == null ? null : list(raw));
 const userView = (name, perms, tabs, team, roles) => {
   const rs = rolesOf(roles);
-  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), tasks: team ? null : tasksPart(name) };
+  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), pay: !team && payOf(rs, tabs || null), tasks: team ? null : tasksPart(name) };
 };
 
 /* ---------- who is asking ---------- */
@@ -137,7 +139,7 @@ export async function identify(req, env, now) {
   if (row.removed_at || row.perms == null) return null;
   const tabs = tabsOf(row.tabs);
   const roles = rolesOf(row.roles);
-  return { name: str(row.name), id: Number(row.user_id), team: false, deploy: false, perms: new Set(permsOf(row.perms)), tabs, roles, scope: scopeOf(roles, tabs), session: sid, lastSeen: str(row.last_seen) };
+  return { name: str(row.name), id: Number(row.user_id), team: false, deploy: false, perms: new Set(permsOf(row.perms)), tabs, roles, scope: scopeOf(roles, tabs), pay: payOf(roles, tabs), session: sid, lastSeen: str(row.last_seen) };
 }
 
 /* Why a session no longer holds, so the page can say it plainly: the person was removed, the shared passcode was
@@ -246,7 +248,7 @@ const cleanRoles = (v) => {
   if (out.some((r) => !ROLES.includes(r))) throw new LoginRefused(400, 'bad', 'That is not a role a login can have.');
   return ROLES.filter((r) => out.includes(r));
 };
-const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}`;
+const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}${payOf(roles, tabs) ? ', with payroll' : ''}`;
 const setRoles = (env, userId, roles, nowIso, by) => env.DB.prepare('INSERT INTO user_roles (user_id, roles, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id) DO UPDATE SET roles = excluded.roles, at = excluded.at, by = excluded.by').bind(Number(userId), JSON.stringify(roles), nowIso, by);
 const activeUser = async (env, id) => {
   const n = Number(id);
@@ -287,7 +289,7 @@ export async function listLogins(env, now, who) {
     const b = byUser.get(Number(u.id)) || { devices: [], last: null };
     const roles = rolesOf(u.roles);
     return {
-      id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), roles, scope: scopeOf(roles, tabsOf(u.tabs)), me: str(u.name) === who.name && !u.removed_at,
+      id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), roles, scope: scopeOf(roles, tabsOf(u.tabs)), pay: payOf(roles, tabsOf(u.tabs)), me: str(u.name) === who.name && !u.removed_at,
       created_at: str(u.created_at), created_by: str(u.created_by), pw_at: str(u.pw_at), pw_by: str(u.pw_by),
       removed_at: u.removed_at ? str(u.removed_at) : null, removed_by: u.removed_by ? str(u.removed_by) : null,
       devices: u.removed_at ? [] : b.devices, last_seen: b.last,
@@ -298,7 +300,7 @@ export async function listLogins(env, now, who) {
   return {
     ok: true, me: who.name, people, perms: PERMS.map((k) => ({ key: k, label: PERM_LABEL[k] })),
     /* the rule the screen uses to say what data a person will get as the boxes are ticked (backend/scope.js) */
-    roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS },
+    roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS, pay_tab: PAY_TAB, pay_role: 'accounting' },
     team: { ...t, devices: t.open ? tb.devices.length : 0, last_seen: tb.last },
     log: (logRows.results || []).map((r) => ({ at: str(r.at), by: str(r.by), action: str(r.action), target: r.target == null ? null : str(r.target), detail: r.detail == null ? null : str(r.detail) })),
     epoch: await epochNow(env), now: nowIso,
@@ -344,7 +346,8 @@ export async function changeLogin(env, now, who, action, body) {
     }
     /* Giving someone less data than they had moves the data key on: their devices may hold the whole of the current
        build, and the next one must not open with anything they kept. */
-    const less = narrowed(scopeOf(hadRoles, tabsOf(u.tabs)), scopeOf(roles, tabs));
+    /* losing payroll counts as less data too: their devices hold the current build's payroll key */
+    const less = narrowed(scopeOf(hadRoles, tabsOf(u.tabs)), scopeOf(roles, tabs)) || (payOf(hadRoles, tabsOf(u.tabs)) && !payOf(roles, tabs));
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET perms = ?1, tabs = ?2 WHERE id = ?3').bind(JSON.stringify(perms), tabs ? JSON.stringify(tabs) : null, Number(u.id)),
       setRoles(env, u.id, roles, nowIso, who.name),

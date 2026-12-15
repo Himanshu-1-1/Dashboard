@@ -37,6 +37,9 @@ site/campaign90.js
 site/campaign90.css
 site/accounting.js
 site/accounting.css
+site/payroll-rules.js
+site/payroll.js
+site/payroll.css
 site/period.js
 site/period.css
 site/spoke.js

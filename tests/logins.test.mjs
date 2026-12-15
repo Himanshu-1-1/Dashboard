@@ -144,14 +144,21 @@ test('a change to what someone may do holds at their next request, and the log k
   const s = await signin({ v: v('shruti') });
   assert.equal((await call('GET', '/me', { user: 'Shruti', auth: s.json.token })).json.can_legal, true);
   const id = await idOf(call, 'Shruti');
-  const u = await call('POST', '/logins/update', { body: { id, perms: ['zoho'], tabs: ['today'] } });
+  const u = await call('POST', '/logins/update', { body: { id, perms: ['zoho'], tabs: ['today', 'acct'] } });
   assert.equal(u.json.rotated, false, 'what someone may do changes without moving the key on');
   const me = (await call('GET', '/me', { user: 'Shruti', auth: s.json.token })).json;
-  assert.deepEqual([me.can_legal, me.tabs], [false, ['today']]);
+  assert.deepEqual([me.can_legal, me.tabs, me.pay], [false, ['today', 'acct'], true]);
   assert.equal((await call('POST', '/legal', { user: 'Shruti', auth: s.json.token, body: { text: 'x'.repeat(300) } })).status, 403);
   const log = (await call('GET', '/logins')).json.log;
   assert.deepEqual(log.slice(0, 2).map((l) => [l.by, l.action, l.target]), [['Mack', 'update', 'Shruti'], ['Mack', 'add', 'Shruti']]);
-  assert.match(log[0].detail, /Changes Zoho; 1 tab/);
+  assert.match(log[0].detail, /Changes Zoho; 2 tabs; all the data, with payroll/);
+  /* Dec 15, 2026: hiding the Accounting tab takes payroll away, which is less data: the key moves on */
+  const off = await call('POST', '/logins/update', { body: { id, perms: ['zoho'], tabs: ['today'] } });
+  assert.deepEqual([off.json.rotated, off.json.people.find((p) => p.id === id).pay], [true, false]);
+  assert.match(off.json.log[0].detail, /all the data; less data than before/);
+  const s2 = await call('POST', '/auth/session', { user: 'Shruti', auth: s.json.token, body: { epoch: off.json.epoch } });
+  assert.equal(s2.status, 200);
+  assert.ok(!s2.json.keys || !s2.json.keys.pay, 'no payroll key any more');
 });
 
 test('a new password signs the person out everywhere; the new one works and the old one does not', async () => {
