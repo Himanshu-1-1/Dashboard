@@ -1338,7 +1338,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 
   <!-- Accounting (Hemang, Dec 11, 2026): the countdown to the 1st for payroll and client invoices (roleday.js), then the
        signed client deals to bill and settle (accounting.js, moved here from Deals). -->
-  <section class="cc-page" id="acct" role="tabpanel" aria-labelledby="tab-acct" hidden><link rel="stylesheet" href="accounting.css"><link rel="stylesheet" href="ops.css"><div class="cc-rd-slot" id="acct-month"></div><link rel="stylesheet" href="payroll.css"><div class="cc-rd-slot" id="acct-pay"></div><div class="cc-rd-slot" id="acct-inbox"></div><div class="cc-rd-slot" id="acct-finished"></div></section>
+  <section class="cc-page" id="acct" role="tabpanel" aria-labelledby="tab-acct" hidden><link rel="stylesheet" href="accounting.css"><link rel="stylesheet" href="ops.css"><div class="cc-rd-slot" id="acct-month"></div><link rel="stylesheet" href="payroll.css"><div class="cc-rd-slot" id="acct-inv"></div><div class="cc-rd-slot" id="acct-pay"></div><div class="cc-rd-slot" id="acct-inbox"></div><div class="cc-rd-slot" id="acct-finished"></div></section>
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
@@ -7288,6 +7288,7 @@ dash.calc('attention', {
 <script src="accounting.js"></script>
 <script src="payroll-rules.js"></script>
 <script src="payroll.js"></script>
+<script src="invoices.js"></script>
 <script src="period.js"></script>
 <script src="spoke.js"></script>
 <script src="p3check.js"></script>

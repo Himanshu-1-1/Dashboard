@@ -256,7 +256,80 @@
     return { noDept, quiet, loose };
   }
 
-  const API = { QUIET_DAYS, DEPT_MAP, INTERNAL_RE, nameKey, firstWord, monthOf, monthLabel, prevMonth, addDays, daysBetween, monthsOffered, matchPeople, payroll, deptClient, hoursByClient, projectChecks };
+  /* ---------- invoices to raise ---------- */
+  /* Devjet, Dec 15, 2026: which invoices can be raised for a month. Client invoices go out on the 1st for the month
+     before, so the list for month M is raised on the 1st of M+1. Hours only, never amounts (Hemang: client billing shows
+     hours only). `deals` are the accounting card's rows (acct_rows); `invoices` (Zoho Books, from January 2027) mark a
+     deal invoiced when an invoice tied to it is dated from the 1st of M to the end of M+1. */
+  const TM_RE = /time\s*(?:&|and)\s*material/i;
+  const SAAS_RE = /saas|subscription/i;
+  const nextMonth = (ym) => { let [y, m] = ym.split('-').map(Number); m += 1; if (m > 12) { m = 1; y += 1; } return `${y}-${String(m).padStart(2, '0')}`; };
+  const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+
+  function invoiceList({ deals, depts, people, hours, month, invoices }) {
+    const end = monthEnd(month);
+    const raiseOn = nextMonth(month) + '-01';
+    const until = monthEnd(nextMonth(month));
+    const accounts = [];
+    const seen = new Set();
+    (deals || []).forEach((d) => { const k = str(d.account_id) || 'n:' + nameKey(d.account); if (d.account && !seen.has(k)) { seen.add(k); accounts.push({ id: str(d.account_id) || null, name: d.account }); } });
+    const deptsOf = new Map();
+    (depts || []).forEach((dp) => {
+      const c = deptClient(dp, accounts);
+      if (c && c !== 'internal') { const k = c.id || 'n:' + nameKey(c.name); deptsOf.set(k, (deptsOf.get(k) || []).concat(dp)); }
+    });
+    const names = new Map((people || []).map((p) => [p.id, p.name]));
+    const inv = new Map();
+    (invoices || []).forEach((v) => {
+      const id = str(v && v.deal_id);
+      const day = str(v && v.date).slice(0, 10);
+      if (!id || !day || day < month + '-01' || day > until || str(v.status).toLowerCase() === 'void') return;
+      inv.set(id, (inv.get(id) || []).concat(v));
+    });
+    const out = [];
+    (deals || []).forEach((d) => {
+      const sec = str(d.section);
+      if (!['ongoing', 'delivery', 'untyped', 'completed'].includes(sec)) return;
+      if (d.signed && str(d.signed) > end) return;
+      const type = str(d.type);
+      const tm = TM_RE.test(type);
+      const saas = SAAS_RE.test(type);
+      /* A deal billed both ways (a fixed bid and a monthly fee) is listed for its monthly part, with the schedule noted. */
+      const both = sec === 'delivery' && (tm || saas);
+      const kind = sec === 'completed' ? 'final' : sec === 'untyped' ? 'untyped' : sec === 'delivery' && !both ? 'schedule' : tm ? 'hours' : saas ? 'fee' : 'monthly';
+      const k = str(d.account_id) || 'n:' + nameKey(d.account);
+      const ds = deptsOf.get(k) || [];
+      const ids = new Set(ds.map((x) => x.id));
+      let minutes = 0;
+      const per = new Map();
+      (hours || []).forEach((h) => {
+        if (!h || !ids.has(h.d) || monthOf(h.day) !== month) return;
+        minutes += Number(h.min) || 0;
+        per.set(h.e, (per.get(h.e) || 0) + (Number(h.min) || 0));
+      });
+      const action = {
+        hours: 'Monthly invoice for the hours worked',
+        fee: 'Monthly invoice at the fee in the contract',
+        monthly: 'Monthly invoice, as the contract sets it',
+        schedule: 'Invoice only if a payment falls due in the contract’s schedule',
+        final: 'Final invoice, or collect what is still owed',
+        untyped: 'Set the Deal Type in Zoho first, so it is billed the right way',
+      }[kind] + (both ? ', plus any payment the contract’s schedule sets' : '');
+      out.push({
+        id: str(d.id), deal: d.deal, account: d.account, type, stage: d.stage, kind, action, contract: d.contract || null,
+        both: Boolean(d.both), signed: d.signed || null,
+        dept: ds.length > 0, dept_names: ds.map((x) => x.name),
+        minutes: ds.length ? minutes : null,
+        people: [...per].map(([e, m]) => ({ name: names.get(e) || 'Unknown', minutes: m })).sort((a, b) => b.minutes - a.minutes),
+        invoiced: (inv.get(str(d.id)) || []).map((v) => ({ number: str(v.number), date: str(v.date).slice(0, 10), status: str(v.status) })),
+      });
+    });
+    const order = ['hours', 'fee', 'monthly', 'schedule', 'final', 'untyped'];
+    out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || str(a.account).localeCompare(str(b.account)) || str(a.deal).localeCompare(str(b.deal)));
+    return { month, raise_on: raiseOn, rows: out };
+  }
+
+  const API = { QUIET_DAYS, DEPT_MAP, INTERNAL_RE, nameKey, firstWord, monthOf, monthLabel, prevMonth, addDays, daysBetween, monthsOffered, matchPeople, payroll, deptClient, hoursByClient, projectChecks, invoiceList, nextMonth };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (root) root.CC_PAYROLL = API;
 })(typeof window !== 'undefined' ? window : null);
