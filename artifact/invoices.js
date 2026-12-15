@@ -82,7 +82,7 @@
         else if (!x.dept) td(x.kind === 'hours' ? stack('No TimeStation department', 'Add one for this client so its hours are counted', 'cc-acct-missing') : stack('Not tracked', null, 'cc-acct-sub'));
         else td(stack(x.minutes ? hoursF(x.minutes) : 'No hours', x.people.length ? x.people.map((p) => `${p.name} ${hoursF(p.minutes)}`).join(' · ') : x.dept_names.join(', ')));
         if (x.contract) { const a = el('a', null, 'Open the contract'); a.href = x.contract; a.target = '_blank'; a.rel = 'noopener'; td(a); }
-        else td(stack('Not linked', 'Put the signed contract in Proposal URL', 'cc-acct-missing'));
+        else td(stack('Not linked', x.sign_mail ? `Likely: ${x.sign_mail.name}, signed ${dayF(x.sign_mail.on, true)}. Save it to the client’s Drive folder and put its link in Proposal URL` : 'Put the signed contract in Proposal URL', 'cc-acct-missing'));
         if (books) td(x.invoiced.length ? stack(x.invoiced.map((v) => v.number || 'Invoice').join(', '), x.invoiced.map((v) => dayF(v.date) + (v.status ? ' · ' + v.status.replace(/_/g, ' ') : '')).join(', ')) : stack('Not yet', null, 'cc-acct-sub'));
         tb.append(row);
       });

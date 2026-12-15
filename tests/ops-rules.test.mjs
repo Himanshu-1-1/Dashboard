@@ -172,3 +172,16 @@ test('a due date kept at midnight UTC is that day, never the evening before in C
   assert.equal(R.dueDay('2026-12-12T17:00:00-06:00'), '2026-12-12');
   assert.equal(R.dueDay('not a date'), '');
 });
+
+test('signDone: completed documents from e-signature notices, name and day only, newest copy once', () => {
+  const inbox = [
+    { id: '1', kind: 'esign', subject: 'Document 20261016_Pi_Couriers_Services_Agreement_Final has been completed', at: '2026-10-21T00:39:31Z', text: 'secret body' },
+    { id: '2', kind: 'esign', subject: 'Document 20261016_Pi_Couriers_Services_Agreement_Final has been completed', at: '2026-10-21T00:39:30Z' },
+    { id: '3', kind: 'esign', subject: 'Completed: Please DocuSign: Kappa SOW.pdf', at: '2026-11-02T15:00:00Z' },
+    { id: '4', kind: 'esign', subject: 'Tech Transpire requests you to sign Kappa SOW', at: '2026-11-01T15:00:00Z' },
+    { id: '5', kind: 'finance', subject: 'Document Invoice 9 has been completed', at: '2026-11-03T15:00:00Z' },
+  ];
+  const r = R.signDone(inbox);
+  assert.deepEqual(r.map((x) => [x.name, x.svc, x.day]), [['Kappa SOW.pdf', 'DocuSign', '2026-11-02'], ['20261016_Pi_Couriers_Services_Agreement_Final', 'Zoho Sign', '2026-10-20']]);
+  assert.equal(JSON.stringify(r).includes('secret'), false);
+});
