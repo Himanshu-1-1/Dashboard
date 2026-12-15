@@ -1,0 +1,30 @@
+/* Campaign Command Center demo: the banner, the locked-tab card, the walkthrough dialog and the toast.
+   Only the page's own tokens, so light and dark follow the dashboard. */
+.cc-demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin: 0 0 var(--cds-gap-md, 16px); padding: 10px 14px; border: 1px solid var(--color-border-line); border-radius: 10px; background: var(--color-panel); color: var(--color-fg); font-size: 14px; line-height: 1.45; }
+.cc-demo-banner-text { margin: 0; max-width: 78ch; }
+.cc-demo-banner-text b { font-weight: 600; }
+.cc-demo-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--color-fg); color: var(--color-bg); font-weight: 600; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.cc-demo-cta:hover { opacity: 0.88; }
+.cc-demo-cta:focus-visible, .cc-demo-ghost:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-demo-ghost { appearance: none; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--color-border-line); background: transparent; color: var(--color-fg); font: inherit; font-size: 14px; cursor: pointer; }
+.cc-demo-lock { font-size: 11px; margin-left: 2px; opacity: 0.75; }
+.cc-demo-locked > :not(.cc-demo-lockcard) { display: none !important; }
+.cc-demo-lockcard { display: grid; gap: 10px; justify-items: start; max-width: 62ch; margin: 24px 0; padding: 22px 24px; border: 1px solid var(--color-border-line); border-radius: 12px; background: var(--color-panel); color: var(--color-fg); line-height: 1.5; }
+.cc-demo-lockcard h2 { margin: 0; font-size: 22px; font-weight: 500; }
+.cc-demo-lockcard p { margin: 0; }
+.cc-demo-eyebrow { color: var(--color-fg-muted); font-size: 13px; }
+.cc-demo-dlg { border: 1px solid var(--color-border-line); border-radius: 14px; padding: 0; background: var(--color-panel); color: var(--color-fg); max-width: min(520px, calc(100vw - 32px)); }
+.cc-demo-dlg::backdrop { background: rgba(0, 0, 0, 0.35); }
+.cc-demo-dlg-card { display: grid; gap: 12px; padding: 22px 24px; line-height: 1.5; }
+.cc-demo-dlg-card h2 { margin: 0; font-size: 20px; font-weight: 500; }
+.cc-demo-dlg-card p { margin: 0; }
+.cc-demo-dlg-firm { color: var(--color-fg-muted); }
+.cc-demo-dlg-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.cc-demo-toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 16px); max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 10px; background: var(--color-fg); color: var(--color-bg); font-size: 14px; line-height: 1.4; opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease; z-index: 60; }
+.cc-demo-toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .cc-demo-toast { transition: none; } }
+.cc-reloadfab { display: none !important; }
+#ov-mc { display: none !important; }
+.cc-demo-rights { margin: 28px 0 8px; color: var(--color-fg-muted); font-size: 13px; line-height: 1.5; max-width: 92ch; }
+/* The method stays with the full build (demo.js empties these; this keeps them from flashing). */
+[data-demo-cut], .cc-ft-ibtn, .cc-ft-info { display: none !important; }

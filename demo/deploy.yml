@@ -1,0 +1,57 @@
+# Copy of the workflow that lives in the tls-dashboard-demo repo as .github/workflows/deploy.yml.
+# It publishes the demo from the newest commit of the Dashboard repo that the leak guard passed (demo-guard.yml),
+# once a day and on demand. It needs no secret: the Dashboard repo is public.
+name: Publish the demo
+
+on:
+  schedule:
+    - cron: '35 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the newest commit the leak guard passed
+        id: guarded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/Himanshu-1-1/Dashboard/actions/workflows/demo-guard.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+          if [ -z "$sha" ] || [ "$sha" = "null" ]; then echo "::error::No passed leak-guard run on the Dashboard repo yet."; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Publishing the demo from $sha"
+      - uses: actions/checkout@v4
+        with:
+          repository: Himanshu-1-1/Dashboard
+          ref: ${{ steps.guarded.outputs.sha }}
+          path: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build
+        run: |
+          npm ci --prefix src/demo --no-audit --no-fund
+          node src/demo/build.mjs out
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

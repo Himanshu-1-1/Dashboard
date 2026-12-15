@@ -627,7 +627,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       noteSet('bye');
       location.reload();
     });
-    if (window.__DASH_DATA__) { document.body.classList.remove('cc-locked'); load(); return; }
+    /* A page that carries its data (a local run, or the public demo) opens with no gate. The demo names a made-up
+       login (demo/demo-pre.js), so the parts of the page that follow the signed-in person behave as for a teammate. */
+    if (window.__DASH_DATA__) { if (window.__DEMO_USER__) signIn(window.__DEMO_USER__, 'demo'); document.body.classList.remove('cc-locked'); load(); return; }
     let lock = null;
     try {
       const res = await fetch('data.lock.json', { cache: 'no-store' });

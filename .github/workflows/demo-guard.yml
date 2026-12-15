@@ -1,0 +1,54 @@
+name: Demo leak guard
+
+# The public demo (demo/, published from the tls-dashboard-demo repo) must carry no real person, company or address.
+# This builds the demo, pulls the real CRM onto the runner, and fails when any name or web domain in the demo matches
+# one in the CRM, when a real person is named anywhere in the built page's code or markup, or when a file ships that
+# is not minified and named by its hash. It prints counts and hashes only; the real data never leaves the runner.
+# The demo is published only from a commit this workflow passed. It also runs on the preview branch, so a change to
+# the demo is checked against the CRM before it reaches main.
+on:
+  push:
+    branches: [main, demo-preview]
+    paths: ['demo/**', 'site/index.html', 'artifact/**', '.github/workflows/demo-guard.yml']
+  schedule:
+    - cron: '5 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-guard
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the demo's build tool
+        run: npm ci --prefix demo --no-audit --no-fund
+      - name: Test the made-up world
+        run: node --test tests/demo-world.test.mjs
+      - name: Build the demo
+        run: node demo/build.mjs demo-out
+      - name: Pull the real CRM onto the runner
+        env:
+          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+          ZOHO_ACCOUNTS_URL: ${{ vars.ZOHO_ACCOUNTS_URL }}
+          ZOHO_API_DOMAIN: ${{ vars.ZOHO_API_DOMAIN }}
+        run: python scripts/fetch_zoho.py --out site/data.js > /dev/null
+      - name: Check the demo against the CRM
+        run: node demo/guard.mjs demo-out site/data.js
+      - name: Remove the real data
+        if: always()
+        run: rm -f site/data.js
