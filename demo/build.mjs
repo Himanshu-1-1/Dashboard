@@ -52,7 +52,9 @@ const scrub = (text) => {
     .replace(/crm\.zoho\.com/g, 'crm.example')
     .replace(/app\.fireflies\.ai/g, 'recorder.example')
     .replace(/org899412015/g, 'org0')
-    .replace(/\b6988700\d{12}\b/g, '1000000000000000000');
+    .replace(/\b6988700\d{12}\b/g, '1000000000000000000')
+    // a job title that is also the name of a placeholder company in the real CRM
+    .replace(/Founder & CEO/g, 'Founder and CEO');
 };
 // A made-up name must be new to the code and the data, or the swap would merge two people. Priya is the one
 // exception: the code already lists a teammate by that first name, and the demo shows one Priya either way.

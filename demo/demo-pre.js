@@ -123,6 +123,15 @@
     return realFetch(input, init);
   };
   try { if (navigator.sendBeacon) navigator.sendBeacon = () => true; } catch (err) { /* read-only in some browsers */ }
+  /* A button that would open another site in a new tab (the CRM, a profile, a shared folder) explains instead. */
+  const tabNote = (url) => (/crm\.example|zoho\./i.test(url) ? 'In your build, this opens the record in your CRM.' : /linkedin\.com/i.test(url) ? 'In your build, this opens their profile on the professional network.' : /drive\.example|google\.com/i.test(url) ? 'In your build, this opens the file in your shared drive.' : 'In the demo, links to other sites stay closed.');
+  const realOpen = window.open;
+  window.open = function (url) {
+    const u = String(url || '');
+    if (/^https:\/\/techtranspire\.zohobookings\.com\//.test(u)) return realOpen.apply(window, arguments);
+    document.dispatchEvent(new CustomEvent('cc-demo-toast', { detail: { text: tabNote(u) } }));
+    return null;
+  };
   /* The full conversation history: the live page downloads it locked; the demo hands over world.js's copy. */
   let lazy = null;
   Object.defineProperty(window, 'CC_LAZY', {
