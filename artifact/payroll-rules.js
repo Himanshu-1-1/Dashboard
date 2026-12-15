@@ -293,7 +293,10 @@
       if (d.signed && str(d.signed) > end) return;
       const type = str(d.type);
       const tm = TM_RE.test(type);
-      const kind = sec === 'completed' ? 'final' : sec === 'untyped' ? 'untyped' : sec === 'delivery' ? 'schedule' : tm ? 'hours' : SAAS_RE.test(type) ? 'fee' : 'monthly';
+      const saas = SAAS_RE.test(type);
+      /* A deal billed both ways (a fixed bid and a monthly fee) is listed for its monthly part, with the schedule noted. */
+      const both = sec === 'delivery' && (tm || saas);
+      const kind = sec === 'completed' ? 'final' : sec === 'untyped' ? 'untyped' : sec === 'delivery' && !both ? 'schedule' : tm ? 'hours' : saas ? 'fee' : 'monthly';
       const k = str(d.account_id) || 'n:' + nameKey(d.account);
       const ds = deptsOf.get(k) || [];
       const ids = new Set(ds.map((x) => x.id));
@@ -311,7 +314,7 @@
         schedule: 'Invoice only if a payment falls due in the contract’s schedule',
         final: 'Final invoice, or collect what is still owed',
         untyped: 'Set the Deal Type in Zoho first, so it is billed the right way',
-      }[kind];
+      }[kind] + (both ? ', plus any payment the contract’s schedule sets' : '');
       out.push({
         id: str(d.id), deal: d.deal, account: d.account, type, stage: d.stage, kind, action, contract: d.contract || null,
         both: Boolean(d.both), signed: d.signed || null,

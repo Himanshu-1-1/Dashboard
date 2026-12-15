@@ -162,11 +162,12 @@ test('invoices to raise: kinds by billing type, hours by client department, fini
     { id: 'i5', deal: 'Old one', account: 'Omega', account_id: 'a5', type: 'Fixed Bid', section: 'settled', stage: 'Amount settled', signed: '2026-06-02' },
     { id: 'i6', deal: 'Later deal', account: 'Kappa Labs', account_id: 'a6', type: 'Time & Material', section: 'ongoing', stage: 'Closed', signed: '2027-01-05' },
     { id: 'i7', deal: 'Kappa T&M', account: 'Kappa Labs', account_id: 'a6', type: 'Time & Material', section: 'ongoing', stage: 'Closed', signed: '2026-11-20' },
+    { id: 'i8', deal: 'Pi app and hosting', account: 'Pi Couriers', account_id: 'a7', type: 'Fixed Bid, SaaS', section: 'delivery', both: true, stage: 'Closed', signed: '2026-10-22' },
   ];
   const r = P.invoiceList({ deals, depts, people, hours, month: '2026-12', invoices: [{ deal_id: 'i2', date: '2027-01-01', number: 'INV-1', status: 'sent' }, { deal_id: 'i1', date: '2026-10-01', number: 'INV-0', status: 'paid' }] });
   assert.equal(r.raise_on, '2027-01-01');
   const by = Object.fromEntries(r.rows.map((x) => [x.id, x]));
-  assert.deepEqual(r.rows.map((x) => x.id), ['i1', 'i7', 'i2', 'i3', 'i4'], 'hours first, then fee, schedule, final; settled and not-yet-signed left out');
+  assert.deepEqual(r.rows.map((x) => x.id), ['i1', 'i7', 'i2', 'i8', 'i3', 'i4'], 'hours first, then fee, schedule, final; settled and not-yet-signed left out');
   assert.equal(by.i1.kind, 'hours');
   assert.equal(by.i1.dept, true);
   assert.equal(by.i1.minutes, hours.filter((h) => h.d === 'd2' && h.day.startsWith('2026-12')).reduce((a, h) => a + h.min, 0));
@@ -176,6 +177,8 @@ test('invoices to raise: kinds by billing type, hours by client department, fini
   assert.deepEqual(by.i2.invoiced.map((v) => v.number), ['INV-1'], 'an invoice dated on the 1st of the next month counts');
   assert.deepEqual(by.i1.invoiced, [], 'an older invoice does not');
   assert.equal(by.i3.kind, 'schedule');
+  assert.equal(by.i8.kind, 'fee', 'a fixed bid with a SaaS fee is billed monthly for the fee');
+  assert.match(by.i8.action, /schedule/, 'and the schedule is still named');
   assert.equal(by.i4.kind, 'final');
   assert.equal(JSON.stringify(r).includes('rate'), false, 'hours only, no rates');
 });
