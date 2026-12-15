@@ -22,10 +22,12 @@
   const SETTLED_STAGES = new Set(['Closed', 'Work completed', 'Amount settled']);
   /* TimeStation departments that are our own teams, not clients (Hemang's TimeStation, Apr 2026: Tech, Sales and
      Marketting with its double t). Any department can be tied to a Zoho account or marked internal in DEPT_MAP. */
-  const INTERNAL_RE = /^(tech|technology|sales|market+ing|admin|administration|internal|operations|ops|hr|recruiting|recruitment|management|training|self)$/i;
+  const INTERNAL_RE = /^(tech|technology|legal|sales|market+ing|admin|administration|internal|operations|ops|hr|recruiting|recruitment|management|training|self)$/i;
   /* Department id to Zoho Account id, or 'internal'. Ids only: the repository is public. */
   const DEPT_MAP = {
     dpt_m82pjgegx6: 'internal', // Tech
+    dpt_1xvnj35j83: '6988700000011796001', // the courier client's department (read Dec 15, 2026)
+    dpt_3qdzm9d2xp: '6988700000001885001', // the Golang engagement's department (read Dec 15, 2026)
   };
 
   const str = (v) => (v == null ? '' : String(v).trim());

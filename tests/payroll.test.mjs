@@ -143,3 +143,11 @@ test('TimeStation reader: GET only, Basic auth, a full answer asked again by mon
   assert.equal(JSON.stringify(r).includes('"9"'), false, 'no PIN');
   await assert.rejects(() => readTimeStation('bad', '2026-02-10', async () => json({}, 401)), /refused the API key/);
 });
+
+test('a department tied in DEPT_MAP links its client whatever its name, and Legal is our own team', () => {
+  const R = P;
+  const id = Object.keys(R.DEPT_MAP).find((k) => R.DEPT_MAP[k] !== 'internal');
+  const acct = { id: R.DEPT_MAP[id], name: 'Some Client, LLC' };
+  assert.equal(R.deptClient({ id, name: 'Anything AZ' }, [acct]), acct);
+  assert.equal(R.deptClient({ id: 'dpt_other', name: 'Legal' }, [acct]), 'internal');
+});
