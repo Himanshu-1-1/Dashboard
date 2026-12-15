@@ -316,7 +316,7 @@
         untyped: 'Set the Deal Type in Zoho first, so it is billed the right way',
       }[kind] + (both ? ', plus any payment the contract’s schedule sets' : '');
       out.push({
-        id: str(d.id), deal: d.deal, account: d.account, type, stage: d.stage, kind, action, contract: d.contract || null,
+        id: str(d.id), deal: d.deal, account: d.account, type, stage: d.stage, kind, action, contract: d.contract || null, sign_mail: d.sign_mail || null,
         both: Boolean(d.both), signed: d.signed || null,
         dept: ds.length > 0, dept_names: ds.map((x) => x.name),
         minutes: ds.length ? minutes : null,

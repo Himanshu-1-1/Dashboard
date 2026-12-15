@@ -362,6 +362,33 @@ export function readFinished(out, deal, recs) {
 
 /* ---------- reviews of incoming documents ---------- */
 const CONTRACT_RE = /\b(agreement|contract|m?nda|non[- ]?disclosure|terms|statement of work|sow|msa|addendum|amendment|proposal|order form)\b/i;
+/* Documents an e-signature service says were completed (Hemang, Dec 15, 2026: suggest the contract to link to each
+   signed client deal). Read from the notice's subject alone, no model: Zoho Sign "Document <name> has been completed",
+   DocuSign "Completed: <name>". Only the document's name, the day and the service leave; never the mail's text. */
+const DONE_RE = [
+  [/^document\s+(.+?)\s+has been completed\.?$/i, 'Zoho Sign'],
+  [/^completed:\s*(?:please docusign:?\s*)?(.+)$/i, 'DocuSign'],
+];
+export function signDone(inbox) {
+  const by = new Map();
+  for (const m of Array.isArray(inbox) ? inbox : []) {
+    if (!m || m.kind !== 'esign') continue;
+    const subj = str(m.subject).trim();
+    for (const [re, svc] of DONE_RE) {
+      const x = subj.match(re);
+      if (!x) continue;
+      const name = scrubKeep(x[1]).trim().slice(0, 200);
+      if (!name) break;
+      const key = `sign:${sha(norm(name) + '|' + svc, 16)}`;
+      const at = str(m.at);
+      const prev = by.get(key);
+      if (!prev || at > prev.at) by.set(key, { key, name, at, day: ctDay(at), svc });
+      break;
+    }
+  }
+  return [...by.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 export const contractAttachments = (mail) => (mail.att || []).filter((a) => str(a.text).length >= 1500 && (CONTRACT_RE.test(str(a.name)) || CONTRACT_RE.test(str(a.text).slice(0, 3000))));
 /* One stored review per document text, however many times it arrives (request, reminder, signed copy). */
 export const docKey = (text) => `doc:${sha(norm(text), 20)}`;

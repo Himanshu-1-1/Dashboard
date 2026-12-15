@@ -45,8 +45,8 @@ const clientDeal = (d) => !OWN_ACCOUNT.test(nameOf(d.Account_Name).trim());
    the finished-project conclusions for Accounting, the open legal items for Legal. The quotes behind a finished-project
    flag (deal_finished_ev) and the tasks are never in a part: the tasks go to each person's own part (lock_site.mjs). */
 export const PART_SEALED = {
-  accounting: ['acct_inbox', 'deal_finished', 'ops_run'],
-  legal: ['legal_items', 'ops_run'],
+  accounting: ['acct_inbox', 'deal_finished', 'sign_done', 'ops_run'],
+  legal: ['legal_items', 'sign_done', 'ops_run'],
   deals: [],
   boxbyte: ['bb_track', 'bb_meet'],
 };

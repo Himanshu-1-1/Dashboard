@@ -353,6 +353,7 @@ const out = {
   legal_items: R.mergeEsign(uniq(legal)).sort((a, b) => (PR[a.prio] - PR[b.prio]) || str(b.at).localeCompare(str(a.at))),
   deal_finished: finished,
   deal_finished_ev: evidence,
+  sign_done: R.signDone(inbox),
 };
 const outHash = R.sha(out);
 const owners = {};

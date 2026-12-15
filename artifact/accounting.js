@@ -73,8 +73,8 @@
   dash.calc('acct_rows', {
     title: 'Signed client deals for accounting',
     description: 'Every client deal (rb_deals: Deal Types other than Reseller/ Referral Partner and Platform Provider Agreement) at stage Closed, Work completed or Amount settled, on any account but our own company. Section: Closed deals by Deal Type (Fixed Bid or Placement Fee = Delivery, SaaS or Time & Material = Ongoing, a deal with both = Delivery and flagged to split, neither = No billing type); Work completed = Completed, not settled; Amount settled = Settled, listed for 90 days after the deal entered Amount settled. Signed is the day the deal entered Closed in Zoho’s Stage History; completed is Zoho’s Completion Date, else the day it entered Work completed, else Amount settled; settled is the day it entered Amount settled. Contract is the Proposal URL field; a signed Zoho Sign document linked to the deal, or else on its account or contact (MNDAs, NDAs and referral agreements left out), is named beside it for the team, since the accountant cannot open Zoho Sign. Commission is worked out only when Commission Details is a plain percentage of the deal; other terms are shown as written. Gaps: no contract link (worded to say when Zoho Sign holds it), a signed document on the customer but not linked to the deal, no Amount, two billing types, no billing type, a referrer with no commission terms, commission terms with no referrer.',
-    inputs: ['rb_deals', 'deal_stage_history', 'deal_won_steps', 'sign_docs'],
-    fn: (rb_deals, deal_stage_history, deal_won_steps, sign_docs) => {
+    inputs: ['rb_deals', 'deal_stage_history', 'deal_won_steps', 'sign_docs', 'sign_done'],
+    fn: (rb_deals, deal_stage_history, deal_won_steps, sign_docs, sign_done) => {
       const today = todayCT();
       const signedOn = new Map();
       deal_stage_history.forEach((h) => {
@@ -111,6 +111,21 @@
           && ((acc && g.account === acc) || (con && g.contact === con))).sort(newest);
         return near.length ? { ...near[0], by: 'customer' } : null;
       };
+      /* Signed documents the e-signature service's completion emails name (sign_done, from the hourly ops scan), for a
+         deal with no contract linked and nothing in Zoho's Zoho Sign module: matched when the document's name holds the
+         client's name, a distinctive word of it, or a distinctive word of the deal's name. Hemang, Dec 15, 2026: contracts
+         sent from the Zoho Sign app, not from the deal, never reach Zoho CRM. */
+      const GENERIC = /^(llc|inc|corp|ltd|co|company|group|solutions|services|service|technology|technologies|tech|consulting|research|labs?|the|and|app|apps|application|project|proposal|final|signed|agreement|contract|sow|phase|html|clickeable|clickable|platform|custom|virtual|assistant|configuration|enhancements?|support|work|development|akhani|transpire|lean|true)$/;
+      const letters = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
+      const wordsOf = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !GENERIC.test(w));
+      const mails = (Array.isArray(sign_done) ? sign_done : []).filter((m) => m && m.name && !NOT_CONTRACT.test(m.name))
+        .map((m) => ({ ...m, flat: letters(m.name) }));
+      const signMailOf = (d) => {
+        const acct = letters(String(d.Account_Name || '').replace(/,?\s*\b(llc|inc|corp|ltd)\.?$/i, ''));
+        const words = [...new Set([...wordsOf(d.Account_Name), ...wordsOf(d.Deal_Name)])];
+        const hit = mails.filter((m) => (acct.length >= 4 && m.flat.includes(acct)) || words.some((w) => m.flat.includes(w)));
+        return hit.length ? { name: hit[0].name, on: hit[0].day || null, svc: hit[0].svc || 'Zoho Sign', more: hit.length - 1 } : null;
+      };
       const out = [];
       rb_deals.forEach((d) => {
         const stage = canonStage(String(d.Stage_full || d.Stage || ''));
@@ -140,8 +155,11 @@
         const partner = d.Referred_By_Contact || d.Referred_By_Account || null;
         const contract = isUrl(d.Proposal_URL) ? String(d.Proposal_URL).trim() : null;
         const sign_doc = signDocOf(d);
+        const sign_mail = !contract && !sign_doc ? signMailOf(d) : null;
         const gaps = [];
-        if (!contract) gaps.push(sign_doc ? 'Signed in Zoho Sign; put a link Accounting can open in Proposal URL' : 'No signed contract linked in Proposal URL');
+        if (!contract) gaps.push(sign_doc ? 'Signed in Zoho Sign; put a link Accounting can open in Proposal URL'
+          : sign_mail ? `Signed in ${sign_mail.svc} as ${sign_mail.name}${sign_mail.on ? ' on ' + sign_mail.on : ''}: save the signed copy from the completion email to the client’s Drive folder and put its link in Proposal URL`
+          : 'No signed contract linked in Proposal URL');
         if (sign_doc && sign_doc.by === 'customer') gaps.push('Link the signed Zoho Sign document to this deal');
         if (!amount) gaps.push('No Amount in Zoho');
         if (both) gaps.push('Both a Delivery and an Ongoing type: split into two deals');
@@ -155,7 +173,7 @@
           settled, partner, partner_id: d.Referred_By_Contact_id ? String(d.Referred_By_Contact_id) : null,
           partner_module: d.Referred_By_Contact ? 'Contacts' : 'Accounts',
           partner_account_id: d.Referred_By_Account_id ? String(d.Referred_By_Account_id) : null,
-          terms, commission: commissionOf(terms, amount), contract, sign_doc, next_step: String(d.Next_Step || '').trim() || null, gaps,
+          terms, commission: commissionOf(terms, amount), contract, sign_doc, sign_mail, next_step: String(d.Next_Step || '').trim() || null, gaps,
         });
       });
       const order = SECTIONS.map((s) => s.key);
@@ -263,6 +281,8 @@
         if (r.sign_doc.on) sd.append(', signed ' + fmtDate(r.sign_doc.on));
         if (r.sign_doc.by === 'customer') sd.append(' (on the customer, not linked to this deal)');
         doc.append(sd);
+      } else if (r.sign_mail) {
+        doc.append(el('div', 'cc-acct-sub', `Likely contract: ${r.sign_mail.name}, signed in ${r.sign_mail.svc}${r.sign_mail.on ? ' ' + fmtDate(r.sign_mail.on) : ''}${r.sign_mail.more ? ` (and ${r.sign_mail.more} more)` : ''}. The signed copy is in the completion email.`));
       }
       const fix = el('td');
       if (r.gaps.length) {
