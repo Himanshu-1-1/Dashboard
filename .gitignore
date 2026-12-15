@@ -39,6 +39,7 @@ site/accounting.js
 site/accounting.css
 site/payroll-rules.js
 site/payroll.js
+site/invoices.js
 site/payroll.css
 site/period.js
 site/period.css

@@ -152,3 +152,30 @@ test('a department tied in DEPT_MAP links its client whatever its name, and Lega
   assert.equal(R.deptClient({ id, name: 'Anything AZ' }, [acct]), acct);
   assert.equal(R.deptClient({ id: 'dpt_other', name: 'Legal' }, [acct]), 'internal');
 });
+
+test('invoices to raise: kinds by billing type, hours by client department, finished and settled work handled, Books marks invoiced', () => {
+  const deals = [
+    { id: 'i1', deal: 'Widget support', account: 'Acme Widgets LLC', account_id: 'a1', type: 'Time & Material', section: 'ongoing', stage: 'Closed', signed: '2026-10-01', contract: 'https://x.test/c1' },
+    { id: 'i2', deal: 'Beta SaaS', account: 'Beta Company', account_id: 'a2', type: 'SaaS', section: 'ongoing', stage: 'Closed', signed: '2026-11-01' },
+    { id: 'i3', deal: 'Gamma build', account: 'Gamma Studio Inc', account_id: 'a3', type: 'Fixed Bid', section: 'delivery', stage: 'Closed', signed: '2026-09-01' },
+    { id: 'i4', deal: 'Delta app', account: 'Delta Health', account_id: 'a4', type: 'Fixed Bid', section: 'completed', stage: 'Work completed', signed: '2026-06-01' },
+    { id: 'i5', deal: 'Old one', account: 'Omega', account_id: 'a5', type: 'Fixed Bid', section: 'settled', stage: 'Amount settled', signed: '2026-06-02' },
+    { id: 'i6', deal: 'Later deal', account: 'Kappa Labs', account_id: 'a6', type: 'Time & Material', section: 'ongoing', stage: 'Closed', signed: '2027-01-05' },
+    { id: 'i7', deal: 'Kappa T&M', account: 'Kappa Labs', account_id: 'a6', type: 'Time & Material', section: 'ongoing', stage: 'Closed', signed: '2026-11-20' },
+  ];
+  const r = P.invoiceList({ deals, depts, people, hours, month: '2026-12', invoices: [{ deal_id: 'i2', date: '2027-01-01', number: 'INV-1', status: 'sent' }, { deal_id: 'i1', date: '2026-10-01', number: 'INV-0', status: 'paid' }] });
+  assert.equal(r.raise_on, '2027-01-01');
+  const by = Object.fromEntries(r.rows.map((x) => [x.id, x]));
+  assert.deepEqual(r.rows.map((x) => x.id), ['i1', 'i7', 'i2', 'i3', 'i4'], 'hours first, then fee, schedule, final; settled and not-yet-signed left out');
+  assert.equal(by.i1.kind, 'hours');
+  assert.equal(by.i1.dept, true);
+  assert.equal(by.i1.minutes, hours.filter((h) => h.d === 'd2' && h.day.startsWith('2026-12')).reduce((a, h) => a + h.min, 0));
+  assert.equal(by.i7.dept, false, 'billed by the hour with no department: hours unknown');
+  assert.equal(by.i7.minutes, null);
+  assert.equal(by.i2.kind, 'fee');
+  assert.deepEqual(by.i2.invoiced.map((v) => v.number), ['INV-1'], 'an invoice dated on the 1st of the next month counts');
+  assert.deepEqual(by.i1.invoiced, [], 'an older invoice does not');
+  assert.equal(by.i3.kind, 'schedule');
+  assert.equal(by.i4.kind, 'final');
+  assert.equal(JSON.stringify(r).includes('rate'), false, 'hours only, no rates');
+});
