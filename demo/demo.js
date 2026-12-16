@@ -23,6 +23,7 @@
   const LOCKED = {
     acct: { title: 'Accounting', what: 'Invoices to raise each month from signed work and logged hours, payroll matched to the time clock, and a month-end checklist your accountant ticks off.' },
     cos: { title: 'AI assistant history', what: 'Every email, message, call and calendar entry with a contact in one searchable history, with the commitments your team made along the way.' },
+    gaps: { title: 'Sales process', what: 'Each campaign as one line from first touch to a closed deal: the stage holding it back, what to do about it with sourced guidance, and your recorded calls checked against a rubric.' },
   };
   /* What each tab is, for the card a locked one shows. */
   const WHAT = {

@@ -4,7 +4,8 @@ name: Deal signals review and suggested messages
 # messages in the Chief of Staff feed, the team's Telegram, the bot's conversation notes, Zoho meeting descriptions), asks
 # Claude for the needs we could sell against, checks each against the deals open in Zoho, and seals the result for the
 # Possible deals card on Founder Network Today (scripts/deal_signals.mjs). Needs the ANTHROPIC_API_KEY secret; without it
-# the run stops with a warning and the page says the review has not run.
+# the run stops with a warning and the page says the review has not run. The same run drafts the suggested messages, reads
+# for missed follow-ups, scores recorded sales calls and does the weekly sales research (each its own step and budget).
 on:
   schedule:
     - cron: "41 10 * * *"  # 10:41 UTC = 4:11 PM IST (4:41 AM Central in standard time), ahead of the 12:30 UTC daily build
@@ -92,6 +93,10 @@ jobs:
           if git fetch --depth=1 origin missed-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:missed_state.sealed.json" 2>/dev/null; then
             git show "FETCH_HEAD:missed_state.sealed.json" > "$in/missed_state.sealed.json"
           fi
+          # the Sales process tab's research library and the calls already scored, so neither is asked for twice
+          if git fetch --depth=1 origin coach-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:coach.sealed.json" 2>/dev/null; then
+            git show "FETCH_HEAD:coach.sealed.json" > "$in/coach.sealed.json"
+          fi
 
       - name: Review
         if: steps.gate.outputs.run == 'true'
@@ -167,6 +172,61 @@ jobs:
           git add missed.sealed.json missed_state.sealed.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Missed follow-ups read $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" missed-snapshot
+
+      # The Sales process tab (Hemang, Dec 16, 2026). Two steps, each with its own budget; a failure in either never stops
+      # the other steps. scripts/call_scores.mjs reads each recorded call with someone outside the team once and keeps a
+      # yes only with the sentence from the transcript that shows it (CALL_SCORES_MAX_CALLS, default 30 a run).
+      # scripts/coach_research.mjs looks each weak point up on the web once a week and keeps a point only with the page the
+      # search returned (COACH_MAX_CALLS, default 10 a run); it is given the topic only, never our records.
+      - name: Score recorded sales calls
+        id: calls
+        if: always() && steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          CALL_SCORES_MODEL: ${{ vars.CALL_SCORES_MODEL }}
+          CALL_SCORES_MAX_CALLS: ${{ vars.CALL_SCORES_MAX_CALLS }}
+        run: node scripts/call_scores.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/coach"
+
+      - name: Research the weak points
+        id: coach
+        if: always() && steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          COACH_MODEL: ${{ vars.COACH_MODEL }}
+          COACH_MAX_CALLS: ${{ vars.COACH_MAX_CALLS }}
+          COACH_VOICES: ${{ vars.COACH_VOICES }}
+        run: node scripts/coach_research.mjs --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/coach"
+
+      # Both lists travel in one sealed file. Each script writes what earlier runs held before it asks anything, so a
+      # step that failed part-way still leaves a whole list; when either file is missing nothing is pushed and the branch
+      # keeps its last copy.
+      - name: Seal and push to coach-snapshot
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          src="$RUNNER_TEMP/coach"
+          if [ ! -s "$src/coach_library.json" ] || [ ! -s "$src/call_scores.json" ]; then
+            echo "::warning::The Sales process lists were not both written this run; coach-snapshot keeps its last copy."
+            rm -rf "$src"; exit 0
+          fi
+          pub="$RUNNER_TEMP/pubc"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/coach.sealed.json" coach_library="$src/coach_library.json" call_scores="$src/call_scores.json"
+          rm -rf "$src"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan coach-snapshot
+          git add coach.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Sales process research and call scores $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" coach-snapshot
 
       - name: Seal and push to signals-snapshot
         if: steps.gate.outputs.run == 'true'

@@ -1295,7 +1295,27 @@
     return true;
   };
 
-  window.CC_SPOKE = { render };
+  /* For the Sales process tab (artifact/gaps.js): the people behind each tracked day, from the same functions the
+     cards above use, so the two can never disagree about a day. Null until the notes have loaded. */
+  const series = () => {
+    const all = build();
+    if (!all) return null;
+    const sheet = sheetOf();
+    sheetUpto = sheet ? sheet.through : null;
+    const marks = window.CC_SENT ? window.CC_SENT.all() : null;
+    const pick = (it) => ({ day: it.on, id: it.contactId || null, name: it.name, owner: it.owner || (it.z && it.z.assigned) || null });
+    const followed = [...itemsOf(all, sheet, waDays(), marks).values()].filter((it) => it.sheet.length || segsOf(it).includes('b2b')).map(pick);
+    const notesTo = [...all.map((n) => n.on), ...(marks || []).filter((m) => isSheetDay(m.day)).map((m) => m.day)].reduce((m, on) => (on && on <= lastDay() && (!m || on > m) ? on : m), null);
+    const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
+    const twoSh = twoSheet();
+    return {
+      since: all.reduce((m, n) => (n.on && (!m || n.on < m) ? n.on : m), null), last: lastDay(), coveredTo, twoFrom: TWO_START, twoThrough: twoSh ? twoSh.through : null,
+      followed, two: twoWayOf(all).map(pick),
+      meetings: meetingsIn(all, TWO_START, lastDay(), false).map((it) => Object.assign(pick(it), { mode: modeOf(it) })),
+      tracked: isSheetDay, goals: { follow: DAILY_TARGET, two: TWO_TARGET, online: MEET_ON_TARGET, inPerson: MEET_IN_TARGET },
+    };
+  };
+  window.CC_SPOKE = { render, series };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); document.addEventListener('cc-marks', () => { if (window.dash.activeTab() === 'today') render(); else window.dash.stale('today'); }); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
