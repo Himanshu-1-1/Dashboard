@@ -20,7 +20,7 @@
    gets all the data and the data key; anyone else is handed only the keys to their parts of the data. Narrowing what
    a person gets moves the epoch on, like removing them, so what their devices kept stops opening the next build. */
 import { deviceOf } from './activity.js';
-import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart, payOf, PAY_PART, PAY_TAB } from './scope.js';
+import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart, payOf, PAY_PART, PAY_TAB, DEMO_ROLE, DEMO_PART, isDemoRole } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
@@ -65,6 +65,8 @@ export const partKey = async (env, epoch, part) => toB64(await hmac(fromB64(awai
    login's data key could work out any part key, but the page only ever asks for its own. */
 const keysFor = async (env, epoch, view) => {
   const scope = view && view.scope;
+  /* a demo login: the key to the made-up demo and to nothing else */
+  if (scope && scope.demo) return { keys: { [DEMO_PART]: await partKey(env, epoch, DEMO_PART) } };
   const own = view && !view.team ? view.tasks : null;
   const keys = {};
   if (own) keys[own] = await partKey(env, epoch, own);
@@ -113,7 +115,7 @@ const permsOf = (raw) => (list(raw) || []).filter((p) => PERMS.includes(p));
 const tabsOf = (raw) => (raw == null ? null : list(raw));
 const userView = (name, perms, tabs, team, roles) => {
   const rs = rolesOf(roles);
-  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), pay: !team && payOf(rs, tabs || null), tasks: team ? null : tasksPart(name) };
+  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), pay: !team && payOf(rs, tabs || null), tasks: team || isDemoRole(rs) ? null : tasksPart(name) };
 };
 
 /* ---------- who is asking ---------- */
@@ -248,6 +250,8 @@ const cleanRoles = (v) => {
   if (out.some((r) => !ROLES.includes(r))) throw new LoginRefused(400, 'bad', 'That is not a role a login can have.');
   return ROLES.filter((r) => out.includes(r));
 };
+/* A demo login stands alone: no second role and nothing it may change. */
+const demoAlone = (roles, perms) => { if (roles.includes(DEMO_ROLE) && (roles.length > 1 || perms.length)) throw new LoginRefused(400, 'bad', 'A demo login opens the made-up demo only: it can hold no other role and nothing it may change.'); };
 const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}${payOf(roles, tabs) ? ', with payroll' : ''}`;
 const setRoles = (env, userId, roles, nowIso, by) => env.DB.prepare('INSERT INTO user_roles (user_id, roles, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id) DO UPDATE SET roles = excluded.roles, at = excluded.at, by = excluded.by').bind(Number(userId), JSON.stringify(roles), nowIso, by);
 const activeUser = async (env, id) => {
@@ -300,7 +304,7 @@ export async function listLogins(env, now, who) {
   return {
     ok: true, me: who.name, people, perms: PERMS.map((k) => ({ key: k, label: PERM_LABEL[k] })),
     /* the rule the screen uses to say what data a person will get as the boxes are ticked (backend/scope.js) */
-    roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS, pay_tab: PAY_TAB, pay_role: 'accounting' },
+    roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS, pay_tab: PAY_TAB, pay_role: 'accounting', demo_role: DEMO_ROLE },
     team: { ...t, devices: t.open ? tb.devices.length : 0, last_seen: tb.last },
     log: (logRows.results || []).map((r) => ({ at: str(r.at), by: str(r.by), action: str(r.action), target: r.target == null ? null : str(r.target), detail: r.detail == null ? null : str(r.detail) })),
     epoch: await epochNow(env), now: nowIso,
@@ -324,6 +328,7 @@ export async function changeLogin(env, now, who, action, body) {
     const perms = cleanPerms(b.perms);
     const tabs = cleanTabs(b.tabs);
     const roles = cleanRoles(b.roles) || ['sales'];
+    demoAlone(roles, perms);
     const vh = await vhash(env, b.v);
     if (!(await passwordFree(env, vh, null))) throw new LoginRefused(409, 'password', 'That password is already in use. Make another one.');
     await env.DB.batch([
@@ -339,6 +344,7 @@ export async function changeLogin(env, now, who, action, body) {
     const tabs = cleanTabs(b.tabs);
     const hadRoles = rolesOf(u.roles);
     const roles = cleanRoles(b.roles) || hadRoles;
+    demoAlone(roles, perms);
     const had = permsOf(u.perms);
     if (had.includes('manage') && !perms.includes('manage')) {
       if (str(u.name) === who.name) throw new LoginRefused(400, 'self', 'You can’t take away your own right to manage logins. Ask another manager.');
@@ -360,32 +366,36 @@ export async function changeLogin(env, now, who, action, body) {
     if (!VERIFIER_RE.test(str(b.v))) throw new LoginRefused(400, 'bad', 'The password was not readable.');
     const vh = await vhash(env, b.v);
     if (!(await passwordFree(env, vh, u.id))) throw new LoginRefused(409, 'password', 'That password is already in use. Make another one.');
+    /* A demo login never held any of the real data, so signing it out or removing it leaves the data key alone. */
+    const demo = isDemoRole(u.roles);
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET vhash = ?1, pw_at = ?2, pw_by = ?3 WHERE id = ?4').bind(vh, nowIso, who.name, Number(u.id)),
       revokeAll(env, u.id, nowIso, str(u.name) === who.name ? who.session : ''),
-      bumpEpoch(env),
+      ...(demo ? [] : [bumpEpoch(env)]),
       log(env, nowIso, who.name, 'password', u.name, 'New password; signed out of every device'),
     ]);
-    rotated = true;
+    rotated = !demo;
   } else if (action === 'signout') {
     const u = await activeUser(env, b.id);
+    const demo = isDemoRole(u.roles);
     await env.DB.batch([
       revokeAll(env, u.id, nowIso, str(u.name) === who.name ? who.session : ''),
-      bumpEpoch(env),
+      ...(demo ? [] : [bumpEpoch(env)]),
       log(env, nowIso, who.name, 'signout', u.name, str(u.name) === who.name ? 'Signed out of every other device' : 'Signed out of every device'),
     ]);
-    rotated = true;
+    rotated = !demo;
   } else if (action === 'remove') {
     const u = await activeUser(env, b.id);
     if (str(u.name) === who.name) throw new LoginRefused(400, 'self', 'You can’t remove your own login. Ask another manager.');
     if (permsOf(u.perms).includes('manage') && !(await managersLeft(env, u.id))) throw new LoginRefused(400, 'last', `${u.name} is the last person who manages logins.`);
+    const demo = isDemoRole(u.roles);
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET removed_at = ?1, removed_by = ?2, vhash = NULL WHERE id = ?3').bind(nowIso, who.name, Number(u.id)),
       revokeAll(env, u.id, nowIso, ''),
-      bumpEpoch(env),
+      ...(demo ? [] : [bumpEpoch(env)]),
       log(env, nowIso, who.name, 'remove', u.name, 'Removed; signed out of every device'),
     ]);
-    rotated = true;
+    rotated = !demo;
   } else if (action === 'retire-team') {
     const t = await teamState(env);
     if (!t.configured) throw new LoginRefused(400, 'bad', 'There is no shared passcode to retire.');

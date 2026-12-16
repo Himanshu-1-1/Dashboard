@@ -89,17 +89,20 @@ test('nothing is published when the backend holds another key root, does not ans
 });
 
 test('the same data gives the same file on every build of an epoch, so a device keeps its copy', async () => {
-  const a = await lock();
-  const b = await lock();
+  /* a real build's data says when it was fetched; the demo part takes its clock from that, so it repeats too */
+  const same = { generated_at: '2026-12-11T10:00:00Z', datasets: { x: [1, 2, 3] } };
+  const a = await lock({}, same);
+  const b = await lock({}, same);
   assert.equal(a.lock.core.file, b.lock.core.file);
   assert.equal(a.lock.core.iv, b.lock.core.iv);
   assert.notEqual(a.lock.check.iv, b.lock.check.iv, 'the check is fresh each build');
   assert.deepEqual(readdirSync(a.dir).filter((f) => f.endsWith('.bin')).sort(), [a.lock.core.file, ...Object.values(a.lock.parts).map((p) => p.file)].sort());
   assert.deepEqual(Object.values(a.lock.parts).map((p) => p.file), Object.values(b.lock.parts).map((p) => p.file), 'and the same parts');
   health.epoch = 2;
-  const c = await lock();
+  const c = await lock({}, same);
   health.epoch = 1;
   assert.notEqual(c.lock.core.file, a.lock.core.file, 'a new epoch locks the same data under a new key');
+  assert.notEqual(c.lock.parts.demo.file, a.lock.parts.demo.file, 'and the demo with it');
 });
 
 test('each part opens only with its own key and holds only its own rows; the data key opens no part (Dec 11, 2026)', async () => {
@@ -128,7 +131,7 @@ test('each part opens only with its own key and holds only its own rows; the dat
   } };
   const { run, lock: l } = await lock({}, data);
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'boxbyte', 'deals', 'legal', 'pay']);
+  assert.deepEqual(Object.keys(l.parts).sort(), ['accounting', 'boxbyte', 'deals', 'demo', 'legal', 'pay']);
   const open = async (raw, p) => {
     const key = await aes(raw);
     await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.check.iv) }, key, b64(p.check.data));

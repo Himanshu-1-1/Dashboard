@@ -93,3 +93,5 @@ site/legal-read.js
 site/legal.css
 site/bbtrack.js
 site/bbtrack.css
+demo-out/
+demo/node_modules/

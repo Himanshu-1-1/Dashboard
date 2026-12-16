@@ -57,7 +57,7 @@ test('the rule: Sales, every tab or a sales tab gets all the data; anyone else g
   assert.deepEqual(PARTS, PART_NAMES, 'the backend hands out exactly the parts the build writes');
   assert.ok(Object.values(TAB_PARTS).flat().every((p) => PARTS.includes(p)));
   assert.deepEqual(Object.keys(PART_DATASETS), PART_NAMES);
-  assert.deepEqual(ROLES, ['sales', 'accounting', 'legal', 'marketing', 'boxbyte']);
+  assert.deepEqual(ROLES, ['sales', 'accounting', 'legal', 'marketing', 'boxbyte', 'demo']);
   assert.deepEqual(scopeOf(['marketing'], ['myday']), { full: false, parts: [] }, 'Marketing with My day alone gets no shared part, only its own tasks');
 });
 
@@ -73,7 +73,7 @@ test('a login limited to the accounting data is handed only that key, at sign-in
   assert.equal(added.status, 200);
   const p = added.json.people.find((x) => x.name === 'Devjet');
   assert.deepEqual([p.roles, p.scope], [['accounting'], { full: false, parts: ['accounting'] }]);
-  assert.deepEqual(added.json.roles.map((r) => r.key), ['sales', 'accounting', 'legal', 'marketing', 'boxbyte']);
+  assert.deepEqual(added.json.roles.map((r) => r.key), ['sales', 'accounting', 'legal', 'marketing', 'boxbyte', 'demo']);
   assert.deepEqual(added.json.rules.parts, PARTS);
   const r = await signin({ v: v('devjet'), epoch: 1, remember: true });
   assert.equal(r.status, 200);

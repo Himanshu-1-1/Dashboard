@@ -1,0 +1,8 @@
+{
+  "name": "command-center-demo-build",
+  "private": true,
+  "description": "Build tools for the public demo only. The dashboard itself has no dependencies.",
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

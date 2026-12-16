@@ -13,8 +13,8 @@
    Which rows each part holds is decided where the build writes them (scripts/data_parts.mjs); the part names here and
    there must match (tests/roles.test.mjs checks it). */
 
-export const ROLES = ['sales', 'accounting', 'legal', 'marketing', 'boxbyte'];
-export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal', marketing: 'Marketing', boxbyte: 'Box Byte' };
+export const ROLES = ['sales', 'accounting', 'legal', 'marketing', 'boxbyte', 'demo'];
+export const ROLE_LABEL = { sales: 'Sales', accounting: 'Accounting', legal: 'Legal', marketing: 'Marketing', boxbyte: 'Box Byte', demo: 'Demo' };
 export const PARTS = ['accounting', 'legal', 'deals', 'boxbyte'];
 /* A tab that needs only some of the data, and which parts it needs. A tab not listed needs all of it. Legal review
    draws nothing from the data (a document is pasted in), and My day draws the person's role parts. */
@@ -22,7 +22,15 @@ export const TAB_PARTS = { myday: [], acct: ['accounting'], deals: ['deals'], pi
 /* null: the role needs all the data. Marketing (Dec 11, 2026, for Bilal) draws only the person's own tasks. Box Byte
    (Dec 14, 2026, for Akash at Box Byte, an outside firm) draws only Box Byte's leads, and may create and maintain them
    in Zoho (backend/boxbyte.js). */
-export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [], boxbyte: ['boxbyte'] };
+export const ROLE_PARTS = { sales: null, accounting: ['accounting'], legal: ['legal'], marketing: [], boxbyte: ['boxbyte'], demo: [] };
+
+/* Demo (Hemang, Dec 16, 2026: a login for a prospect, one each, on the dashboard itself). A demo login never opens
+   any of the real data: it is handed the key to one part, the demo (scripts/lock_site.mjs), which holds a made-up
+   firm and the scripts that run it, and no other key, whatever its tabs. The role stands alone: it cannot be combined
+   with another role or with anything a login may change. Its tabs say which tabs of the demo are open; the rest show
+   as locked. */
+export const DEMO_ROLE = 'demo';
+export const DEMO_PART = 'demo';
 
 /* Each person's tasks (Jira, WhatsApp, calls; scripts/ops_scan.mjs) travel as a part of their own, named from the
    whole login name ("Jo Example" is jo-example, "Devjet" is devjet), so two logins never share one: login names
@@ -40,12 +48,15 @@ const parse = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v
 export const rolesOf = (raw) => {
   const list = Array.isArray(raw) ? raw.map(str) : raw == null ? null : parse(raw);
   const out = ROLES.filter((r) => (list || []).includes(r));
+  if (out.includes(DEMO_ROLE)) return [DEMO_ROLE];
   return out.length ? out : ['sales'];
 };
+export const isDemoRole = (roles) => rolesOf(roles).includes(DEMO_ROLE);
 
 /* { full: true } or { full: false, parts: [...] } from a login's roles and tabs (null tabs: every tab). */
 export function scopeOf(roles, tabs) {
   const rs = rolesOf(roles);
+  if (rs.includes(DEMO_ROLE)) return { full: false, parts: [], demo: true };
   if (!Array.isArray(tabs) || rs.some((r) => ROLE_PARTS[r] === null)) return { full: true, parts: [] };
   const parts = new Set();
   for (const t of tabs) {
@@ -62,12 +73,12 @@ export function scopeOf(roles, tabs) {
    role. The shared passcode and the deploy check never get it. */
 export const PAY_PART = 'pay';
 export const PAY_TAB = 'acct';
-export const payOf = (roles, tabs) => rolesOf(roles).includes('accounting') || !Array.isArray(tabs) || tabs.includes(PAY_TAB);
+export const payOf = (roles, tabs) => !isDemoRole(roles) && (rolesOf(roles).includes('accounting') || !Array.isArray(tabs) || tabs.includes(PAY_TAB));
 
 /* True when `after` lets the person open less than `before` did: the data key then moves on at the next build, so
    whatever their devices kept stops opening anything new. */
-export const narrowed = (before, after) => (before.full ? !after.full : !after.full && before.parts.some((p) => !after.parts.includes(p)));
+export const narrowed = (before, after) => (before.demo ? false : before.full ? !after.full : !after.full && before.parts.some((p) => !after.parts.includes(p)));
 export const isFull = (who) => Boolean(who && (!who.scope || who.scope.full));
 
 /* The words the log and the Logins screen use. */
-export const describeScope = (s) => (s.full ? 'all the data' : `only ${s.parts.join(' and ')} data`);
+export const describeScope = (s) => (s.demo ? 'the made-up demo, none of the real data' : s.full ? 'all the data' : s.parts.length ? `only ${s.parts.join(' and ')} data` : 'only their own task list');
