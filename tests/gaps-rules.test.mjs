@@ -84,29 +84,135 @@ test('the constraint is the short stage with a queue in front of it, not the one
   assert.deepEqual([yearly.key, yearly.starved], ['meetings', ['deals']]);
 });
 
-test('a researched principle is kept only with a source the search returned, and a name only when the source carries it', () => {
-  const results = new Map([
-    ['https://www.example-books.com/fanatical-prospecting', 'Fanatical Prospecting by Jeb Blount: summary'],
-    ['https://salesblog.example/follow-up', 'How many follow-ups it takes'],
+const IDEA = 'Protect a fixed block every day for prospecting and treat it as an appointment that cannot move.';
+const HBR = 'https://hbr.org/2025/03/what-the-best-follow-ups-have-in-common';
+const OWN = 'https://www.salesgravy.com/fanatical-prospecting-golden-hours';
+const SITE = 'https://jordanwhitfield.com/blog/first-call';
+const RESULTS = new Map([
+  [HBR, 'What the Best Follow-Ups Have in Common'],
+  [OWN, 'Protect the Golden Hours | Jeb Blount'],
+  [SITE, 'How I open a first call'],
+  ['https://www.youtube.com/@JordanWhitfield/videos', 'Jordan Whitfield - YouTube'],
+  ['https://www.youtube.com/watch?v=abc123', 'Jordan Whitfield on first calls'],
+  ['https://toolvendor.example/blog/follow-up', 'How many follow-ups it takes'],
+  ['https://outboundrepublic.example/blog/reply', 'How to earn a reply'],
+  ['https://summaries.example/100m-leads-alex-hormozi', '$100M Leads by Alex Hormozi: summary'],
+  ['https://www.forbes.com/councils/forbesbusinesscouncil/2026/01/05/follow-up/', 'Council Post: Follow Up'],
+  ['https://www.forbes.com/sites/someone/2026/01/05/follow-up/', 'The Follow-Up Rule'],
+  ['https://www.gong.io/blog/cold-email-reply-rates', 'Cold email reply rates: what the data says'],
+  ['https://crossbeam.example/blog/partners', 'Partner selling'],
+]);
+const point = (extra) => Object.assign({ who: '', idea: IDEA, how: 'Block the first hour of the day.', fits: 'b2b' }, extra);
+
+test('a researched point is kept only from a page the search returned and a kind of source the rule keeps', () => {
+  const pub = G.cleanPrinciple(point({ who: 'Jeb Blount', url: HBR, kind: 'publication' }), RESULTS, 'outreach.volume', TODAY);
+  assert.deepEqual([pub.src.kind, pub.src.host, pub.rv], ['pub', 'hbr.org', G.SET.srcRule]);
+  assert.equal(pub.src.title, 'What the Best Follow-Ups Have in Common', 'the title is the search result’s, not the model’s');
+  assert.equal(pub.named, false, 'the page does not carry his name, so the screen will not say he said it');
+  assert.equal(G.cleanPrinciple(point({ url: 'https://www.forbes.com/sites/someone/2026/01/05/follow-up/' }), RESULTS, 'outreach.cadence', TODAY).src.kind, 'pub');
+  assert.equal(G.cleanPrinciple(point({ url: 'https://www.forbes.com/councils/forbesbusinesscouncil/2026/01/05/follow-up/' }), RESULTS, 'outreach.cadence', TODAY), null, 'a pay-to-publish section is not the publication');
+  /* a sales tool's or an agency's own blog, and someone else's summary of a practitioner's book, are dropped whatever the model calls them */
+  for (const [url, who] of [['https://toolvendor.example/blog/follow-up', ''], ['https://outboundrepublic.example/blog/reply', 'Outbound Republic'], ['https://summaries.example/100m-leads-alex-hormozi', 'Alex Hormozi']]) {
+    assert.equal(G.cleanPrinciple(point({ who, url, kind: 'own', person: true }), RESULTS, 'reply.rate', TODAY), null, url);
+  }
+  /* a vendor's own study is for outside figures only, never a point */
+  assert.equal(G.cleanPrinciple(point({ url: 'https://www.gong.io/blog/cold-email-reply-rates', kind: 'study' }), RESULTS, 'reply.rate', TODAY), null);
+  assert.equal(G.cleanPrinciple(point({ url: 'https://not-returned.example/a' }), RESULTS, 'reply.rate', TODAY), null);
+  assert.equal(G.cleanPrinciple(point({ url: HBR }), RESULTS, 'no.such.symptom', TODAY), null);
+  assert.equal(G.cleanPrinciple(point({ url: HBR, idea: 'He writes “one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen” in the book.' }), RESULTS, 'reply.rate', TODAY), null, 'a copied passage is dropped');
+});
+
+test('a page counts as a person’s own only when the model says so and the address agrees', () => {
+  /* a site listed for a practitioner */
+  const listed = G.cleanPrinciple(point({ who: 'Jeb Blount', url: OWN, kind: 'own', person: true }), RESULTS, 'outreach.volume', TODAY);
+  assert.deepEqual([listed.src.kind, listed.named], ['own', true]);
+  assert.equal(G.cleanPrinciple(point({ who: 'Jeb Blount', url: OWN }), RESULTS, 'outreach.volume', TODAY), null, 'the address alone is not enough');
+  assert.equal(G.cleanPrinciple(point({ who: 'Jeb Blount', url: OWN, kind: 'own', person: false }), RESULTS, 'outreach.volume', TODAY), null);
+  assert.equal(G.cleanPrinciple(point({ who: 'Jordan Whitfield', url: OWN, kind: 'own', person: true }), RESULTS, 'outreach.volume', TODAY), null, 'the site is listed for someone else');
+  /* their own site: the name is in the address */
+  assert.equal(G.cleanPrinciple(point({ who: 'Jordan Whitfield', url: SITE, kind: 'own', person: true }), RESULTS, 'call.open', TODAY).src.kind, 'own');
+  assert.equal(G.cleanPrinciple(point({ who: 'Jordan Whitfield (founder)', url: SITE, kind: 'own', person: true }), RESULTS, 'call.open', TODAY).src.kind, 'own', 'a note in brackets after the name is ignored');
+  /* their own channel counts; a video that only names them does not say whose it is */
+  assert.equal(G.cleanPrinciple(point({ who: 'Jordan Whitfield', url: 'https://www.youtube.com/@JordanWhitfield/videos', kind: 'own', person: true }), RESULTS, 'call.open', TODAY).src.kind, 'own');
+  assert.equal(G.cleanPrinciple(point({ who: 'Jordan Whitfield', url: 'https://www.youtube.com/watch?v=abc123', kind: 'own', person: true }), RESULTS, 'call.open', TODAY), null);
+  /* a short last name inside another word proves nothing: the first name has to be in the address too */
+  assert.equal(G.ownPage('https://crossbeam.example/blog/partners', 'Dana Ross'), false);
+  assert.equal(G.ownPage('https://danaross.example/blog', 'Dana Ross'), true);
+  /* a firm is not a person, even on its own domain */
+  for (const who of ['Outbound Republic', 'Exceptional Sales', 'Modern Sales Training', 'Whitfield Consulting', 'Belkins', '']) assert.equal(G.personOf(who), null, who);
+  assert.deepEqual(G.personOf('Morgan J. Whitfield'), { first: 'morgan', last: 'whitfield' });
+  /* a page on a trusted list is that kind, never someone's own page */
+  assert.equal(G.ownPage(HBR, 'Jordan Whitfield'), false);
+});
+
+test('what kind a source is comes from its address alone', () => {
+  const kinds = {
+    'https://hbr.org/2025/03/x': 'pub',
+    'https://sloanreview.mit.edu/article/x': 'pub',
+    'https://www.mckinsey.com/capabilities/growth-marketing-and-sales/x': 'research',
+    'https://knowledge.wharton.upenn.edu/article/x': 'research',
+    'https://www.lse.ac.uk/research/x': 'research',
+    'https://go.sandler.com/praxis/insights/x': 'trainer',
+    'https://www.rainsalestraining.com/blog/x': 'trainer',
+    'https://www.gong.io/blog/x': 'vstudy',
+    'https://business.linkedin.com/sales-solutions/x': 'vstudy',
+    'https://www.linkedin.com/pulse/x': '',
+    'http://hbr.org/2025/03/x': '',
+    'https://hbr.org.example.com/x': '',
+    'https://nothbr.org/x': '',
+    'https://belkins.example/blog/x': '',
+    'not a url': '',
+  };
+  for (const [url, kind] of Object.entries(kinds)) assert.equal(G.sourceKind(url), kind, url);
+  assert.deepEqual(Object.keys(G.SRC_LABEL).sort(), ['own', 'pub', 'research', 'trainer', 'vstudy']);
+});
+
+test('an outside figure is kept from a publication, research, a training firm or a named vendor’s own study', () => {
+  const study = G.cleanBench({ low: 20, high: 35, note: 'for targeted requests', url: 'https://www.gong.io/blog/cold-email-reply-rates' }, RESULTS, 'connect.accept', TODAY);
+  assert.deepEqual([study.low, study.high, study.unit, study.sym, study.src.kind, study.rv], [20, 35, '%', 'connect.rate', 'vstudy', G.SET.srcRule]);
+  assert.equal(G.cleanBench({ low: 20, high: 35, url: HBR }, RESULTS, 'connect.accept', TODAY).src.kind, 'pub');
+  assert.equal(G.cleanBench({ low: 20, high: 35, url: 'https://toolvendor.example/blog/follow-up' }, RESULTS, 'connect.accept', TODAY), null, 'any other vendor’s blog');
+  assert.equal(G.cleanBench({ low: 20, high: 35, url: OWN }, RESULTS, 'connect.accept', TODAY), null, 'one person’s page is not a measurement');
+  assert.equal(G.cleanBench({ low: 40, high: 20, url: HBR }, RESULTS, 'connect.accept', TODAY), null);
+  assert.equal(G.cleanBench({ low: 20, high: 30, url: 'https://elsewhere.example' }, RESULTS, 'connect.accept', TODAY), null);
+});
+
+test('what the library held is put through the source rule again, and a topic researched under an older rule is due', () => {
+  const old = (url, who, extra) => Object.assign({ kind: 'principle', sym: 'reply.rate', who: who || '', named: false, idea: IDEA, how: '', fits: 'general', src: { title: 't', url, host: G.hostOf(url) }, seen: '2026-12-16', last: '2026-12-16', by: 'research' }, extra);
+  const held = [
+    old('https://go.sandler.com/praxis/insights/x', 'Sandler'),
+    old('https://summaries.example/100m-leads-alex-hormozi', 'Alex Hormozi'),
+    old('https://toolvendor.example/blog/reply', ''),
+    old('https://www.acquisition.com/training/leads', 'Alex Hormozi'),
+    old('https://www.acquisition.com/training/offers', 'Some Agency'),
+    /* a person's own site, kept under the old rule with no word from the model on whose page it is: researched again rather than trusted */
+    old('https://jordanwhitfield.com/blog/first-call', 'Jordan Whitfield'),
+    /* checked under this rule already: its stamp stands */
+    old('https://jordanwhitfield.com/blog/second-call', 'Jordan Whitfield', { rv: G.SET.srcRule, named: true, src: { title: 't', url: 'https://jordanwhitfield.com/blog/second-call', host: 'jordanwhitfield.com', kind: 'own' } }),
+    /* a stamp of a kind a point may not have is not trusted */
+    old('https://www.gong.io/blog/x', '', { rv: G.SET.srcRule, src: { title: 't', url: 'https://www.gong.io/blog/x', host: 'gong.io', kind: 'vstudy' } }),
+    { kind: 'bench', metric: 'reply.rate', sym: 'reply.rate', low: 3, high: 6, src: { title: 't', url: 'https://toolvendor.example/benchmarks', host: 'toolvendor.example' }, last: '2026-12-16' },
+    { kind: 'bench', metric: 'connect.accept', sym: 'connect.rate', low: 26, high: 37, src: { title: 't', url: 'https://www.gong.io/blog/y', host: 'gong.io' }, last: '2026-12-16' },
+  ];
+  const kept = G.mergeLibrary(held, []);
+  assert.deepEqual(kept.map((e) => [e.kind, e.src.host, e.src.kind, e.rv]).sort(), [
+    ['bench', 'gong.io', 'vstudy', 2],
+    ['principle', 'acquisition.com', 'own', 2],
+    ['principle', 'go.sandler.com', 'trainer', 2],
+    ['principle', 'jordanwhitfield.com', 'own', 2],
   ]);
-  const ok = G.cleanPrinciple({ who: 'Jeb Blount', idea: 'Protect a fixed block every day for prospecting and treat it as an appointment that cannot move.', how: 'Block the first hour of the day.', fits: 'b2b', url: 'https://www.example-books.com/fanatical-prospecting' }, results, 'outreach.volume', TODAY);
-  assert.equal(ok.named, true);
-  assert.equal(ok.src.host, 'example-books.com');
-  assert.equal(ok.src.title, 'Fanatical Prospecting by Jeb Blount: summary', 'the title is the search result’s, not the model’s');
-  const unnamed = G.cleanPrinciple({ who: 'Alex Hormozi', idea: 'Most replies come after the fourth touch, so plan the sequence before sending the first message.', how: '', url: 'https://salesblog.example/follow-up' }, results, 'outreach.cadence', TODAY);
-  assert.equal(unnamed.named, false, 'the source does not carry his name, so the page will not say he said it');
-  assert.equal(unnamed.fits, 'general');
-  assert.equal(G.cleanPrinciple({ who: 'X', idea: 'A long enough idea to pass the length check here.', url: 'https://not-returned.example/a' }, results, 'reply.rate', TODAY), null);
-  assert.equal(G.cleanPrinciple({ who: 'X', idea: 'A long enough idea to pass the length check here.', url: 'https://salesblog.example/follow-up' }, results, 'no.such.symptom', TODAY), null);
-  assert.equal(G.cleanPrinciple({ who: 'X', idea: 'He writes “one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen” in the book.', url: 'https://salesblog.example/follow-up' }, results, 'reply.rate', TODAY), null, 'a copied passage is dropped');
-  const bench = G.cleanBench({ low: 20, high: 35, note: 'for targeted requests', url: 'https://salesblog.example/follow-up' }, results, 'connect.accept', TODAY);
-  assert.deepEqual([bench.low, bench.high, bench.unit, bench.sym], [20, 35, '%', 'connect.rate']);
-  assert.equal(G.cleanBench({ low: 40, high: 20, url: 'https://salesblog.example/follow-up' }, results, 'connect.accept', TODAY), null);
-  assert.equal(G.cleanBench({ low: 20, high: 30, url: 'https://elsewhere.example' }, results, 'connect.accept', TODAY), null);
+  assert.equal(kept.find((e) => e.src.host === 'acquisition.com').named, true, 'a listed own site names its person');
+  assert.equal(kept.filter((e) => e.src.host === 'jordanwhitfield.com')[0].src.url.endsWith('second-call'), true);
+  assert.equal(G.keepStored({ kind: 'sym', sym: 'reply.rate' }), null);
+  assert.equal(G.keepStored(null), null);
+  /* due again: never researched, or researched before this rule */
+  assert.equal(G.researchAge(undefined, TODAY), Infinity);
+  assert.equal(G.researchAge({ sym: 'reply.rate', last: TODAY }, TODAY), Infinity, 'researched today, but under the old rule');
+  assert.equal(G.researchAge({ sym: 'reply.rate', last: TODAY, rv: G.SET.srcRule }, TODAY), 0);
 });
 
 test('the library keeps what it had, moves a re-found source to today, and caps each symptom', () => {
-  const e = (sym, n, last, seen) => ({ kind: 'principle', sym, who: 'A', named: false, idea: 'idea ' + n, how: '', fits: 'general', src: { title: 't', url: 'https://x.example/' + n, host: 'x.example' }, seen: seen || last, last, by: 'research' });
+  const e = (sym, n, last, seen) => ({ kind: 'principle', sym, who: 'A', named: false, idea: 'idea ' + n, how: '', fits: 'general', src: { title: 't', url: 'https://hbr.org/' + n, host: 'hbr.org' }, seen: seen || last, last, by: 'research' });
   const old = [e('reply.rate', 1, '2026-12-01'), e('reply.rate', 2, '2026-12-01')];
   const merged = G.mergeLibrary(old, [e('reply.rate', 2, '2026-12-15'), e('reply.rate', 3, '2026-12-15')]);
   assert.equal(merged.length, 3);
@@ -115,7 +221,7 @@ test('the library keeps what it had, moves a re-found source to today, and caps 
   const many = G.mergeLibrary([], Array.from({ length: 12 }, (_, i) => e('reply.rate', i, '2026-12-' + String(i + 1).padStart(2, '0'))));
   assert.equal(many.length, G.SET.perSym);
   assert.equal(many[0].last, '2026-12-12', 'the newest are the ones kept');
-  const b = (low) => ({ kind: 'bench', metric: 'reply.rate', sym: 'reply.rate', low, high: 20, src: { url: 'https://x.example/b' }, last: '2026-12-15' });
+  const b = (low) => ({ kind: 'bench', metric: 'reply.rate', sym: 'reply.rate', low, high: 20, src: { url: 'https://hbr.org/b' }, last: '2026-12-15' });
   assert.equal(G.mergeLibrary([b(5)], [b(8)]).filter((x) => x.kind === 'bench').length, 1);
   const plays = G.playsFor('outreach.cadence', [e('outreach.cadence', 1, '2026-12-01'), Object.assign(e('outreach.cadence', 2, '2026-11-01'), { fits: 'partner' }), Object.assign(e('outreach.cadence', 3, '2026-12-10'), { named: true })]);
   assert.equal(plays.house.length, 2, 'the team’s own rules come with it');

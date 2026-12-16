@@ -90,12 +90,14 @@
       meetings: (rowsOf('meetings_tagged') || []).filter((x) => x.group === 'ICP Prospecting'),
       deals: (rowsOf('deals_tagged') || []).filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting').map((d) => Object.assign({}, d, { open: isOpen(d) })),
     });
-    const library = (rowsOf('coach_library') || []).filter((e) => e && (e.kind === 'principle' || e.kind === 'bench'));
+    /* every held point goes through the source rule again here, so a row kept under an older rule never shows */
+    const library = (rowsOf('coach_library') || []).map((e) => G.keepStored(e)).filter(Boolean);
     const libRun = (rowsOf('coach_library') || []).find((e) => e && e.kind === 'run') || null;
+    const libSyms = new Map((rowsOf('coach_library') || []).filter((e) => e && e.kind === 'sym').map((e) => [e.sym, e]));
     const scores = rowsOf('call_scores') || [];
     const calls = G.callPatterns(scores, today);
     const callRun = scores.find((c) => c && c.kind_row === 'run') || null;
-    return { today, chains: [b2b, fn, icp], library, libRun, calls, callRun, known: contacts };
+    return { today, chains: [b2b, fn, icp], library, libRun, libSyms, calls, callRun, known: contacts };
   }
   const model = () => {
     const key = [safe(() => dash.rev && dash.rev(), 0), safe(() => root.CC_FN_DAY && root.CC_FN_DAY.feed(), ''), safe(() => root.CC_SENT && root.CC_SENT.rev(), 0), G.ctDay(new Date().toISOString())].join('|');
@@ -251,7 +253,8 @@
     const p = el('p', 'cc-gp-fact');
     p.append(el('b', null, 'Outside figure: '), document.createTextNode(`${num(b.low)} to ${num(b.high)}${b.unit} (${b.label.toLowerCase()}${b.note ? '; ' + b.note : ''}). `));
     const a = el('a', null, b.src.title || b.src.host); a.href = b.src.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    p.append(document.createTextNode('Source: '), a, document.createTextNode('. For reference only: nobody outside measured our kind of sale, so it never colors a stage.'));
+    const kind = G.SRC_LABEL[b.src.kind] || '';
+    p.append(document.createTextNode('Source: '), a, document.createTextNode(`${kind ? ` (${kind})` : ''}. For reference only: nobody outside measured our kind of sale, so it never colors a stage.`));
     return p;
   }
   function stagePanel(chain, s, M) {
@@ -331,6 +334,8 @@
     },
   };
   function leakN(chain, key) { const l = chain.leaks.find((x) => x.key === key); return l ? l.rows.length : 0; }
+  /* which sources the research keeps, in the page's own words (the rule itself is sourceKind and ownPage in the rules) */
+  const KEPT = 'A point is kept only when the search itself returned the page and the page is a named practitioner’s own, an established business publication, a long-established sales training firm’s, or published research. A sales tool’s or an agency’s own blog, and someone else’s summary of a practitioner’s book, are left out.';
   function principle(e) {
     const li = el('li', 'cc-gp-pr');
     li.append(el('p', 'cc-gp-idea', e.idea));
@@ -338,7 +343,10 @@
     const src = el('p', 'cc-gp-src');
     if (e.named && e.who) src.append(el('b', null, e.who), document.createTextNode(', '));
     const a = el('a', null, e.src.title || e.src.host); a.href = e.src.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    src.append(a, document.createTextNode(` (${e.src.host}); found ${dayF(e.last)}`));
+    const kind = G.SRC_LABEL[e.src.kind] || '';
+    src.append(a, document.createTextNode(` (${e.src.host})${kind ? ', ' : ''}`));
+    if (kind) src.append(el('span', 'cc-gp-kind', kind));
+    src.append(document.createTextNode(`; found ${dayF(e.last)}`));
     li.append(src);
     return li;
   }
@@ -383,9 +391,14 @@
       (st.all[key] ? taught : taught.slice(0, 4)).forEach((e) => ul.append(principle(e)));
       box.append(ul);
       if (taught.length > 4) box.append(btn('cc-go', st.all[key] ? 'Show the first 4' : `Show all ${taught.length}`, () => { st.all[key] = !st.all[key]; render(); }));
-      box.append(el('p', 'cc-gp-fine', 'Each point is Claude’s summary of the linked page, kept only when the search itself returned that page. A name is shown only when the page carries it. Read the source before leaning on a point.'));
+      box.append(el('p', 'cc-gp-fine', `Each point is Claude’s summary of the linked page. ${KEPT} Read the source before leaning on a point.`));
     } else {
-      box.append(el('p', 'cc-gp-fine', M.libRun ? 'The research has not found a sourced point for this yet. It looks again every week.' : 'The weekly research has not run yet. It runs with the daily review, looks each topic up on the web once a week, and keeps a point only with the page it came from.'));
+      /* three different empty states: never run, not reached yet under the current source rule, and looked but kept nothing */
+      const looked = syms.map((k) => M.libSyms.get(k)).filter((r) => r && r.last && Number(r.rv || 1) >= G.SET.srcRule);
+      const last = looked.map((r) => r.last).sort().pop();
+      box.append(el('p', 'cc-gp-fine', !M.libRun ? `The weekly research has not run yet. It runs with the daily review and looks each topic up on the web once a week. ${KEPT}`
+        : last ? `The research looked on ${dayF(last)} and found nothing on this from a source it keeps. It looks again every week. ${KEPT}`
+          : `The research has not reached this topic yet. It takes about ten topics a day and looks at each again every week. ${KEPT}`));
     }
     card.append(box);
     return card;
@@ -489,8 +502,8 @@
       `A stage with no target is read against our own weeks: the last two finished weeks beside the six before. Below ${Math.round(G.SET.drop * 100)}% of the earlier weeks is falling. Fewer than ${G.SET.minN} on record is too few to judge, and no rate is given.`,
       `The constraint is the stage furthest below its target that still has people waiting in front of it. A stage with less than ${G.SET.starveWeeks} weeks of its target waiting (or, where it is judged on a whole period, less than half of what it is behind by) is short because the stage before it sends too few; it is named as that, not as the constraint.`,
       'A week with no tracked day (a holiday week) is not judged for follow-ups, new two-way conversations or partner meetings.',
-      'An outside figure is shown beside ours when the weekly research found one with a source. It never colors a stage: nobody outside measured a referral-partner sale like ours.',
-      'The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. A point is kept only when the page it cites is one the search returned, a name is shown only when that page carries it, and a point that copies a passage is dropped. The rules the team already set are always listed first.',
+      'An outside figure is shown beside ours when the weekly research found one in a publication, published research, a sales training firm’s site or one of a few large vendors’ own published studies, which is then labeled as a vendor’s own study. It never colors a stage: nobody outside measured a referral-partner sale like ours.',
+      `The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. ${KEPT} Which kind a page is comes from its address, checked against fixed lists, and a page counts as a person’s own only when its address carries their name or is listed for them. Each source says which kind it is. A point that copies a passage is dropped. The rules the team already set are always listed first.`,
       `Recorded calls are scored by the daily job. Claude answers six yes-or-no questions and gives the sentence that shows each yes; the page keeps a yes only when that sentence is in the transcript, on the side it belongs to. How much we talked and how many questions we asked are counted from the transcript. The score is the share of judged items met, out of 10, and needs at least four judged items.`,
       'ICP prospecting is read from totals against the yearly tracker, because the CRM keeps no dated history for most of its steps.',
     ];

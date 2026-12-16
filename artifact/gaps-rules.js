@@ -37,6 +37,7 @@
     talkMax: 0.55,
     perSym: 8,         /* researched principles kept per symptom */
     quoteWords: 14,
+    srcRule: 2,        /* which sources are kept; 2 = a practitioner's own page, a recognized publication or published research */
   };
 
   /* ---------- days and weeks (plain days, read at midday UTC) ---------- */
@@ -181,8 +182,103 @@
   const tidy = (t, n) => str(t).replace(/\s*[—–]\s*/g, ', ').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
   /* A quoted span longer than a short phrase means the model copied a passage: the entry is dropped, never shown. */
   const longQuote = (t) => (str(t).match(/["“][^"”]{20,}["”]/g) || []).some((q) => q.trim().split(/\s+/).length > SET.quoteWords);
+  /* ---------- which sources are kept (Hemang, Dec 16, 2026) ----------
+     The first real run kept any page the search returned, and most of what came back was sales-tool vendors' and
+     agencies' own blogs and other people's summaries of a practitioner's book. From rule 2 a point is kept only from
+       pub       an established business publication,
+       research  an advisory or research firm, a journal or a university,
+       trainer   a long-established sales training firm's own site,
+       own       a named practitioner's own page: their site, their channel or their profile;
+     and an outside figure only from the first three, or from
+       vstudy    one of a few large vendors' own published studies, shown as that.
+     Everything here is a host or an address, so the rule can be checked by reading a link. `own` needs two things to
+     agree: the model says the page is that person's own, and the address carries the person's name or is listed for
+     them. A vendor's or agency's blog, a summary site and a forum are on no list, so they are dropped. */
+  const PUBLICATIONS = ['hbr.org', 'sloanreview.mit.edu', 'forbes.com', 'inc.com', 'entrepreneur.com', 'fastcompany.com', 'fortune.com',
+    'wsj.com', 'ft.com', 'economist.com', 'bloomberg.com', 'nytimes.com', 'strategy-business.com'];
+  const RESEARCH = ['mckinsey.com', 'bain.com', 'bcg.com', 'gartner.com', 'forrester.com', 'deloitte.com', 'pwc.com', 'kpmg.com', 'ey.com',
+    'accenture.com', 'gallup.com', 'pewresearch.org', 'nber.org', 'ssrn.com', 'jstor.org', 'sciencedirect.com', 'journals.sagepub.com',
+    'tandfonline.com', 'onlinelibrary.wiley.com', 'link.springer.com', 'emerald.com', 'pubsonline.informs.org', 'ama.org', 'salesmanagement.org'];
+  const TRAINERS = ['sandler.com', 'rainsalestraining.com', 'richardson.com', 'challengerinc.com', 'kornferry.com', 'millerheimangroup.com',
+    'huthwaiteinternational.com', 'corporatevisions.com', 'forcemanagement.com', 'winningbydesign.com', 'dalecarnegie.com'];
+  const VENDOR_STUDIES = ['gong.io', 'hubspot.com', 'salesforce.com', 'business.linkedin.com'];
+  /* A practitioner whose own site is not under their own name. Each was checked on the site itself (Dec 16, 2026). */
+  const OWN_HOSTS = { 'acquisition.com': 'Alex Hormozi', 'blackswanltd.com': 'Chris Voss', 'thesalesblog.com': 'Anthony Iannarino', 'salesgravy.com': 'Jeb Blount' };
+  const SRC_LABEL = { pub: 'publication', research: 'research', trainer: 'sales training firm', own: 'their own page', vstudy: 'a vendor’s own study' };
+  const POINT_KINDS = ['pub', 'research', 'trainer', 'own'];
+  const BENCH_KINDS = ['pub', 'research', 'trainer', 'vstudy'];
+  const onList = (host, list) => list.some((d) => host === d || host.endsWith('.' + d));
+  const ACADEMIC = /\.edu$|\.edu\.[a-z]{2}$|\.ac\.[a-z]{2}$/;
+  /* Sponsored and pay-to-publish sections of a publication are not the publication's own reporting. */
+  const PAID = /\/(councils?|brandvoice|sponsored|partner-content|paid-program|advertorial)\b|forbes[a-z]*council/i;
+  /* What a link is, by its address alone: one of pub, research, trainer, vstudy, or '' when it is on no list. */
+  function sourceKind(url) {
+    const host = hostOf(url);
+    if (!host || !/^https:\/\//i.test(str(url))) return '';
+    if (onList(host, VENDOR_STUDIES)) return 'vstudy';
+    if (onList(host, PUBLICATIONS)) return PAID.test(str(url)) ? '' : 'pub';
+    if (onList(host, RESEARCH) || ACADEMIC.test(host)) return 'research';
+    if (onList(host, TRAINERS)) return 'trainer';
+    return '';
+  }
+  const letters = (v) => norm(v).replace(/[^a-z]/g, '');
+  /* Words a person's name does not hold and a firm's name often does. A two-word firm on its own domain ("Outbound
+     Republic" at outboundrepublic.com) would otherwise pass as a person on their own site. */
+  const NOT_A_NAME = new Set(('sales selling seller sell solutions solution labs lab media studio studios agency agencies training trainer academy institute '
+    + 'software systems system partners partner marketing digital growth outbound inbound profits profit pro hive republic appointments appointment '
+    + 'blog team group inc llc ltd co company consulting consultants consultancy advisors advisory associates international global leads lead '
+    + 'revenue pipeline b2b ai io hq app apps tech technology technologies data cloud works network club school university review reviews daily '
+    + 'weekly podcast show summary summaries insights insight research strategy strategies coaching method framework playbook book books the and '
+    + 'of for by at in on with modern automatic exceptional predictable').split(' '));
+  /* A person's first and last name out of what the page calls them, or null when it does not read as one person:
+     two or three plain words, none of them a firm's word. A note in brackets after the name is ignored. */
+  function personOf(who) {
+    const w = norm(str(who).replace(/\([^)]*\)/g, ' ')).split(' ').filter(Boolean);
+    return w.length >= 2 && w.length <= 3 && w.every((x) => /^[a-z]+$/.test(x) && !NOT_A_NAME.has(x)) ? { first: w[0], last: w[w.length - 1] } : null;
+  }
+  /* The account a creator-platform address belongs to, in letters: a channel, a profile, a show. '' for anything else
+     there (a video, an article about someone), because such an address does not say whose it is. */
+  function handleOf(url) {
+    let u = null; try { u = new URL(url); } catch (err) { return ''; }
+    const host = u.hostname.replace(/^(www|m)\./, '').toLowerCase(); const seg = u.pathname.split('/').filter(Boolean);
+    let h = '';
+    if (host === 'youtube.com') h = str(seg[0]).startsWith('@') ? seg[0] : (['c', 'user'].includes(seg[0]) ? seg[1] : '');
+    else if (host === 'linkedin.com') h = ['in', 'posts'].includes(seg[0]) ? str(seg[1]).split('_')[0] : '';
+    else if (host === 'x.com' || host === 'twitter.com') h = seg[0];
+    else if (host === 'medium.com') h = str(seg[0]).startsWith('@') ? seg[0] : '';
+    else if (host === 'podcasts.apple.com') { const i = seg.indexOf('podcast'); h = i >= 0 ? seg[i + 1] : ''; }
+    return letters(h);
+  }
+  /* A long last name in the address is enough; a short one (Ross, Voss, Pink) is inside too many other words, so the
+     first name has to be there as well. */
+  const carries = (text, p) => Boolean(text) && text.includes(p.last) && (p.last.length >= 6 || text.includes(p.first));
+  const listedOwn = (url, who) => { const p = personOf(who); const host = hostOf(url); return Boolean(p) && Object.keys(OWN_HOSTS).some((h) => onList(host, [h]) && personOf(OWN_HOSTS[h]).last === p.last); };
+  /* Is this address that person's own page? Their own site (the name is in the host), a site listed for them, or their
+     own account on a platform where people publish. */
+  function ownPage(url, who) {
+    const p = personOf(who); const host = hostOf(url);
+    if (!p || !host || !/^https:\/\//i.test(str(url)) || sourceKind(url)) return false;
+    return listedOwn(url, who) || carries(letters(host.replace(/\.[a-z]{2,}$/, '')), p) || carries(handleOf(url), p);
+  }
+  /* A row already in the library: kept as it is when it was checked under this rule, otherwise judged again by its
+     address alone (a row from before the rule has no word from the model on whose page it is). */
+  function keepStored(e) {
+    if (!e || !e.src || !e.src.url || (e.kind !== 'principle' && e.kind !== 'bench')) return null;
+    const ok = e.kind === 'bench' ? BENCH_KINDS : POINT_KINDS;
+    if (Number(e.rv) >= SET.srcRule && ok.includes(e.src.kind)) return e;
+    const k = sourceKind(e.src.url) || (e.kind === 'principle' && listedOwn(e.src.url, e.who) ? 'own' : '');
+    return ok.includes(k) ? Object.assign({}, e, { named: Boolean(e.named) || k === 'own', src: Object.assign({}, e.src, { kind: k }), rv: SET.srcRule }) : null;
+  }
+
+  /* How many days since a weak point was last researched under the current source rule; Infinity when it never was,
+     so a topic researched under an older rule is due again at once. */
+  function researchAge(symRow, today) {
+    return symRow && symRow.last && Number(symRow.rv || 1) >= SET.srcRule ? daysBetween(symRow.last, today) : Infinity;
+  }
+
   /* raw: what the model returned for one principle; results: Map of url → title, exactly as the search returned them.
-     Kept only when its source is one of those results. The person's name shows only when the source itself carries it. */
+     Kept only when its source is one of those results and is a kind of source the rule above keeps. The person's name
+     shows only when the source itself carries it. */
   function cleanPrinciple(raw, results, sym, today) {
     if (!raw || !SYM.has(sym)) return null;
     const url = str(raw.url).trim();
@@ -194,9 +290,11 @@
     const title = tidy(results.get(url), 140) || host;
     const who = tidy(raw.who, 60).replace(/[<>]/g, '');
     const last = norm(who).split(' ').filter((w) => w.length > 2).pop() || '';
-    const named = Boolean(last) && (norm(title).includes(last) || host.replace(/[^a-z]/g, '').includes(last));
+    const kind = sourceKind(url) || (str(raw.kind) === 'own' && raw.person === true && ownPage(url, who) ? 'own' : '');
+    if (!POINT_KINDS.includes(kind)) return null;
+    const named = kind === 'own' || (Boolean(last) && (norm(title).includes(last) || host.replace(/[^a-z]/g, '').includes(last)));
     const fits = ['b2b', 'partner', 'general'].includes(raw.fits) ? raw.fits : 'general';
-    return { kind: 'principle', sym, who, named, idea, how, fits, src: { title, url, host }, seen: today, last: today, by: 'research' };
+    return { kind: 'principle', sym, who, named, idea, how, fits, src: { title, url, host, kind }, seen: today, last: today, by: 'research', rv: SET.srcRule };
   }
   function cleanBench(raw, results, metric, today) {
     const b = BENCH.find((x) => x.key === metric);
@@ -205,14 +303,17 @@
     if (!url || !results || !results.has(url) || !/^https:\/\//i.test(url)) return null;
     const low = Number(raw.low); const high = Number(raw.high);
     if (!Number.isFinite(low) || !Number.isFinite(high) || low < 0 || high < low || high > 100) return null;
-    return { kind: 'bench', metric, sym: b.sym, label: b.label, unit: b.unit, low, high, note: tidy(raw.note, 160), src: { title: tidy(results.get(url), 140) || hostOf(url), url, host: hostOf(url) }, seen: today, last: today, by: 'research' };
+    const kind = sourceKind(url);
+    if (!BENCH_KINDS.includes(kind)) return null;
+    return { kind: 'bench', metric, sym: b.sym, label: b.label, unit: b.unit, low, high, note: tidy(raw.note, 160), src: { title: tidy(results.get(url), 140) || hostOf(url), url, host: hostOf(url), kind }, seen: today, last: today, by: 'research', rv: SET.srcRule };
   }
   /* Join this week's finds with what the library already held. The same source for the same symptom is one entry,
-     its `last` moved to today; the newest SET.perSym per symptom are kept, and one outside figure per measure. */
+     its `last` moved to today; the newest SET.perSym per symptom are kept, and one outside figure per measure. What
+     the library held is put through the source rule again first, so a row from before the rule leaves when it fails. */
   function mergeLibrary(old, fresh) {
     const key = (e) => (e.kind === 'bench' ? 'b|' + e.metric : 'p|' + e.sym + '|' + (e.src && e.src.url));
     const by = new Map();
-    (old || []).filter((e) => e && (e.kind === 'principle' || e.kind === 'bench')).forEach((e) => by.set(key(e), e));
+    (old || []).map(keepStored).filter(Boolean).forEach((e) => by.set(key(e), e));
     (fresh || []).forEach((e) => { const k = key(e); const was = by.get(k); by.set(k, was && e.kind === 'principle' ? Object.assign({}, e, { seen: was.seen || e.seen }) : e); });
     const out = []; const count = new Map();
     [...by.values()].sort((a, b) => str(b.last).localeCompare(str(a.last)) || str(a.seen).localeCompare(str(b.seen))).forEach((e) => {
@@ -569,6 +670,7 @@
     SET, SYMPTOMS, SYM, BENCH, HOUSE, RUBRIC, SALES_KINDS, CALL_KINDS, KIND_LABEL,
     addDays, mondayOf, daysBetween, weeksOf, weekSeries, flowStatus, paceStatus, rateOf, constraintOf,
     cleanPrinciple, cleanBench, mergeLibrary, playsFor, hostOf, norm, tidy,
+    sourceKind, ownPage, keepStored, personOf, researchAge, OWN_HOSTS, SRC_LABEL, PUBLICATIONS, RESEARCH, TRAINERS, VENDOR_STUDIES,
     parseTranscript, questionsWanted, scoreCall, callPatterns,
     ctDay, dayText, STATE, flowStage, paceStage, linkStages, chainB2B, chainFN, chainICP, stageLine, verdictOf, yearShare,
   };

@@ -89,6 +89,7 @@
 .cc-gp-apply { font-size: var(--cds-font-size-body); line-height: 1.45; color: var(--color-fg-muted); }
 .cc-gp-src { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.4; overflow-wrap: anywhere; }
 .cc-gp-src a, .cc-gp-fact a { color: inherit; }
+.cc-gp-kind { font-weight: 600; color: var(--color-fg); }
 
 /* work sitting */
 .cc-gp-leaklist { display: grid; }
