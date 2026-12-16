@@ -90,8 +90,9 @@
       meetings: (rowsOf('meetings_tagged') || []).filter((x) => x.group === 'ICP Prospecting'),
       deals: (rowsOf('deals_tagged') || []).filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting').map((d) => Object.assign({}, d, { open: isOpen(d) })),
     });
-    /* every held point goes through the source rule again here, so a row kept under an older rule never shows */
-    const library = (rowsOf('coach_library') || []).map((e) => G.keepStored(e)).filter(Boolean);
+    /* every held point goes through the source rule again here, so a row kept under an older rule never shows, and
+       no more than SET.perVoice points from one person or site show for a weak point */
+    const library = G.shownLibrary(rowsOf('coach_library') || []);
     const libRun = (rowsOf('coach_library') || []).find((e) => e && e.kind === 'run') || null;
     const libSyms = new Map((rowsOf('coach_library') || []).filter((e) => e && e.kind === 'sym').map((e) => [e.sym, e]));
     const scores = rowsOf('call_scores') || [];
@@ -503,7 +504,7 @@
       `The constraint is the stage furthest below its target that still has people waiting in front of it. A stage with less than ${G.SET.starveWeeks} weeks of its target waiting (or, where it is judged on a whole period, less than half of what it is behind by) is short because the stage before it sends too few; it is named as that, not as the constraint.`,
       'A week with no tracked day (a holiday week) is not judged for follow-ups, new two-way conversations or partner meetings.',
       'An outside figure is shown beside ours when the weekly research found one in a publication, published research, a sales training firm’s site or one of a few large vendors’ own published studies, which is then labeled as a vendor’s own study. It never colors a stage: nobody outside measured a referral-partner sale like ours.',
-      `The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. ${KEPT} Which kind a page is comes from its address, checked against fixed lists, and a page counts as a person’s own only when its address carries their name or is listed for them. Each source says which kind it is. A point that copies a passage is dropped. The rules the team already set are always listed first.`,
+      `The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. ${KEPT} Which kind a page is comes from its address, checked against fixed lists, and a page counts as a person’s own only when its address carries their name or is listed for them. Each source says which kind it is. No more than ${G.SET.perVoice} points for a weak point come from one person or one site, and the research is told to look past the people it already holds. A point that copies a passage is dropped. The rules the team already set are always listed first.`,
       `Recorded calls are scored by the daily job. Claude answers six yes-or-no questions and gives the sentence that shows each yes; the page keeps a yes only when that sentence is in the transcript, on the side it belongs to. How much we talked and how many questions we asked are counted from the transcript. The score is the share of judged items met, out of 10, and needs at least four judged items.`,
       'ICP prospecting is read from totals against the yearly tracker, because the CRM keeps no dated history for most of its steps.',
     ];
