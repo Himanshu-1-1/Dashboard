@@ -358,7 +358,16 @@
     return { text: fit(head, lines, tail, PACK_MAX).replace('more people left out', 'more deals left out'), what: `${intF(lines.length)} deals from Zoho, and what this tab shows` };
   };
 
+  /* The Sales process tab: the three chains stage by stage as the tab works them out (artifact/gaps.js), then the screen. */
+  const gapsPack = (tab) => {
+    const V = window.CC_GAPS_VIEW;
+    if (!V || typeof V.text !== 'function') return null;
+    const tail = '\n\nWHAT THE SCREEN SHOWS RIGHT NOW (figures and lists as displayed; lists that are closed are not included)\n' + screenText(tab, 22000);
+    return { text: (V.text() + tail).slice(0, PACK_MAX), what: 'each campaign’s stages against their targets, the work sitting in each, and what this tab shows' };
+  };
+
   const SCREENS = {
+    gaps: { pack: gapsPack, what: 'each campaign’s stages against their targets, the work sitting in each, and what this tab shows', starters: ['Where is each campaign held back, and what would move it this week?', 'Which stages are short only because the one before sends too few?', 'What do our recorded calls miss most often?'] },
     today: { pack: b2bPack, what: 'the B2B campaign (its partners at Priority 1, 3 and 99) and what this tab shows', starters: ['Who should I message first today, and why?', 'Which Priority 1 partners are going quiet?', 'Where do we stand against this week’s meeting target?'] },
     rp: { pack: b2bPack, what: 'the B2B campaign (its partners at Priority 1, 3 and 99) and what this tab shows', starters: ['What is holding the B2B campaign back right now?', 'Which partners are closest to signing?', 'Who has met us and has no next step?'] },
     ref: { pack: b2bPack, what: 'the B2B campaign (its partners at Priority 1, 3 and 99) and what this tab shows', starters: ['Which partners have referred business and what came of it?', 'Who should we ask for an introduction next?'] },
