@@ -315,9 +315,17 @@ export function calInPerson(feed, match) {
    Hemang, Dec 17, 2026: an email our side sends a partner is a follow-up like a LinkedIn or WhatsApp message, and the
    page had no dated list of them. One row per person per Central-time day our side sent them an email with words in
    it, with how many and whose mailbox wrote the last one. A thread with more than three outside people is a mailing,
-   not a message to each of them; an invite or acceptance with no words of its own is not a message. Ids, days,
+   not a message to each of them; an invite, an acceptance or a booking notice is not a message. Ids, days,
    counts and a teammate's first name or a shared mailbox's short name; never a subject, an address or the words. */
 const INVITE_RE = /\b(?:join the meeting now|microsoft teams meeting|meeting id:|join zoom meeting|join with google meet)\b/i;
+/* Mail a system sent in our name is not a message one of us wrote. Measured on the live feed, Dec 17, 2026: of 422
+   emails from our side to Zoho contacts in 120 days, 152 were a booking service's notices ("30-Min Meeting with …",
+   body "Customer Info …") and 22 were calendar invites, which arrive as mail under the meeting's own title with
+   the place or the call's separator line as their text. A reply under such a title ("Re: …") is a person writing. */
+const AUTO_TITLE = /^\s*(?:\d+\s*-?\s*min(?:ute)?s?\b|reminder\s*:|invoice\s*-|your appointment\b)/i;
+const AUTO_TEXT = /^(?:customer info\b|_{8,})/i;
+const CAL_REPLY = /^\s*(?:canceled|cancelled|accepted|declined|tentative(?:ly accepted)?|updated|new time proposed)\s*:\s*/i;
+const mailTitle = (t) => str(t).replace(CAL_REPLY, '').replace(/\s+/g, ' ').trim().toLowerCase();
 export function mailDays(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -325,6 +333,7 @@ export function mailDays(feed, match, nowMs, opts = {}) {
   /* A teammate's first name; a shared mailbox the bot knows only by its address reads as that mailbox ("info@"),
      never the whole address. */
   const senderName = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0] || null; };
+  const meetTitles = new Set(((feed && feed.meetings) || []).map((m) => mailTitle(m.title)).filter(Boolean));
   const out = new Map();
   for (const it of (feed && feed.items) || []) {
     if (it.src !== 'm365_mail') continue;
@@ -333,7 +342,9 @@ export function mailDays(feed, match, nowMs, opts = {}) {
     const sender = (parts.find((x) => x[1] === 'sender' || x[1] === 'from') || [])[0] || it.from || null;
     if (!sender || !ours(sender)) continue;
     const text = str(it.text).trim();
-    if (!text || INVITE_RE.test(text)) continue;
+    if (!text || INVITE_RE.test(text) || AUTO_TEXT.test(text)) continue;
+    const title = str(it.title);
+    if (AUTO_TITLE.test(title) || (title && meetTitles.has(mailTitle(title)))) continue;
     const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))];
     if (!outside.length || outside.length > 3) continue;
     const day = ctDay(t);

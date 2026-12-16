@@ -201,6 +201,18 @@ test('mailDays: a worded email from our side to at most three outside people, by
   const rows = mailDays(feed, matchPeople({ people }, contacts), NOW);
   assert.deepEqual(rows, [{ zid: '100', day: '2026-12-08', n: 3, by: 'Mack' }]);
   assert.equal(mailDays(feed, matchPeople({ people }, contacts), NOW, { days: 1 }).length, 0, 'older than the window is left out');
+  /* what a system sent in our name is not a message: a booking notice, an invite under the meeting's own title, a
+     call's separator line; a reply under the same title is a person writing */
+  const sys = (id, title, text) => ({ ...mail(id, 8, '15:00', 'tm', ['a1'], text), title });
+  const auto = { people, meetings: [{ id: 'm1', box: 'mack', title: 'In person meeting with Acme', at: at(9, '15:00'), end: at(9, '16:00'), p: [['a1', 'attendee']] }], items: [
+    sys('n1', '30-Min Meeting with Ann Reply', 'Customer Info Name : Ann'),
+    sys('n2', 'In person meeting with Acme', '12 Main Street, Suite 4'),
+    sys('n3', 'Canceled: In Person Meeting with Acme', 'Moving this one.'),
+    sys('n4', 'Intro call', '________________________________________________ Join on your computer'),
+    sys('n5', 'Reminder: Your appointment at 3 PM', 'See you then.'),
+    sys('n6', 'Re: In person meeting with Acme', 'Thank you for hosting us today.'),
+  ] };
+  assert.deepEqual(mailDays(auto, matchPeople({ people }, contacts), NOW), [{ zid: '100', day: '2026-12-08', n: 1, by: 'Shruti' }]);
   /* a shared mailbox the bot knows only by its address reads by its short name, never the address */
   const shared = [...people, { id: 'box', name: 'info@ourfirm.example', rel: 'internal' }];
   const one = mailDays({ people: shared, items: [mail('s1', 8, '15:00', 'box', ['a1'], 'A note from the shared mailbox.')] }, matchPeople({ people: shared }, contacts), NOW);
