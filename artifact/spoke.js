@@ -517,10 +517,12 @@
     mailCache.rows = rows; mailCache.by = by;
     return by;
   };
-  const mailLine = (m) => `${m.by || 'Our side'} emailed them${m.n > 1 ? ' (' + intF(m.n) + ' emails)' : ''}`;
+  /* `by` is a teammate's first name, or a shared mailbox's short name ("info@"). */
+  const mailFrom = (m) => (!m.by ? '' : /@$/.test(m.by) ? 'the ' + m.by + ' mailbox' : m.by);
+  const mailLine = (m) => `${!m.by ? 'Our side emailed them' : /@$/.test(m.by) ? 'Emailed from ' + mailFrom(m) : m.by + ' emailed them'}${m.n > 1 ? ' (' + intF(m.n) + ' emails)' : ''}`;
   const mailBlock = (m) => {
     const box = el('div', 'cc-spk-fu-note');
-    box.append(el('p', 'cc-spk-fu-meta', ['Email', dayLabel(m.on), m.n > 1 ? intF(m.n) + ' emails' : '1 email'].concat(m.by ? ['from ' + m.by] : []).join(' · ')));
+    box.append(el('p', 'cc-spk-fu-meta', ['Email', dayLabel(m.on), m.n > 1 ? intF(m.n) + ' emails' : '1 email'].concat(m.by ? ['from ' + mailFrom(m)] : []).join(' · ')));
     box.append(el('p', 'cc-spk-fu-src', 'From the team mailboxes. Only the day and the sender are kept; the words of an email are not on the dashboard.'));
     return box;
   };

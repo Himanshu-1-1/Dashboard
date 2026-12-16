@@ -188,6 +188,9 @@ test('mailDays: a worded email from our side to at most three outside people, by
     mail('e1', 8, '15:00', 'tm', ['a1'], 'Following up on the proposal we discussed.'),
     mail('e2', 8, '21:00', 'me', ['a1'], 'One more thing on timing.'),
     mail('e3', 9, '03:30', 'me', ['a1'], 'Late evening Central is still the 8th.'),
+    /* the same message as it sits in two more team mailboxes, seconds apart */
+    mail('e3b', 9, '03:30', 'me', ['a1'], 'Late evening Central is  still the 8th.'),
+    mail('e3c', 9, '03:31', 'me', ['a1'], 'Late evening Central is still the 8th.'),
     mail('e4', 7, '15:00', 'tm', ['b1'], ''),
     mail('e5', 7, '16:00', 'tm', ['b1'], 'Microsoft Teams meeting\nJoin the meeting now\nMeeting ID: 123'),
     mail('e6', 6, '15:00', 'a1', ['tm'], 'A message from them is not one of ours.'),
@@ -198,4 +201,8 @@ test('mailDays: a worded email from our side to at most three outside people, by
   const rows = mailDays(feed, matchPeople({ people }, contacts), NOW);
   assert.deepEqual(rows, [{ zid: '100', day: '2026-12-08', n: 3, by: 'Mack' }]);
   assert.equal(mailDays(feed, matchPeople({ people }, contacts), NOW, { days: 1 }).length, 0, 'older than the window is left out');
+  /* a shared mailbox the bot knows only by its address reads by its short name, never the address */
+  const shared = [...people, { id: 'box', name: 'info@ourfirm.example', rel: 'internal' }];
+  const one = mailDays({ people: shared, items: [mail('s1', 8, '15:00', 'box', ['a1'], 'A note from the shared mailbox.')] }, matchPeople({ people: shared }, contacts), NOW);
+  assert.deepEqual(one, [{ zid: '100', day: '2026-12-08', n: 1, by: 'info@' }]);
 });

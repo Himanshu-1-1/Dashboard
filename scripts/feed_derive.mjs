@@ -316,12 +316,15 @@ export function calInPerson(feed, match) {
    page had no dated list of them. One row per person per Central-time day our side sent them an email with words in
    it, with how many and whose mailbox wrote the last one. A thread with more than three outside people is a mailing,
    not a message to each of them; an invite or acceptance with no words of its own is not a message. Ids, days,
-   counts and a teammate's first name; never a subject, an address or the words. */
+   counts and a teammate's first name or a shared mailbox's short name; never a subject, an address or the words. */
 const INVITE_RE = /\b(?:join the meeting now|microsoft teams meeting|meeting id:|join zoom meeting|join with google meet)\b/i;
 export function mailDays(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
+  /* A teammate's first name; a shared mailbox the bot knows only by its address reads as that mailbox ("info@"),
+     never the whole address. */
+  const senderName = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0] || null; };
   const out = new Map();
   for (const it of (feed && feed.items) || []) {
     if (it.src !== 'm365_mail') continue;
@@ -334,12 +337,15 @@ export function mailDays(feed, match, nowMs, opts = {}) {
     const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))];
     if (!outside.length || outside.length > 3) continue;
     const day = ctDay(t);
+    const copy = sender + '|' + text.slice(0, 160).replace(/\s+/g, ' ').toLowerCase();
     for (const pid of outside) {
       const m = match.get(pid); if (!m) continue;
       const k = `${m.zid}|${day}`;
-      const d = out.get(k) || { zid: str(m.zid), day, n: 0, by: null, at: '' };
-      d.n += 1;
-      if (str(it.at) > d.at) { d.at = str(it.at); d.by = str((person.get(sender) || {}).name).split(' ')[0] || null; }
+      const d = out.get(k) || { zid: str(m.zid), day, n: 0, by: null, at: '', seen: new Set() };
+      /* The feed holds one copy of a message per team mailbox it reached (the sender's own and each teammate on
+         copy), so the same words from the same sender on the same day are one email. */
+      if (!d.seen.has(copy)) { d.seen.add(copy); d.n += 1; }
+      if (str(it.at) > d.at) { d.at = str(it.at); d.by = senderName(sender); }
       out.set(k, d);
     }
   }
