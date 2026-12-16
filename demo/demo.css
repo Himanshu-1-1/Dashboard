@@ -28,3 +28,28 @@
 .cc-demo-rights { margin: 28px 0 8px; color: var(--color-fg-muted); font-size: 13px; line-height: 1.5; max-width: 92ch; }
 /* The method stays with the full build (demo.js empties these; this keeps them from flashing). */
 [data-demo-cut], .cc-ft-ibtn, .cc-ft-info { display: none !important; }
+
+/* A prospect's own look (demo.js applyBrand): their logo beside the title, on a plate only where the mark would vanish
+   against the page, and one accent on the top bar, the open tab, the main buttons and the banner. */
+.cc-demo-brandrow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; padding-right: 96px; }
+.cc-demo-brandrow h1 { min-width: 0; overflow-wrap: anywhere; }
+.cc-demo-logoplate { display: inline-flex; align-items: center; flex: none; border-radius: 8px; }
+.cc-demo-logo { display: block; height: 34px; width: auto; max-width: 190px; object-fit: contain; }
+body[data-logo-tone="light"] .cc-demo-logoplate { background: #16181d; padding: 5px 10px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body[data-logo-tone="light"] .cc-demo-logoplate { background: none; padding: 0; }
+  :root:not([data-theme="light"]) body[data-logo-tone="dark"] .cc-demo-logoplate { background: #ffffff; padding: 5px 10px; }
+  :root:not([data-theme="light"]) body.cc-brand-color { --brand: var(--brand-d); --brand-ink: var(--brand-d-ink); --brand-text: var(--brand-d-text); }
+}
+:root[data-theme="dark"] body[data-logo-tone="light"] .cc-demo-logoplate { background: none; padding: 0; }
+:root[data-theme="dark"] body[data-logo-tone="dark"] .cc-demo-logoplate { background: #ffffff; padding: 5px 10px; }
+body.cc-brand-color { --brand: var(--brand-l); --brand-ink: var(--brand-l-ink); --brand-text: var(--brand-l-text); }
+:root[data-theme="dark"] body.cc-brand-color { --brand: var(--brand-d); --brand-ink: var(--brand-d-ink); --brand-text: var(--brand-d-text); }
+body.cc-brand-color::before { content: ""; position: fixed; inset: 0 0 auto 0; height: 4px; background: var(--brand); z-index: 60; pointer-events: none; }
+body.cc-brand-color .cc-tab[aria-selected="true"] { border-bottom-color: var(--brand); }
+body.cc-brand-color .cc-demo-cta, body.cc-brand-color .cc-ask-open { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+body.cc-brand-color .cc-demo-banner { border-left: 4px solid var(--brand); }
+body.cc-brand-color .cc-demo-banner-text b { color: var(--brand-text); }
+body.cc-brand-color .cc-tab:focus-visible, body.cc-brand-color .cc-demo-cta:focus-visible, body.cc-brand-color .cc-ask-open:focus-visible { outline-color: var(--brand-text); }
+body.cc-brand-color .cc-shell a:hover { text-decoration-color: var(--brand); }
+@media (max-width: 640px) { .cc-demo-brandrow { padding-right: 0; } .cc-demo-logo { height: 28px; } }

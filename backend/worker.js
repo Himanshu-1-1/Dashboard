@@ -22,6 +22,7 @@ import { ActivityRefused, recordActivity, readActivity, canViewActivity } from '
 import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
 import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
+import { brandRoute, ownBrand } from './brand.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
 import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
 import { isFull, personSlug } from './scope.js';
@@ -323,10 +324,16 @@ async function route(req, env, now, ctx, headers) {
   /* A demo login (backend/scope.js) opens a made-up firm in the browser and nothing here. It may sign in, be checked
      and sign out (above), and have its visit counted for the activity log, so the team sees what a prospect looked
      at. Every other route is closed to it: no record, no change to Zoho, no question to Claude. */
+  /* its own look (backend/brand.js): the logo, name and color a manager set for this prospect, and nothing else */
+  if (req.method === 'GET' && path === '/brand') return ownBrand(env, who);
   if (who.scope && who.scope.demo && !(path === '/activity' && req.method === 'POST')) throw new Refuse(403, 'demo', 'That is not part of the demo.');
   /* The Logins screen (managers only; every rule is in backend/logins.js). A change that moves the data key on asks
      for a rebuild when the backend may start one, so the next build is locked with the new key sooner. */
   if (req.method === 'GET' && path === '/logins') return { ...(await listLogins(env, now, who)), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
+  /* A demo login's logo, name and color, set on the Logins screen (managers only; backend/brand.js). */
+  if (path === '/logins/brand' || path.startsWith('/logins/brand/')) {
+    return brandRoute(env, now, who, req, url, path.slice('/logins/brand'.length), req.method === 'POST' ? await readBody(req) : null, headers);
+  }
   if (req.method === 'POST' && path.startsWith('/logins/')) {
     const out = await changeLogin(env, now, who, path.slice('/logins/'.length), await readBody(req));
     if (out.rotated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));

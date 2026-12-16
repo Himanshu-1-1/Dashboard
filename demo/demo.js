@@ -71,6 +71,13 @@
       if (i < 4) TEAM_NAMES.push([new RegExp('\\b' + from.toLowerCase() + '\\b', 'g'), to.toLowerCase()]);
     });
   }
+  /* A prospect's own look (Hemang, Dec 16, 2026; backend/brand.js): when a manager has set this demo login's logo,
+     company name and accent color, the made-up firm carries their name, their logo sits in the header and the
+     accent marks the top bar, the open tab and the main buttons. Every person and company in the data stays made
+     up, and the banner still says whose demo this is and who built it. Green, red and amber keep their meaning. */
+  const BRAND = LIVE && LIVE.brand && typeof LIVE.brand === 'object' ? LIVE.brand : null;
+  const brandName = BRAND ? String(BRAND.name || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  if (brandName) TEAM_NAMES.push([/\bBrightwater(?: Technology| LLC)?\b/g, () => brandName]);
   /* Dollar figures are hidden (Hemang, Dec 16, 2026): every amount on the page shows as a mask, whatever it is. */
   const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[kKmMbB]\b|thousand|million))?/g;
   const MASK = '$•••';
@@ -184,7 +191,7 @@
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-label', 'About this demo');
   const bannerText = el('p', 'cc-demo-banner-text');
-  bannerText.append(el('b', null, 'Demo. '), document.createTextNode('Every person, company and message here is made up. Built by ' + FIRM + ' for sales teams; dates in Central time.'));
+  bannerText.append(el('b', null, brandName ? 'Demo for ' + brandName + '. ' : 'Demo. '), document.createTextNode('Every person, company and message here is made up. Built by ' + FIRM + ' for sales teams; dates in Central time.'));
   banner.append(bannerText, book('cc-demo-cta'));
   const rights = el('p', 'cc-demo-rights', '© ' + new Date().getFullYear() + ' Akhani LLC d/b/a ' + FIRM + '. All rights reserved. This demo is for evaluation only; no license is granted to copy its design, workflows or code.');
   rights.dataset.demoKeep = '';
@@ -388,6 +395,32 @@
     return { text: `In the demo, the assistant answers the suggested questions from the data on this page. In your own build it reads your whole pipeline and every channel, and answers anything you ask. To see that, contact ${FIRM}.` };
   };
 
+  /* ---------------------------------------------------------------- the prospect's own look */
+  const applyBrand = (h1) => {
+    if (!BRAND) return;
+    if (h1 && brandName) { h1.textContent = brandName + ' Sales Command Center'; h1.title = h1.textContent; h1.dataset.demoKeep = ''; }
+    /* the logo is a PNG the manager's browser drew (backend/brand.js keeps nothing else), shown as a picture only */
+    if (h1 && typeof BRAND.logo === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(BRAND.logo) && !document.querySelector('.cc-demo-brandrow')) {
+      const row = el('div', 'cc-demo-brandrow'); row.dataset.demoKeep = '';
+      const plate = el('span', 'cc-demo-logoplate');
+      const img = el('img', 'cc-demo-logo'); img.alt = brandName ? brandName + ' logo' : 'Logo'; img.decoding = 'async'; img.src = BRAND.logo;
+      plate.append(img);
+      h1.before(row);
+      row.append(plate, h1);
+      if (BRAND.tone === 'dark' || BRAND.tone === 'light') document.body.dataset.logoTone = BRAND.tone;
+    }
+    document.body.classList.add('cc-brand');
+    const rules = window.CC_BRAND_RULES;
+    const set = rules && BRAND.accent ? rules.accentSet(BRAND.accent) : null;
+    if (set && !set.neutral) {
+      const st = document.documentElement.style;
+      [['l', set.light], ['d', set.dark]].forEach(([k, m]) => { st.setProperty('--brand-' + k, m.fill); st.setProperty('--brand-' + k + '-ink', m.ink); st.setProperty('--brand-' + k + '-text', m.text); });
+      document.body.classList.add('cc-brand-color');
+    }
+  };
+  /* Set, changed or removed on the Logins screen while this demo is open: the page starts again with the new look. */
+  if (LIVE) document.addEventListener('cc-demo-brand', () => { try { location.reload(); } catch (err) { /* next visit */ } });
+
   /* ---------------------------------------------------------------- start */
   const start = () => {
     const shell = document.querySelector('.cc-shell') || document.body;
@@ -398,6 +431,7 @@
     lockTabs();
     const h1 = document.querySelector('.cc-head h1');
     if (h1) h1.textContent = 'Sales Command Center';
+    applyBrand(h1);
     shell.append(rights);
     hush(document.body);
     fixNode(document.body);

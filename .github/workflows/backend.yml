@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs
 
       - name: Find or create the database
         run: |
@@ -186,5 +186,11 @@ jobs:
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/logins" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
           [ "$code" = "403" ] || { echo "::error::The logins list did not refuse the deploy check (HTTP $code)."; exit 1; }
           echo "The logins list refuses the deploy check: HTTP $code"
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/logins/brand/grab" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"site":"example.com"}')
+          [ "$code" = "403" ] || { echo "::error::Reading a website for a demo login's logo did not refuse the deploy check (HTTP $code)."; exit 1; }
+          echo "The logo grab refuses the deploy check: HTTP $code"
+          own=$(curl -sS --max-time 30 "$ASK_URL/brand" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          echo "$own" | grep -q '"brand":null' || { echo "::error::The route a demo login reads its own look from did not answer as expected."; exit 1; }
+          echo "A login with no brand is told so."
           echo "Backend address: $ASK_URL"
           echo "Backend address: $ASK_URL" >> "$GITHUB_STEP_SUMMARY"

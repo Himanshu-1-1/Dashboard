@@ -43,7 +43,7 @@
     boxbyte: 'Box Byte’s leads (their outreach records and the Zoho contacts that are Box Byte’s, with no email or phone)',
   };
   const NEEDS_ALL = ['zoho', 'activity'];
-  const ACTION_WORD = { add: 'Added', update: 'Changed', password: 'New password', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
+  const ACTION_WORD = { brand: 'Logo and colors', add: 'Added', update: 'Changed', password: 'New password', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -387,6 +387,23 @@
     return keep;
   };
 
+  /* A demo login's logo and colors (artifact/brand.js), shown in a form only while the Demo role is ticked and saved
+     once the login itself is saved. A build without that file shows the forms as before. */
+  const BRAND = () => (window.CC_BRAND_UI && typeof window.CC_BRAND_UI.block === 'function' ? window.CC_BRAND_UI : null);
+  const demoRoleKey = () => (S.data && S.data.rules && S.data.rules.demo_role) || null;
+  const brandBlock = (f, p) => (BRAND() ? BRAND().block(f, p || null, demoRoleKey()) : null);
+  const brandProblem = (f) => (BRAND() ? BRAND().problem(f, demoRoleKey()) : '');
+  const saveBrand = (name, id, brand, stillDemo) => {
+    if (!BRAND() || !brand || !brand.dirty || !id) return;
+    BRAND().save(id, brand, stillDemo).then((said) => {
+      if (said && S.note && S.note.tone === 'ok') S.note = { text: `${S.note.text} ${said}`, tone: 'ok' };
+      return load();
+    }).catch((err) => {
+      S.note = { text: `${name}’s login was saved, but their logo and colors were not: ${err.message} Open Change on their row to set them again.`, tone: 'warn' };
+      draw();
+    });
+  };
+
   const addPanel = () => {
     const f = S.form;
     const box = el('section', 'cc-usr-block cc-usr-form');
@@ -397,8 +414,11 @@
     name.addEventListener('input', () => { f.name = name.value; });
     box.append(nameLab, name, el('p', 'cc-usr-hint', 'Their name as the team knows it. It shows on the dashboard when they sign in, and owner filters open on it.'));
     const line = scopeLine(f);
-    f.onChange = line.update;
-    box.append(roleBoxes(f), permBoxes(f), tabBoxes(f), line.box, pwField(f, 'Their password'), errLine());
+    const brand = brandBlock(f, null);
+    f.onChange = () => { line.update(); if (brand) brand.update(); };
+    box.append(roleBoxes(f), permBoxes(f), tabBoxes(f), line.box);
+    if (brand) box.append(brand.node);
+    box.append(pwField(f, 'Their password'), errLine());
     box.append(actions('Add this person', async () => {
       const n = one(f.name);
       if (!NAME_RE.test(n)) { S.formErr = 'Use letters for the name (40 characters at most).'; draw(); return; }
@@ -407,12 +427,17 @@
       if (bad) { S.formErr = bad; draw(); return; }
       const tabs = tabsOut(f);
       if (tabs && !tabs.length) { S.formErr = 'Choose at least one tab, or Every tab.'; draw(); return; }
+      const bp = brandProblem(f);
+      if (bp) { S.formErr = bp; draw(); return; }
       let v;
       try { v = await verifierOf(f.password); } catch (err) { S.formErr = err.message; draw(); return; }
       const pw = f.password;
-      await change('add', { name: n, perms: [...f.perms], tabs, roles: [...f.roles], v }, () => {
+      const fb = f.brand; const demoNow = f.roles.has(demoRoleKey());
+      await change('add', { name: n, perms: [...f.perms], tabs, roles: [...f.roles], v }, (j) => {
         S.made = { name: n, password: pw, fresh: true };
         S.note = { text: `${n} can now sign in with the password below.`, tone: 'ok' };
+        const made = ((j && j.people) || []).find((x) => x.name === n && !x.removed_at);
+        saveBrand(n, made && made.id, fb, demoNow);
       });
     }));
     setTimeout(() => { if (name.isConnected && !f.name) name.focus(); }, 0);
@@ -423,13 +448,20 @@
     const f = S.form;
     const box = el('div', 'cc-usr-inline');
     const line = scopeLine(f);
-    f.onChange = line.update;
-    box.append(el('h4', null, `What ${p.name} can do and see`), roleBoxes(f), permBoxes(f), tabBoxes(f), line.box, errLine());
+    const brand = brandBlock(f, p);
+    f.onChange = () => { line.update(); if (brand) brand.update(); };
+    box.append(el('h4', null, `What ${p.name} can do and see`), roleBoxes(f), permBoxes(f), tabBoxes(f), line.box);
+    if (brand) box.append(brand.node);
+    box.append(errLine());
     box.append(actions('Save', async () => {
       if (!f.roles.size) { S.formErr = 'Choose at least one role.'; draw(); return; }
       const tabs = tabsOut(f);
       if (tabs && !tabs.length) { S.formErr = 'Choose at least one tab, or Every tab.'; draw(); return; }
+      const bp = brandProblem(f);
+      if (bp) { S.formErr = bp; draw(); return; }
+      const fb = f.brand; const demoNow = f.roles.has(demoRoleKey());
       await change('update', { id: p.id, perms: [...f.perms], tabs, roles: [...f.roles] }, (j) => {
+        setTimeout(() => saveBrand(p.name, p.id, fb, demoNow), 0);
         S.note = { text: j && j.rotated
           ? `Saved for ${p.name}, who now gets less of the data. Their screen drops what it held within a few minutes and opens again with only their part; ${j.rebuild ? 'a rebuild has been started, so in a few minutes' : 'from the next hourly build (at :17 past the hour)'} the data is locked with a new key, so nothing their devices kept opens it.`
           : `Saved for ${p.name}. It shows on their screen within a few minutes; the backend applies it at once.`, tone: 'ok' };
@@ -566,6 +598,8 @@
       const dl = el('span', 'cc-usr-quiet cc-usr-since', scopeShort(sc) + (p.pay ? ', with payroll' : ''));
       dl.title = (scopeWords(scopeFor(p.roles, p.tabs)) || '') + (p.pay ? ' Payroll too.' : '');
       role.append(dl);
+      const bc = BRAND() ? BRAND().chip(p) : null;
+      if (bc) role.append(bc);
       const can = el('td'); can.append(permPills(p.perms));
       const idle = sc && !sc.full ? NEEDS_ALL.filter((k) => p.perms.includes(k)) : [];
       if (idle.length) {

@@ -20,6 +20,7 @@
    gets all the data and the data key; anyone else is handed only the keys to their parts of the data. Narrowing what
    a person gets moves the epoch on, like removing them, so what their devices kept stops opening the next build. */
 import { deviceOf } from './activity.js';
+import { brandMeta, brandsFor, dropBrand } from './brand.js';
 import { ROLES, ROLE_LABEL, PARTS, TAB_PARTS, ROLE_PARTS, rolesOf, scopeOf, narrowed, describeScope, tasksPart, payOf, PAY_PART, PAY_TAB, DEMO_ROLE, DEMO_PART, isDemoRole } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
@@ -203,7 +204,7 @@ export async function signIn(env, now, req, body) {
     env.DB.prepare('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?1) OR (expires_at IS NOT NULL AND expires_at < ?1)').bind(closedBefore),
   ]);
   const view = team ? userView(TEAM, [], null, true) : userView(str(user.name), permsOf(user.perms), tabsOf(user.tabs), false, user.roles);
-  return { ok: true, token, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), remember: keep };
+  return { ok: true, token, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), remember: keep, brand: team ? null : await brandMeta(env, user.id, user.roles) };
 }
 
 /* A page load on a signed-in device: is the session still good, and the key for the build the page holds. */
@@ -214,7 +215,7 @@ export async function checkSession(env, now, who, body) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run();
   }
   const view = userView(who.name, [...who.perms], who.tabs, who.team, who.roles);
-  return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env) };
+  return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), brand: who.team ? null : await brandMeta(env, who.id, who.roles) };
 }
 
 export async function signOut(env, now, who) {
@@ -289,10 +290,12 @@ export async function listLogins(env, now, who) {
     if (!b.last || str(s.last_seen) > b.last) b.last = str(s.last_seen);
     if (live(s)) b.devices.push({ device: s.device ? str(s.device) : 'A browser', since: str(s.created_at), last_seen: str(s.last_seen), stays: !s.expires_at, this: s.id === who.session });
   });
+  const brands = await brandsFor(env);
   const people = (users.results || []).map((u) => {
     const b = byUser.get(Number(u.id)) || { devices: [], last: null };
     const roles = rolesOf(u.roles);
     return {
+      brand: !u.removed_at && isDemoRole(roles) ? brands.get(Number(u.id)) || null : null,
       id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), roles, scope: scopeOf(roles, tabsOf(u.tabs)), pay: payOf(roles, tabsOf(u.tabs)), me: str(u.name) === who.name && !u.removed_at,
       created_at: str(u.created_at), created_by: str(u.created_by), pw_at: str(u.pw_at), pw_by: str(u.pw_by),
       removed_at: u.removed_at ? str(u.removed_at) : null, removed_by: u.removed_by ? str(u.removed_by) : null,
@@ -392,6 +395,7 @@ export async function changeLogin(env, now, who, action, body) {
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET removed_at = ?1, removed_by = ?2, vhash = NULL WHERE id = ?3').bind(nowIso, who.name, Number(u.id)),
       revokeAll(env, u.id, nowIso, ''),
+      dropBrand(env, u.id),
       ...(demo ? [] : [bumpEpoch(env)]),
       log(env, nowIso, who.name, 'remove', u.name, 'Removed; signed out of every device'),
     ]);
