@@ -18,10 +18,10 @@
 .cc-gp-pipe { display: block; width: 100%; height: 92px; overflow: visible; }
 .cc-gp-seg { stroke: var(--color-panel); stroke-width: 2; vector-effect: non-scaling-stroke; }
 /* only the constraint is drawn solid, so the eye lands on it; every stage's state is in words below */
-.cc-gp-seg-ok { fill: var(--color-ok); fill-opacity: 0.6; }
-.cc-gp-seg-warn { fill: var(--color-warn); fill-opacity: 0.55; }
+.cc-gp-seg-ok { fill: var(--color-ok); fill-opacity: 0.4; }
+.cc-gp-seg-warn { fill: var(--color-warn); fill-opacity: 0.5; }
 .cc-gp-seg-bad { fill: var(--color-bad); fill-opacity: 0.42; }
-.cc-gp-seg-muted { fill: var(--color-fg-muted); fill-opacity: 0.5; }
+.cc-gp-seg-muted { fill: var(--color-fg-muted); fill-opacity: 0.38; }
 .cc-gp-seg-none { fill: var(--color-fg-muted); fill-opacity: 0.18; }
 .cc-gp-seg.is-constraint { fill: var(--color-bad); fill-opacity: 1; }
 .cc-gp-goal { stroke: var(--color-fg-muted); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
@@ -70,7 +70,7 @@
 .cc-gp-list { display: grid; gap: var(--cds-gap-sm); }
 .cc-gp-list .cc-tbl th { background: var(--color-bg); }
 .cc-gp-leak .cc-gp-list .cc-tbl th, .cc-gp-calls .cc-tbl th { background: var(--color-panel); }
-.cc-gp-name { appearance: none; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-gp-name { appearance: none; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-fg-muted); text-underline-offset: 3px; }
 .cc-gp-name:hover { text-decoration-color: var(--color-fg); }
 .cc-gp-detail { max-width: 46ch; line-height: 1.4; }
 .cc-gp-day { white-space: nowrap; }

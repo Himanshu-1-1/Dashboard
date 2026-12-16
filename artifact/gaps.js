@@ -129,7 +129,7 @@
     const t = el('table', 'cc-tbl'); t.setAttribute('aria-label', label);
     /* a column nobody fills is left out */
     const has = { account: rows.some((r) => r.account), owner: rows.some((r) => !r.mod || r.mod === 'Contacts'), detail: rows.some((r) => r.detail), day: rows.some((r) => r.day) };
-    const heads = [o.first || 'Who', has.account && 'Company', has.owner && 'CRM owner', has.detail && (o.detail || 'What'), has.day && (o.day || 'When')].filter(Boolean);
+    const heads = [o.first || (rows.some((r) => r.mod === 'Deals') ? 'Deal' : rows.some((r) => r.mod === 'Accounts') ? 'Account' : 'Who'), has.account && 'Company', has.owner && 'CRM owner', has.detail && (o.detail || 'What'), has.day && (o.day || 'When')].filter(Boolean);
     const hr = el('tr'); heads.forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
     const th = el('thead'); th.append(hr); t.append(th);
     const tb = el('tbody');
@@ -407,7 +407,7 @@
         const tools = el('div', 'cc-tools');
         tools.append(btn('cc-go', 'What to do about this', () => { st.sym = l.sym; st.stage[chain.key] = ''; render(); const p = document.getElementById('gp-plays'); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); }));
         tools.append(btn('cc-go', 'Close', () => { st.leak = null; render(); }));
-        row.append(tools, table(l.label, l.rows, M.known, { key: 'leak|' + chain.key + '|' + l.key, first: l.rows.some((r) => r.mod === 'Deals') ? 'Deal' : l.rows.some((r) => r.mod === 'Accounts') ? 'Account' : 'Who', day: 'Since' }));
+        row.append(tools, table(l.label, l.rows, M.known, { key: 'leak|' + chain.key + '|' + l.key, day: 'Since' }));
       }
       ul.append(row);
     });
