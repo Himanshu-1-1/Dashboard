@@ -11,17 +11,42 @@
    The random numbers are seeded, so the same people, companies and stories appear on every visit. */
 (function () {
   'use strict';
+  /* ---------------------------------------------------------------- how big the made-up firm is
+     On the live dashboard a demo login opens this world sized like the real one: the build counts the real records
+     (scripts/demo_profile.mjs: how many partners at each Priority, how many meetings a week, and so on; whole
+     numbers only, each nudged a few percent, never a name, an id or an amount) and hands the counts over as
+     window.__DEMO_PROFILE__. Without it, or for any count it does not carry, the sizes written here stand. */
+  const PROFILE = window.__DEMO_PROFILE__ && typeof window.__DEMO_PROFILE__ === 'object' ? window.__DEMO_PROFILE__ : {};
+  const has = (k) => Number.isInteger(PROFILE[k]) && PROFILE[k] >= 0 && PROFILE[k] <= 60000;
+  const sz = (k, d) => (has(k) ? PROFILE[k] : d);
+  const SIZED = Object.keys(PROFILE).some((k) => k !== 'name_seed' && has(k));
+
   /* ---------------------------------------------------------------- seeded random numbers */
   let seed = 20261216;
   const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = (a) => a[Math.floor(rnd() * a.length)];
-  /* Names come from their own stream, so the same people and companies appear whatever today's date does to the
-     rest of the story (the leak guard checks one day's names and they hold for every day). */
-  let nseed = 7311;
-  const nrnd = () => { nseed |= 0; nseed = (nseed + 0x6d2b79f5) | 0; let t = Math.imul(nseed ^ (nseed >>> 15), 1 | nseed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const npick = (a) => a[Math.floor(nrnd() * a.length)];
+  /* A name is worked out from where a person sits (their group and their number in it), never from a running
+     stream: the same people and companies appear whatever today's date does to the rest of the story, and they keep
+     their names from day to day while the firm's counts move. name_seed: the build moves it on when a made-up name
+     would match a real person or company (scripts/lock_site.mjs), which renames everyone at once. */
+  const NSEED = 7311 + sz('name_seed', 0) * 7919;
+  const h32 = (s) => { let h = (2166136261 ^ NSEED) >>> 0; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15; return h >>> 0; };
+  const at = (a, key) => a[h32(key) % a.length];
+  const nameN = {};
+  const nextKey = (cat) => { nameN[cat] = (nameN[cat] || 0) + 1; return cat + '#' + nameN[cat]; };
+  /* Names to stay clear of. When the build runs this file to make the demo for the live dashboard it knows the real
+     people and companies, and passes two tests here; a name either test knows is skipped, so the made-up firm never
+     shows a real one. The tests never leave the build: only the finished made-up data does. */
+  const AVOID = window.__DEMO_AVOID__ && typeof window.__DEMO_AVOID__ === 'object' ? window.__DEMO_AVOID__ : null;
+  const realPerson = (name) => Boolean(AVOID && typeof AVOID.person === 'function' && AVOID.person(name));
+  const realCompany = (name) => Boolean(AVOID && typeof AVOID.company === 'function' && AVOID.company(name));
+  /* What is drawn inside `fn` comes from the key alone: a person's title, firm, owner and the rest stay theirs from
+     day to day, however many people the firm has before them. */
+  const seeded = (key, fn) => { const keep = seed; seed = h32('r|' + key) | 0; try { return fn(); } finally { seed = keep; } };
   const chance = (p) => rnd() < p;
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  /* one of `keys` by weight: [[value, weight], ...]; null when every weight is 0 */
+  const weighted = (pairs) => { const total = pairs.reduce((n, [, w]) => n + Math.max(0, w), 0); if (!total) return null; let x = rnd() * total; for (const [v, w] of pairs) { x -= Math.max(0, w); if (x < 0) return v; } return pairs[pairs.length - 1][0]; };
   const shuffle = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
   /* ---------------------------------------------------------------- time, all in Central time */
@@ -56,6 +81,9 @@
   /* ---------------------------------------------------------------- ids and lookups */
   let idn = 0;
   const nid = (block) => { idn += 1; return String(block) + String(1000000000 + idn); };
+  /* a record number that belongs to a name, so a person keeps theirs from day to day */
+  const usedIds = new Set();
+  const sid = (block, key) => { for (let a = 0; ; a += 1) { const id = String(block) + String(1000000000 + (h32('id|' + key + '|' + a) % 899999999)); if (!usedIds.has(id)) { usedIds.add(id); return id; } } };
   const lk = (name, id) => (id ? { name, id } : null);
   const B2B = 'May 2026 - 100 B2B';
   const ICP = '2026ICP';
@@ -77,17 +105,31 @@
   const LAST = ['Ashford', 'Baptiste', 'Barros', 'Bellweather', 'Calloway', 'Castellan', 'Delacorte', 'Dunmore', 'Eastwick', 'Farrow', 'Fenwick', 'Galloway', 'Hargrove', 'Hollis', 'Ibarra', 'Ingleby', 'Jansen', 'Kowal', 'Lachance', 'Larkspur', 'Lindqvist', 'Lowell', 'Marchetti', 'Merriweather', 'Montrose', 'Nakashima', 'Navarro', 'Northcott', 'Okafor', 'Ondrejka', 'Pellegrino', 'Prescott', 'Quintero', 'Radcliffe', 'Ramsay', 'Rasmussen', 'Rowley', 'Salcedo', 'Sandoval', 'Severin', 'Stroud', 'Tamura', 'Thackeray', 'Underhill', 'Varga', 'Wexley', 'Whitcombe', 'Winslow', 'Yamada', 'Zelinski', 'Achterberg', 'Brightman', 'Corrigan', 'Dasgupta', 'Eckhart', 'Fairbanks', 'Goswami', 'Hadley', 'Iyengar', 'Kincaid', 'Lindgren', 'Mahony', 'Ostrander', 'Penhallow', 'Quarles', 'Redfern', 'Sorensen', 'Treadwell', 'Upchurch', 'Vandermeer', 'Wakefield', 'Abernathy', 'Blackwood', 'Carrington', 'Duquesne', 'Ellery', 'Fitzwilliam', 'Gallardo', 'Holloway', 'Ishikawa', 'Jovanovic', 'Kettering', 'Lockhart', 'Moravec', 'Nightingale', 'Oyelaran', 'Pemberton', 'Rutherford', 'Szabo', 'Tolliver', 'Urquhart', 'Valdivia', 'Weatherby', 'Ysidro', 'Zamora', 'Aldana', 'Bertrand', 'Cosgrove', 'Delgado-Reyes', 'Esposito', 'Feldmann'];
   const CO_A = ['Copperleaf', 'Harborline', 'Juniper Ridge', 'Lanternfield', 'Keystone Arc', 'Bluefin', 'Granite Bay', 'Meridian Oak', 'Pinewood', 'Quarrystone', 'Silverline', 'Tidewater', 'Northgate', 'Brightpath', 'Ironbark', 'Clearwater', 'Oakhollow', 'Redwing', 'Saltmarsh', 'Thornbury', 'Amberfield', 'Bramblewood', 'Cedarbrook', 'Driftstone', 'Elmcrest', 'Foxglove', 'Goldcrest', 'Hollowell', 'Larchmont', 'Maplecroft', 'Nettlefield', 'Orchard Lane', 'Prairiewind', 'Riverbend', 'Stonehaven', 'Tallgrass', 'Westfold', 'Wildrye', 'Ashgrove', 'Birchline', 'Coralbay', 'Dunewood', 'Emberline', 'Fernhill', 'Glenmoor', 'Heathfield', 'Kestrel', 'Lakemont', 'Mossbank', 'Oxbow'];
   const CO_B = ['Advisory', 'Logistics', 'Consulting Group', 'Partners', 'Systems', 'Health', 'Manufacturing', 'Capital', 'Solutions', 'Analytics', 'IT Services', 'Staffing', 'Labs', 'Distribution', 'Foods', 'Freight', 'CPA Group', 'Insurance Brokers', 'Engineering', 'Dental Group', 'Coaching', 'Ventures', 'Software', 'Energy'];
+  /* More surnames and company names, so a firm the size of a real one never runs out of new ones. */
+  ['Abernathy', 'Ackroyd', 'Alderidge', 'Amesbury', 'Appleyard', 'Arkwright', 'Ashcombe', 'Atherstone', 'Aylesworth', 'Babbage', 'Balfour', 'Barrowcliff', 'Beauchamp', 'Belmonte', 'Birkenshaw', 'Blackwood', 'Blythe', 'Bonaventure', 'Braithwaite', 'Brightwell', 'Brockhurst', 'Bromfield', 'Buckthorn', 'Cadwallader', 'Calderwood', 'Carmody', 'Cavanagh', 'Chadwell', 'Charlesworth', 'Claybourne', 'Coldwell', 'Colquhoun', 'Coppersmith', 'Cranleigh', 'Crosswell', 'Culpepper', 'Dalrymple', 'Davenhill', 'Deverell', 'Dunleavy', 'Eastlake', 'Eberhardt', 'Edgecombe', 'Ellingham', 'Elmsworth', 'Engstrom', 'Everleigh', 'Fairweather', 'Falkenrath', 'Farnsworth', 'Featherstone', 'Fernsby', 'Fitzwarren', 'Fontaine', 'Forsythe', 'Foxworth', 'Gainsborough', 'Garrowby', 'Gillingham', 'Glenister', 'Goodfellow', 'Greenhalgh', 'Grimshaw', 'Hadleigh', 'Halloran', 'Hammersley', 'Harkness', 'Hartigan', 'Hathersage', 'Haverford', 'Hawksworth', 'Heatherington', 'Hemsworth', 'Hillingdon', 'Holbrook', 'Hurstwood', 'Ingersoll', 'Ivarsson', 'Jellicoe', 'Kavanaugh', 'Kellaway', 'Kendrick', 'Kingswell', 'Kirkbride', 'Knightley', 'Lamberton', 'Langstrom', 'Lathrop', 'Leatherby', 'Ledbetter', 'Lindgren', 'Lockridge', 'Lovelace', 'Ludgate', 'Macallister', 'Maddox', 'Mainwaring', 'Marsden', 'Mayweather', 'Mellowes', 'Middlemiss', 'Montague', 'Moorcroft', 'Mortensen', 'Nethercott', 'Newcombe', 'Nightingale', 'Norwood', 'Oakhurst', 'Oldershaw', 'Orsini', 'Osterhaus', 'Pemberton', 'Penhaligon', 'Pettigrew', 'Pickering', 'Pomeroy', 'Postlethwaite', 'Quartermain', 'Quimby', 'Rainsford', 'Ravenscroft', 'Redfearn', 'Rothwell', 'Rutherglen', 'Satterthwaite', 'Scarborough', 'Sedgwick', 'Shackleford', 'Sherbourne', 'Silverthorne', 'Skeffington', 'Slingsby', 'Somerville', 'Stanhope', 'Sternberg', 'Stonebridge', 'Sutherby', 'Swinburne', 'Tattersall', 'Templeton', 'Thistlewood', 'Thornbury', 'Throckmorton', 'Tillinghast', 'Trevelyan', 'Underhill', 'Upchurch', 'Vandermeer', 'Ventimiglia', 'Wainwright', 'Wakefield', 'Wetherby', 'Whitcombe', 'Whitlock', 'Wickersham', 'Willoughby', 'Winterbourne', 'Wolstenholme', 'Woodruffe', 'Wyndham', 'Yarborough', 'Yellowlees', 'Zambrano', 'Zetterlund', 'Achterberg', 'Albrecht', 'Arvidsson', 'Bergqvist', 'Bjornstad', 'Castellanos', 'Cavalcanti', 'Dalgaard', 'Eriksen', 'Falconieri', 'Haugland', 'Ishikawa', 'Jorgensen', 'Kaczmarek', 'Kobayashi', 'Lombardi', 'Lundqvist', 'Matsumoto', 'Morgenstern', 'Nieminen', 'Okonkwo', 'Oyelaran', 'Papadakis', 'Petrakis', 'Rinaldi', 'Rosenqvist', 'Sorensen', 'Takahashi', 'Thorvaldsen', 'Valdivia', 'Vanterpool', 'Weissman', 'Yamaguchi', 'Zielinski', 'Adeyemi', 'Olawale', 'Brannigan', 'Castlewood', 'Dovecote', 'Elderfield', 'Fallowfield', 'Greystoke', 'Harrowgate', 'Inglewood', 'Kestrelway', 'Larkhill', 'Merrivale', 'Netherby', 'Oxenford', 'Pennington', 'Quillfeather', 'Ravensworth', 'Summerhayes', 'Thornycroft', 'Umberleigh', 'Verrall', 'Westerdale', 'Yewdale'].forEach((n) => { if (!LAST.includes(n)) LAST.push(n); });
+  ['Amber', 'Birch', 'Cinder', 'Dover', 'Ember', 'Fallow', 'Garnet', 'Hazel', 'Indigo', 'Jasper', 'Kestrel', 'Linden', 'Marlow', 'Nimbus', 'Osprey', 'Pewter', 'Russet', 'Sable', 'Tamar', 'Umber', 'Vesper', 'Willow', 'Yarrow', 'Zephyr', 'Alder', 'Briar', 'Cobalt', 'Flint', 'Heron', 'Larch'].forEach((a) => ['field', 'brook', 'crest', 'gate', 'haven', 'mere', 'ridge', 'stone', 'vale', 'wick', 'wood', 'mont', 'ford', 'bury', 'well', 'mark'].forEach((b) => { const n = a + b; if (!CO_A.includes(n)) CO_A.push(n); }));
+  ['Ash', 'Bell', 'Black', 'Bright', 'Brook', 'Cald', 'Clay', 'Cole', 'Crow', 'Dun', 'East', 'Elm', 'Fair', 'Fern', 'Glen', 'Gold', 'Gray', 'Green', 'Hale', 'Hart', 'Hawk', 'Hay', 'Holm', 'Kings', 'Lang', 'Lock', 'Marsh', 'Mill', 'North', 'Oak', 'Pen', 'Rad', 'Raven', 'Red', 'Rock', 'Rose', 'Sea', 'Sher', 'Stan', 'Stone', 'Swan', 'Thorn', 'Wald', 'West', 'Whit', 'Wil', 'Win', 'Wood', 'York'].forEach((a) => ['bourne', 'bridge', 'brook', 'bury', 'by', 'combe', 'cott', 'croft', 'dale', 'den', 'field', 'ford', 'gate', 'grove', 'ham', 'hurst', 'land', 'leigh', 'ley', 'low', 'man', 'mere', 'mont', 'more', 'ridge', 'shaw', 'stead', 'stock', 'thorpe', 'ton', 'wald', 'well', 'wick', 'wood', 'worth'].forEach((b) => { const n = a + (b.charAt(0) === a.charAt(a.length - 1).toLowerCase() ? b.slice(1) : b); if (n.length > 5 && !LAST.includes(n)) LAST.push(n); }));
+  ['Anchor', 'Beacon', 'Canyon', 'Delta', 'Falcon', 'Harbor', 'Juniper', 'Lantern', 'Mesa', 'Orchard', 'Prairie', 'Summit', 'Timber', 'Vista', 'Cypress', 'Dune', 'Fjord', 'Grove', 'Isle', 'Knoll', 'Lark', 'Moss', 'Opal', 'Plume', 'Reed', 'Sage', 'Tern', 'Wren', 'Aster', 'Clover'].forEach((a) => ['field', 'brook', 'crest', 'gate', 'haven', 'mere', 'ridge', 'stone', 'vale', 'wick', 'wood', 'mont', 'ford', 'bury', 'well', 'mark', 'point', 'line', 'path', 'works'].forEach((b) => { const n = a + b; if (!CO_A.includes(n)) CO_A.push(n); }));
   const usedNames = new Set();
-  const personName = () => { for (;;) { const f = npick(FIRST); const l = npick(LAST); const k = f + ' ' + l; if (!usedNames.has(k)) { usedNames.add(k); return [f, l]; } } };
+  const personName = (cat) => {
+    const key = nextKey('p|' + (cat || 'x'));
+    for (let a = 0; a < 60; a += 1) { const f = at(FIRST, key + '|f' + a); const l = at(LAST, key + '|l' + a); const k = f + ' ' + l; if (!usedNames.has(k) && !realPerson(k)) { usedNames.add(k); return [f, l]; } }
+    for (let a = 0; ; a += 1) { const f = at(FIRST, key + '|F' + a); const l = at(LAST, key + '|L' + a) + '-' + at(LAST, key + '|M' + a); const k = f + ' ' + l; if (!usedNames.has(k) && !realPerson(k)) { usedNames.add(k); return [f, l]; } }
+  };
   const usedCos = new Set();
-  const coName = (b) => { for (;;) { const n = npick(CO_A) + ' ' + (b || npick(CO_B)); if (!usedCos.has(n)) { usedCos.add(n); return n; } } };
+  const coName = (b, cat) => {
+    const key = nextKey('c|' + (cat || 'x'));
+    for (let a = 0; a < 60; a += 1) { const n = at(CO_A, key + '|a' + a) + ' ' + (b || at(CO_B, key + '|b' + a)); if (!usedCos.has(n) && !realCompany(n)) { usedCos.add(n); return n; } }
+    for (let a = 0; ; a += 1) { const n = at(CO_A, key + '|A' + a) + ' ' + at(CO_A, key + '|B' + a) + ' ' + (b || at(CO_B, key + '|C' + a)); if (!usedCos.has(n) && !realCompany(n)) { usedCos.add(n); return n; } }
+  };
 
   const INDUSTRIES = ['Manufacturing', 'Healthcare', 'Logistics', 'Distribution', 'Financial Services', 'Professional Services', 'Construction', 'Retail', 'Technology', 'Energy', 'Food and Beverage', 'Insurance'];
   const STATES = ['Texas', 'Texas', 'Texas', 'Texas', 'Oklahoma', 'Colorado', 'Arizona', 'Georgia', 'Florida', 'Illinois', 'California', 'North Carolina'];
   const accounts = [];
   const accById = new Map();
   const mkAccount = (o) => {
-    const a = Object.assign({ id: nid(31), name: coName(o && o.kind), industry: pick(INDUSTRIES), size: pick(['11-50', '51-200', '201-500', '1-10', '501-1000']), state: pick(STATES), tags: [], priority: null, created: daysAgo(int(30, 400)) }, o || {});
+    const a = Object.assign({ id: null, name: coName(o && o.kind, o && o.cat), industry: pick(INDUSTRIES), size: pick(['11-50', '51-200', '201-500', '1-10', '501-1000']), state: pick(STATES), tags: [], priority: null, created: daysAgo(int(30, 400)) }, o || {});
+    a.id = sid(31, 'a|' + a.name);
     a.domain = slug(a.name) + '.example';
     accounts.push(a); accById.set(a.id, a);
     return a;
@@ -102,10 +144,10 @@
   const people = [];
   const byId = new Map();
   const mkPerson = (o) => {
-    const [first, last] = o.name || personName();
-    const acct = o.acct === undefined ? mkAccount(o.acctOpts) : o.acct;
+    const [first, last] = o.name || personName(o.cat);
+    const acct = o.acct === undefined ? mkAccount(Object.assign({ cat: o.cat }, o.acctOpts)) : o.acct;
     const p = Object.assign({
-      id: nid(5), first, last, full: first + ' ' + last, acct, title: o.title || pick(BUYER_TITLES), type: o.type || 'ENTERPRISE_EXEC',
+      id: sid(5, 'p|' + first + ' ' + last), first, last, full: first + ' ' + last, acct, title: o.title || pick(BUYER_TITLES), type: o.type || 'ENTERPRISE_EXEC',
       priority: null, li: null, assigned: null, b2b: false, icp: false, rel: [], dnc: false, meetings: 0,
       created: daysAgo(int(20, 300), 11), email: null, phone: null, linkedin: null, contactType: 'Management/ Owner', country: null, state: null,
     }, o);
@@ -118,37 +160,85 @@
     return p;
   };
 
-  /* B2B referral partners, by Priority: 5 backlog, 3 building the relationship, 1 talking, 99 signed, 9 and 11 out. */
-  const b2bPlan = [['5', 64], ['3', 58], ['1', 44], ['99', 9], ['9', 8], ['11', 2]];
-  b2bPlan.forEach(([pr, n]) => {
-    for (let i = 0; i < n; i += 1) {
-      const [title, type] = pick(PARTNER_TITLES);
-      const li = pr === '5' ? pick([null, null, 'Requested', 'Connected']) : pr === '3' ? pick(['Connected', 'Connected', 'Connected', 'Requested', 'Requested', 'Email Required']) : 'Connected';
-      mkPerson({ title, type, priority: pr, li, b2b: true, assigned: pr === '5' && chance(0.6) ? null : chance(0.62) ? 'Shruti' : 'Mack', acctOpts: { kind: pick(['Advisory', 'Consulting Group', 'Partners', 'IT Services', 'Staffing', 'CPA Group', 'Coaching']), industry: 'Professional Services' }, created: daysAgo(pr === '5' ? int(1, 60) : int(40, 260), 11) });
-    }
+  /* B2B referral partners, by Priority: 5 backlog, 3 building the relationship, 1 talking, 99 signed, 9 and 11 out.
+     Sized from the real counts, each Priority and LinkedIn status gets as many people as the real firm has there. */
+  const PARTNER_KINDS = ['Advisory', 'Consulting Group', 'Partners', 'IT Services', 'Staffing', 'CPA Group', 'Coaching'];
+  const OWNERS = [['Shruti', sz('own_shruti', 62)], ['Mack', sz('own_mack', 38)], ['Hemang', sz('own_hemang', 0)], [null, sz('own_none', 0)]];
+  const ownerFor = (pr) => (SIZED ? weighted(OWNERS) : pr === '5' && chance(0.6) ? null : chance(0.62) ? 'Shruti' : 'Mack');
+  /* People at the same firm share its account once the firm has as many accounts as the real one. */
+  const sharedAcct = (list, cap) => (list.length >= cap && list.length ? pick(list) : null);
+  const b2bAccts = [];
+  const mkPartner = (pr, li) => {
+    const [title, type] = pick(PARTNER_TITLES);
+    const o = { cat: 'b2b|' + pr + '|' + (li || 'none'), title, type, priority: pr, li, b2b: true, assigned: ownerFor(pr), acctOpts: { kind: pick(PARTNER_KINDS), industry: 'Professional Services' }, created: daysAgo(pr === '5' ? int(1, 60) : int(40, 260), 11) };
+    const again = sharedAcct(b2bAccts, sz('b2b_accounts', 60000));
+    if (again) o.acct = again;
+    const p = mkPerson(o);
+    if (!again) b2bAccts.push(p.acct);
+    return p;
+  };
+  const LI_KEYS = [['connected', 'Connected'], ['requested', 'Requested'], ['email', 'Email Required'], ['none', null]];
+  const b2bCells = [];
+  /* signed partners and the ones we talk to come first, so each has a firm of their own before firms are shared */
+  ['99', '1', '3', '5', '9', '11', 'none'].forEach((pr) => LI_KEYS.forEach(([k, li]) => { const n = sz(`b2b_p${pr}_${k}`, 0); if (n) b2bCells.push([pr === 'none' ? null : pr, li, n]); }));
+  if (b2bCells.length) b2bCells.forEach(([pr, li, n]) => { for (let i = 0; i < n; i += 1) seeded(`b2b|${pr}|${li}#${i}`, () => mkPartner(pr, li)); });
+  else [['99', 9], ['1', 44], ['3', 58], ['5', 64], ['9', 8], ['11', 2]].forEach(([pr, n]) => {
+    for (let i = 0; i < n; i += 1) seeded(`b2b|${pr}#${i}`, () => mkPartner(pr, pr === '5' ? pick([null, null, 'Requested', 'Connected']) : pr === '3' ? pick(['Connected', 'Connected', 'Connected', 'Requested', 'Requested', 'Email Required']) : 'Connected'));
   });
   const b2b = people.filter((p) => p.b2b);
+  /* New partners added this month: as many as the real firm added, everyone else earlier. */
+  if (has('b2b_added_month')) {
+    const monthStart = atCT(TODAY.slice(0, 8) + '01', 0, 0);
+    const dom = Number(TODAY.slice(8));
+    const order = shuffle(b2b.filter((p) => p.priority === '5' || p.priority === null)).concat(shuffle(b2b.filter((p) => p.priority === '3')), shuffle(b2b.filter((p) => !['5', '3', null].includes(p.priority))));
+    order.forEach((p, i) => {
+      if (i < sz('b2b_added_month', 0)) p.created = Math.min(NOW - 36e5, Math.max(monthStart + 36e5, atCT(addDays(TODAY, -int(0, dom - 1)), 11, int(0, 59))));
+      else if (p.created >= monthStart) p.created = monthStart - int(1, 60) * 864e5;
+    });
+  }
 
   /* Founder Network: people a teammate vouches for. A few also carry the B2B tag. Roles from Relationship Type. */
-  const FN_ROLES = [['Client', 10], ['Referral Partner', 9], ['Platform Provider', 4], ['Advisor', 4], ['Introducer', 7], ['Personal', 5], ['Employee/Contractor', 3], [null, 46]];
+  const FN_ROLES = [['Client', sz('fn_client', 10)], ['Referral Partner', sz('fn_partner', 9)], ['Platform Provider', sz('fn_platform', 4)], ['Advisor', sz('fn_advisor', 4)], ['Introducer', sz('fn_introducer', 7)], ['Personal', sz('fn_personal', 5)], ['Employee/Contractor', sz('fn_employee', 3)], [null, sz('fn_norole', 46)]];
+  const FN_PR = [['1', sz('fn_pr_1', 1)], ['3', sz('fn_pr_3', 3)], ['5', sz('fn_pr_5', 2)], ['99', sz('fn_pr_99', 0)], ['9', sz('fn_pr_9', 0)], ['11', sz('fn_pr_11', 0)], [null, sz('fn_pr_none', 1)]];
+  const FN_LI = [['Connected', sz('fn_li_connected', 3)], ['Requested', sz('fn_li_requested', 0)], ['Email Required', sz('fn_li_email', 0)], [null, sz('fn_li_none', 1)]];
+  const FN_OWN = [['Mack', sz('fn_own_mack', 80)], ['Hemang', sz('fn_own_hemang', 7)], ['Shruti', sz('fn_own_shruti', 7)], [null, sz('fn_own_none', 6)]];
+  const fnAccts = [];
   FN_ROLES.forEach(([role, n]) => {
-    for (let i = 0; i < n; i += 1) {
+    for (let i = 0; i < n; i += 1) seeded(`fn|${role}#${i}`, () => {
       const [title, type] = role === 'Client' ? [pick(BUYER_TITLES), 'ENTERPRISE_EXEC'] : pick(PARTNER_TITLES);
-      mkPerson({ title, type, priority: pick(['1', '3', '3', '3', '5', '5', null]), li: pick(['Connected', 'Connected', 'Connected', null]), rel: ['Founder Network'].concat(role ? [role] : []), assigned: chance(0.8) ? 'Mack' : pick(['Hemang', 'Shruti', null]), created: daysAgo(int(60, 500), 11) });
-    }
+      const o = { cat: 'fn|' + (role || 'none'), title, type, priority: weighted(FN_PR), li: weighted(FN_LI), rel: ['Founder Network'].concat(role ? [role] : []), assigned: weighted(FN_OWN), created: daysAgo(int(60, 500), 11) };
+      const again = sharedAcct(fnAccts, sz('fn_accounts', 60000));
+      if (again) o.acct = again;
+      const p = mkPerson(o);
+      if (!again) fnAccts.push(p.acct);
+    });
   });
-  /* 18 of the B2B partners are also Founder Network (Mack vouches for them). */
-  shuffle(b2b.filter((p) => ['1', '3', '99'].includes(p.priority))).slice(0, 18).forEach((p) => { p.rel = ['Founder Network', 'Referral Partner']; });
+  /* Some of the B2B partners are also Founder Network (Mack vouches for them). */
+  shuffle(b2b.filter((p) => ['1', '3', '99'].includes(p.priority))).concat(shuffle(b2b.filter((p) => p.priority === '5'))).slice(0, sz('fn_b2b', 18)).forEach((p) => { p.rel = ['Founder Network', 'Referral Partner']; });
   const fn = people.filter((p) => p.rel.includes('Founder Network'));
 
   /* ICP prospects: operating companies that could buy. */
   const icpAccts = [];
-  for (let i = 0; i < 34; i += 1) icpAccts.push(mkAccount({ kind: pick(['Logistics', 'Manufacturing', 'Distribution', 'Health', 'Foods', 'Freight', 'Dental Group', 'Engineering']), tags: [ICP], priority: pick(['1', '3', '5', null]) }));
-  icpAccts.forEach((a) => { const n = int(1, 3); for (let i = 0; i < n; i += 1) mkPerson({ acct: a, icp: true, priority: pick(['1', '3', '5', '5', null]), li: pick(['Connected', 'Requested', 'Requested', 'Email Required', null]), assigned: pick(['Shruti', 'Mack', null]) }); });
+  const ICP_ACC_PR = [['1', sz('icp_acc_pr_1', 1)], ['3', sz('icp_acc_pr_3', 1)], ['5', sz('icp_acc_pr_5', 1)], [null, sz('icp_acc_pr_none', 1)]];
+  const ICP_PR = [['1', sz('icp_pr_1', 1)], ['3', sz('icp_pr_3', 1)], ['5', sz('icp_pr_5', 2)], ['9', sz('icp_pr_9', 0)], ['11', sz('icp_pr_11', 0)], [null, sz('icp_pr_none', 1)]];
+  const ICP_LI = [['Connected', sz('icp_li_connected', 1)], ['Requested', sz('icp_li_requested', 2)], ['Email Required', sz('icp_li_email', 1)], [null, sz('icp_li_none', 1)]];
+  const nIcpAcc = Math.max(has('icp_contacts') && sz('icp_contacts', 0) ? 1 : 0, sz('icp_accounts', 34));
+  for (let i = 0; i < nIcpAcc; i += 1) seeded('icpa#' + i, () => icpAccts.push(mkAccount({ cat: 'icp', kind: pick(['Logistics', 'Manufacturing', 'Distribution', 'Health', 'Foods', 'Freight', 'Dental Group', 'Engineering']), tags: [ICP], priority: weighted(ICP_ACC_PR) })));
+  const mkIcp = (a) => mkPerson({ cat: 'icp', acct: a, icp: true, priority: weighted(ICP_PR), li: weighted(ICP_LI), assigned: pick(['Shruti', 'Mack', null]) });
+  if (has('icp_contacts')) { for (let i = 0; i < sz('icp_contacts', 0); i += 1) seeded('icp#' + i, () => mkIcp(i < icpAccts.length ? icpAccts[i] : pick(icpAccts))); }
+  else icpAccts.forEach((a, k) => { const n = seeded('icpn#' + k, () => int(1, 3)); for (let i = 0; i < n; i += 1) seeded(`icp#${k}|${i}`, () => mkIcp(a)); });
   /* Clients: accounts with signed work. */
   const clientAccts = [];
-  for (let i = 0; i < 9; i += 1) clientAccts.push(mkAccount({ kind: pick(['Logistics', 'Manufacturing', 'Health', 'Distribution', 'Foods']) }));
-  clientAccts.forEach((a) => { mkPerson({ acct: a, rel: ['Client'], contactType: 'Client', priority: '1', li: 'Connected', assigned: 'Mack' }); });
+  for (let i = 0; i < Math.max(1, sz('client_accounts', 9)); i += 1) seeded('clienta#' + i, () => clientAccts.push(mkAccount({ cat: 'client', kind: pick(['Logistics', 'Manufacturing', 'Health', 'Distribution', 'Foods']) })));
+  clientAccts.forEach((a, i) => seeded('client#' + i, () => mkPerson({ cat: 'client', acct: a, rel: ['Client'], contactType: 'Client', priority: '1', li: 'Connected', assigned: 'Mack' })));
+  /* Everyone else in the CRM: people in no campaign, at companies with no tag. */
+  const otherAccts = [];
+  for (let i = 0; i < sz('other_accounts', 0); i += 1) seeded('othera#' + i, () => otherAccts.push(mkAccount({ cat: 'other' })));
+  for (let i = 0; i < sz('other_contacts', 0); i += 1) seeded('other#' + i, () => {
+    const o = { cat: 'other', priority: weighted([[null, 6], ['5', 2], ['3', 1], ['9', 1]]), li: weighted([[null, 5], ['Connected', 3], ['Requested', 2]]), assigned: null, created: daysAgo(int(30, 700), 11) };
+    if (otherAccts.length) o.acct = i < otherAccts.length ? otherAccts[i] : pick(otherAccts);
+    mkPerson(o);
+  });
   /* A few duplicates and gaps for Quality Assurance to find. */
   const dupOf = (p, tweak) => mkPerson(Object.assign({ name: [p.first, p.last], acct: p.acct, title: p.title, b2b: p.b2b, priority: p.priority, li: p.li, assigned: null, created: daysAgo(int(2, 20), 15) }, tweak));
   const dupSrc = shuffle(b2b.filter((p) => p.priority === '3')).slice(0, 4);
@@ -178,30 +268,70 @@
     p.meetings += past && status === 'Completed' ? 1 : 0;
     return ev;
   };
-  /* Met history: Priority 1 partners had 1 to 5 meetings; signed partners 3 to 6; some Founder Network people too. */
-  const meetCountFor = (p) => (p.priority === '99' ? int(3, 6) : p.priority === '1' && p.b2b ? pick([0, 0, 1, 1, 1, 2, 2, 3, 4, 5]) : p.rel.includes('Founder Network') ? pick([0, 0, 0, 1, 1, 2, 3]) : p.rel.includes('Client') ? int(2, 6) : p.priority === '3' && chance(0.15) ? 1 : 0);
+  /* Met history. Sized from the real counts, Priority 1 partners are never met, met once, twice, three times or
+     more in the real proportions; otherwise 0 to 5 meetings each. Signed partners 3 to 6; some Founder Network
+     people and clients too. */
+  const p1Depth = [0, 1, 2, 3, 4].map((k) => sz('p1_met' + k, 0));
+  const p1Sized = p1Depth.some(Boolean);
+  const p1Bag = [];
+  p1Depth.forEach((n, k) => { for (let i = 0; i < n; i += 1) p1Bag.push(k === 4 ? int(4, 6) : k); });
+  const p1Plan = shuffle(p1Bag);
+  const share = (key, list, dflt) => (has(key) && list.length ? Math.min(1, sz(key, 0) / list.length) : dflt);
+  const fnMetP = share('fn_met', people.filter((p) => p.rel.includes('Founder Network') && !p.b2b), 4 / 7);
+  const p3MetP = share('p3_met', b2b.filter((p) => p.priority === '3'), 0.15);
+  const icpMetP = share('icp_met', people.filter((p) => p.icp), 0);
+  let p1i = 0;
+  const meetCountFor = (p) => {
+    if (p.priority === '99') return int(3, 6);
+    if (p.priority === '1' && p.b2b) { if (!p1Sized) return pick([0, 0, 1, 1, 1, 2, 2, 3, 4, 5]); const n = p1Plan[p1i % p1Plan.length]; p1i += 1; return n; }
+    if (p.b2b && p.priority === '3') return chance(p3MetP) ? 1 : 0;
+    if (p.b2b) return 0;
+    if (p.rel.includes('Founder Network')) return SIZED ? (chance(fnMetP) ? pick([1, 1, 2, 3]) : 0) : pick([0, 0, 0, 1, 1, 2, 3]);
+    if (p.rel.includes('Client')) return int(2, 6);
+    if (p.icp && chance(icpMetP)) return 1;
+    return 0;
+  };
+  const quota = new Map();
+  people.forEach((p) => quota.set(p, meetCountFor(p)));
+  /* The last weeks of partner meetings come out of those same counts, about as many a work day as the real team
+     holds (two weeks of them at the firm's own size, four when sized from the real one), so the 3-a-weekday panel
+     and the meeting depth both read like the real firm. */
+  const perDay = () => (has('mtg_week') ? Math.max(0, Math.round(sz('mtg_week', 0) / 5 + (rnd() - 0.5) * 1.6)) : pick([1, 2, 2, 3, 3]));
+  const preset = new Map();
+  const recentPool = shuffle(b2b.filter((p) => (p.priority === '1' || p.priority === '99') && quota.get(p) >= 1));
+  let ri = 0;
+  workdaysBack(has('mtg_week') ? 20 : 9).forEach((d) => {
+    const n = perDay();
+    for (let i = 0; i < n && recentPool.length; i += 1) {
+      let who = null;
+      for (let tries = 0; tries < recentPool.length; tries += 1) { const c = recentPool[ri % recentPool.length]; ri += 1; const have = preset.get(c) || []; if (have.length < quota.get(c) && !have.some((x) => x[0] === d)) { who = c; break; } }
+      if (!who) break;
+      if (!preset.has(who)) preset.set(who, []);
+      preset.get(who).push([d, [10, 13, 15, 11, 14, 9, 16][i % 7], pick([0, 30]), i % 2 ? 'Shruti' : 'Mack']);
+    }
+  });
   people.forEach((p) => {
-    const n = meetCountFor(p);
+    const n = quota.get(p);
     const days = new Set();
-    for (let i = 0; i < n; i += 1) {
+    (preset.get(p) || []).forEach(([d, hh, mm, owner]) => { days.add(d); mkMeeting(p, atCT(d, hh, mm), { owner }); });
+    const from = p.b2b && (p.priority === '1' || p.priority === '99') ? 15 : 2;
+    for (let i = days.size; i < n; i += 1) {
       let d; let guard = 0;
-      do { d = addDays(TODAY, -int(2, 150)); guard += 1; } while ((!isWork(d) || days.has(d)) && guard < 40);
+      do { d = addDays(TODAY, -int(from, 150)); guard += 1; } while ((!isWork(d) || days.has(d)) && guard < 40);
       days.add(d);
       mkMeeting(p, atCT(d, pick([9, 10, 11, 13, 14, 15, 16]), pick([0, 30])));
     }
   });
   /* This week's partner meetings: a full day today and bookings ahead, so My day and the meeting cards have work. */
   const metPartners = b2b.filter((p) => p.priority === '1' && p.li === 'Connected');
-  const todaySlots = [[9, 30], [11, 0], [14, 0], [16, 0]];
+  const todaySlots = [[9, 30], [11, 0], [14, 0], [16, 0], [10, 0], [13, 0], [15, 0], [12, 0], [8, 30], [17, 0]];
   const upcoming = [];
   const futureDays = []; { let d = TODAY; while (futureDays.length < 6) { d = addDays(d, 1); if (isWork(d)) futureDays.push(d); } }
-  shuffle(metPartners).slice(0, 4).forEach((p, i) => { if (isWork(TODAY)) upcoming.push(mkMeeting(p, atCT(TODAY, todaySlots[i][0], todaySlots[i][1]), { inPerson: i === 2, owner: i % 2 ? 'Shruti' : 'Mack' })); });
-  shuffle(b2b.filter((p) => ['1', '3'].includes(p.priority))).slice(0, 9).forEach((p, i) => upcoming.push(mkMeeting(p, atCT(futureDays[i % futureDays.length], pick([9, 10, 13, 15]), pick([0, 30])), { owner: i % 3 ? 'Shruti' : 'Mack' })));
-  shuffle(fn.filter((p) => !p.b2b)).slice(0, 3).forEach((p, i) => upcoming.push(mkMeeting(p, atCT(i === 0 && isWork(TODAY) ? TODAY : futureDays[i], i === 0 ? 12 : 10, 0), { inPerson: i === 0, owner: 'Mack', title: i === 0 ? `In person: lunch with ${p.full}` : `Catch-up: ${p.full}` })));
-  /* The last two weeks of partner meetings, one to three a work day, so the 3-a-weekday panel reads like a working team. */
-  workdaysBack(9).forEach((d) => { shuffle(metPartners.concat(b2b.filter((p) => p.priority === '99'))).slice(0, pick([1, 2, 2, 3, 3])).forEach((p, i) => mkMeeting(p, atCT(d, [10, 13, 15][i], pick([0, 30])), { owner: i % 2 ? 'Shruti' : 'Mack' })); });
+  shuffle(metPartners).slice(0, Math.min(todaySlots.length, sz('mtg_today', 4))).forEach((p, i) => { if (isWork(TODAY)) upcoming.push(mkMeeting(p, atCT(TODAY, todaySlots[i][0], todaySlots[i][1]), { inPerson: i === 2, owner: i % 2 ? 'Shruti' : 'Mack' })); });
+  shuffle(b2b.filter((p) => ['1', '3'].includes(p.priority))).slice(0, sz('mtg_ahead', 9)).forEach((p, i) => upcoming.push(mkMeeting(p, atCT(futureDays[i % futureDays.length], pick([9, 10, 13, 15]), pick([0, 30])), { owner: i % 3 ? 'Shruti' : 'Mack' })));
+  shuffle(fn.filter((p) => !p.b2b)).slice(0, sz('fn_mtg_ahead', 3)).forEach((p, i) => upcoming.push(mkMeeting(p, atCT(i === 0 && isWork(TODAY) ? TODAY : futureDays[i % futureDays.length], i === 0 ? 12 : 10, 0), { inPerson: i === 0, owner: 'Mack', title: i === 0 ? `In person: lunch with ${p.full}` : `Catch-up: ${p.full}` })));
   /* Two past meetings nobody marked Completed, and one cancelled booking, for the clean-up lists. */
-  shuffle(metPartners).slice(0, 2).forEach((p) => mkMeeting(p, daysAgo(int(3, 12), 14), { status: null }));
+  shuffle(metPartners).slice(0, sz('mtg_unmarked', 2)).forEach((p) => mkMeeting(p, daysAgo(int(3, 12), 14), { status: null }));
   /* Meeting minutes, as the call recorder summarized them. */
   events.filter((e) => e.ff).sort((a, b) => b.t - a.t).slice(0, 70).forEach((e) => {
     const p = e.p; const topic = pick(TOPICS); const ours = e.owner === 'Shruti' ? 'Shruti' : 'Mack';
@@ -235,13 +365,16 @@
   workDays.forEach((d, di) => {
     const recent = di >= workDays.length - 12;
     /* Mostly green, a few red days: the goal is 10 a day. */
-    const n = Math.max(3, Math.round((recent ? 11 : 9) + (rnd() - 0.5) * 9));
+    /* a reply answered the next day adds a note of its own, so the daily draw starts a little under the count */
+    const perDayN = has('followups_day') ? Math.max(1, Math.round(sz('followups_day', 10) / 1.22)) : 10;
+    const n = Math.min(pool.length, Math.max(has('followups_day') ? 1 : 3, Math.round(perDayN * (recent ? 1.1 : 0.9) + (rnd() - 0.5) * perDayN * 0.9)));
     shuffle(pool).slice(0, n).forEach((p, i) => {
       const me = p.assigned === 'Shruti' || (p.b2b && !p.rel.includes('Founder Network') && chance(0.7)) ? 'Shruti' : 'Mack';
       const topic = pick(TOPICS);
       const h = 9 + (i % 8); const m = (i * 7) % 60;
       const ourText = pick(OURS)(p, topic);
-      const reply = chance(recent ? 0.24 : 0.2);
+      const replyP = sz('reply_pct', 21) / 100;
+      const reply = chance(recent ? replyP * 1.15 : replyP * 0.95);
       const r = reply ? pick(THEIRS)(p, me, topic) : null;
       const exact = d >= '2026-12-02' || recent;
       let body;
@@ -268,10 +401,11 @@
     if (!lastNoteDay.has(r.p.id) || lastNoteDay.get(r.p.id) < d) lastNoteDay.set(r.p.id, d);
   });
   /* Replies that came in today and yesterday and still need an answer: the top of My day. */
-  shuffle(pool.filter((p) => p.b2b)).slice(0, 6).forEach((p, i) => {
-    const d = i < 3 ? workDays[workDays.length - 1] : TODAY;
+  const owedN = sz('replies_owed', 6);
+  shuffle(pool.filter((p) => p.b2b)).slice(0, owedN).forEach((p, i) => {
+    const d = i < Math.ceil(owedN / 2) ? workDays[workDays.length - 1] : TODAY;
     if (!isWork(d) && d === TODAY) return;
-    const t = i < 3 ? atCT(d, 15, 10 + i * 9) : Math.min(NOW - 40 * 60000, atCT(d, 9, 5 + i * 7));
+    const t = i < Math.ceil(owedN / 2) ? atCT(d, 15, (10 + i * 9) % 60) : Math.min(NOW - 40 * 60000, atCT(d, 9, (5 + i * 7) % 60));
     const me = p.assigned === 'Mack' ? 'Mack' : 'Shruti';
     const [their, next] = pick(THEIRS.slice(0, 3))(p, me, pick(TOPICS));
     notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + p.full, Note_Content: [`${longDay(d)}: Exact messages:`, `${me} (${shortDay(addDays(d, -2))}, 10:15 AM): "Hi ${p.first}, following up on the partner overview. Any questions I can answer?"`, `${p.full} (${shortDay(d)}, ${ctClock(t)}): "${their}"`, `Logged from ${me}'s LinkedIn messages. Next: ${next}`].join('\n'), Parent_Id: { name: p.full, id: p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(Math.min(NOW - 20 * 60000, t + 50 * 60000)) });
@@ -309,9 +443,12 @@
     signDocs.push({ id: nid(51), Name: `Referral Partner Agreement - ${p.full}`, zohosign__Document_Status: 'Signed', zohosign__Date_Sent: day0(signed - 3 * 864e5), zohosign__Document_Deadline: day0(signed + 14 * 864e5), zohosign__Date_Completed: zIso(signed), zohosign__Contact: lk(p.full, p.id), zohosign__Account: lk(p.acct.name, p.acct.id), zohosign__Deal: lk(d.name, d.id), Created_Time: zIso(signed - 3 * 864e5) });
   });
   function day0(t) { return ctDay(t); }
-  shuffle(b2b.filter((p) => p.priority === '1' && p.meetings >= 2)).slice(0, 12).forEach((p, i) => {
-    const d = mkDeal({ name: `${p.acct.name}: Referral Partner Agreement`, type: ['Reseller/ Referral Partner'], stage: i < 4 ? 'Proposals' : i < 9 ? 'Discovery' : 'Identify', contact: p, account: p.acct, next: i < 4 ? 'Chase the signature on the referral agreement' : 'Send the referral agreement' });
-    if (i < 4) signDocs.push({ id: nid(51), Name: `Referral Partner Agreement - ${p.full}`, zohosign__Document_Status: 'Out for Signature', zohosign__Date_Sent: day0(daysAgo(int(3, 15))), zohosign__Document_Deadline: day0(daysAgo(-int(2, 14))), zohosign__Date_Completed: null, zohosign__Contact: lk(p.full, p.id), zohosign__Account: lk(p.acct.name, p.acct.id), zohosign__Deal: lk(d.name, d.id), Created_Time: zIso(daysAgo(int(3, 15))) });
+  const nAgree = sz('deals_partner_open', 12);
+  const nOut = Math.min(nAgree, sz('sign_out', 4));
+  const nDisc = nOut + Math.ceil((nAgree - nOut) * 0.6);
+  shuffle(b2b.filter((p) => p.priority === '1' && p.meetings >= 2)).concat(shuffle(b2b.filter((p) => p.priority === '1' && p.meetings === 1)), shuffle(b2b.filter((p) => p.priority === '3' && p.meetings >= 1))).slice(0, nAgree).forEach((p, i) => {
+    const d = mkDeal({ name: `${p.acct.name}: Referral Partner Agreement`, type: ['Reseller/ Referral Partner'], stage: i < nOut ? 'Proposals' : i < nDisc ? 'Discovery' : 'Identify', contact: p, account: p.acct, next: i < nOut ? 'Chase the signature on the referral agreement' : 'Send the referral agreement' });
+    if (i < nOut) signDocs.push({ id: nid(51), Name: `Referral Partner Agreement - ${p.full}`, zohosign__Document_Status: 'Out for Signature', zohosign__Date_Sent: day0(daysAgo(int(3, 15))), zohosign__Document_Deadline: day0(daysAgo(-int(2, 14))), zohosign__Date_Completed: null, zohosign__Contact: lk(p.full, p.id), zohosign__Account: lk(p.acct.name, p.acct.id), zohosign__Deal: lk(d.name, d.id), Created_Time: zIso(daysAgo(int(3, 15))) });
   });
   /* Client deals: some direct, some referred by partners or the Founder Network. Inside the 90-day window
      (Nov 1, 2026 to Jan 31, 2027) a few have closed. */
@@ -326,9 +463,37 @@
     ['Data warehouse assessment', 'Closed Lost', 14000, 'partner', ['Fixed Bid'], null], ['Route planning app', 'Closed Lost to Competition', 21000, 'direct', ['Fixed Bid'], null], ['Quality management app', 'Work Completed', 11200, 'direct', ['Fixed Bid'], 70], ['Mobile inspections app', 'Amount Settled', 16800, 'partner', ['Fixed Bid'], 110],
     ['Dock scheduling', 'Discovery', 9000, 'fn', ['Fixed Bid'], null], ['ERP data migration', 'Identify', null, 'partner', ['Fixed Bid'], null],
   ];
-  CLIENT_DEALS.forEach(([what, stage, amount, src, type, closedAgo], i) => {
-    const acct = i < clientAccts.length ? clientAccts[i] : pick(icpAccts);
-    const contact = people.find((p) => p.acct === acct) || mkPerson({ acct, rel: ['Client'], contactType: 'Client', priority: '1', li: 'Connected', assigned: 'Mack' });
+  /* Sized from the real counts: as many client deals at each stage as the real firm has. Names, clients and amounts
+     stay made up (amounts are never taken from the real data). */
+  const DEAL_STAGES = [['identify', 'Identify'], ['discovery', 'Discovery'], ['proposals', 'Proposals'], ['hold', 'Hold'], ['closed', 'Closed'], ['completed', 'Work Completed'], ['settled', 'Amount Settled'], ['lost', 'Closed Lost'], ['lostcomp', 'Closed Lost to Competition']];
+  if (DEAL_STAGES.some(([k]) => has('deals_client_' + k))) {
+    const WHATS = CLIENT_DEALS.map((d) => d[0]);
+    const winDays = Math.max(1, Math.round((NOW - WIN_FROM) / 864e5));
+    const SRC = [['partner', sz('deals_ref_partner', 1)], ['fn', sz('deals_ref_fn', 1)], ['direct', sz('deals_ref_none', 2)]];
+    const TYPES = [[['Fixed Bid'], sz('deals_type_fixed', 6)], [['Time & Material'], sz('deals_type_tm', 2)], [['SaaS'], sz('deals_type_saas', 1)], [['Placement Fee'], sz('deals_type_placement', 0)]];
+    const total = DEAL_STAGES.reduce((n, [k]) => n + sz('deals_client_' + k, 0), 0);
+    const noAmtP = total ? Math.min(1, sz('deals_noamount', Math.round(total * 0.2)) / total) : 0;
+    let wonLeft = sz('deals_won_window', 2);
+    const sized = [];
+    DEAL_STAGES.forEach(([k, stage]) => {
+      for (let i = 0; i < sz('deals_client_' + k, 0); i += 1) {
+        let closedAgo = null;
+        if (stage === 'Closed') { if (wonLeft > 0 && winDays > 2) { closedAgo = int(1, winDays - 1); wonLeft -= 1; } else closedAgo = winDays + int(5, 200); }
+        else if (stage === 'Work Completed') closedAgo = int(50, 160);
+        else if (stage === 'Amount Settled') closedAgo = int(80, 260);
+        sized.push([WHATS[sized.length % WHATS.length], stage, chance(noAmtP) ? null : pick([4200, 6000, 9000, 9600, 11200, 12000, 14000, 15500, 16800, 18400, 21000, 22000, 24000, 30000, 38000]), weighted(SRC) || 'direct', weighted(TYPES) || ['Fixed Bid'], closedAgo]);
+      }
+    });
+    CLIENT_DEALS.length = 0;
+    sized.forEach((d) => CLIENT_DEALS.push(d));
+  }
+  const dealNames = new Set();
+  CLIENT_DEALS.forEach(([what0, stage, amount, src, type, closedAgo], i) => {
+    const acct = i < clientAccts.length ? clientAccts[i] : pick(icpAccts.length ? icpAccts : clientAccts);
+    let what = what0; let phase = 2;
+    while (dealNames.has(acct.name + ': ' + what)) { what = `${what0}, phase ${phase}`; phase += 1; }
+    dealNames.add(acct.name + ': ' + what);
+    const contact = people.find((p) => p.acct === acct) || mkPerson({ cat: 'client2', acct, rel: ['Client'], contactType: 'Client', priority: '1', li: 'Connected', assigned: 'Mack' });
     const ref = src === 'partner' ? pick(signedPartners) : src === 'fn' ? pick(fnIntroducers) : null;
     const created = closedAgo ? daysAgo(closedAgo + int(20, 50), 10) : daysAgo(int(5, 70), 10);
     const won = closedAgo ? daysAgo(closedAgo, 15) : null;
@@ -341,24 +506,30 @@
     }
   });
   /* Platform provider agreements. */
-  fn.filter((p) => p.rel.includes('Platform Provider')).slice(0, 2).forEach((p, i) => mkDeal({ name: `${p.acct.name}: Platform Provider Agreement`, type: ['Platform Provider Agreement'], stage: i ? 'Proposals' : 'Closed', contact: p, account: p.acct }));
+  fn.filter((p) => p.rel.includes('Platform Provider')).slice(0, sz('deals_platform', 2)).forEach((p, i) => mkDeal({ name: `${p.acct.name}: Platform Provider Agreement`, type: ['Platform Provider Agreement'], stage: i ? 'Proposals' : 'Closed', contact: p, account: p.acct }));
   /* Client contracts signed through e-signature. */
   deals.filter((d) => d.stage === 'Closed' && d.type[0] !== 'Reseller/ Referral Partner' && d.contact).slice(0, 2).forEach((d) => signDocs.push({ id: nid(51), Name: `Services Agreement - ${d.account.name}`, zohosign__Document_Status: 'Signed', zohosign__Date_Sent: day0(d.modified - 5 * 864e5), zohosign__Document_Deadline: null, zohosign__Date_Completed: zIso(d.modified), zohosign__Contact: lk(d.contact.full, d.contact.id), zohosign__Account: lk(d.account.name, d.account.id), zohosign__Deal: lk(d.name, d.id), Created_Time: zIso(d.modified - 5 * 864e5) }));
 
   /* ---------------------------------------------------------------- tasks */
   const tasks = [];
   const TASKS = [(p) => `Send the referral agreement to ${p.first}`, (p) => `Mack: follow up with ${p.first} on the client intro`, (p) => `Shruti: share two case studies with ${p.first}`, (p) => `Prepare scope notes for ${p.acct ? p.acct.name : p.first}`, (p) => `Call ${p.first} about the pilot timeline`, (p) => `Reply to ${p.first} about engagement sizes`];
-  shuffle(pool).slice(0, 34).forEach((p, i) => tasks.push({ id: nid(21), Subject: pick(TASKS)(p), Due_Date: ctDay(daysAgo(i < 6 ? int(1, 12) : i < 9 ? int(50, 70) : -int(0, 20))), Status: pick(['Not Started', 'In Progress', 'Not Started']), Priority: pick(['High', 'Normal']), Owner: lk('Sales Team', '5000000000000000999'), Created_Time: zIso(daysAgo(int(14, 40))), Modified_Time: zIso(daysAgo(int(0, 10))), Closed_Time: null, Who_Id: lk(p.full, p.id), What_Id: null, p }));
+  shuffle(pool).slice(0, sz('open_tasks', 34)).forEach((p, i) => tasks.push({ id: nid(21), Subject: pick(TASKS)(p), Due_Date: ctDay(daysAgo(i < 6 ? int(1, 12) : i < 9 ? int(50, 70) : -int(0, 20))), Status: pick(['Not Started', 'In Progress', 'Not Started']), Priority: pick(['High', 'Normal']), Owner: lk('Sales Team', '5000000000000000999'), Created_Time: zIso(daysAgo(int(14, 40))), Modified_Time: zIso(daysAgo(int(0, 10))), Closed_Time: null, Who_Id: lk(p.full, p.id), What_Id: null, p }));
 
   /* ---------------------------------------------------------------- introductions (who brought us whom) */
-  const introducers = shuffle(fn.filter((p) => p.rel.includes('Introducer') || p.rel.includes('Referral Partner'))).slice(0, 5);
+  const introducers = shuffle(fn.filter((p) => p.rel.includes('Introducer') || p.rel.includes('Referral Partner'))).slice(0, Math.max(1, sz('intro_by', 5)));
   const introRows = [];
+  /* Sized from the real counts: as many introductions, with one person behind most of them, as in the real firm. */
+  const introN = sz('intro_people', -1);
+  const chainN = introN < 0 ? 4 : introN >= 12 ? 4 : 0;
+  const introTop = introN < 0 ? 9 : Math.max(0, Math.min(introN - chainN, sz('intro_top', Math.round(introN * 0.6))));
+  const introRest = introN < 0 ? 0 : Math.max(0, introN - chainN - introTop);
   introducers.forEach((by, k) => {
-    const n = k === 0 ? 9 : int(2, 4);
-    shuffle(people.filter((p) => p !== by && !p.dnc && (p.b2b || p.icp))).slice(0, n).forEach((p) => { p.introBy = by; introRows.push(p); });
+    const others = Math.max(1, introducers.length - 1);
+    const n = k === 0 ? introTop : introN < 0 ? int(2, 4) : Math.floor(introRest / others) + (k <= introRest % others ? 1 : 0);
+    shuffle(people.filter((p) => p !== by && !p.dnc && !p.introBy && (p.b2b || p.icp))).slice(0, n).forEach((p) => { p.introBy = by; introRows.push(p); });
   });
   /* the first introducer's introductions introduced others in turn, so the web has a chain */
-  const chainFrom = introRows.filter((p) => p.introBy === introducers[0]).slice(0, 2);
+  const chainFrom = chainN ? introRows.filter((p) => p.introBy === introducers[0]).slice(0, 2) : [];
   chainFrom.forEach((by) => shuffle(people.filter((p) => !p.introBy && p.b2b && p !== by)).slice(0, 2).forEach((p) => { p.introBy = by; introRows.push(p); }));
 
   /* ---------------------------------------------------------------- Zoho-shaped rows */
@@ -382,7 +553,7 @@
   D.rp_contacts = data(grouped(b2bLive));
   D.fn_contacts = data(grouped(fn.filter(active)));
   D.icp_contacts = data(grouped(people.filter((p) => p.icp && active(p))));
-  D.icp_accounts = data([['1', 8], ['3', 10], ['5', 9], [null, 7]].map(([pr, n]) => ({ 'COUNT(id)': n, Priority: pr })));
+  D.icp_accounts = data(['1', '3', '5', null].map((pr) => ({ 'COUNT(id)': icpAccts.filter((a) => a.priority === pr).length, Priority: pr })).filter((r) => r['COUNT(id)']));
   D.mc_accounts = data([]);
   D.mc_contacts = data([]);
   D.mc_account_list = data([]);
@@ -531,7 +702,25 @@
   const PLACES = [['United States', 'Texas'], ['United States', 'Texas'], ['United States', 'Texas'], ['United States', 'Colorado'], ['United States', 'Georgia'], ['United States', 'California'], ['India', null], ['Mexico', null], ['Canada', null], ['United Kingdom', null]];
   const netPeople = [];
   people.filter((p) => p.li === 'Connected').forEach((p) => netPeople.push({ p, title: p.title, company: p.acct ? p.acct.name : '', type: p.type }));
-  for (let i = 0; i < 520; i += 1) { const [f, l] = personName(); const [title, type] = pick(SKILL_TITLES); netPeople.push({ p: null, first: f, last: l, title, company: coName(), type, place: pick(PLACES) }); }
+  /* Sized from the real counts: as many connections in each teammate's network, and in both, as the real exports. */
+  const connectedContacts = netPeople.length;
+  const NET_SIZED = has('net_mack') || has('net_shruti');
+  const netBoth = Math.min(sz('net_both', 0), sz('net_mack', 0), sz('net_shruti', 0));
+  const netTotal = NET_SIZED ? Math.max(connectedContacts, sz('net_mack', 0) + sz('net_shruti', 0) - netBoth) : connectedContacts + 520;
+  const netCos = [];
+  for (let i = connectedContacts; i < netTotal; i += 1) {
+    const [f, l] = personName('net'); const [title, type] = pick(SKILL_TITLES);
+    let company;
+    if (NET_SIZED && netCos.length > 40 && chance(0.8)) company = pick(netCos); else { company = coName(null, 'net'); netCos.push(company); }
+    netPeople.push({ p: null, first: f, last: l, title, company, type, place: pick(PLACES) });
+  }
+  const member = netPeople.map((n, i) => (i % 8 === 0 ? 'both' : i % 4 === 0 || (n.p && n.p.assigned === 'Shruti') ? 'shruti' : 'mack'));
+  if (NET_SIZED) {
+    const hers = (i) => Number(Boolean(netPeople[i].p && netPeople[i].p.assigned === 'Shruti'));
+    const order = shuffle(netPeople.map((_, i) => i)).sort((x, y) => hers(y) - hers(x));
+    const sOnly = Math.max(0, sz('net_shruti', 0) - netBoth);
+    order.forEach((idx, k) => { member[idx] = k < sOnly ? 'shruti' : k < sOnly + netBoth ? 'both' : 'mack'; });
+  }
   const FIT_OF = (type) => (['COACH', 'FRACTIONAL', 'MGMT_CONSULT', 'ADVISOR_FIN', 'STAFFING'].includes(type) ? pick(['A', 'A', 'B', 'B', 'C']) : ['IT_SERVICES', 'ERP_CRM', 'SALES_BD', 'AGENCY'].includes(type) ? pick(['B', 'B', 'C', 'X']) : pick(['C', 'C', 'X']));
   const mackNet = []; const shrutiNet = []; const resPeople = [];
   netPeople.forEach((n, i) => {
@@ -543,10 +732,10 @@
     const brief = researched ? JSON.stringify({ current_role: n.title, company: n.company, location: pick(['Dallas, TX', 'Plano, TX', 'Fort Worth, TX', 'Austin, TX', 'Denver, CO']), fit_after_research: fit === 'A' ? pick(['High', 'High', 'Medium']) : pick(['Medium', 'Low', 'High']), why: `${n.company} works with owners of mid-size firms; ${pick(['their clients regularly outgrow spreadsheets', 'they advise on systems choices but do not build', 'they run a peer group of 14 CEOs'])}.`, risks: pick(['May already refer to a larger firm', 'Busy; prefers short calls', 'New in the role']), approach: 'Lead with one client story from their industry, then ask who in their network is stuck on systems.', opener: `${first}, I see you work with a lot of owner-led companies. We build the systems behind them when spreadsheets stop working. Worth comparing notes?`, sources: ['https://' + slug(n.company) + '.example/about'], check: 'confirmed', researched_on: ctDay(daysAgo(int(5, 40))) }) : null;
     const known = !n.p && !researched && chance(0.03);
     const row = { k: i + 1, first, last, url, title: n.title, company: n.company, connected, export_date: ctDay(daysAgo(3)), fit, type: n.type, why: fit === 'A' ? 'Meets owners of mid-size companies every week' : fit === 'B' ? 'Adjacent services; occasional referrals' : 'Few owners in their day-to-day', refer: fit === 'A' ? 'Clients who outgrow spreadsheets and need systems' : '', client: n.type === 'ENTERPRISE_EXEC', net: 'mack', calls: n.p && n.p.meetings ? n.p.meetings : known ? int(1, 3) : 0, last_call: known ? ctDay(daysAgo(int(10, 90))) : null, call_by: known ? 'Mack' : null, insider: null, rel: (n.p && n.p.meetings) || known ? 'talked' : null, ties: '[]', co_zoho: null, outlook: null, brief, shared: false, dm: null };
-    if (i % 4 === 0 || (n.p && n.p.assigned === 'Shruti')) {
-      const s = Object.assign({}, row, { net: 'shruti', shared: i % 4 === 0 && i % 8 === 0, dm: n.p && chance(0.4) ? JSON.stringify({ msgs: int(2, 8), ours: int(1, 4), theirs: int(1, 4), last: iso(daysAgo(int(2, 60))), status: pick(['talking', 'they_wrote', 'no_reply', 'pleasantries']), reply_needed: chance(0.2), note: 'Comparing client profiles', respond: 'Offer two times for a short call' }) : null });
+    if (member[i] !== 'mack') {
+      const s = Object.assign({}, row, { net: 'shruti', shared: member[i] === 'both', dm: n.p && chance(0.4) ? JSON.stringify({ msgs: int(2, 8), ours: int(1, 4), theirs: int(1, 4), last: iso(daysAgo(int(2, 60))), status: pick(['talking', 'they_wrote', 'no_reply', 'pleasantries']), reply_needed: chance(0.2), note: 'Comparing client profiles', respond: 'Offer two times for a short call' }) : null });
       shrutiNet.push(s);
-      if (!s.shared && i % 8 !== 0) return;
+      if (member[i] === 'shruti') return;
     }
     mackNet.push(row);
   });
@@ -563,7 +752,9 @@
   S.res_firms = [];
   S.res_li = [];
   /* partner firms with what they told us */
-  const partnerFirms = shuffle(accounts.filter((a) => people.some((p) => p.acct === a && (p.b2b && ['1', '99'].includes(p.priority))))).slice(0, 24);
+  const firmRank = new Map();
+  people.forEach((p) => { if (!p.acct || !p.b2b) return; const r = ['1', '99'].includes(p.priority) ? 2 : 1; if ((firmRank.get(p.acct) || 0) < r) firmRank.set(p.acct, r); });
+  const partnerFirms = shuffle([...firmRank.keys()].filter((a) => firmRank.get(a) === 2)).concat(sz('partner_firms', 24) > 24 ? shuffle([...firmRank.keys()].filter((a) => firmRank.get(a) === 1)) : []).slice(0, sz('partner_firms', 24));
   const CAPS = [['IT Infrastructure', 'Network design; Fortinet; Meraki', 'CCNP'], ['ERP & Finance Systems', 'NetSuite; Dynamics 365 Business Central', 'NetSuite ERP Consultant'], ['Data & Analytics', 'Power BI; Azure Data Factory; SQL', 'PL-300'], ['Talent & Staffing', 'IT contractors; Offshore teams', ''], ['Strategy & Advisory', 'Fractional CFO; FP&A', 'CPA'], ['Cybersecurity', 'SOC 2 readiness; vCISO', 'CISSP'], ['Marketing & Growth', 'HubSpot; SEO; Paid search', 'HubSpot Solutions Partner']];
   D.account_caps = data(partnerFirms.map((a) => { const c = pick(CAPS); return { id: a.id, Account_Name: a.name, Billing_Country: 'United States', Billing_State: a.state, Website: 'https://' + a.domain, Company_LinkedIn: null, Description: `${a.name} works with mid-size companies in North Texas.`, Industries: a.industry, No_Of_employees: a.size, Account_Type_s: [c[0] === 'Talent & Staffing' || c[0] === 'IT Infrastructure' ? 'Vendor' : 'Referral Partner'], Priority: null, Tag: null, Capability_Areas: [c[0]], Skills_Tools: c[1], Certifications: c[2] || null, Rate_Commercial_Terms: chance(0.4) ? '$95 to $140 an hour' : null, Coverage: 'Dallas-Fort Worth; remote across the US', Jobs_Delivered_With_Us: chance(0.3) ? String(int(1, 4)) : null, Capabilities_Verified_On: chance(0.5) ? ctDay(daysAgo(int(10, 80))) : null, Capability_Notes: null, Capability_Confidence: pick(['Confirmed', 'Web research']), Sourcing_Model: c[0] === 'Talent & Staffing' ? 'Staffing vendor' : c[0] === 'IT Infrastructure' ? 'Partner-delivered' : 'Referral only', Availability: pick(['Available now', 'Limited', null]), Quality_Rating: null, Modified_Time: zIso(daysAgo(int(1, 40))) }; }));
   S.acct_intel = partnerFirms.slice(0, 14).flatMap((a) => [{ aid: a.id, kind: 'told', src: pick(['call', 'email', 'site']), text: `${a.name} ${pick(['has six network engineers on staff and covers on-site work across Texas', 'runs month-end close for about forty small businesses', 'places IT contractors within two weeks on average', 'has delivered three NetSuite go-lives this year'])}.`, who: '', at: ctDay(daysAgo(int(5, 60))), url: null }, { aid: a.id, kind: 'inferred', src: 'web', text: `Their clients are mostly ${pick(['distributors', 'clinics', 'manufacturers', 'logistics firms'])} with 50 to 300 staff.`, who: '', at: ctDay(daysAgo(int(5, 60))), url: 'https://' + a.domain + '/' }]);
@@ -598,5 +789,5 @@
   window.__DASH_DATA__ = { generated_at: iso(NOW - 38 * 60000), datasets: D };
   window.__SEALED__ = { datasets: S };
   /* what the demo chrome needs to know */
-  window.__DEMO_WORLD__ = { today: TODAY, team: TEAM, people: people.length, accounts: accounts.length, deals: deals.length, notes: notes.length };
+  window.__DEMO_WORLD__ = { today: TODAY, team: TEAM, sized: SIZED, people: people.length, accounts: accounts.length, deals: deals.length, notes: notes.length };
 })();

@@ -14,10 +14,41 @@
   const FIRM = 'True Lean Solutions';
   const DEMO_FIRM = 'Brightwater Technology';
   /* Tabs: open, locked behind a card, or hidden. Everything not named here is open. */
+  /* On the live dashboard (a demo login, site/index.html startDemo) the page's own code and words are the real ones,
+     so what the standalone build changes before it ships is done here on screen instead: the team's names, the
+     written rules, the campaigns that are not part of the demo. LIVE.tabs is the tabs the login was given on the
+     Logins screen: those are open, every other tab shows as locked. */
+  const LIVE = window.__DEMO_LIVE__ && typeof window.__DEMO_LIVE__ === 'object' ? window.__DEMO_LIVE__ : null;
   const HIDDEN = new Set(['mc', 'bb', 'legal']);
   const LOCKED = {
     acct: { title: 'Accounting', what: 'Invoices to raise each month from signed work and logged hours, payroll matched to the time clock, and a month-end checklist your accountant ticks off.' },
     cos: { title: 'AI assistant history', what: 'Every email, message, call and calendar entry with a contact in one searchable history, with the commitments your team made along the way.' },
+  };
+  /* What each tab is, for the card a locked one shows. */
+  const WHAT = {
+    myday: 'One person’s day in one list: the meetings today, the replies owed, who to message next and what to fix in the CRM.',
+    overview: 'Every campaign at a glance: the funnel, the backlog and what needs attention this week.',
+    today: 'The partner campaign worked day by day: who to follow up with and in what order, meetings against target, and how partners move from first contact to signed.',
+    res: 'Everyone your team is connected to, searchable by skill, place and how well you know them.',
+    pt: 'One page per partner firm: what they told you, what you recorded, and every call, email and deal with them.',
+    qa: 'A read-only audit of the CRM: duplicates with a merge plan, gaps by severity and a fix list to download.',
+    mn: 'Each teammate’s professional network, graded for who could become a partner and why.',
+    fn: 'The people your team vouches for: who to reconnect with, what is owed to whom, and who introduced whom.',
+    rp: 'The partner campaign’s funnel and backlog, each number opening the people behind it.',
+    ref: 'Referral partners and the client work each one brought, with a view to share on a call with the partner.',
+    icp: 'Target accounts: who to ask for a meeting, with the reason and an opening line for each.',
+    wi: 'Every warm path into a target account your records support, strongest first.',
+    deals: 'Every deal by stage, age and kind, with the path to the quarter’s target.',
+    pipeline: 'The whole pipeline in one table.',
+  };
+  const locksFromLogin = () => {
+    if (!LIVE || !Array.isArray(LIVE.tabs)) return;
+    const open = new Set(LIVE.tabs);
+    document.querySelectorAll('.cc-tab[data-tab]').forEach((b) => {
+      const id = b.dataset.tab;
+      if (HIDDEN.has(id) || LOCKED[id] || open.has(id)) return;
+      LOCKED[id] = { title: (b.textContent || id).replace(/🔒/g, '').trim(), what: WHAT[id] || 'Part of the full dashboard.' };
+    });
   };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
@@ -25,11 +56,24 @@
   /* The team's first names are already made up by the time this file is built (demo/build.mjs swaps them in the code
      and the data alike); what is left for the page is the firm's own name. */
   const TEAM_NAMES = [
+    [/\s*Medical Courier['’]s backlog is on its own tab\./g, ''], [/\bMedical Courier\b/g, 'Field pilot'], [/\bBox ?Byte\b/g, 'Outreach partner'],
     [/Akhani LLC/g, 'Brightwater LLC'], [/\bAkhani\b/g, 'Hale'],
     [/\bTech ?Transpire\b/g, 'Brightwater'], [/True Lean Solutions/g, DEMO_FIRM], [/\bTT\/TLS\b/g, 'Brightwater'], [/\bTLS\b/g, 'Brightwater'],
     [/\s*Targets come from the 2026 campaign tracking sheets; the pace line assumes the campaigns run Aug 17 to Dec 18, 2026\./g, ''],
     [/May 2026 - 100 B2B/g, 'B2B partners'],
   ];
+  /* On the live dashboard the made-up team's first names are swapped here (LIVE.names, from demo/names.mjs): as
+     written, and in lower case for the four the page also prints that way. */
+  if (LIVE && Array.isArray(LIVE.names)) {
+    LIVE.names.forEach(([from, to], i) => {
+      if (!/^[A-Z][a-z]+$/.test(String(from)) || !/^[A-Z][a-z]+$/.test(String(to))) return;
+      TEAM_NAMES.push([new RegExp('\\b' + from + '\\b', 'g'), to]);
+      if (i < 4) TEAM_NAMES.push([new RegExp('\\b' + from.toLowerCase() + '\\b', 'g'), to.toLowerCase()]);
+    });
+  }
+  /* Dollar figures are hidden (Hemang, Dec 16, 2026): every amount on the page shows as a mask, whatever it is. */
+  const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[kKmMbB]\b|thousand|million))?/g;
+  const MASK = '$•••';
   /* Tool names become what they are. The replacement is capitalized at the start of a sentence or label. */
   const TOOLS = [
     [/Zoho Sign\b/g, 'e-signature'], [/Zoho Bookings\b/g, 'booking page'], [/Zoho CRM\b/g, 'CRM'],
@@ -42,8 +86,10 @@
   const KEEP_UPPER = /^(CRM|AI)/;
   const startOfSentence = (text, at) => { const before = text.slice(0, at).replace(/\s+$/, ''); return !before || /[.!?:•·(—\n]$/.test(before); };
   const swap = (text) => {
-    if (!text || !/[A-Z]/.test(text)) return text;
+    if (!text || !/[A-Z$]|mack|shruti|hemang|himanshu/.test(text)) return text;
     let out = text;
+    if (out.indexOf('$') >= 0) out = out.replace(MONEY, MASK);
+    if (!/[A-Za-z]/.test(out)) return out;
     TEAM_NAMES.forEach(([re, to]) => { out = out.replace(re, to); });
     TOOLS.forEach(([re, to]) => {
       out = out.replace(re, (...a) => {
@@ -93,8 +139,19 @@
     if (len >= NOTE_MIN) { n.dataset.demoCut = ''; n.replaceChildren(); }
     else if (len && n.dataset.demoCut != null) delete n.dataset.demoCut;
   };
+  /* The written rules, the help card that names examples, and the card of a campaign the demo does not have: the
+     standalone build cuts these before it ships; on the live dashboard they are emptied here. */
+  const CUT_SEL = '#definitions, #ref-howto, details.cc-wi-how, #ov-mc, .cc-b2-train';
+  const DOC_SEL = 'a[href*="docs.google.com"], a[href*="drive.google.com"]';
+  const cutOne = (n) => { if (n.dataset.demoCut == null) { n.dataset.demoCut = ''; n.replaceChildren(); } };
   const hush = (root) => {
     if (!root || root.nodeType !== 1 || keep(root)) return;
+    if (LIVE) {
+      if (root.matches(CUT_SEL)) cutOne(root);
+      root.querySelectorAll(CUT_SEL).forEach(cutOne);
+      /* links to the team's own guides and folders point nowhere real; a click explains instead (OUT, below) */
+      (root.matches(DOC_SEL) ? [root] : []).concat([...root.querySelectorAll(DOC_SEL)]).forEach((a) => a.setAttribute('href', 'https://drive.example/guide'));
+    }
     if (root.tagName === 'DETAILS') hushOne(root);
     root.querySelectorAll('details').forEach(hushOne);
     const panels = root.matches('.cc-ft-info') ? [root] : [...root.querySelectorAll('.cc-ft-info')];
@@ -118,7 +175,10 @@
   document.title = 'Sales Command Center · Demo';
 
   /* ---------------------------------------------------------------- banner, toast and the walkthrough card */
-  const book = (cls, label) => { const a = el('a', cls, label || 'Book a 20-minute walkthrough'); a.href = BOOK_URL; a.target = '_blank'; a.rel = 'noopener'; a.dataset.demoBook = ''; return a; };
+  /* What a prospect did that the team wants to know (the activity log, for a demo login on the live dashboard): the
+     label only, never anything typed. */
+  const noted = (label, tab) => { try { if (LIVE && window.CC_ACTIVITY && typeof window.CC_ACTIVITY.note === 'function') window.CC_ACTIVITY.note(label, tab || undefined, 'Demo'); } catch (err) { /* the tally is best effort */ } };
+  const book = (cls, label) => { const a = el('a', cls, label || 'Book a 20-minute walkthrough'); a.href = BOOK_URL; a.target = '_blank'; a.rel = 'noopener'; a.dataset.demoBook = ''; a.addEventListener('click', () => noted('Pressed Book a walkthrough')); return a; };
   const banner = el('div', 'cc-demo-banner');
   banner.dataset.demoKeep = '';
   banner.setAttribute('role', 'region');
@@ -159,6 +219,7 @@
   };
   wrapTabOk();
   const lockTabs = () => {
+    locksFromLogin();
     document.querySelectorAll('.cc-tab[data-tab]').forEach((b) => {
       const id = b.dataset.tab;
       if (HIDDEN.has(id)) b.hidden = true;
@@ -166,6 +227,7 @@
         const l = el('span', 'cc-demo-lock'); l.setAttribute('aria-hidden', 'true'); l.textContent = '🔒';
         b.append(l);
         b.title = 'Locked in the demo: ' + LOCKED[id].what;
+        b.addEventListener('click', () => noted('Opened a locked tab: ' + LOCKED[id].title, id));
       }
     });
     Object.entries(LOCKED).forEach(([id, info]) => {
@@ -308,6 +370,7 @@
     return { summary: results.length ? `${results.length} people on your records fit, best first. Each reason points at the lines it rests on.` : 'Nobody on your records does this work yet.', gaps: place ? 'Location is recorded for only some people, so others may be nearby.' : '', results };
   };
   window.__DEMO_ASK__ = (body) => {
+    if (body.kind !== 'find_q') noted(body.kind === 'find' ? 'Ran the AI search in Find a resource' : body.kind === 'draft' ? 'Asked the AI to change a message' : body.kind === 'person' ? 'Asked the AI about a person' : 'Asked the AI about the open tab');
     if (body.kind === 'find_q') return { result: findQ(String(body.ask || '')) };
     if (body.kind === 'find') return { result: findRank(body) };
     if (body.kind === 'draft') {
@@ -331,7 +394,7 @@
     shell.prepend(banner);
     document.body.append(toastBox, dlg);
     const out = document.getElementById('cc-lock');
-    if (out) out.hidden = true;
+    if (out && !LIVE) out.hidden = true;
     lockTabs();
     const h1 = document.querySelector('.cc-head h1');
     if (h1) h1.textContent = 'Sales Command Center';
@@ -347,6 +410,27 @@
       setTimeout(() => { const all = document.querySelector('[data-dl-kind="All"]'); if (all) all.click(); }, 80);
     });
   };
+  /* A list a prospect could carry away stays on the page: downloads are part of the full build. */
+  const noDownload = () => toast('Downloads are part of your own build. In the demo, lists stay on the page.');
+  document.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+    if (!a) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    noDownload(); noted('Tried to download a list');
+  }, true);
+  try {
+    const realClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute('download')) { noDownload(); noted('Tried to download a list'); return undefined; } return realClick.apply(this, arguments); };
+  } catch (err) { /* the click handler above still covers links on the page */ }
+  /* A demo login whose opening tab is locked for it starts on its first open tab instead. */
+  const openFirst = () => {
+    const dash = window.dash;
+    if (!dash || typeof dash.activeTab !== 'function' || typeof dash.showTab !== 'function') return;
+    if (!LOCKED[dash.activeTab()]) return;
+    const first = [...document.querySelectorAll('.cc-tab[data-tab]')].find((b) => !b.hidden && !HIDDEN.has(b.dataset.tab) && !LOCKED[b.dataset.tab]);
+    if (first) dash.showTab(first.dataset.tab);
+  };
+  if (LIVE) document.addEventListener('cc-signin', () => { setTimeout(openFirst, 0); setTimeout(openFirst, 400); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   window.CC_DEMO = { card, toast, swap };
 })();

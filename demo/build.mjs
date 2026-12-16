@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { NAMES } from './names.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(process.argv[2] || join(root, 'demo-out'));
@@ -34,9 +35,6 @@ const minCss = (code, name) => {
 // one, the same way in every file, so the code still agrees with itself and with the made-up data: first names the
 // rules key on, example names in a sentence, links to the team's own guides, the CRM's and the call recorder's
 // addresses, the organization and record numbers, and the address of the real backend.
-const NAMES = [['Mack', 'Marcus'], ['Shruti', 'Priya'], ['Hemang', 'Daniel'], ['Himanshu', 'Leo'], ['Vansh', 'Omar'], ['Harsh', 'Noel'], ['Pulkit', 'Kian'],
-  ['Bilal', 'Idris'], ['Sajeed', 'Soren'], ['Meera', 'Mirren'], ['Ketul', 'Corin'], ['Hemal', 'Maren'], ['Asinpa', 'Northwind'],
-  ['Dwivedi', 'Quill'], ['Shrivastava', 'Vale'], ['Thakkar', 'Brannock']];
 // The code writes these names capitalized in sentences and lower-case in its lists and patterns; both are swapped.
 const recase = (found, to) => (found === found.toLowerCase() ? to.toLowerCase() : found === found.toUpperCase() ? to.toUpperCase() : to);
 const scrub = (text) => {

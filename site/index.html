@@ -347,7 +347,25 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   /* Opens with what the backend handed this device: the data key, or the keys to its parts. A login with the data key
      opens its own task list too, if it has one; a list that does not open never stops the sign-in. */
+  /* A demo login (Hemang, Dec 16, 2026; backend/scope.js): a prospect's own login, handed the key to one part and no
+     other. The part (scripts/lock_site.mjs) holds a made-up firm, worked out during the build, and the scripts that
+     frame the page as a demo; none of the real data is downloaded or can be opened on such a device. */
+  const openDemo = async (keyB64, lock, say) => {
+    const part = (lock.parts || {}).demo;
+    if (!part) { const e = new Error('no demo'); e.say = 'The demo isn’t in this copy of the dashboard yet. It will be in the next build, within the hour; reload then.'; throw e; }
+    const body = await openOnePart({ id: 'demo', raw: b64(keyB64) }, lock, say);
+    const d = body && body.demo;
+    if (!d || !d.data || !d.data.__DASH_DATA__ || typeof d.pre !== 'string' || typeof d.post !== 'string') { const e = new Error('bad demo'); e.say = 'The demo in this copy of the dashboard didn’t open. Reload in a few minutes.'; throw e; }
+    window.CC_TASKS = { held: false, scanned: false };
+    window.CC_PAY = { held: false, inBuild: false };
+    try {
+      const store = await partStore();
+      if (store) (await store.keys()).forEach((req) => { if (req.url.split('/').pop() !== part.file) store.delete(req); });
+    } catch (err) { /* nothing kept, or a private window */ }
+    return { bundle: d.data, raw32: null, scoped: null, demo: d };
+  };
   const openWith = async (got, lock, say) => {
+    if (!got.key && got.keys && got.keys.demo) return openDemo(got.keys.demo, lock, say);
     if (got.key) {
       const bundle = await openLock(b64(got.key), lock, say);
       const scanned = Object.keys(lock.parts || {}).some((id) => isTaskKey(id));
@@ -382,7 +400,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const o = await openScoped(got.keys, lock, say);
     return { bundle: o.bundle, raw32: null, scoped: o };
   };
-  const scopeSig = (u) => { const s = u && u.scope; return (s && s.full === false ? (Array.isArray(s.parts) ? s.parts.slice().sort().join(',') : '') : 'full') + (u && u.pay ? '+pay' : ''); };
+  const scopeSig = (u) => { const s = u && u.scope; if (s && s.demo) return 'demo:' + (Array.isArray(u.tabs) ? u.tabs.slice().sort().join(',') : '*'); return (s && s.full === false ? (Array.isArray(s.parts) ? s.parts.slice().sort().join(',') : '') : 'full') + (u && u.pay ? '+pay' : ''); };
   /* Lazy parts (window.__LAZY__, written by lock_site.mjs): big files a tab fetches only when opened, under the same passcode key.
      Run locally without the lock, CC_LAZY reads <name>.json.gz next to the page instead (gitignored, never deployed). */
   let lazyKey = null;
@@ -519,6 +537,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       location.reload();
       return;
     }
+    /* a demo login shows a made-up teammate's day: nothing about the real login changes what the page may do */
+    if (current && current.demo) { const { kept: kd, ...restD } = saved; session.set({ ...restD, user: u }, kd); return; }
     const before = JSON.stringify(current);
     const tabs = Array.isArray(u.tabs) ? u.tabs : null;
     window.CC_ROLES = new Set(Array.isArray(u.roles) && u.roles.length ? u.roles : ['sales']);
@@ -572,6 +592,32 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (raw32 || current) heartbeat();
     load();
   };
+  /* Starts the demo for a demo login: its own scripts are run from the part that was just opened, never from the
+     site's public files. The first (demo/demo-pre.js) answers the page's backend calls in the browser, so nothing a
+     prospect does reaches Zoho or Claude; only the sign-in check and the visit tally still go to the real backend,
+     under the real login. The second (demo/demo.js) frames the page: the banner, the made-up team's names, the
+     locked tabs, amounts hidden. The page then opens as the made-up founder the demo names. */
+  const runScript = (text) => { const el = document.createElement('script'); el.textContent = text; document.head.appendChild(el); el.remove(); };
+  const startDemo = (d, user, token) => {
+    window.__DEMO_LIVE__ = {
+      backend: backendUrl, login: user.name, tabs: Array.isArray(user.tabs) ? user.tabs.slice() : null, names: Array.isArray(d.names) ? d.names : [],
+      shift: Number.isFinite(d.shift) ? d.shift : 0,
+      who: () => { const sv = session.get(); return sv ? { name: sv.name, token: sv.token } : { name: user.name, token }; },
+    };
+    runScript(d.pre);
+    if (typeof d.css === 'string') { const st = document.createElement('style'); st.dataset.demo = ''; st.textContent = d.css; document.head.appendChild(st); }
+    runScript(d.post);
+    signIn(window.__DEMO_USER__ || { name: 'Demo', perms: [], roles: ['sales'], tabs: null }, token);
+    if (current) { current.demo = true; current.login = user.name; current.scope = scopeSig(user); }
+    const lockBtn = document.getElementById('cc-lock');
+    if (lockBtn) { lockBtn.textContent = 'Sign out'; lockBtn.title = 'Sign out of the demo on this device'; }
+  };
+  /* What follows a sign-in or a kept session, once the data is open. */
+  const enter = (o, user, token) => {
+    if (o.demo) { setScope(null, null); startDemo(o.demo, user, token); }
+    else { setScope(o.scoped ? user.scope : null, o.scoped ? o.scoped.ds : null); signIn(user, token); }
+    unlocked(o.bundle, o.raw32);
+  };
   const showGate = (lock, note, closed) => {
     loading(null);
     const gate = document.getElementById('cc-gate');
@@ -606,9 +652,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key || null, keys: r.json.keys || null, epoch: r.json.epoch, user: r.json.user }, remember.checked);
         input.value = '';
         msg.textContent = '';
-        setScope(o.scoped ? r.json.user.scope : null, o.scoped ? o.scoped.ds : null);
-        signIn(r.json.user, r.json.token);
-        unlocked(o.bundle, o.raw32);
+        enter(o, r.json.user, r.json.token);
       } catch (err) {
         msg.textContent = err && err.say ? err.say : 'Signing in didn’t work. Try again.';
       } finally {
@@ -672,9 +716,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     try {
       loading('Loading the data…');
       const o = await openWith(got, lock, (t) => loading('Loading the data… ' + t));
-      setScope(o.scoped ? user.scope : null, o.scoped ? o.scoped.ds : null);
-      signIn(user, saved.token);
-      unlocked(o.bundle, o.raw32);
+      enter(o, user, saved.token);
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
     }

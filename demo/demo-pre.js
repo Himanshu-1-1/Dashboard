@@ -1,14 +1,23 @@
-/* Campaign Command Center demo, first script on the page (before world.js and the data layer).
+/* Campaign Command Center demo, first of its scripts to run. In the standalone demo build it is the first script on
+   the page (before world.js and the data layer). On the live dashboard it is run from the locked demo part when a
+   demo login signs in (site/index.html startDemo), with window.__DEMO_LIVE__ saying where the real backend is and who
+   is really signed in.
    1. The clock. The demo's data rolls with today's date, but the dashboard's campaign windows end on Jan 31, 2027, so
       after HOLD_AT the page's clock is moved back by whole weeks (weekday and time of day kept). ?asof=YYYY-MM-DD
       sets the demo's date for checking.
    2. Who is signed in: a made-up founder login, so the page opens as it does for a teammate (the data layer's
       gateOrLoad signs in window.__DEMO_USER__ when the data is already on the page).
-   3. The backend. Nothing leaves the browser: every call the page makes to its backend is answered here, from
-      memory, and every other address except the page's own files, the chart library and the fonts is refused.
-      Changes "to the CRM", marks and saved messages live in this tab only (sessionStorage) and can be undone. */
+   3. The backend. Every call the page makes to its backend is answered here, from memory, and every other address
+      except the page's own files, the chart library and the fonts is refused. Changes "to the CRM", marks and saved
+      messages live in this tab only (sessionStorage) and can be undone. For a demo login on the live dashboard two
+      things still go to the real backend, under the real login and nothing else with them: the check that the login
+      still holds (and signing out), and the tally of which sections were on screen, which the team reads in the
+      activity log. */
 (function () {
   'use strict';
+  const LIVE = window.__DEMO_LIVE__ && typeof window.__DEMO_LIVE__ === 'object' ? window.__DEMO_LIVE__ : null;
+  let liveOrigin = null;
+  try { liveOrigin = LIVE && LIVE.backend ? new URL(LIVE.backend).origin : null; } catch (err) { liveOrigin = null; }
   /* ---------------------------------------------------------------- 1. the clock */
   const HOLD_AT = Date.parse('2027-01-29T18:00:00Z');
   const WEEK = 7 * 864e5;
@@ -16,7 +25,9 @@
   const realNow = RealDate.now();
   let shift = 0;
   const asof = /[?&]asof=(\d{4}-\d{2}-\d{2})/.exec(location.search);
-  if (asof) shift = Math.round((Date.parse(asof[1] + 'T12:00:00Z') - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new RealDate(realNow)) + 'T12:00:00Z')) / 864e5) * 864e5;
+  /* On the live dashboard the made-up firm was built by the site build, so the page keeps the clock that build used. */
+  if (LIVE && Number.isFinite(LIVE.shift)) shift = LIVE.shift;
+  else if (asof) shift = Math.round((Date.parse(asof[1] + 'T12:00:00Z') - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new RealDate(realNow)) + 'T12:00:00Z')) / 864e5) * 864e5;
   else if (realNow > HOLD_AT) shift = -Math.ceil((realNow - HOLD_AT) / WEEK) * WEEK;
   if (shift) {
     class DemoDate extends RealDate {
@@ -72,6 +83,7 @@
       const change = { id: S.seq, key: body.key || null, at: nowIso(), by: me(), kind: body.kind, module: k[0], record: rec, about: rec, field: k[1], old: body.expect === undefined ? null : body.expect, new: body.kind === 'task_done' ? 'Completed' : body.kind === 'meeting_done' ? 'Completed' : body.value, undo_of: null, undone_by: null };
       S.changes.push(change); store.save();
       toast('Changed in this demo only. In your build this writes to your CRM, with the same undo.');
+      try { if (LIVE && window.CC_ACTIVITY && window.CC_ACTIVITY.note) window.CC_ACTIVITY.note('Made a change in the demo: ' + (body.kind === 'deal_create' ? 'created a deal' : k[1].replace(/_/g, ' ')), undefined, 'Demo'); } catch (err) { /* best effort */ }
       return json(200, { ok: true, change });
     }
     if (path === '/changes/undo' && method === 'POST') {
@@ -114,7 +126,14 @@
     const href = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
     const url = new URL(href, location.href);
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    if (url.hostname === 'api.demo.invalid' || /workers\.dev$/.test(url.hostname)) {
+    if (url.hostname === 'api.demo.invalid' || /workers\.dev$/.test(url.hostname) || (liveOrigin && url.origin === liveOrigin)) {
+      /* the real login's own business with the real backend: is it still signed in, signing out, and its visit */
+      if (liveOrigin && (url.pathname === '/auth/session' || url.pathname === '/auth/signout' || url.pathname === '/auth/signin' || (url.pathname === '/activity' && method === 'POST'))) {
+        const who = LIVE.who();
+        const headers = new Headers((init && init.headers) || (input && typeof input === 'object' && input.headers) || {});
+        if (url.pathname !== '/auth/signin') { headers.set('x-cc-user', who.name); headers.set('x-cc-auth', who.token); }
+        return realFetch(liveOrigin + url.pathname + url.search, Object.assign({}, init || {}, { method, headers }));
+      }
       let body = null;
       try { body = init && init.body ? JSON.parse(init.body) : null; } catch (err) { body = null; }
       return api(method, url, body || {});

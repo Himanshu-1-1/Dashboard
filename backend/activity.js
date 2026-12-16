@@ -4,7 +4,7 @@
    tables already hold. Kept ACTIVITY_KEEP_DAYS days. Never stored: the IP address, search text, Ask Claude
    questions, or anything a person typed. Place comes from Cloudflare's own lookup (country, region, city). */
 
-import { isFull } from './scope.js';
+import { isFull, isDemoRole } from './scope.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const TZ = 'America/Chicago';
@@ -67,6 +67,7 @@ export async function recordActivity(env, now, who, body, req) {
   const day = ctDay(now);
   const nowIso = now.toISOString();
 
+  const demo = Boolean(who && who.scope && who.scope.demo);
   let left = MAX.postSecs;
   const seen = new Map();
   (Array.isArray(body.views) ? body.views : []).slice(0, MAX.views).forEach((v) => {
@@ -91,7 +92,9 @@ export async function recordActivity(env, now, who, body, req) {
     if (kind === 'brief' ? !ref : !label) return null;
     const at = new Date(str(o.at));
     const when = !Number.isNaN(at.getTime()) && at.getTime() <= t + 60000 && at.getTime() >= t - 6 * 3600 * 1000 ? at : now;
-    return { kind, tab, section: cleanText(o.section, MAX.section) || null, ref, label: kind === 'brief' ? null : label, at: when.toISOString(), day: ctDay(when) };
+    /* a brief's name comes from the reader's own data, so it is not kept; a demo login's briefs are of made-up
+       people the reader's data does not hold, so their made-up names are */
+    return { kind, tab, section: cleanText(o.section, MAX.section) || null, ref, label: kind === 'brief' && !demo ? null : label, at: when.toISOString(), day: ctDay(when) };
   }).filter(Boolean);
 
   const existing = await env.DB.prepare('SELECT user FROM act_visits WHERE id = ?1').bind(visit).first();
@@ -136,13 +139,15 @@ export async function readActivity(env, now, who, params) {
   if (from < floor) from = floor;
   if (to < floor) to = floor;
 
-  const [visits, views, opens, changes, drafts, asks] = await env.DB.batch([
+  const [visits, views, opens, changes, drafts, asks, roleRows] = await env.DB.batch([
     env.DB.prepare(`SELECT id, user, day, started, last, secs, device, browser, country, region, city FROM act_visits WHERE (day BETWEEN ?1 AND ?2) OR id IN (SELECT DISTINCT visit FROM act_views WHERE day BETWEEN ?1 AND ?2) ORDER BY started DESC LIMIT ${LIMIT.visits + 1}`).bind(from, to),
     env.DB.prepare(`SELECT visit, user, day, tab, section, secs, last FROM act_views WHERE day BETWEEN ?1 AND ?2 ORDER BY day DESC, last DESC LIMIT ${LIMIT.views + 1}`).bind(from, to),
     env.DB.prepare(`SELECT visit, user, day, at, kind, tab, section, ref, label FROM act_opens WHERE day BETWEEN ?1 AND ?2 ORDER BY at DESC LIMIT ${LIMIT.opens + 1}`).bind(from, to),
     env.DB.prepare(`SELECT id, at, day, user, kind, module, record, about, field, old, new, state, undo_of, undone_by FROM changes WHERE (day BETWEEN ?1 AND ?2) AND state != 'pending' ORDER BY at DESC LIMIT ${LIMIT.changes + 1}`).bind(from, to),
     env.DB.prepare(`SELECT zid, by, at, how FROM draft_log WHERE at >= ?1 AND at < ?2 ORDER BY at DESC LIMIT ${LIMIT.drafts + 1}`).bind(addDays(from, -1) + 'T00:00:00.000Z', addDays(to, 2) + 'T00:00:00.000Z'),
     env.DB.prepare('SELECT user, day, kind, COUNT(*) AS n FROM asks WHERE day BETWEEN ?1 AND ?2 GROUP BY user, day, kind ORDER BY day DESC').bind(from, to),
+    /* which logins are demo logins (a prospect each), removed ones included, so the log can set them apart */
+    env.DB.prepare('SELECT u.name, r.roles FROM users u JOIN user_roles r ON r.user_id = u.id'),
   ]);
   const cut = {};
   const take = (name, res) => { const rows = res.results || []; if (rows.length > LIMIT[name]) { cut[name] = true; rows.length = LIMIT[name]; } return rows; };
@@ -155,6 +160,7 @@ export async function readActivity(env, now, who, params) {
     changes: take('changes', changes).map((r) => ({ id: Number(r.id), at: str(r.at), day: str(r.day), user: str(r.user), kind: str(r.kind), module: str(r.module), record: str(r.record), about: r.about, field: str(r.field), old: parse(r.old), new: parse(r.new), state: str(r.state), undo_of: r.undo_of, undone_by: r.undone_by })),
     drafts: take('drafts', drafts).map((r) => ({ zid: str(r.zid), user: str(r.by), at: str(r.at), day: ctDay(new Date(str(r.at))), how: str(r.how) })).filter((r) => r.day >= from && r.day <= to),
     asks: (asks.results || []).map((r) => ({ user: str(r.user), day: str(r.day), kind: str(r.kind), n: Number(r.n || 0) })),
+    demo: [...new Set((roleRows.results || []).filter((r) => isDemoRole(r.roles)).map((r) => str(r.name)))],
     cut,
   };
 }

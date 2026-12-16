@@ -135,7 +135,10 @@
     T.brief = zid;
     if (!zid) return;
     const from = Date.now() - T.findAt < 4000 ? { tab: tabNow(), section: 'Search' } : click && Date.now() - click.t < 4000 ? click.place : T.place;
-    pushOpen({ kind: 'brief', tab: from ? from.tab : tabNow(), section: from ? from.section : null, ref: zid });
+    /* a demo login's briefs are of made-up people the reader's own data does not hold, so their name goes along;
+       a teammate's brief is named from the reader's data and sends none */
+    const head = window.__DEMO_LIVE__ ? document.querySelector('dialog.cc-fd-dlg[open] h2') : null;
+    pushOpen({ kind: 'brief', tab: from ? from.tab : tabNow(), section: from ? from.section : null, ref: zid, ...(head ? { label: (head.textContent || '').trim().slice(0, 120) } : {}) });
   };
 
   /* ---------- a list opened ----------
@@ -349,7 +352,9 @@
     if (rows.length <= n || V.more[key]) return { rows, foot: rows.length > n ? btn('cc-go', 'Show fewer', () => { V.more[key] = false; redraw(); }) : null };
     return { rows: rows.slice(0, n), foot: btn('cc-go', `Show all ${rows.length}`, () => { V.more[key] = true; redraw(); }) };
   };
-  const personNode = (zid, people) => {
+  const personNode = (zid, people, o, demo) => {
+    /* opened by a demo login (a prospect): a made-up person, named as the demo named them, with nothing to open */
+    if (o && demo && demo.has(o.user)) return el('span', 'cc-act-dim', `${str(o.label) || 'a made-up person'} (made up, in the demo)`);
     const p = people.get(str(zid));
     if (!p) { const a = el('a', 'cc-act-link', 'Open in Zoho'); a.href = ZOHO + 'Contacts/' + zid; a.target = '_blank'; a.rel = 'noopener'; return a; }
     const b = btn('cc-act-link', p.name || 'Contact', () => { if (window.CC_BRIEF) { dlg.close(); window.CC_BRIEF(str(zid)); } });
@@ -394,6 +399,8 @@
       return { user: u, secs: sum(views, (r) => r.secs), visits: visits.length, last, changes: d.changes.filter((c) => c.user === u && c.state === 'done').length, drafts: d.drafts.filter((c) => c.user === u).length, asks: sum(d.asks.filter((a) => a.user === u), (a) => a.n), briefs: d.opens.filter((o) => o.user === u && o.kind === 'brief').length };
     };
     const stats = users.map(stat).sort((a, b) => b.secs - a.secs || b.visits - a.visits || a.user.localeCompare(b.user));
+    /* demo logins (one per prospect, the Logins screen): set apart, since what they looked at is the point of the log */
+    const demoSet = new Set(Array.isArray(d.demo) ? d.demo : []);
 
     const oneDay = d.from === d.to;
     parts.push(el('p', 'cc-act-sub', `${oneDay ? dayLabel(d.from) : `${dayLabel(d.from)} to ${dayLabel(d.to)}`}. Days are Central-time days; clock times are shown in ${V.tz === 'CT' ? 'Central time' : 'India time'}.${V.busy ? ' Refreshing…' : ''}`));
@@ -408,7 +415,7 @@
       return b;
     };
     cards.append(card('', 'Everyone', [`${stats.filter((s) => s.visits || s.secs).length} login${stats.filter((s) => s.visits || s.secs).length === 1 ? "" : "s"} seen`, `${durF(sum(stats, (s) => s.secs))} active`, `${sum(stats, (s) => s.changes)} changes to Zoho`]));
-    stats.forEach((s) => cards.append(card(s.user, personF(s.user), [s.last ? `Last active ${stampF(s.last)}` : 'No visit in these days', `${s.visits} visit${s.visits === 1 ? '' : 's'} · ${durF(s.secs)} active`, `${s.briefs} brief${s.briefs === 1 ? '' : 's'} · ${s.changes} change${s.changes === 1 ? '' : 's'} · ${s.asks} ask${s.asks === 1 ? '' : 's'}`])));
+    stats.forEach((s) => cards.append(card(s.user, personF(s.user), [...(demoSet.has(s.user) ? ['Demo login (a prospect)'] : []), s.last ? `Last active ${stampF(s.last)}` : 'No visit in these days', `${s.visits} visit${s.visits === 1 ? '' : 's'} · ${durF(s.secs)} active`, `${s.briefs} brief${s.briefs === 1 ? '' : 's'} · ${s.changes} change${s.changes === 1 ? '' : 's'} · ${s.asks} ask${s.asks === 1 ? '' : 's'}`])));
     parts.push(cards);
     if (!users.length) {
       parts.push(el('p', 'cc-act-empty', 'Nothing was recorded on these days. The log starts on the day it was switched on.'));
@@ -480,7 +487,7 @@
           box.append(el('strong', null, vv.length ? 'Sections' : 'No time on a section was recorded in this visit.'), ul);
           if (oo.length) {
             const ol = el('ul');
-            oo.forEach((o) => { const li = el('li'); li.append(document.createTextNode(`${timeF(o.at)}: `)); if (o.kind === 'brief') li.append(document.createTextNode('brief of '), personNode(o.ref, people)); else li.append(document.createTextNode(`list “${o.label}”`)); li.append(document.createTextNode(` (${tabF(o.tab)}${o.section ? ' › ' + o.section : ''})`)); ol.append(li); });
+            oo.forEach((o) => { const li = el('li'); li.append(document.createTextNode(`${timeF(o.at)}: `)); if (o.kind === 'brief') li.append(document.createTextNode('brief of '), personNode(o.ref, people, o, demoSet)); else li.append(document.createTextNode(`list “${o.label}”`)); li.append(document.createTextNode(` (${tabF(o.tab)}${o.section ? ' › ' + o.section : ''})`)); ol.append(li); });
             box.append(el('strong', null, 'Opened'), ol);
           }
           rows.push({ cls: 'cc-act-detailrow', span: 7, cells: [box] });
@@ -499,7 +506,7 @@
       const cap = capped('opens', opens, 20, draw);
       ob.append(table([{ text: 'When' }, { text: 'Who' }, { text: 'Opened' }, { text: 'From' }], cap.rows.map((o) => {
         const what = el('span');
-        if (o.kind === 'brief') what.append(document.createTextNode('Brief: '), personNode(o.ref, people)); else what.append(document.createTextNode('List: ' + str(o.label)));
+        if (o.kind === 'brief') what.append(document.createTextNode('Brief: '), personNode(o.ref, people, o, demoSet)); else what.append(document.createTextNode('List: ' + str(o.label)));
         return { cells: [stampF(o.at), personF(o.user), what, `${tabF(o.tab)}${o.section ? ' › ' + o.section : ''}`] };
       })));
       if (cap.foot) ob.append(cap.foot);
@@ -558,5 +565,5 @@
   }
   window.addEventListener('hashchange', () => { if (location.hash === '#activity') openLog(); });
 
-  window.CC_ACTIVITY = { flush, open: openLog, state: () => ({ visit: T.visit, sent: T.sent, viewer: T.viewer, pending: [...T.acc].map(([k, secs]) => ({ key: k.replace('\n', ' › '), secs })), opens: T.opens.slice() }) };
+  window.CC_ACTIVITY = { note: (label, tab, section) => pushOpen({ kind: 'list', tab: tab || tabNow(), section: section || null, label: String(label || '').slice(0, 120) }), flush, open: openLog, state: () => ({ visit: T.visit, sent: T.sent, viewer: T.viewer, pending: [...T.acc].map(([k, secs]) => ({ key: k.replace('\n', ' › '), secs })), opens: T.opens.slice() }) };
 })();

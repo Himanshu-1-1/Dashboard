@@ -34,12 +34,16 @@
 // Node standard library only.
 import { constants, createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, privateDecrypt, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { deriveAll, rowsOf } from './feed_derive.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
+import { demoProfile, profileIsSafe } from './demo_profile.mjs';
+import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
+import { SCREEN_NAMES } from '../demo/names.mjs';
 
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
 const APPEND = new Set(['ff_summaries']);
@@ -283,6 +287,58 @@ if (opsTasks) {
   const pjson = Buffer.from(JSON.stringify({ __SEALED__: { datasets: payData } }), 'utf8');
   parts.pay = { ...lockPart('p-pay', gzipSync(pjson, { level: 9 }), pk), check: checkFor(pk), ds: PAY_DS, enc: 'gzip-json' };
   console.log(`Locked the payroll part (${PAY_DS.map((id) => `${id} ${(payData[id] || []).length}`).join(', ')}).`);
+}
+/* The demo (Hemang, Dec 16, 2026: a demo login on the dashboard itself, one per prospect, that opens a made-up firm
+   and never the real data). A login with the Demo role is handed the key to this part and nothing else (backend/
+   scope.js). The part holds a made-up firm, already worked out, and the scripts that frame the page as a demo
+   (demo/demo-pre.js, demo.js, demo.css).
+   The firm is made here, where the real data is: demo/world.js is run once, sized from counts of the real records
+   (scripts/demo_profile.mjs: whole numbers only, each nudged a few percent, no name, id or amount), so the demo's
+   numbers sit near the real ones; and told every real person and company in this build (the CRM, the teammates'
+   connections, the candidates), so it never gives a made-up person or firm a real one's name. Neither the counts nor
+   the real names go into the part: only the finished made-up records do. The result is checked once more before it
+   is locked, and the part is left out, with a demo login told so, if a real name is in it after all. */
+try {
+  const demoDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo');
+  const extra = {};
+  Object.entries(bundle).forEach(([name, v]) => { if (name !== '__DASH_DATA__' && v && v.datasets && typeof v.datasets === 'object') Object.entries(v.datasets).forEach(([id, rows]) => { if (Array.isArray(rows) && rows.length) extra[id] = rows; }); });
+  /* The demo's clock is the moment this build's data was fetched, so the same data gives the same demo file and a
+     device keeps its copy until the data changes. */
+  const fetched = Date.parse((bundle.__DASH_DATA__ && bundle.__DASH_DATA__.generated_at) || '');
+  const demoNow = Number.isFinite(fetched) ? fetched : Date.now();
+  let profile = {};
+  try { profile = demoProfile(bundle.__DASH_DATA__, extra, demoNow); } catch (err) { console.log(`::warning::the demo could not be sized from this build (${err.message}); it keeps its own size.`); profile = {}; }
+  if (!profileIsSafe(profile)) { console.log('::warning::the demo counts were not whole numbers under known names; the demo keeps its own size.'); profile = {}; }
+  const avoid = { people: new Set(), companies: new Set() };
+  const addP = (n) => { const k = personKey(n); if (k.split(' ').length >= 2) avoid.people.add(k); };
+  const addC = (n) => { const k = companyKey(n); if (k) avoid.companies.add(k); };
+  const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+  ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].forEach((id) => rowsOfPart(zoho[id]).forEach((r) => addP(r && r.Full_Name)));
+  rowsOfPart(zoho.qa_accounts).forEach((r) => addC(r && r.Account_Name));
+  (extra.mack_network || []).concat(extra.shruti_network || []).forEach((r) => { addP(`${(r && r.first) || ''} ${(r && r.last) || ''}`); addC(r && r.company); });
+  (extra.res_people || []).forEach((r) => { if (r && r.kind === 'person') { addP(r.n); addC(r.c); } });
+  (extra.res_candidates || []).forEach((r) => addP(r && r.n));
+  /* After the campaign windows end the demo's clock is held back by whole weeks; the page is told the same shift. */
+  const shift = holdShift(demoNow);
+  const w = runWorld({ profile, avoid, now: demoNow + shift });
+  /* the demo says its data was fetched when this build's was */
+  if (w.__DASH_DATA__) w.__DASH_DATA__.generated_at = new Date(demoNow + shift).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const shown = worldNames(w);
+  let clash = 0;
+  for (const n of shown.people) if (avoid.people.has(n)) clash += 1;
+  for (const n of shown.companies) if (avoid.companies.has(n)) clash += 1;
+  if (clash) {
+    console.log(`::warning::the demo is left out of this build: ${clash} made-up name${clash === 1 ? '' : 's'} matched a real one after the names were made.`);
+  } else {
+    const read = (f) => readFileSync(join(demoDir, f), 'utf8');
+    const pk = partKeyFor(root, epoch, 'demo');
+    const data = { __DASH_DATA__: w.__DASH_DATA__, __SEALED__: w.__SEALED__, __DEMO_FEED__: w.__DEMO_FEED__, __DEMO_WORLD__: { ...w.__DEMO_WORLD__, built_at: new Date(demoNow + shift).toISOString() } };
+    const body = { demo: { v: 1, shift, names: SCREEN_NAMES, pre: read('demo-pre.js'), post: read('demo.js'), css: read('demo.css'), data } };
+    parts.demo = { ...lockPart('p-demo', gzipSync(Buffer.from(JSON.stringify(body), 'utf8'), { level: 9 }), pk), check: checkFor(pk), ds: [], enc: 'gzip-json' };
+    console.log(`Locked the demo part into ${parts.demo.file} (a made-up firm sized from ${Object.keys(profile).length} counts of this build; ${shown.people.size} made-up people and ${shown.companies.size} companies, none sharing a name with ${avoid.people.size || avoid.companies.size ? 'a real one' : 'anyone: no real records in this build'}).`);
+  }
+} catch (err) {
+  console.log(`::warning::the demo part could not be built (${err.message}); a demo login is told it is not in this copy yet.`);
 }
 const lockFile = {
   v: 3, epoch, root: rootId, backend,

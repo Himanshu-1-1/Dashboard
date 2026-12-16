@@ -33,6 +33,7 @@
     accounting: 'My day shows their tasks, what falls due in the next few days (the month-end countdown, bills to pay, projects that may be finished) and the billing work; the Accounting tab. On its own, opens only the accounting data.',
     legal: 'My day is one task list: reviews waiting to be signed off, open legal items, documents out for signature and their own tasks. On its own, opens only the legal data.',
     marketing: 'My day is their own task list, from Jira, their WhatsApp chats and their calls. On its own, opens nothing else.',
+    demo: 'For a prospect, one login each. Opens a made-up firm about the size of ours and never a real record; amounts are hidden. The tabs you tick are open to them and the rest show as locked. Nothing they do reaches Zoho or Claude, and what they look at shows in the Activity log. It cannot be combined with another role or with anything a login may change.',
     boxbyte: 'For Box Byte’s own people: the Box Byte tab, where they add Box Byte’s leads to Zoho and keep them up to date (Priority, title, company, LinkedIn, handoff to Mack, notes). With only the Box Byte tab, opens only Box Byte’s leads.',
   };
   const PART_WORDS = {
@@ -224,6 +225,7 @@
     const R = S.data && S.data.rules;
     if (!R) return null;
     const rs = roles && roles.length ? roles : ['sales'];
+    if (R.demo_role && rs.includes(R.demo_role)) return { full: false, parts: [], demo: true };
     const allRole = rs.find((r) => R.role_parts[r] === null);
     if (allRole) return { full: true, why: 'role', role: allRole };
     if (!Array.isArray(tabs)) return { full: true, why: 'tabs' };
@@ -240,16 +242,18 @@
     const R = S.data && S.data.rules;
     if (!R || !R.pay_tab) return false;
     const rs = roles && roles.length ? roles : ['sales'];
+    if (R.demo_role && rs.includes(R.demo_role)) return false;
     return rs.includes(R.pay_role) || !Array.isArray(tabs) || tabs.includes(R.pay_tab);
   };
   const roleLabel = (k) => { const r = ((S.data && S.data.roles) || []).find((x) => x.key === k); return r ? r.label : k; };
   const scopeWords = (sc) => {
     if (!sc) return '';
+    if (sc.demo) return 'The made-up demo only: a made-up firm about the size of ours. None of the real data reaches their browser. The tabs ticked are open to them; the others show as locked.';
     if (sc.full) return sc.why === 'role' ? `All the data, because of the ${roleLabel(sc.role)} role.` : sc.why === 'tabs' ? 'All the data, because they see every tab.' : `All the data, because they see ${tabLabel(sc.tab)}, which reads the sales data.`;
     const parts = sc.parts.map((x) => PART_WORDS[x] || x);
     return `Only their own task list${parts.length ? ', plus ' + andList(parts) : ''}. Nothing else reaches their browser.`;
   };
-  const scopeShort = (sc) => (!sc || sc.full ? 'All the data' : `Only ${andList(sc.parts)} data`);
+  const scopeShort = (sc) => (sc && sc.demo ? 'The made-up demo only' : !sc || sc.full ? 'All the data' : sc.parts.length ? `Only ${andList(sc.parts)} data` : 'Only their own task list');
   /* the live line under the form: what they will get, and a tick that needs all the data */
   const scopeLine = (form) => {
     const box = el('div', 'cc-usr-scope');
@@ -260,7 +264,7 @@
       if (!sc) return;
       const p = el('p', 'cc-usr-text');
       const tl = form.some ? tabList().map((t) => t.id).filter((id) => form.tabs.has(id)) : null;
-      p.append(el('strong', null, 'Data they get: '), scopeWords(sc), payFor([...form.roles], tl) ? ' Payroll too, because they see the Accounting tab.' : ' No payroll.');
+      p.append(el('strong', null, 'Data they get: '), scopeWords(sc), sc.demo ? '' : payFor([...form.roles], tl) ? ' Payroll too, because they see the Accounting tab.' : ' No payroll.');
       box.append(p);
       const wasted = !sc.full ? NEEDS_ALL.filter((k) => form.perms.has(k)) : [];
       if (wasted.length) {
@@ -273,6 +277,12 @@
   };
 
   /* ---------- the form for adding a person or changing one ---------- */
+  const syncBoxes = (form) => {
+    const demo = (S.data && S.data.rules && S.data.rules.demo_role) || null;
+    const isDemo = Boolean(demo && form.roles.has(demo));
+    (form.roleEls || new Map()).forEach((box, key) => { box.checked = form.roles.has(key); });
+    (form.permEls || new Map()).forEach((box, key) => { box.checked = form.perms.has(key); box.disabled = isDemo; });
+  };
   const roleBoxes = (form) => {
     const fs = el('fieldset', 'cc-usr-fs');
     fs.append(el('legend', null, 'Role'));
@@ -280,7 +290,18 @@
     ((S.data && S.data.roles) || []).forEach((r) => {
       const lab = el('label', 'cc-usr-check');
       const box = el('input'); box.type = 'checkbox'; box.checked = form.roles.has(r.key);
-      box.addEventListener('change', () => { if (box.checked) form.roles.add(r.key); else form.roles.delete(r.key); if (form.onChange) form.onChange(); });
+      form.roleEls = form.roleEls || new Map();
+      form.roleEls.set(r.key, box);
+      box.addEventListener('change', () => {
+        const demo = (S.data.rules || {}).demo_role;
+        if (box.checked) form.roles.add(r.key); else form.roles.delete(r.key);
+        /* the Demo role stands alone: ticking it clears the other roles and what the login may do; ticking another
+           role clears it */
+        if (demo && box.checked && r.key === demo) { form.roles.clear(); form.roles.add(demo); form.perms.clear(); }
+        else if (demo && box.checked) form.roles.delete(demo);
+        syncBoxes(form);
+        if (form.onChange) form.onChange();
+      });
       const txt = el('span');
       txt.append(el('strong', null, r.label), el('span', 'cc-usr-hint', ROLE_HELP[r.key] || ''));
       lab.append(box, txt);
@@ -295,6 +316,9 @@
     (S.data.perms || []).forEach((p) => {
       const lab = el('label', 'cc-usr-check');
       const box = el('input'); box.type = 'checkbox'; box.checked = form.perms.has(p.key);
+      form.permEls = form.permEls || new Map();
+      form.permEls.set(p.key, box);
+      box.disabled = Boolean((S.data.rules || {}).demo_role && form.roles.has(S.data.rules.demo_role));
       box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); if (form.onChange) form.onChange(); });
       const txt = el('span');
       txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', PERM_HELP[p.key] || ''));

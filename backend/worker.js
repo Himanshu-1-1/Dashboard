@@ -320,6 +320,10 @@ async function route(req, env, now, ctx, headers) {
   }
   const who = await identify(req, env, now);
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again.');
+  /* A demo login (backend/scope.js) opens a made-up firm in the browser and nothing here. It may sign in, be checked
+     and sign out (above), and have its visit counted for the activity log, so the team sees what a prospect looked
+     at. Every other route is closed to it: no record, no change to Zoho, no question to Claude. */
+  if (who.scope && who.scope.demo && !(path === '/activity' && req.method === 'POST')) throw new Refuse(403, 'demo', 'That is not part of the demo.');
   /* The Logins screen (managers only; every rule is in backend/logins.js). A change that moves the data key on asks
      for a rebuild when the backend may start one, so the next build is locked with the new key sooner. */
   if (req.method === 'GET' && path === '/logins') return { ...(await listLogins(env, now, who)), rebuild: Boolean(env.REFRESH_GH_TOKEN) };
