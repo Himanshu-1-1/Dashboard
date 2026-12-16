@@ -274,7 +274,7 @@
     if (s.ours) fact('Our own rate', s.ours.thin ? `${intF(s.ours.n)} of ${intF(s.ours.d)} ${s.ours.label}: too few to give a rate.` : `${intF(s.ours.n)} of ${intF(s.ours.d)} ${s.ours.label}: ${pct(s.ours.pct)}.`);
     if (s.ahead != null) {
       const starved = chain.constraint && (chain.constraint.starved || []).includes(s.key);
-      fact('Waiting in front of it', `${intF(s.ahead)}${s.aheadWhat ? ' ' + s.aheadWhat : ''}.` + (starved ? ' That is less than two weeks of its target, so this stage is short because the one before it sends too few, not because of its own work.' : ''));
+      fact('Waiting in front of it', `${intF(s.ahead)}${s.aheadWhat ? ` (${s.aheadWhat})` : ''}.` + (starved ? ' That is too few for this stage to do its work, so it is short because the one before it sends too few.' : ''));
     }
     if (s.until && s.series && s.series.some((w) => w.pending)) fact('Not written up yet', `The follow-up log reaches ${dayY(s.until)}. Later weeks are left out, never counted as a miss.`);
     const b = benchLine(s, M); if (b) facts.append(b);
@@ -304,7 +304,7 @@
       added: (c, s) => ['The scorecard on B2B Today lists this month’s additions and the ones that do not count yet, with what each is missing.', 'Open the scorecard', 'today', 'b2-score'],
       requested: (c, s) => [`${plural(s.ahead, 'partner', 'partners')} at Priority 3 or 5 have no connection request yet. The Priority 3 panel lists them.`, 'Open the Priority 3 panel', 'today', 'b2-p3'],
       connected: (c, s) => [`${plural(s.ahead, 'request is', 'requests are')} still pending. The 45-day check lists the ones to withdraw or send again.`, 'Open the pending requests', 'today', 'b2-p3-inactive'],
-      followed: (c, s) => [`${plural(s.ahead, 'connected partner', 'connected partners')} can be written to${leakN(c, 'never') ? `, and ${intF(leakN(c, 'never'))} of the ones we work have never had a message` : ''}. Follow up in this order ranks who to write to first, with a message drafted for each.`, 'Open the follow-up order', 'today', 'b2-fu'],
+      followed: (c, s) => [`${plural(s.ahead, 'connected partner', 'connected partners')} can be written to${leakN(c, 'never') ? `, and ${intF(leakN(c, 'never'))} of the partners we work have never had a message from us` : ''}. Follow up in this order ranks who to write to first, with a message drafted for each.`, 'Open the follow-up order', 'today', 'b2-fu'],
       twoway: (c, s) => [`${plural(s.ahead, 'person', 'people')} we wrote to in the last 28 days ${Number(s.ahead) === 1 ? 'has' : 'have'} not answered${leakN(c, 'reply') ? `, and ${plural(leakN(c, 'reply'), 'reply is', 'replies are')} waiting on us` : ''}. Answer the waiting replies first: each is a conversation already started.`, 'Open the follow-up order', 'today', 'b2-fu'],
       met: (c, s) => [`${plural(s.ahead, 'Priority 1 partner has', 'Priority 1 partners have')} no meeting booked. Who to talk to next lists who to ask first and what to say.`, 'Open Who to talk to next', 'today', 'b2-mp'],
       sent: (c, s) => [`${plural(s.ahead, 'partner', 'partners')} we have met ${Number(s.ahead) === 1 ? 'has' : 'have'} no referral agreement on record. B2B Deals Created lists who is still moving.`, 'Open B2B Deals Created', 'today', 'b2-pm'],
@@ -487,7 +487,8 @@
       'Each stage is read from the card that already counts it, so a number here is the number on that card: follow-ups and new two-way conversations from Who we spoke with, partner meetings from the 3-a-weekday panel, Founder Network from Founder Network Today, deals from the 90-day card.',
       `A stage with a target of our own is judged over the last ${G.SET.att} finished weeks: on target at 100%, close at ${Math.round(G.SET.near * 100)}% or more, short below that. The running week is never judged.`,
       `A stage with no target is read against our own weeks: the last two finished weeks beside the six before. Below ${Math.round(G.SET.drop * 100)}% of the earlier weeks is falling. Fewer than ${G.SET.minN} on record is too few to judge, and no rate is given.`,
-      `The constraint is the stage furthest below its target that still has people waiting in front of it. A stage with less than ${G.SET.starveWeeks} weeks of its target waiting is short because the stage before it sends too few; it is named as starved, not as the constraint.`,
+      `The constraint is the stage furthest below its target that still has people waiting in front of it. A stage with less than ${G.SET.starveWeeks} weeks of its target waiting (or, where it is judged on a whole period, less than half of what it is behind by) is short because the stage before it sends too few; it is named as that, not as the constraint.`,
+      'A week with no tracked day (a holiday week) is not judged for follow-ups, new two-way conversations or partner meetings.',
       'An outside figure is shown beside ours when the weekly research found one with a source. It never colors a stage: nobody outside measured a referral-partner sale like ours.',
       'The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. A point is kept only when the page it cites is one the search returned, a name is shown only when that page carries it, and a point that copies a passage is dropped. The rules the team already set are always listed first.',
       `Recorded calls are scored by the daily job. Claude answers six yes-or-no questions and gives the sentence that shows each yes; the page keeps a yes only when that sentence is in the transcript, on the side it belongs to. How much we talked and how many questions we asked are counted from the transcript. The score is the share of judged items met, out of 10, and needs at least four judged items.`,
@@ -545,7 +546,7 @@
     const out = ['THE SALES PROCESS, STAGE BY STAGE (the same figures the Sales process tab shows; a stage is judged against our own target over the last four finished weeks, or against our own earlier weeks when it has no target)'];
     M.chains.forEach((c) => {
       out.push('', c.label.toUpperCase() + ': ' + G.verdictOf(c));
-      c.stages.forEach((s) => out.push('- ' + G.stageLine(s) + (s.ahead != null ? ` Waiting in front of it: ${intF(s.ahead)}${s.aheadWhat ? ' ' + s.aheadWhat : ''}.` : '') + (s.conv && !s.conv.thin ? ` From the stage before: ${pct(s.conv.pct)} (${intF(s.conv.n)} against ${intF(s.conv.d)} ${s.conv.label}).` : '') + (s.ours && !s.ours.thin ? ` ${intF(s.ours.n)} of ${intF(s.ours.d)} ${s.ours.label}.` : '')));
+      c.stages.forEach((s) => out.push('- ' + G.stageLine(s) + (s.ahead != null ? ` Waiting in front of it: ${intF(s.ahead)}${s.aheadWhat ? ` (${s.aheadWhat})` : ''}.` : '') + (s.conv && !s.conv.thin ? ` From the stage before: ${pct(s.conv.pct)} (${intF(s.conv.n)} against ${intF(s.conv.d)} ${s.conv.label}).` : '') + (s.ours && !s.ours.thin ? ` ${intF(s.ours.n)} of ${intF(s.ours.d)} ${s.ours.label}.` : '')));
       if (c.leaks.length) out.push('Work sitting: ' + c.leaks.map((l) => `${l.label} ${intF(l.rows.length)}`).join('; ') + '.');
     });
     const P = M.calls;

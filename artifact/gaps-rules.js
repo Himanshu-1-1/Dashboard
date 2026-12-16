@@ -32,6 +32,7 @@
     near: 0.8,         /* at or above this share of a target is close, below it is short */
     drop: 0.75, rise: 1.25,
     starveWeeks: 2,    /* a stage with less than this many weeks of its target waiting in front of it is starved */
+    starveGap: 0.5,    /* and, for a stage judged on a whole period, less than this share of what it is behind by */
     callDays: 45, callMin: 5,
     talkMax: 0.55,
     perSym: 8,         /* researched principles kept per symptom */
@@ -101,7 +102,10 @@
   function constraintOf(stages) {
     const list = (stages || []).map((s, i) => Object.assign({ i }, s));
     const short = list.filter((s) => s.state === 'short' && s.att != null);
-    const starved = (s) => s.ahead != null && s.goalWeek > 0 && s.ahead < s.goalWeek * SET.starveWeeks;
+    /* starved: too few waiting in front of it to do its work. For a stage judged week by week that is under two weeks
+       of its target; for one judged on a whole period it is also under half of what the stage is behind by, since a
+       yearly target spread over 52 weeks would call one person enough. */
+    const starved = (s) => s.ahead != null && s.goalWeek > 0 && s.ahead < Math.max(s.goalWeek * SET.starveWeeks, s.gap > 0 ? s.gap * SET.starveGap : 0);
     const fed = short.filter((s) => !starved(s));
     const pick = (arr) => arr.slice().sort((a, b) => a.att - b.att || a.i - b.i)[0];
     if (fed.length) { const s = pick(fed); return { key: s.key, why: 'fed', att: s.att, ahead: s.ahead == null ? null : s.ahead, starved: short.filter(starved).map((x) => x.key) }; }
@@ -356,7 +360,7 @@
     const series = opt.events ? weekSeries(opt.events, today, opt.since) : null;
     const flow = series ? flowStatus(series, null) : null;
     const pace = paceStatus(value, target, share);
-    const base = { type: 'pace', series, ahead: opt.ahead == null ? null : opt.ahead, period: opt.period || '', value, target: target > 0 ? target : null, expected: pace.expected, goalWeek: target > 0 && opt.weeks > 0 ? target / opt.weeks : null, recent: flow ? flow.recent : null, base: flow ? flow.base : null, trend: flow ? flow.trend : 'thin', avg: flow ? flow.avg : null, total: flow ? flow.total : value };
+    const base = { type: 'pace', series, ahead: opt.ahead == null ? null : opt.ahead, period: opt.period || '', value, target: target > 0 ? target : null, expected: pace.expected, gap: pace.expected != null ? Math.max(0, pace.expected - value) : null, goalWeek: target > 0 && opt.weeks > 0 ? target / opt.weeks : null, recent: flow ? flow.recent : null, base: flow ? flow.base : null, trend: flow ? flow.trend : 'thin', avg: flow ? flow.avg : null, total: flow ? flow.total : value };
     return Object.assign(base, def, { state: target > 0 ? pace.state : flow ? flow.state : value > 0 ? 'bare' : 'none', att: target > 0 ? pace.att : null });
   }
   /* The rate from the stage named in `from`, over the finished weeks both stages cover. */
@@ -429,7 +433,7 @@
       flowStage({ key: 'connected', label: 'Connected', unit: 'people', sym: 'connect.rate', from: 'requested', fromLabel: 'requests sent in the same weeks', bench: 'connect.accept', how: 'Requests accepted, from the day LI Connect became Connected.', aheadWhat: 'requests still pending' }, connected, today, { ahead: people.filter((p) => p.li === 'Requested').length }),
       flowStage({ key: 'followed', label: 'Followed up', unit: 'person-days', sym: 'outreach.volume', sym2: 'outreach.cadence', how: 'B2B partners our side wrote to, once per person per day, as on Who we spoke with.', goalText: '10 a tracked day', aheadWhat: 'connected partners' }, followed, today, { goal: sp ? (w) => sp.goals.follow * tracked(w) : null, since: sp && sp.since, until: sp && sp.coveredTo, ahead: people.filter((p) => p.connected).length }),
       flowStage({ key: 'twoway', label: 'New two-way', unit: 'people', sym: 'reply.rate', sym2: 'reply.speed', from: 'followed', fromLabel: 'follow-ups in the same weeks', bench: 'reply.rate', how: 'People who wrote back for the first time after our side wrote, as on Who we spoke with.', goalText: '2 a tracked day', aheadWhat: 'people written to in the last 28 days with no answer yet' }, two, today, { goal: sp ? (w) => sp.goals.two * tracked(w) : null, since: sp && sp.twoFrom, until: sp && sp.coveredTo, ahead: wrote.size }),
-      flowStage({ key: 'met', label: 'Meetings held', unit: 'meetings', sym: 'meeting.volume', sym2: 'meeting.noshow', bench: 'meeting.show', how: 'Meetings held with partners at Priority 1 or 99, one per person per day, from every source the dashboard reads.', goalText: '3 a weekday', aheadWhat: 'Priority 1 partners with no meeting booked' }, held, today, { goal: 15, since: d.meetingsFrom || null, ahead: toAsk.length }),
+      flowStage({ key: 'met', label: 'Meetings held', unit: 'meetings', sym: 'meeting.volume', sym2: 'meeting.noshow', bench: 'meeting.show', how: 'Meetings held with partners at Priority 1 or 99, one per person per day, from every source the dashboard reads.', goalText: '3 a weekday', aheadWhat: 'Priority 1 partners with no meeting booked' }, held, today, { goal: sp ? (w) => 3 * tracked(w) : 15, since: d.meetingsFrom || null, ahead: toAsk.length }),
       flowStage({ key: 'sent', label: 'Agreements sent', unit: 'agreements', sym: 'meeting.next', how: 'Referral agreements sent for signature, by the day each was sent.', aheadWhat: 'partners met with no agreement on record' }, sent, today, { ahead: metNoAgreement.length }),
       flowStage({ key: 'signed', label: 'Partners signed', unit: 'partners', sym: 'partner.sign', from: 'sent', fromLabel: 'agreements sent in the same weeks', how: 'Referral agreements signed, by the day each was completed.', aheadWhat: 'agreements out for signature' }, signed, today, { ahead: out.length }),
       paceStage({ key: 'deals', label: 'Referred deals', unit: 'deals', sym: 'partner.activate', sym2: 'intro.ask', bench: 'partner.active', how: 'Client deals a partner referred, created in the 90-day campaign.', aheadWhat: 'signed partners', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '' }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: signedAll.length }),
@@ -437,9 +441,9 @@
     ];
     const by = new Map(stages.map((s) => [s.key, s]));
     const heldN = held.filter((e) => e.day >= addDays(today, -56)).length; const missN = notHeld.filter((m) => m.day >= addDays(today, -56)).length;
-    by.get('met').ours = Object.assign(rateOf(heldN, heldN + missN), { label: 'meetings on the calendar in the last 8 weeks took place' });
-    by.get('deals').ours = Object.assign(rateOf(signedAll.length - idle.length, signedAll.length), { label: 'signed partners have referred a client deal' });
-    by.get('won').ours = Object.assign(rateOf(rb.filter((x) => x.status === 'won').length, rb.filter((x) => x.status === 'won').length + lost.length), { label: 'referred deals that ended were won' });
+    by.get('met').ours = Object.assign(rateOf(heldN, heldN + missN), { label: 'meetings on the calendar in the last 8 weeks, held' });
+    by.get('deals').ours = Object.assign(rateOf(signedAll.length - idle.length, signedAll.length), { label: 'signed partners with a client deal referred' });
+    by.get('won').ours = Object.assign(rateOf(rb.filter((x) => x.status === 'won').length, rb.filter((x) => x.status === 'won').length + lost.length), { label: 'referred deals that have ended, won' });
     const fl = d.follow || [];
     const person = (p, detail, day) => ({ id: str(p.id), name: p.name, account: p.account || '', owner: p.owner || p.assigned || '', detail, day: day || '' });
     const leaks = [
@@ -524,7 +528,7 @@
       P('won', 'Deals closed', 'close.rate', 'ICP client deals at Closed.', 'won', { unit: 'deals', sym2: 'proposal.stall', bench: 'close.win', ahead: open.length, what: 'open ICP deals' }),
     ];
     const by = new Map(stages.map((s) => [s.key, s]));
-    by.get('connected').ours = Object.assign(rateOf(v('connected'), v('invited')), { label: 'executives sent a request are connected' });
+    by.get('connected').ours = Object.assign(rateOf(v('connected'), v('invited')), { label: 'executives sent a request, connected' });
     const acc = d.accounts || [];
     const leaks = [
       leak('nevermet', 'meeting.volume', 'Connected, never met', people.filter((p) => p.li_status === 'Connected' && !(p.meetings > 0)).map((p) => ev(p, '', (p.title ? p.title + '; ' : '') + p.priority_label)), 'ICP executives connected on LinkedIn with no meeting in the CRM.'),
@@ -556,7 +560,7 @@
     }
     const s = chain.stages.find((x) => x.key === c.key);
     const figure = s.type === 'pace' ? `${num(s.value)} against ${num(s.expected)} expected by today` : s.goalWeek ? `${num(s.avg)} a week against ${num(s.goalWeek)}` : `${num(s.recent)} a week, down from ${num(s.base)}`;
-    if (c.why === 'fed') return `Held back at ${s.label}: ${figure}${c.ahead != null ? `, with ${num(c.ahead)} ${s.aheadWhat || ''} waiting in front of it`.replace(/\s+/g, ' ') : ''}.`;
+    if (c.why === 'fed') return `Held back at ${s.label}: ${figure}${c.ahead != null ? `, with ${num(c.ahead)} waiting in front of it${s.aheadWhat ? ` (${s.aheadWhat})` : ''}` : ''}.`;
     if (c.why === 'upstream') return `Short from the start: ${s.label} is at ${figure}, and every stage after it is short of what it needs to work on.`;
     return `Nothing is short of a target, but ${s.label} is falling: ${figure}.`;
   }

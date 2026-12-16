@@ -78,6 +78,9 @@ test('the constraint is the short stage with a queue in front of it, not the one
   const drop = G.constraintOf([{ key: 'a', state: 'ok', recent: 9, base: 10 }, { key: 'b', state: 'down', recent: 2, base: 10 }, { key: 'c', state: 'down', recent: 6, base: 10 }]);
   assert.deepEqual([drop.key, drop.why], ['b', 'drop']);
   assert.equal(G.constraintOf([{ key: 'a', state: 'met', att: 1.2 }, { key: 'b', state: 'thin' }]), null);
+  /* a stage judged on a whole year: one person waiting is not enough to be behind by seventeen, whatever a week of the target is */
+  const yearly = G.constraintOf([{ key: 'meetings', state: 'short', att: 0.01, goalWeek: 5.8, gap: 286, ahead: 183 }, { key: 'deals', state: 'short', att: 0, goalWeek: 0.35, gap: 17, ahead: 1 }]);
+  assert.deepEqual([yearly.key, yearly.starved], ['meetings', ['deals']]);
 });
 
 test('a researched principle is kept only with a source the search returned, and a name only when the source carries it', () => {
@@ -262,7 +265,7 @@ test('the B2B chain names the short stage with a queue, gives the rate from the 
   assert.deepEqual(chain.constraint.starved, ['deals'], 'two signed partners cannot feed 15 referred deals: that stage is starved, not the constraint');
   const leaks = Object.fromEntries(chain.leaks.map((l) => [l.key, l.rows.length]));
   assert.deepEqual(leaks, { reply: 1, never: 1, again: 1, out: 1, idle: 1, stalled: 1, noamount: 1 });
-  assert.equal(G.verdictOf(chain), 'Held back at Followed up: 20 a week against 50, with 199 connected partners waiting in front of it.');
+  assert.equal(G.verdictOf(chain), 'Held back at Followed up: 20 a week against 50, with 199 waiting in front of it (connected partners).');
   assert.match(G.stageLine(st.followed), /^Followed up: 20 a week against 50 over 4 finished weeks/);
 });
 
