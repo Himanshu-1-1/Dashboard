@@ -43,7 +43,7 @@
   const tabOk = (id) => { const t = document.getElementById('tab-' + id); return Boolean(t) && !t.hidden && (typeof root.CC_TAB_OK !== 'function' || root.CC_TAB_OK(id)); };
   const fullData = () => !root.CC_SCOPE || root.CC_SCOPE.full !== false;
 
-  const st = { chain: 'b2b', stage: {}, week: null, leak: null, all: {}, call: null, item: null, sym: null, how: false };
+  const st = { chain: 'b2b', stage: {}, auto: {}, week: null, leak: null, all: {}, call: null, item: null, sym: null, how: false };
 
   /* ---------- gather: the rows the other tabs already hold ---------- */
   let memo = { key: null, model: null };
@@ -205,7 +205,7 @@
     chain.stages.forEach((s) => {
       const isC = Boolean(chain.constraint && chain.constraint.key === s.key);
       const open = st.stage[chain.key] === s.key;
-      const b = btn('cc-gp-stage' + (isC ? ' is-constraint' : ''), null, () => { st.stage[chain.key] = open ? '' : s.key; st.week = null; st.sym = null; render(); });
+      const b = btn('cc-gp-stage' + (isC ? ' is-constraint' : ''), null, () => { st.stage[chain.key] = open ? '' : s.key; st.auto[chain.key] = false; st.week = null; st.sym = null; render(); });
       b.setAttribute('aria-expanded', String(open));
       b.append(el('span', 'cc-gp-slabel', s.label));
       const big = el('span', 'cc-gp-snum', s.type === 'pace' ? intF(s.value) : num(s.avg));
@@ -260,7 +260,7 @@
     const top = el('div', 'cc-gp-ptop');
     top.append(el('h3', null, s.label), stateWord(s, false));
     if (isC) top.append(el('span', 'cc-gp-ctag', 'The constraint'));
-    top.append(btn('cc-go cc-gp-close', 'Close', () => { st.stage[chain.key] = ''; st.week = null; render(); }));
+    top.append(btn('cc-go cc-gp-close', 'Close', () => { st.stage[chain.key] = ''; st.auto[chain.key] = false; st.week = null; render(); }));
     box.append(top, el('p', 'cc-gp-how', s.how));
     const facts = el('div', 'cc-gp-facts');
     const fact = (label, text) => { const p = el('p', 'cc-gp-fact'); p.append(el('b', null, label + ': '), document.createTextNode(text)); facts.append(p); };
@@ -405,7 +405,7 @@
       row.append(b);
       if (open) {
         const tools = el('div', 'cc-tools');
-        tools.append(btn('cc-go', 'What to do about this', () => { st.sym = l.sym; st.stage[chain.key] = ''; render(); const p = document.getElementById('gp-plays'); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); }));
+        tools.append(btn('cc-go', 'What to do about this', () => { st.sym = l.sym; st.stage[chain.key] = ''; st.auto[chain.key] = false; render(); const p = document.getElementById('gp-plays'); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); }));
         tools.append(btn('cc-go', 'Close', () => { st.leak = null; render(); }));
         row.append(tools, table(l.label, l.rows, M.known, { key: 'leak|' + chain.key + '|' + l.key, day: 'Since' }));
       }
@@ -511,8 +511,8 @@
     let M = null;
     try { M = model(); } catch (err) { host.replaceChildren(el('p', 'cc-gp-fine', 'The sales process could not be worked out from this build: ' + str(err && err.message))); return; }
     const chain = M.chains.find((c) => c.key === st.chain) || M.chains[0];
-    /* the constraint opens by itself the first time a chain is shown */
-    if (st.stage[chain.key] === undefined) st.stage[chain.key] = chain.constraint ? chain.constraint.key : '';
+    /* the constraint opens by itself, and keeps following the constraint as the data arrives, until a stage is picked or closed by hand */
+    if (st.stage[chain.key] === undefined || st.auto[chain.key]) { const held = chain.constraint ? chain.constraint.key : ''; if (st.stage[chain.key] !== held) st.week = null; st.stage[chain.key] = held; st.auto[chain.key] = true; }
     const hero = el('article', 'cc-card cc-gp-hero');
     const hd = el('div', 'cc-gp-herohead');
     const ht = el('div'); ht.append(el('h2', null, 'Where the sale is held back'), el('p', 'cc-gp-sub', 'One line per campaign, from first touch to a closed deal. The dashed outline is our own target; the pipe is what got through. Pick a stage to see what is behind it.'));
