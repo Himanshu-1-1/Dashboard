@@ -127,8 +127,9 @@
     const url = new URL(href, location.href);
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     if (url.hostname === 'api.demo.invalid' || /workers\.dev$/.test(url.hostname) || (liveOrigin && url.origin === liveOrigin)) {
-      /* the real login's own business with the real backend: is it still signed in, signing out, and its visit */
-      if (liveOrigin && (url.pathname === '/auth/session' || url.pathname === '/auth/signout' || url.pathname === '/auth/signin' || (url.pathname === '/activity' && method === 'POST'))) {
+      /* the real login's own business with the real backend: is it still signed in, signing out, its visit, and
+         the logo and color a manager set for it (backend/brand.js) */
+      if (liveOrigin && (url.pathname === '/auth/session' || url.pathname === '/auth/signout' || url.pathname === '/auth/signin' || (url.pathname === '/activity' && method === 'POST') || (url.pathname === '/brand' && method === 'GET'))) {
         const who = LIVE.who();
         const headers = new Headers((init && init.headers) || (input && typeof input === 'object' && input.headers) || {});
         if (url.pathname !== '/auth/signin') { headers.set('x-cc-user', who.name); headers.set('x-cc-auth', who.token); }

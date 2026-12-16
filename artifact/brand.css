@@ -1,0 +1,60 @@
+/* A demo login's logo and colors on the Logins screen (artifact/brand.js). It sits inside the Logins forms and uses
+   their classes for fields and hints; only what is its own is here. */
+.cc-brd[hidden] { display: none; }
+.cc-brd-body { display: grid; gap: 10px; min-width: 0; }
+.cc-brd-sub { margin: 6px 0 0; }
+.cc-brd-note { margin: 0; }
+.cc-brd-find { position: relative; }
+.cc-brd-find > .cc-usr-in { width: 100%; box-sizing: border-box; }
+.cc-brd-list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; max-height: 18rem; overflow: auto; border-radius: 10px; background: var(--cds-surface-popover, var(--color-panel)); border: 1px solid var(--color-border-line); box-shadow: var(--cds-shadow-popover, 0 8px 24px rgba(0, 0, 0, .18)); }
+.cc-brd-list[hidden] { display: none; }
+.cc-brd-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 6px 10px; border-radius: 6px; font-size: 14px; line-height: 1.4; cursor: pointer; }
+.cc-brd-hit:hover, .cc-brd-at { background: var(--color-bg); }
+.cc-brd-at { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+.cc-brd-hit-name { font-weight: var(--cds-font-weight-medium, 500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-brd-hit-site { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--color-fg-muted); font-size: 13px; }
+.cc-brd-hit-sub { color: var(--color-fg-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-brd-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; }
+.cc-brd-field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.cc-brd-field > .cc-usr-in { width: 100%; box-sizing: border-box; }
+.cc-brd-siterow { display: flex; gap: 8px; min-width: 0; }
+.cc-brd-siterow > .cc-usr-in { flex: 1 1 auto; min-width: 0; }
+.cc-brd-siterow > .cc-go { flex: none; }
+.cc-brd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
+.cc-brd-cand { appearance: none; font: inherit; color: inherit; text-align: left; display: grid; gap: 6px; padding: 6px; border-radius: 10px; border: 1px solid var(--color-border-line); background: var(--color-panel); cursor: pointer; min-width: 0; }
+.cc-brd-cand:hover { border-color: var(--color-fg-muted); }
+.cc-brd-cand[aria-pressed="true"] { border-color: var(--color-fg); box-shadow: inset 0 0 0 1px var(--color-fg); }
+.cc-brd-cand:focus-visible, .cc-brd-sw:focus-visible, .cc-brd-pick input:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-brd-plates { display: grid; grid-template-columns: 1fr 1fr; border-radius: 6px; overflow: hidden; }
+.cc-brd-plate { display: flex; align-items: center; justify-content: center; height: 56px; padding: 8px; box-sizing: border-box; }
+.cc-brd-plate.cc-brd-light { background: #fcfcfb; }
+.cc-brd-plate.cc-brd-dark { background: #1a1a19; }
+.cc-brd-plate img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.cc-brd-cand-cap { font-size: 12.5px; color: var(--color-fg-muted); }
+.cc-brd-cand[aria-pressed="true"] .cc-brd-cand-cap { color: var(--color-fg); }
+.cc-brd-uprow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cc-brd-colors { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cc-brd-sw { appearance: none; font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 999px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); cursor: pointer; font-variant-numeric: tabular-nums; }
+.cc-brd-sw:hover { border-color: var(--color-fg-muted); }
+.cc-brd-sw[aria-pressed="true"] { border-color: var(--color-fg); box-shadow: inset 0 0 0 1px var(--color-fg); }
+.cc-brd-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .45); }
+.cc-brd-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-fg-muted); }
+.cc-brd-pick input { width: 30px; height: 24px; padding: 0; border: 1px solid var(--color-border-line); border-radius: 6px; background: none; cursor: pointer; }
+.cc-brd-prev { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cc-brd-mini { position: relative; border-radius: 10px; overflow: hidden; padding: 14px 14px 12px; display: grid; gap: 10px; border: 1px solid var(--b-line); min-width: 0; }
+.cc-brd-mini-bar { position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--b-fill); }
+.cc-brd-mini-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cc-brd-mini-plate { display: inline-flex; align-items: center; flex: none; }
+.cc-brd-mini-plate.cc-brd-plated { padding: 3px 7px; border-radius: 7px; }
+.cc-brd-mini-plate img { height: 26px; width: auto; max-width: 132px; object-fit: contain; display: block; }
+.cc-brd-mini-title { font-family: var(--font-anthropic-serif, Georgia, serif); font-size: 17px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cc-brd-mini-tabs { display: flex; gap: 14px; font-size: 12.5px; border-bottom: 1px solid var(--b-line); }
+.cc-brd-mini-tab { padding: 0 0 6px; opacity: .72; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.cc-brd-mini-tab.cc-brd-on { opacity: 1; font-weight: 600; border-bottom-color: var(--b-fill); }
+.cc-brd-mini-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cc-brd-mini-btn { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 7px; background: var(--b-fill); color: var(--b-ink); font-size: 12.5px; font-weight: 600; }
+.cc-brd-mini-cap { font-size: 12px; opacity: .7; }
+.cc-brd-clear { justify-self: start; }
+.cc-brd-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--cds-font-size-caption, 12.5px); color: var(--color-fg-muted); max-width: 100%; }
+.cc-brd-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .cc-brd-two, .cc-brd-prev { grid-template-columns: 1fr; } }

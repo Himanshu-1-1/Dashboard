@@ -95,3 +95,6 @@ site/bbtrack.js
 site/bbtrack.css
 demo-out/
 demo/node_modules/
+site/brand-rules.js
+site/brand.js
+site/brand.css

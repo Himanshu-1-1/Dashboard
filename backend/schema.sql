@@ -286,3 +286,17 @@ CREATE TABLE IF NOT EXISTS legal_log (
   n INTEGER
 );
 CREATE INDEX IF NOT EXISTS legal_log_by ON legal_log (by, at);
+
+-- A demo login's own look (backend/brand.js, Dec 16, 2026): the prospect's company name, one accent color and their
+-- logo as a PNG the manager's browser drew. One row per demo login; removed with the login.
+CREATE TABLE IF NOT EXISTS brands (
+  user_id INTEGER PRIMARY KEY,
+  rev TEXT NOT NULL,
+  name TEXT NOT NULL,
+  site TEXT,
+  accent TEXT,
+  tone TEXT,
+  logo TEXT,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL
+);

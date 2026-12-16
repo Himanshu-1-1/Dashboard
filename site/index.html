@@ -452,6 +452,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
      within minutes, and anything they kept stops opening the data at the next build. When the backend does not answer, a device kept signed in
      opens with the key it holds, but only for the build that key was given for. */
   const SESSION_KEY = 'cc-session-v1';
+  const BRAND_KEY = 'cc-demo-brand-v1';
+  const brandDrop = () => { try { localStorage.removeItem(BRAND_KEY); } catch (err) { /* ignore */ } };
   const NOTE_KEY = 'cc-signin-note';
   const storeOf = (kind) => { try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch (err) { return null; } };
   const session = {
@@ -462,8 +464,10 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       }
       return null;
     },
-    set(v, keep) { session.clear(); const s = storeOf(keep ? 'local' : 'session'); try { if (s) s.setItem(SESSION_KEY, JSON.stringify(v)); } catch (err) { /* private window: this visit only */ } },
-    clear() { ['local', 'session'].forEach((k) => { const s = storeOf(k); try { if (s) { s.removeItem(SESSION_KEY); s.removeItem('cc-unlock-v1'); } } catch (err) { /* ignore */ } }); },
+    set(v, keep) { session.wipe(); const s = storeOf(keep ? 'local' : 'session'); try { if (s) s.setItem(SESSION_KEY, JSON.stringify(v)); } catch (err) { /* private window: this visit only */ } },
+    wipe() { ['local', 'session'].forEach((k) => { const s = storeOf(k); try { if (s) { s.removeItem(SESSION_KEY); s.removeItem('cc-unlock-v1'); } } catch (err) { /* ignore */ } }); },
+    /* the session is over on this device (signed out, removed, refused): a demo login's kept look goes with it */
+    clear() { session.wipe(); brandDrop(); },
   };
   const NOTES = {
     removed: 'Your login was removed from the dashboard. If you still need it, ask the person who manages logins.',
@@ -538,7 +542,18 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       return;
     }
     /* a demo login shows a made-up teammate's day: nothing about the real login changes what the page may do */
-    if (current && current.demo) { const { kept: kd, ...restD } = saved; session.set({ ...restD, user: u }, kd); return; }
+    if (current && current.demo) {
+      const { kept: kd, ...restD } = saved; session.set({ ...restD, user: u }, kd);
+      /* its look was set, changed or removed on the Logins screen: the demo's frame draws the page again with it */
+      const live = window.__DEMO_LIVE__;
+      const have = live && live.brand ? live.brand.rev : null;
+      const meta = r.json.brand || null;
+      if (live && (meta ? meta.rev : null) !== have) {
+        const nb = await brandFor(meta, { name: saved.name, token: saved.token });
+        if ((nb ? nb.rev : null) !== have) { live.brand = nb; try { document.dispatchEvent(new CustomEvent('cc-demo-brand', { detail: { rev: nb ? nb.rev : null } })); } catch (err) { /* applied on the next load */ } }
+      }
+      return;
+    }
     const before = JSON.stringify(current);
     const tabs = Array.isArray(u.tabs) ? u.tabs : null;
     window.CC_ROLES = new Set(Array.isArray(u.roles) && u.roles.length ? u.roles : ['sales']);
@@ -598,10 +613,36 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
      under the real login. The second (demo/demo.js) frames the page: the banner, the made-up team's names, the
      locked tabs, amounts hidden. The page then opens as the made-up founder the demo names. */
   const runScript = (text) => { const el = document.createElement('script'); el.textContent = text; document.head.appendChild(el); el.remove(); };
-  const startDemo = (d, user, token) => {
+  /* A demo login's own look (backend/brand.js, Dec 16, 2026): the prospect's logo, their company's name and one accent
+     color, set on the Logins screen. The sign-in and session answers say which version is current; the look itself is
+     read once from the backend and kept on this device under that version and this login's name. `meta` is what the
+     backend said ({ rev } or null), or undefined when it did not answer, and then what the device kept stands. */
+  const brandKept = (login) => { try { const b = JSON.parse(localStorage.getItem(BRAND_KEY) || 'null'); return b && typeof b === 'object' && b.rev && b.login === login ? b : null; } catch (err) { return null; } };
+  const brandFor = async (meta, who) => {
+    const kept = brandKept(who.name);
+    if (meta === undefined) return kept;
+    if (!meta || !meta.rev) { brandDrop(); return null; }
+    if (kept && kept.rev === meta.rev) return kept;
+    try {
+      const res = await Promise.race([
+        fetch(backendUrl + '/brand', { cache: 'no-store', headers: { 'x-cc-user': who.name, 'x-cc-auth': who.token } }),
+        new Promise((yes, no) => setTimeout(() => no(new Error('slow')), 6000)),
+      ]);
+      const j = await res.json();
+      if (res.ok && j && j.ok) {
+        if (!j.brand || !j.brand.rev) { brandDrop(); return null; }
+        const b = { ...j.brand, login: who.name };
+        try { localStorage.setItem(BRAND_KEY, JSON.stringify(b)); } catch (err) { /* shown this visit, asked for again on the next */ }
+        return b;
+      }
+    } catch (err) { /* the look can wait for the next check */ }
+    return kept;
+  };
+  const startDemo = (d, user, token, brand) => {
     window.__DEMO_LIVE__ = {
       backend: backendUrl, login: user.name, tabs: Array.isArray(user.tabs) ? user.tabs.slice() : null, names: Array.isArray(d.names) ? d.names : [],
       shift: Number.isFinite(d.shift) ? d.shift : 0,
+      brand: brand && typeof brand === 'object' ? brand : null,
       who: () => { const sv = session.get(); return sv ? { name: sv.name, token: sv.token } : { name: user.name, token }; },
     };
     runScript(d.pre);
@@ -613,8 +654,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (lockBtn) { lockBtn.textContent = 'Sign out'; lockBtn.title = 'Sign out of the demo on this device'; }
   };
   /* What follows a sign-in or a kept session, once the data is open. */
-  const enter = (o, user, token) => {
-    if (o.demo) { setScope(null, null); startDemo(o.demo, user, token); }
+  const enter = (o, user, token, brand) => {
+    if (o.demo) { setScope(null, null); startDemo(o.demo, user, token, brand); }
     else { setScope(o.scoped ? user.scope : null, o.scoped ? o.scoped.ds : null); signIn(user, token); }
     unlocked(o.bundle, o.raw32);
   };
@@ -652,7 +693,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key || null, keys: r.json.keys || null, epoch: r.json.epoch, user: r.json.user }, remember.checked);
         input.value = '';
         msg.textContent = '';
-        enter(o, r.json.user, r.json.token);
+        enter(o, r.json.user, r.json.token, o.demo ? await brandFor(r.json.brand || null, { name: r.json.user.name, token: r.json.token }) : null);
       } catch (err) {
         msg.textContent = err && err.say ? err.say : 'Signing in didn’t work. Try again.';
       } finally {
@@ -698,7 +739,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const r = await api('/auth/session', { epoch: lock.epoch }, saved);
     let got = null;
     let user = saved.user || null;
+    let brandMeta;      /* stays undefined when the backend did not answer */
     if (r.status === 200 && r.json && r.json.ok && (r.json.key || r.json.keys)) {
+      brandMeta = r.json.brand || null;
       got = { key: r.json.key || null, keys: r.json.keys || null };
       user = r.json.user;
       const { kept, key: k1, keys: k2, ...rest } = saved;
@@ -716,7 +759,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     try {
       loading('Loading the data…');
       const o = await openWith(got, lock, (t) => loading('Loading the data… ' + t));
-      enter(o, user, saved.token);
+      enter(o, user, saved.token, o.demo ? await brandFor(brandMeta, { name: saved.name, token: saved.token }) : null);
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
     }
@@ -1350,6 +1393,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="activity.css">
   <link rel="stylesheet" href="users.css">
+  <link rel="stylesheet" href="brand.css">
   <link rel="stylesheet" href="health.css">
   <link rel="stylesheet" href="bbtrack.css">
   <div class="cc-find" id="cc-find"></div>
@@ -7359,6 +7403,8 @@ dash.calc('attention', {
 <script src="legal-read.js"></script>
 <script src="legal.js"></script>
 <script src="activity.js"></script>
+<script src="brand-rules.js"></script>
+<script src="brand.js"></script>
 <script src="users.js"></script>
 <script src="health.js"></script>
 <script src="bbtrack.js"></script>
