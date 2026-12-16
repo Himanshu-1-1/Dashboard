@@ -38,6 +38,9 @@
     perSym: 8,         /* researched principles kept per symptom */
     quoteWords: 14,
     srcRule: 2,        /* which sources are kept; 2 = a practitioner's own page, a recognized publication or published research */
+    askRule: 2,        /* how the research is asked; 2 = no site is named as a place to look, one point a voice a run. A topic asked the older way is due again */
+    perVoice: 2,       /* points kept from one person or one site for one weak point */
+    perVoiceRun: 1,    /* and taken from one in a single run */
   };
 
   /* ---------- days and weeks (plain days, read at midday UTC) ---------- */
@@ -270,10 +273,47 @@
     return ok.includes(k) ? Object.assign({}, e, { named: Boolean(e.named) || k === 'own', src: Object.assign({}, e.src, { kind: k }), rv: SET.srcRule }) : null;
   }
 
-  /* How many days since a weak point was last researched under the current source rule; Infinity when it never was,
-     so a topic researched under an older rule is due again at once. */
+  /* Whose voice a point is: the person for their own page, else the site, a listed site with its subdomains as one.
+     The first real run under the source rule took 23 of its 29 points from two people's sites (Dec 16, 2026), so no
+     one voice may fill a weak point. */
+  const LISTED = [PUBLICATIONS, RESEARCH, TRAINERS, VENDOR_STUDIES, Object.keys(OWN_HOSTS)].flat();
+  function voiceOf(e) {
+    const src = (e && e.src) || {}; const host = str(src.host) || hostOf(src.url);
+    if (src.kind === 'own') { const p = personOf(e.who); return 'p:' + (p ? p.first + p.last : letters(e.who) || host); }
+    return 'h:' + (LISTED.find((d) => onList(host, [d])) || host);
+  }
+  /* Keep the first `n` points of each voice for each weak point, in the order given. Outside figures pass through. */
+  function capVoices(list, n) {
+    const seen = new Map();
+    return (list || []).filter((e) => {
+      if (!e || e.kind !== 'principle') return Boolean(e);
+      const k = e.sym + '|' + voiceOf(e); const c = seen.get(k) || 0;
+      if (c >= n) return false;
+      seen.set(k, c + 1); return true;
+    });
+  }
+  const newestFirst = (a, b) => str(b.last).localeCompare(str(a.last)) || str(a.seen).localeCompare(str(b.seen));
+  /* The library as the page shows it: every row through the source rule again, then the newest SET.perVoice a voice. */
+  function shownLibrary(rows) {
+    return capVoices((rows || []).map(keepStored).filter(Boolean).sort(newestFirst), SET.perVoice);
+  }
+
+  /* How many days since a weak point was last researched under the current source rule and the current way of
+     asking; Infinity when it never was, so a topic researched under an older one is due again at once. */
   function researchAge(symRow, today) {
-    return symRow && symRow.last && Number(symRow.rv || 1) >= SET.srcRule ? daysBetween(symRow.last, today) : Infinity;
+    const current = symRow && symRow.last && Number(symRow.rv || 1) >= SET.srcRule && Number(symRow.av || 1) >= SET.askRule;
+    return current ? daysBetween(symRow.last, today) : Infinity;
+  }
+  /* The weak points that are due, in the order to take them: one never researched at all first, then one last
+     researched under an older rule (the longest ago first), then the rest, the longest ago first. The second real
+     run took the same ten topics as the first because every topic was equally due and the list's order decided. */
+  function researchOrder(symptoms, symRows, today, every) {
+    const row = (s) => (symRows instanceof Map ? symRows.get(s.key) : (symRows || {})[s.key]) || null;
+    const rank = (s) => { const r = row(s); return !r || !r.last ? 0 : researchAge(r, today) === Infinity ? 1 : 2; };
+    return (symptoms || []).map((s, i) => ({ s, i, rank: rank(s), last: str((row(s) || {}).last) }))
+      .filter((x) => researchAge(row(x.s), today) >= every)
+      .sort((a, b) => a.rank - b.rank || a.last.localeCompare(b.last) || a.i - b.i)
+      .map((x) => x.s);
   }
 
   /* raw: what the model returned for one principle; results: Map of url → title, exactly as the search returned them.
@@ -308,15 +348,16 @@
     return { kind: 'bench', metric, sym: b.sym, label: b.label, unit: b.unit, low, high, note: tidy(raw.note, 160), src: { title: tidy(results.get(url), 140) || hostOf(url), url, host: hostOf(url), kind }, seen: today, last: today, by: 'research', rv: SET.srcRule };
   }
   /* Join this week's finds with what the library already held. The same source for the same symptom is one entry,
-     its `last` moved to today; the newest SET.perSym per symptom are kept, and one outside figure per measure. What
-     the library held is put through the source rule again first, so a row from before the rule leaves when it fails. */
+     its `last` moved to today; the newest SET.perSym per symptom are kept, no more than SET.perVoice of them from one
+     person or site, and one outside figure per measure. What the library held is put through the source rule again
+     first, so a row from before the rule leaves when it fails. */
   function mergeLibrary(old, fresh) {
     const key = (e) => (e.kind === 'bench' ? 'b|' + e.metric : 'p|' + e.sym + '|' + (e.src && e.src.url));
     const by = new Map();
     (old || []).map(keepStored).filter(Boolean).forEach((e) => by.set(key(e), e));
     (fresh || []).forEach((e) => { const k = key(e); const was = by.get(k); by.set(k, was && e.kind === 'principle' ? Object.assign({}, e, { seen: was.seen || e.seen }) : e); });
     const out = []; const count = new Map();
-    [...by.values()].sort((a, b) => str(b.last).localeCompare(str(a.last)) || str(a.seen).localeCompare(str(b.seen))).forEach((e) => {
+    capVoices([...by.values()].sort(newestFirst), SET.perVoice).forEach((e) => {
       if (e.kind === 'bench') { out.push(e); return; }
       const n = count.get(e.sym) || 0;
       if (n >= SET.perSym) return;
@@ -670,7 +711,7 @@
     SET, SYMPTOMS, SYM, BENCH, HOUSE, RUBRIC, SALES_KINDS, CALL_KINDS, KIND_LABEL,
     addDays, mondayOf, daysBetween, weeksOf, weekSeries, flowStatus, paceStatus, rateOf, constraintOf,
     cleanPrinciple, cleanBench, mergeLibrary, playsFor, hostOf, norm, tidy,
-    sourceKind, ownPage, keepStored, personOf, researchAge, OWN_HOSTS, SRC_LABEL, PUBLICATIONS, RESEARCH, TRAINERS, VENDOR_STUDIES,
+    sourceKind, ownPage, keepStored, personOf, researchAge, researchOrder, voiceOf, capVoices, shownLibrary, OWN_HOSTS, SRC_LABEL, PUBLICATIONS, RESEARCH, TRAINERS, VENDOR_STUDIES,
     parseTranscript, questionsWanted, scoreCall, callPatterns,
     ctDay, dayText, STATE, flowStage, paceStage, linkStages, chainB2B, chainFN, chainICP, stageLine, verdictOf, yearShare,
   };

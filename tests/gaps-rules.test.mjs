@@ -208,11 +208,12 @@ test('what the library held is put through the source rule again, and a topic re
   /* due again: never researched, or researched before this rule */
   assert.equal(G.researchAge(undefined, TODAY), Infinity);
   assert.equal(G.researchAge({ sym: 'reply.rate', last: TODAY }, TODAY), Infinity, 'researched today, but under the old rule');
-  assert.equal(G.researchAge({ sym: 'reply.rate', last: TODAY, rv: G.SET.srcRule }, TODAY), 0);
+  assert.equal(G.researchAge({ sym: 'reply.rate', last: TODAY, rv: G.SET.srcRule, av: G.SET.askRule }, TODAY), 0);
 });
 
 test('the library keeps what it had, moves a re-found source to today, and caps each symptom', () => {
-  const e = (sym, n, last, seen) => ({ kind: 'principle', sym, who: 'A', named: false, idea: 'idea ' + n, how: '', fits: 'general', src: { title: 't', url: 'https://hbr.org/' + n, host: 'hbr.org' }, seen: seen || last, last, by: 'research' });
+  /* each point on a university site of its own, so the per-voice cap is not what this test meets */
+  const e = (sym, n, last, seen) => ({ kind: 'principle', sym, who: 'A', named: false, idea: 'idea ' + n, how: '', fits: 'general', src: { title: 't', url: 'https://school' + n + '.edu/' + n, host: 'school' + n + '.edu' }, seen: seen || last, last, by: 'research' });
   const old = [e('reply.rate', 1, '2026-12-01'), e('reply.rate', 2, '2026-12-01')];
   const merged = G.mergeLibrary(old, [e('reply.rate', 2, '2026-12-15'), e('reply.rate', 3, '2026-12-15')]);
   assert.equal(merged.length, 3);
@@ -226,6 +227,51 @@ test('the library keeps what it had, moves a re-found source to today, and caps 
   const plays = G.playsFor('outreach.cadence', [e('outreach.cadence', 1, '2026-12-01'), Object.assign(e('outreach.cadence', 2, '2026-11-01'), { fits: 'partner' }), Object.assign(e('outreach.cadence', 3, '2026-12-10'), { named: true })]);
   assert.equal(plays.house.length, 2, 'the team’s own rules come with it');
   assert.deepEqual(plays.taught.map((x) => x.src.url.slice(-1)), ['2', '3', '1'], 'a partner fit first, then a named source, then the newest');
+});
+
+test('no one voice fills a weak point: two kept a person or site, one taken in a run', () => {
+  const pt = (sym, url, who, kind, last) => ({ kind: 'principle', sym, who, named: kind === 'own', idea: IDEA, how: '', fits: 'general', src: { title: 't', url, host: G.hostOf(url), kind }, seen: last, last, by: 'research', rv: G.SET.srcRule });
+  /* a voice is the person for their own page, the site otherwise, and a listed site with its subdomains is one voice */
+  assert.equal(G.voiceOf(pt('a', 'https://www.salesgravy.com/x', 'Jeb Blount', 'own')), 'p:jebblount');
+  assert.equal(G.voiceOf(pt('a', 'https://www.youtube.com/@JebBlount/videos', 'Jeb Blount', 'own')), 'p:jebblount', 'their channel is the same voice as their site');
+  assert.equal(G.voiceOf(pt('a', 'https://go.sandler.com/x', 'Sandler', 'trainer')), G.voiceOf(pt('a', 'https://www.sandler.com/y', 'Sandler Training', 'trainer')));
+  assert.notEqual(G.voiceOf(pt('a', 'https://hbr.org/x', 'Frank Reyes', 'pub')), G.voiceOf(pt('a', 'https://sloanreview.mit.edu/x', 'Frank Reyes', 'pub')), 'two publications are two voices, whoever wrote');
+  /* what the first run under the source rule left: four points from one person on one weak point */
+  const held = [
+    pt('outreach.cadence', 'https://www.thesalesblog.com/1', 'Anthony Iannarino', 'own', '2026-12-13'),
+    pt('outreach.cadence', 'https://www.thesalesblog.com/2', 'Anthony Iannarino', 'own', '2026-12-16'),
+    pt('outreach.cadence', 'https://www.thesalesblog.com/3', 'Anthony Iannarino', 'own', '2026-12-15'),
+    pt('outreach.cadence', 'https://www.thesalesblog.com/4', 'Anthony Iannarino', 'own', '2026-12-14'),
+    pt('outreach.cadence', 'https://hbr.org/a', '', 'pub', '2026-12-10'),
+    pt('reply.rate', 'https://www.thesalesblog.com/5', 'Anthony Iannarino', 'own', '2026-12-10'),
+    { kind: 'bench', metric: 'reply.rate', sym: 'reply.rate', low: 3, high: 6, src: { title: 't', url: 'https://www.gong.io/blog/y', host: 'gong.io', kind: 'vstudy' }, last: '2026-12-16', rv: G.SET.srcRule },
+  ];
+  const shown = G.shownLibrary(held);
+  assert.deepEqual(shown.filter((e) => e.sym === 'outreach.cadence').map((e) => e.src.url.slice(-1)), ['2', '3', 'a'], 'the newest two of the four, and the other voice');
+  assert.equal(shown.filter((e) => e.sym === 'reply.rate' && e.kind === 'principle').length, 1, 'the cap is per weak point');
+  assert.equal(shown.filter((e) => e.kind === 'bench').length, 1, 'outside figures are not capped');
+  assert.equal(G.mergeLibrary(held, []).filter((e) => e.sym === 'outreach.cadence').length, 3, 'the stored library is capped the same way');
+  /* a new point from a voice already held in full takes the place of its oldest */
+  const merged = G.mergeLibrary(held, [pt('outreach.cadence', 'https://www.thesalesblog.com/9', 'Anthony Iannarino', 'own', '2026-12-17')]);
+  assert.deepEqual(merged.filter((e) => e.sym === 'outreach.cadence').map((e) => e.src.url.slice(-1)), ['9', '2', 'a']);
+  /* in one run: the first point of each voice, in the order offered */
+  const offered = [pt('call.open', 'https://www.salesgravy.com/1', 'Jeb Blount', 'own', TODAY), pt('call.open', 'https://www.salesgravy.com/2', 'Jeb Blount', 'own', TODAY), pt('call.open', 'https://hbr.org/1', '', 'pub', TODAY), pt('call.open', 'https://hbr.org/2', '', 'pub', TODAY), pt('call.open', 'https://jordanwhitfield.com/1', 'Jordan Whitfield', 'own', TODAY)];
+  assert.deepEqual(G.capVoices(offered, G.SET.perVoiceRun).map((e) => e.src.url.replace('https://', '')), ['www.salesgravy.com/1', 'hbr.org/1', 'jordanwhitfield.com/1']);
+});
+
+test('a weak point never researched comes before one researched under an older rule, and that before the rest', () => {
+  const S = ['a', 'b', 'c', 'd', 'e', 'f'].map((key) => ({ key }));
+  const rows = new Map([
+    ['a', { sym: 'a', last: TODAY, rv: G.SET.srcRule }],                          /* the current source rule, the older way of asking */
+    ['b', { sym: 'b', last: '2026-12-10' }],                                       /* before either rule */
+    ['d', { sym: 'd', last: '2026-12-01', rv: G.SET.srcRule, av: G.SET.askRule }],  /* current, 15 days ago */
+    ['e', { sym: 'e', last: '2026-12-14', rv: G.SET.srcRule, av: G.SET.askRule }],  /* current, 2 days ago: not due */
+    ['f', { sym: 'f', last: '2026-12-08', rv: G.SET.srcRule, av: G.SET.askRule }],  /* current, 8 days ago */
+  ]);
+  assert.deepEqual(G.researchOrder(S, rows, TODAY, 7).map((s) => s.key), ['c', 'b', 'a', 'd', 'f']);
+  assert.equal(G.researchAge(rows.get('a'), TODAY), Infinity, 'asked the older way: due again');
+  assert.equal(G.researchAge(rows.get('e'), TODAY), 2);
+  assert.deepEqual(G.researchOrder(S, new Map(), TODAY, 7).map((s) => s.key), ['a', 'b', 'c', 'd', 'e', 'f'], 'nothing researched yet: the order of the list itself');
 });
 
 const TRANSCRIPT = [
