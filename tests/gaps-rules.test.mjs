@@ -40,6 +40,7 @@ test('with no target a stage is read against our own earlier weeks, and too few 
   const quiet = weeks.slice(6).flatMap((w) => days(w.from, 5, 2)); /* then 10 a week */
   assert.equal(G.flowStatus(G.weekSeries([...busy, ...quiet], TODAY), null).state, 'down');
   assert.equal(G.flowStatus(G.weekSeries(busy.concat(weeks.slice(6).flatMap((w) => days(w.from, 5, 4))), TODAY), null).state, 'ok');
+  assert.equal(G.flowStatus(G.weekSeries(busy.concat(weeks.slice(6).flatMap((w) => days(w.from, 5, 9))), TODAY), null).state, 'up');
   const few = G.flowStatus(G.weekSeries([{ day: weeks[0].from }, { day: weeks[7].from }], TODAY), null);
   assert.equal(few.state, 'thin');
   assert.equal(few.trend, 'thin');

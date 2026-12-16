@@ -84,7 +84,7 @@
     else if (bAvg === 0) trend = rAvg > 0 ? 'up' : 'flat';
     else if (rAvg / bAvg < SET.drop) trend = 'down';
     else if (rAvg / bAvg > SET.rise) trend = 'up';
-    const state = !last.length ? 'none' : att != null ? (att >= 1 ? 'met' : att >= SET.near ? 'near' : 'short') : trend === 'down' ? 'down' : trend === 'thin' ? 'thin' : 'ok';
+    const state = !last.length ? 'none' : att != null ? (att >= 1 ? 'met' : att >= SET.near ? 'near' : 'short') : trend === 'down' ? 'down' : trend === 'thin' ? 'thin' : trend === 'up' ? 'up' : 'ok';
     return { state, att, avg, weeks: last.length, goalWeek: goalWeek || null, trend, recent: rAvg, base: bAvg, total, judgedFrom: last.length ? last[0].from : null, judgedTo: last.length ? last[last.length - 1].to : null };
   }
   /* A count against a target for a period that is `share` gone (the 2026 trackers, the 90-day sheet). */
@@ -345,7 +345,7 @@
   const sumN = (ws) => ws.reduce((t, w) => t + w.n, 0);
   const dayText = (day) => (day ? new Date(str(day).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
   const STATE = {
-    met: 'On target', near: 'Close to target', short: 'Short of target', down: 'Falling', ok: 'Steady', thin: 'Too few to judge', none: 'No record yet', bare: 'No target set',
+    met: 'On target', near: 'Close to target', short: 'Short of target', down: 'Falling', up: 'Rising', ok: 'Steady', thin: 'Too few to judge', none: 'No record yet', bare: 'No target set',
   };
   function flowStage(def, events, today, o) {
     const opt = o || {};
@@ -555,7 +555,7 @@
   function verdictOf(chain) {
     const c = chain.constraint;
     if (!c) {
-      const judged = chain.stages.filter((s) => s.state === 'met' || s.state === 'near' || s.state === 'ok');
+      const judged = chain.stages.filter((s) => s.state === 'met' || s.state === 'near' || s.state === 'ok' || s.state === 'up');
       return judged.length ? 'No stage is short of its own target or falling against our own earlier weeks.' : 'Too little is on record to name a constraint.';
     }
     const s = chain.stages.find((x) => x.key === c.key);

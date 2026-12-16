@@ -106,7 +106,7 @@
   const drop = () => { memo = { key: null, model: null }; };
 
   /* ---------- small pieces ---------- */
-  const TONE = { met: 'ok', near: 'warn', short: 'bad', down: 'muted', ok: 'muted', thin: 'none', bare: 'none', none: 'none' };
+  const TONE = { met: 'ok', near: 'warn', short: 'bad', down: 'muted', up: 'muted', ok: 'muted', thin: 'none', bare: 'none', none: 'none' };
   const stateWord = (s, isC) => { const w = el('span', 'cc-gp-state cc-gp-tone-' + (TONE[s.state] || 'none')); w.append(el('i'), document.createTextNode(isC ? 'Constraint' : G.STATE[s.state] || '')); return w; };
   const nameCell = (r, known) => {
     const td = el('td');
@@ -157,7 +157,7 @@
   const bore = (s) => {
     if (s.att != null) return Math.max(0.14, Math.min(1, s.att));
     if (s.state === 'down' && s.base > 0) return Math.max(0.14, Math.min(0.6, 0.6 * (s.recent / s.base)));
-    if (s.state === 'ok') return 0.6;
+    if (s.state === 'ok' || s.state === 'up') return 0.6;
     return 0.3;
   };
   function pipe(chain) {
