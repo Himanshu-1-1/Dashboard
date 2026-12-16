@@ -49,3 +49,13 @@
 .cc-p1m-muted { color: var(--color-fg-muted); }
 .cc-p1m-empty { margin: 0; font-weight: 500; }
 .cc-p1m-note { margin: 0; }
+
+/* How to read the card, and a visible line when an owner filter hides people (Dec 17, 2026). */
+.cc-p1m-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0 2px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-p1m-key-item { display: inline-flex; align-items: center; gap: 6px; }
+.cc-p1m-key-item i { display: inline-block; width: 16px; height: 12px; flex: none; }
+.cc-p1m-key-box { border: 1px solid var(--color-border-line); border-radius: 3px; background: var(--color-panel); }
+.cc-p1m-key-arrow { height: 0 !important; border-top: 2px solid var(--color-fg-muted); position: relative; }
+.cc-p1m-key-arrow::after { content: ''; position: absolute; right: -1px; top: -5px; border: 4px solid transparent; border-left-color: var(--color-fg-muted); }
+.cc-p1m-key-dash { border: 1px dashed var(--color-fg-muted); border-radius: 3px; }
+.cc-p1m-scoped { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--color-warn); background: color-mix(in srgb, var(--color-warn) 10%, transparent); max-width: 80ch; }

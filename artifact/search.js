@@ -362,8 +362,8 @@
     });
     if (b.ag && b.ag.state === 'Out for signature') out.push({ what: `The referral agreement is out for signature${b.ag.sent ? `, sent ${dayF(b.ag.sent)}` : ''}`, when: b.ag.days_left != null ? `${plural(b.ag.days_left, 'day')} to the deadline` : '', late: b.ag.days_left != null && b.ag.days_left < 0, src: 'Zoho Sign' });
     if (b.ag && b.ag.state === 'Expired, not re-sent') out.push({ what: 'The referral agreement expired and hasn’t been re-sent', late: true, src: 'Zoho Sign' });
-    if (b.mtg && (b.mtg.to_log || []).length) out.push({ what: `${plural(b.mtg.to_log.length, 'meeting')} on the team calendar that Zoho doesn’t show as Completed`, when: b.mtg.to_log.map((x) => dayF(x.day)).join(', '), src: 'Outlook vs Zoho' });
-    if (b.mtg && (b.mtg.unmarked || []).length) out.push({ what: `${plural(b.mtg.unmarked.length, 'past Zoho meeting')} still Scheduled or blank; mark them Completed`, when: b.mtg.unmarked.map((x) => dayF(x.day)).join(', '), src: 'Zoho' });
+    /* Meetings Zoho does not show as Completed are no longer listed as work (Dec 17, 2026): nobody is asked to mark
+       them, and the dashboard counts a meeting from the calendar or a recording. */
     b.deals.filter((d) => !/^Closed/i.test(String(d.stage || ''))).forEach((d) => out.push({ what: `Deal open at ${d.stage}: ${clip(d.deal, 90)}${d.next_step ? ` — ${clip(d.next_step, 80)}` : ''}`, when: d.updated ? `Last updated ${dayF(d.updated)}` : '', late: d.updated ? agoDays(d.updated) >= 14 : false, src: 'Zoho deal' }));
     return out;
   };

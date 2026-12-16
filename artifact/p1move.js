@@ -279,8 +279,8 @@
     const histOk = ok('p3_events');
     const events = histOk ? rowsOf('p3_events') : [];
     const owners = ownersOf(people, events, per.to);
-    /* Per-person logins: each visit opens on whoever signed in, when they own someone here. */
-    if (!st.me && owners.list.length && window.CC_OWNER_DEFAULT) { st.me = true; const me = window.CC_OWNER_DEFAULT(owners.list.map(([o]) => o)); if (me) st.owner = me; }
+    /* Opens on Everyone (Hemang, Dec 17, 2026). It used to open on whoever signed in, and on the Dec 16 Sales Engine
+       call three partners met the day before looked missing because the card had opened on Mack and they are Shruti's. */
     if (st.owner !== 'All' && !owners.list.some(([o]) => o === st.owner)) st.owner = 'All';
     /* A period with no finished day yet (this week on a Monday) shows the stage totals and no movement. */
     const d = buildRange(people, events, per.empty ? addDays(per.to, 1) : per.from, per.to, st.owner);
@@ -351,11 +351,19 @@
     const note = el('p', 'cc-b2-insight cc-p1m-note',
       `A number on an arrow is counted once: those partners left the stage on its left and entered the stage on its right (${intF(moved)} moved forward ${d.multi ? `between ${dayF(per.from)} and ${dayF(per.to)}; someone who moved two stages in that time is on both arrows` : `on ${dayF(per.to)}`}). `
       + 'A partner who entered Priority 1 already met, or left it from any stage, is counted on that stage’s card with where they went. '
-      + 'Stages count days with a meeting held, from Zoho (Meeting Status Completed), the team’s Outlook calendars and Fireflies; a meeting logged late changes the day it happened. '
+      + 'Stages count days with a meeting held: a team calendar entry that was not cancelled and has passed, a recorded call, or a Zoho meeting marked Completed. A booking that only Zoho holds does not count, and neither does a day whose only recording has just our side on it. A meeting logged late changes the day it happened. '
       + (histOk ? `Priority on a past day comes from Zoho’s Priority History, which starts ${dayF(HISTORY_FROM)}.` : 'Zoho’s Priority History did not load, so every day shows today’s Priority 1 partners and nobody is shown entering or leaving Priority 1.')
       + (st.owner === 'All' ? '' : ` Showing partners assigned to ${st.owner === NO_OWNER ? 'nobody' : st.owner} today.`));
 
-    root.replaceChildren(bar, sub, scroll, det, note);
+    /* How to read the card, said on the card (Dec 16, 2026 Sales Engine call: the three kinds of number look alike). */
+    const key = el('p', 'cc-p1m-key');
+    [['cc-p1m-key-box', `In a box: partners in that stage at the end of ${d.multi ? 'the period' : 'the day'}`],
+      ['cc-p1m-key-arrow', 'On an arrow: partners who moved from the left stage to the right one'],
+      ['cc-p1m-key-dash', 'Dashed: partners who entered or left Priority 1 at that stage']]
+      .forEach(([cls, text]) => { const item = el('span', 'cc-p1m-key-item'); item.append(el('i', cls), document.createTextNode(text)); key.append(item); });
+    /* A filter that hides people says so where it is seen, not only in the note at the foot. */
+    const scoped = st.owner === 'All' ? null : el('p', 'cc-p1m-scoped', `Showing only partners assigned to ${st.owner === NO_OWNER ? 'nobody' : st.owner}. Choose Everyone to see the whole team’s movement.`);
+    root.replaceChildren(bar, ...(scoped ? [scoped] : []), sub, key, scroll, det, note);
     /* The list drops down under the count that opened it: the notch on its top edge points at that count. */
     const from = st.sel && flow.querySelector('button[aria-pressed="true"]');
     if (from) {

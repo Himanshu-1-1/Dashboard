@@ -18,7 +18,6 @@
 
   const CT = 'America/Chicago';
   const PRI_KEY = 'cc-follow-pri-v1';
-  const OWNER_KEY = 'cc-follow-owner-v1';
   const SHOW = 15;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, label, onClick) => { const b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -42,7 +41,7 @@
      ones whose Last from us reads Never. It combines with the meeting chips, so Never met plus Never messaged is
      everyone still untouched. */
   const MSG = [['all', 'Any messages'], ['never', 'Never messaged'], ['some', 'Messaged before']];
-  const st = { pri: load(PRI_KEY) || '1', owner: load(OWNER_KEY) || '', met: 'all', msg: 'all', open: new Set(), all: false };
+  const st = { pri: load(PRI_KEY) || '1', owner: '', met: 'all', msg: 'all', open: new Set(), all: false };
 
   /* ---------- the card ---------- */
   const card = el('section', 'cc-card cc-fu');
@@ -57,6 +56,12 @@
   head.append(titleBox);
   const chips = el('div', 'cc-fu-chips');
   const body = el('div', 'cc-fu-body');
+  /* Collapsible (Mack, Dec 16, 2026 Sales Engine call): the card keeps its title and its one-line count, and a button
+     hides or shows the rest. It opens the way this browser last left it, open the first time. */
+  const SHUT_KEY = 'cc-follow-shut-v1';
+  const fold = btn('cc-go cc-fu-collapse', '', () => { st.shut = !st.shut; save(SHUT_KEY, st.shut ? '1' : ''); applyFold(); });
+  fold.setAttribute('aria-controls', 'b2-fu-rest');
+  head.append(fold);
   const how = el('details', 'cc-fu-how');
   how.append(el('summary', null, 'How the order is worked out'));
   [
@@ -67,7 +72,13 @@
     'A 1-day pause: anyone we wrote to in the last day with nothing back rests until a day has passed. Anyone unhappy or who declined is held, never chased. Anyone with a meeting booked is listed apart.',
     'Contact counts from email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp (Hemang’s and Mack’s, from the bot’s WhatsApp notes in Zoho) and meetings. A message nobody captured cannot be seen.',
   ].forEach((t) => how.append(el('p', 'cc-b2-insight', t)));
-  card.append(head, chips, body, how);
+  const rest = el('div', 'cc-fu-rest');
+  rest.id = 'b2-fu-rest';
+  rest.append(chips, body, how);
+  card.append(head, rest);
+  const applyFold = () => { rest.hidden = Boolean(st.shut); fold.textContent = st.shut ? 'Show the list' : 'Hide the list'; fold.setAttribute('aria-expanded', String(!st.shut)); };
+  st.shut = load(SHUT_KEY) === '1';
+  applyFold();
 
   const chip = (label, on, onClick, count) => {
     const b = btn('cc-chip', count == null ? label : `${label} (${intF(count)})`, onClick);
@@ -213,8 +224,7 @@
     const inPri = (p) => (st.pri === 'all' ? true : p.priority === st.pri);
     const base = b.people.filter(inPri);
     const owners = [...new Set(base.map((p) => p.owner).filter(Boolean))].sort((x, y) => base.filter((p) => p.owner === y).length - base.filter((p) => p.owner === x).length);
-    /* Per-person logins: each visit opens on whoever signed in, when they own someone here. */
-    if (!st.me && owners.length && window.CC_OWNER_DEFAULT) { st.me = true; const me = window.CC_OWNER_DEFAULT(owners); if (me) st.owner = me; }
+    /* Opens on Everyone on every visit (Hemang, Dec 17, 2026): no owner is remembered and none is preset. */
     if (st.owner && st.owner !== '-' && !owners.includes(st.owner)) st.owner = '';
     const inOwner = (p) => (!st.owner ? true : st.owner === '-' ? !p.owner : p.owner === st.owner);
     const scoped = base.filter(inOwner);
@@ -226,9 +236,9 @@
     chips.replaceChildren(
       ...PRI.map(([k, lab]) => chip(lab, st.pri === k, () => { st.pri = k; save(PRI_KEY, k); st.all = false; render(); }, b.people.filter((p) => (k === 'all' ? true : p.priority === k)).length)),
       el('span', 'cc-fu-sep'),
-      chip('Everyone', !st.owner, () => { st.owner = ''; save(OWNER_KEY, ''); render(); }, base.length),
-      ...owners.map((o) => chip(o, st.owner === o, () => { st.owner = o; save(OWNER_KEY, o); render(); }, base.filter((p) => p.owner === o).length)),
-      ...(base.some((p) => !p.owner) ? [chip('Not assigned', st.owner === '-', () => { st.owner = '-'; save(OWNER_KEY, '-'); render(); }, base.filter((p) => !p.owner).length)] : []),
+      chip('Everyone', !st.owner, () => { st.owner = ''; render(); }, base.length),
+      ...owners.map((o) => chip(o, st.owner === o, () => { st.owner = o; render(); }, base.filter((p) => p.owner === o).length)),
+      ...(base.some((p) => !p.owner) ? [chip('Not assigned', st.owner === '-', () => { st.owner = '-'; render(); }, base.filter((p) => !p.owner).length)] : []),
       el('span', 'cc-fu-sep'),
       chip('Any meetings', st.met === 'all', () => { st.met = 'all'; st.all = false; render(); }),
       ...MET.map((lab, i) => chip(lab, st.met === String(i), () => { st.met = String(i); st.all = false; render(); }, scoped.filter((p) => p.met === i && inMsg(p)).length)),

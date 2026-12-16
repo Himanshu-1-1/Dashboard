@@ -228,10 +228,12 @@
     return people;
   };
 
+  /* `what` says in one plain line what the card is (Dec 16, 2026 Sales Engine call: nobody in the room could say what
+     "Possibly missed with B2B partners" meant, and the answer given was wrong). It always shows, open or closed. */
   const SCOPES = {
-    myday: { title: 'Possibly missed', open: true },
-    b2b: { title: 'Possibly missed with B2B partners', open: false },
-    fn: { title: 'Possibly missed in the Founder Network', open: false },
+    myday: { title: 'Possibly missed', open: true, what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
+    b2b: { title: 'Possibly missed with B2B partners', open: false, what: 'B2B partners we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it. These are people already tagged B2B, not people still to add.' },
+    fn: { title: 'Possibly missed in the Founder Network', open: false, what: 'Founder Network people we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
   };
   const cards = {};
   const make = (scope) => {
@@ -242,6 +244,7 @@
     c.setAttribute('aria-labelledby', h.id);
     const toggle = btn('cc-up-toggle cc-ms-toggle', '', () => { st.open = !st.open; render(scope); });
     const head = el('div', 'cc-ms-head'); head.append(h, toggle);
+    const what = el('p', 'cc-ms-about', cfg.what);
     const sub = el('p', 'cc-b2-insight cc-ms-sub');
     const chips = el('div', 'cc-ms-chips');
     const body = el('div', 'cc-ms-body');
@@ -258,7 +261,7 @@
     ].forEach((t) => how.append(el('p', 'cc-ms-note', t)));
     const more = el('div', 'cc-ms-more');
     more.append(chips, body, how);
-    c.append(head, sub, more);
+    c.append(head, what, sub, more);
     const st = { open: cfg.open, kind: '', all: false };
     return { c, toggle, sub, chips, body, more, st };
   };

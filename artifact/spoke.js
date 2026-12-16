@@ -114,7 +114,7 @@
 
   /* Yesterday by default, which is what Mack asked for: he opens this in the morning to see what moved the day
      before, and today reads near zero at 8am. */
-  const st = { per: { key: 'yesterday', from: null, to: null }, cal: false, calMonth: null, open: null, seg: 'all' };
+  const st = { per: { key: 'yesterday', from: null, to: null }, cal: false, calMonth: null, open: null };
   /* The days on screen. The first preset is the latest tracked day (yesterday on most mornings, Friday on a Monday);
      weeks and months run through the last day shown and keep their weekend days, since a meeting can fall on one.
      empty: the period has no finished day yet (this week on a Monday). */
@@ -366,11 +366,11 @@
   const NOT_COUNTED = { theirs: 'Their message', meeting: 'A meeting or call (listed under Meetings)', other: 'Not a conversation (a CRM screen, report or internal chat)' };
   const notCounted = (list, multi) => {
     const box = el('details', 'cc-spk-skip');
-    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + (multi ? ' in these days' : ' that day') + ', not counted as follow-ups' + (list.some((n) => n.notB2B) ? ' (including follow-ups with people outside B2B)' : '')));
+    box.append(el('summary', null, intF(list.length) + (list.length === 1 ? ' other note' : ' other notes') + (multi ? ' in these days' : ' that day') + ', not counted as follow-ups'));
     const ul = el('ul');
     list.forEach((n) => {
       const li = el('li');
-      li.append(nameNode(n), document.createTextNode((multi ? ', ' + shortDay(n.on) : '') + ' — ' + (n.notB2B ? 'Not a B2B partner (only B2B partners count)' : NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
+      li.append(nameNode(n), document.createTextNode((multi ? ', ' + shortDay(n.on) : '') + ' — ' + (NOT_COUNTED[n.kind] || 'Not a follow-up') + ': '),
         el('span', 'cc-spk-skiptxt', scrub(n.exact ? n.logLine || '' : (n.story || '').replace(DATE_OPEN, '')).slice(0, 180)));
       ul.append(li);
     });
@@ -378,18 +378,14 @@
     return box;
   };
 
-  /* ---------- who a person is, for the list's chips ---------- */
-  /* Hemang, Dec 1, 2026: filter the open list by who the person is. B2B partners carry the B2B tag, Founder Network is
+  /* ---------- who a person is ---------- */
+  /* Dec 17, 2026 (Hemang: "Everything in that section should only be B2B"): the chips below are no longer drawn and
+     the lists hold B2B partners only; `segsOf` still says who is B2B. What the chips were, for the record:
+     Hemang, Dec 1, 2026: filter the open list by who the person is. B2B partners carry the B2B tag, Founder Network is
      the Relationship Type, as everywhere else on the dashboard; someone with both shows under both. Everyone else lands
      in Not tagged -- ICP and untagged contacts, Leads, and sheet names that match no contact -- so the chips together
      never drop anyone, and All always shows the whole list. The chips filter the list only: the cards and the
      calendar stay the team's overall count against the goal. */
-  const SEGS = [
-    ['all', 'All', 'Everyone followed up with'],
-    ['b2b', 'B2B partners', 'Tagged May 2026 - 100 B2B in Zoho'],
-    ['fn', 'Founder Network', 'Relationship Type Founder Network in Zoho'],
-    ['none', 'Not tagged', 'Neither the B2B tag nor Founder Network, including people who are not a contact in Zoho'],
-  ];
   const segsOf = (x) => {
     const c = (x && x.z && x.z.camps) || [];
     const out = [];
@@ -397,21 +393,6 @@
     if (c.includes('fn')) out.push('fn');
     if (!out.length) out.push('none');
     return out;
-  };
-  const inSeg = (x, seg) => seg === 'all' || segsOf(x).includes(seg);
-  const segChips = (list) => {
-    const row = el('div', 'cc-spk-segs');
-    row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', 'Show who');
-    SEGS.forEach(([k, label, hint]) => {
-      const b = el('button', 'cc-chip', label + ' (' + intF(list.filter((x) => inSeg(x, k)).length) + ')');
-      b.type = 'button';
-      b.title = hint;
-      b.setAttribute('aria-pressed', String(st.seg === k));
-      b.addEventListener('click', () => { st.seg = k; render(); });
-      row.append(b);
-    });
-    return row;
   };
 
   /* ---------- the follow-up list ---------- */
@@ -519,6 +500,29 @@
     });
     waCache.src = rows; waCache.people = cache.by; waCache.by = by;
     return by;
+  };
+  /* ---------- email ---------- */
+  /* Hemang, Dec 17, 2026 (Dec 16 Sales Engine call: two follow-ups on the team's sheet that day were emails, and this
+     section read none): an email our side sent a B2B partner is a follow-up on the Central-time day it went, once
+     per person per day like every other channel. Dataset `mail_days` is worked out at the build from the team
+     mailboxes in the Chief of Staff feed (scripts/feed_derive.mjs `mailDays`): the person, the day, how many, and
+     whose mailbox wrote the last one. A mailing to more than three outside people and an invite with no words of
+     its own are left out there. The words of an email never reach the page. */
+  const mailCache = { rows: null, by: new Map() };
+  const mailDays = () => {
+    const rows = dataOf('mail_days') || [];
+    if (mailCache.rows === rows) return mailCache.by;
+    const by = new Map();
+    rows.forEach((r) => { if (r && r.zid && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day))) by.set(String(r.day) + '|' + String(r.zid), { on: String(r.day), n: Number(r.n) || 1, by: r.by ? String(r.by) : null }); });
+    mailCache.rows = rows; mailCache.by = by;
+    return by;
+  };
+  const mailLine = (m) => `${m.by || 'Our side'} emailed them${m.n > 1 ? ' (' + intF(m.n) + ' emails)' : ''}`;
+  const mailBlock = (m) => {
+    const box = el('div', 'cc-spk-fu-note');
+    box.append(el('p', 'cc-spk-fu-meta', ['Email', dayLabel(m.on), m.n > 1 ? intF(m.n) + ' emails' : '1 email'].concat(m.by ? ['from ' + m.by] : []).join(' · ')));
+    box.append(el('p', 'cc-spk-fu-src', 'From the team mailboxes. Only the day and the sender are kept; the words of an email are not on the dashboard.'));
+    return box;
   };
   /* The one-line entry: our side's last worded WhatsApp message to them that day. In a group chat that is the last
      one naming them, since a later message in the same chat can be meant for someone else (Dec 9, 2026: a note of
@@ -642,13 +646,17 @@
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
       if (wa.length) sm.append(el('span', 'cc-spk-first', noted || it.sheet.length ? ' (also on WhatsApp)' : ' (WhatsApp)'));
       const marked = it.marked || [];
-      const onlyMarked = marked.length && !noted && !it.sheet.length && !wa.length;
+      const mails = it.mail || [];
+      const onlyMail = mails.length && !noted && !it.sheet.length && !wa.length;
+      if (onlyMail && !line) sm.append(document.createTextNode(' — ' + mailLine(mails[0])));
+      if (mails.length) sm.append(el('span', 'cc-spk-first', onlyMail ? ' (email)' : ' (also by email)'));
+      const onlyMarked = marked.length && !noted && !it.sheet.length && !wa.length && !mails.length;
       if (onlyMarked && !line) sm.append(document.createTextNode(' — ' + markedLine(marked[0])));
       if (marked.length) sm.append(el('span', 'cc-spk-first', onlyMarked ? ' (marked sent, no note yet)' : ' (also marked sent)'));
-      if (!it.notes.length && !wa.length && !marked.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      if (!it.notes.length && !wa.length && !marked.length && !mails.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
-      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...marked.map(markedBlock), ...(!it.notes.length && (it.sheet.length || (!wa.length && !marked.length)) ? [noShot(it)] : []));
+      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...mails.map(mailBlock), ...marked.map(markedBlock), ...(!it.notes.length && (it.sheet.length || (!wa.length && !marked.length && !mails.length)) ? [noShot(it)] : []));
       li.append(d);
       return li;
     };
@@ -663,10 +671,10 @@
   };
   /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries
      for them. An item exists where a note says our side sent something or the sheet lists the person. */
-  const itemsOf = (all, sheet, wa, sent) => {
+  const itemsOf = (all, sheet, wa, sent, mail) => {
     const items = new Map();
     const add = (on, key, base) => {
-      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], marked: [], fu: null });
+      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], marked: [], mail: [], fu: null });
       return items.get(key);
     };
     all.forEach((n) => { if (n.out && isSheetDay(n.on)) add(n.on, n.on + '|' + personKey(n), n).notes.push(n); });
@@ -683,6 +691,13 @@
       const z = cache.by ? cache.by.get(String(m.zid)) || null : null;
       if (!z || !isSheetDay(m.day)) return;
       add(m.day, m.day + '|id:' + m.zid, { name: z.name, contactId: String(m.zid), z, owner: z.assigned || 'Not assigned' }).marked.push(m);
+    });
+    /* An email our side sent them (dataset mail_days; Hemang, Dec 17, 2026). */
+    if (mail) mail.forEach((m, key) => {
+      const zid = key.split('|')[1];
+      const z = cache.by ? cache.by.get(zid) || null : null;
+      if (!z || !isSheetDay(m.on)) return;
+      add(m.on, m.on + '|id:' + zid, { name: z.name, contactId: zid, z, owner: z.assigned || 'Not assigned' }).mail.push(m);
     });
     if (sheet) sheet.entries.forEach((r) => {
       const on = String(r.date).slice(0, 10);
@@ -716,10 +731,20 @@
          marked (Dec 1, 2026: all three that day were blank), so status is shown, not used as a gate;
        - a past, uncancelled meeting on a team Outlook calendar (b2b_cal) and a Fireflies recording marked held
          (b2b_ff) — both cover B2B prospects only, and the list says so.
-     A meeting with no note says the bot has no write-up, so a missing screenshot is visible rather than silent. */
+     A meeting with no note says the bot has no write-up, so a missing screenshot is visible rather than silent.
+
+     Dec 17, 2026 (Hemang, after the Dec 16 Sales Engine call found people listed here who were never met):
+       - B2B partners only, like everything else in this section;
+       - the same rule as Pipeline movement (mtg_people in b2b-today.js): a meeting counts when a team-calendar
+         entry that was not cancelled has passed, or a recording of MIN_CALL_MIN minutes or more exists, or Zoho says
+         Completed. A past Zoho meeting that nothing else confirms is listed as not counted, with the button that
+         says it did take place; a stale booking no longer reads as a meeting;
+       - a day whose only recording is short and one-sided is a no-show (marks.js, dataset call_solo). */
   const ctDay = (t) => dayFmt.format(new Date(t));
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
   const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
+  const MIN_CALL_MIN = 5;
+  const isB2B = (id) => { const z = id && cache.by ? cache.by.get(String(id)) : null; return Boolean(z && (z.camps || []).includes('rp')); };
   const meetingsIn = (all, from, to, withGone) => {
     const m = new Map();
     const now = Date.now();
@@ -734,14 +759,14 @@
     const past = (t) => Number.isFinite(t) && t <= now;
     (dataOf('meetings') || []).forEach((r) => {
       const t = Date.parse(r.Start_DateTime);
-      if (!r.Who_Id_id || !past(t)) return;
+      if (!r.Who_Id_id || !past(t) || !isB2B(r.Who_Id_id)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
       add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed', mode: r.Meet_Mode || null, place: r.Venue || null });
     });
     (dataOf('b2b_cal') || []).forEach((r) => {
       const t = Date.parse(r.at);
-      if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true') return;
+      if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true' || !isB2B(r.Zoho_Id)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
       add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' && r.place ? String(r.place) : null });
@@ -751,13 +776,16 @@
        entry only where no summarised call already stands for that person that day. */
     ffByDay().forEach((list, key) => {
       const [on, zid] = key.split('|');
-      if (on < from || on > to) return;
+      if (on < from || on > to || !isB2B(zid)) return;
+      /* a recording of a few minutes is a call that never started; it is not evidence of a meeting */
+      const real = list.filter((r) => { const mins = Number(r.mins); return !(mins > 0 && mins < MIN_CALL_MIN); });
+      if (!real.length) return;
       const it = add(on, zid, null);
-      list.forEach((r) => it.cal.push({ src: 'Fireflies', t: r.t, title: r.title, ff: r }));
+      real.forEach((r) => it.cal.push({ src: 'Fireflies', t: r.t, title: r.title, ff: r }));
     });
     (dataOf('b2b_ff') || []).forEach((r) => {
       const t = Date.parse(r.at);
-      if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true')) return;
+      if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true') || !isB2B(r.Zoho_Id)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
       const it = add(on, String(r.Zoho_Id), null);
@@ -778,9 +806,13 @@
     /* A meeting that did not take place is not a meeting (marks.js; Dec 9, 2026 Sales Engine call: a partner who never
        joined showed as met). `gone` says why; such a day is returned only to the caller that lists them. */
     const out = [...m.values()].filter((it) => it.name !== 'Someone' || it.notes.length);
+    const M = window.CC_MARKS;
     out.forEach((it) => {
       it.gone = window.CC_MEET_VOID && it.contactId
         ? window.CC_MEET_VOID(it.contactId, it.on, { zoho: it.cal.some((c) => c.src === 'Zoho' && c.done), fireflies: it.cal.some((c) => c.src === 'Fireflies') }) : null;
+      /* only Zoho holds it, and Zoho does not say Completed: nothing confirms it took place */
+      const confirmed = it.cal.some((c) => c.src === 'Outlook' || c.src === 'Fireflies' || (c.src === 'Zoho' && c.done));
+      if (!it.gone && !confirmed && !(M && typeof M.get === 'function' && it.contactId && M.get('meeting_held', it.contactId + '|' + it.on))) it.gone = { why: 'unconfirmed' };
     });
     return withGone ? out : out.filter((it) => !it.gone);
   };
@@ -961,13 +993,20 @@
     }
     return box;
   };
-  /* Online or in person (Hemang, Dec 2, 2026), from three signals and nothing else: a Teams or other join link on the
-     Zoho meeting is online; a place on it is in person; a Fireflies recording is online. A join link wins over a
-     recording, and a place wins over a recording too, since a call can be recorded in the room. With none of the
-     three the meeting is not known, and it is listed as such under both cards so it is never guessed into one. The
-     team Outlook calendars carry times only, so a meeting seen there alone is not known. */
-  const modeOf = (it) => (it.cal.some((c) => c.mode === 'online') ? 'online'
-    : it.cal.some((c) => c.mode === 'in_person') ? 'inperson'
+  /* Online or in person (Hemang, Dec 2, 2026). In person wins (Hemang, Dec 17, 2026): Outlook puts a Teams link on
+     every invite, so a link says nothing about where people met, and a meeting in a room often has someone joining
+     from Teams (the Dec 14 meeting that showed this did). A meeting is in person when its title says so (dataset
+     cal_inperson, read from the team calendars at the build) or an entry carries a place; otherwise online when an
+     entry has a join link or a recording exists; with none of these it is not known, and is listed as such under
+     both cards so it is never guessed into one. */
+  const inPersonCache = { rows: null, set: new Set() };
+  const titledInPerson = (it) => {
+    const rows = dataOf('cal_inperson') || [];
+    if (inPersonCache.rows !== rows) { inPersonCache.rows = rows; inPersonCache.set = new Set(rows.map((r) => String(r.zid) + '|' + String(r.day))); }
+    return Boolean(it.contactId) && inPersonCache.set.has(String(it.contactId) + '|' + it.on);
+  };
+  const modeOf = (it) => (it.cal.some((c) => c.mode === 'in_person') || titledInPerson(it) ? 'inperson'
+    : it.cal.some((c) => c.mode === 'online') ? 'online'
       : it.cal.some((c) => c.src === 'Fireflies') ? 'online' : 'unknown');
   const seenIn = (it) => {
     const src = new Set(it.cal.map((c) => c.src));
@@ -987,7 +1026,7 @@
     [...it.cal].filter((c) => !(c.ff && (c.ff.summary || c.ff.actions))).sort((a, b) => a.t - b.t || SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src)).forEach((c) => {
       const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
       if (c.title) bits.push('“' + scrub(c.title) + '”');
-      if (c.src === 'Zoho') bits.push(c.done ? 'marked Completed' : 'not marked Completed in Zoho');
+      if (c.src === 'Zoho' && c.done) bits.push('Completed in Zoho');
       if (c.mode === 'online') bits.push(c.src === 'Zoho' ? 'online, join link on the meeting' : 'online');
       if (c.mode === 'in_person') bits.push('in person' + (c.place ? ' at ' + scrub(c.place) : ''));
       if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
@@ -1053,7 +1092,7 @@
       list.forEach((it) => ul.append(row(it)));
       box.append(ul);
     });
-    box.append(el('p', 'cc-spk-fu-src', 'Outlook and Fireflies cover B2B prospects only; for everyone else a meeting shows when it is in Zoho or the bot wrote it up.'));
+    if (onClose) box.append(el('p', 'cc-spk-fu-src', 'B2B partners only. A meeting counts when a team calendar entry that was not cancelled has passed, a recording of ' + MIN_CALL_MIN + ' minutes or more exists, or Zoho says Completed. In person when the title says so or the entry carries a place.'));
     reset.disabled = !entries.some((it) => OPEN.has(it.key));
     return box;
   };
@@ -1162,12 +1201,13 @@
     /* B2B partners only (Mack, Dec 6, 2026 Founder Network call: "उसके फॉलो-अप्स में सिर्फ B2B दिखाने हैं"). A sheet entry
        counts whatever the person's tags, because the sheet's column is Follow up B2B; everyone else our side wrote to
        that day is listed under the notes not counted, with the reason. */
-    const itemsAll = itemsOf(all, sheet, waDays(), window.CC_SENT ? window.CC_SENT.all() : null);
+    const itemsAll = itemsOf(all, sheet, waDays(), window.CC_SENT ? window.CC_SENT.all() : null, mailDays());
     const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || segsOf(it).includes('b2b')));
     const notB2B = new Set([...itemsAll.keys()].filter((k) => !items.has(k)));
     const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
     /* Not counted: notes about someone our side sent nothing to that day and the sheet does not list. */
-    const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n))).map((n) => (notB2B.has(n.on + '|' + personKey(n)) && n.out ? Object.assign({}, n, { notB2B: true }) : n));
+    /* B2B partners only (Dec 17, 2026): a note about anyone else is not listed here at all. */
+    const skipped = inPeriod.filter((n) => !items.has(n.on + '|' + personKey(n)) && !notB2B.has(n.on + '|' + personKey(n)) && segsOf(n).includes('b2b'));
     /* The newest day anything was written up: a note the bot filed, or a message a teammate marked as sent (a marked
        day is the team's own record of it, so it carries the goal and its marks count without waiting for a note). */
     const notesTo = [...all.map((n) => n.on), ...(window.CC_SENT ? window.CC_SENT.all().filter((m) => isSheetDay(m.day)).map((m) => m.day) : [])]
@@ -1219,9 +1259,10 @@
     } else drawCal(days, coveredTo, since, null, per);
     /* Meetings come from calendars and recordings, so every tracked day up to the last one shown carries the goal. */
     const meetDays = trackedIn(p.from, p.to, (d) => d <= lastDay());
-    /* A meeting that did not take place is named on the card of its own kind; one whose kind is not known, on both. */
+    /* A meeting that is not counted (it did not take place, or only Zoho holds it and nothing confirms it) is named
+       on the card of its own kind; one whose kind is not known, on both. */
     const goneOf = (kind) => meetGone.filter((it) => { const k = modeOf(it); return k === kind || k === 'unknown'; });
-    const hintOf = (kind) => [meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, goneOf(kind).length ? intF(goneOf(kind).length) + ' did not take place' : null].filter(Boolean).join(' · ') || null;
+    const hintOf = (kind) => [meetUn.length ? '+' + intF(meetUn.length) + ' not known' : null, goneOf(kind).length ? intF(goneOf(kind).length) + ' not counted' : null].filter(Boolean).join(' · ') || null;
     const noGoal = per.empty ? 'No finished day in this period yet' : multi ? 'No tracked day in these days' : 'No goal on a day the sheet does not track';
     const waiting = 'Counted once the bot writes it up, to ' + (coveredTo ? shortDay(coveredTo) : 'no day') + ' so far';
     stats.replaceChildren(
@@ -1248,21 +1289,14 @@
     const when = per.empty ? 'in this period yet' : multi ? 'in these days' : 'this day';
     const empty = per.empty ? 'No finished day in this period yet.' : pending && !spoke ? (multi ? 'Nothing written up for these days yet.' : 'Nothing written up for this day yet.') : 'Nothing on record ' + when + '.';
     const close = () => { st.open = null; render(); };
-    const base = rows;
-    const shown = base.filter((it) => inSeg(it, st.seg));
-    const segName = (SEGS.find(([k]) => k === st.seg) || SEGS[0])[1];
-    const segEmpty = st.seg === 'all' ? empty : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' in this list ' + when + '.';
     const head = { all: 'Followed up with', two: 'New two-way conversations', meet_on: 'Online meetings', meet_in: 'In-person meetings' }[st.open];
     if (st.open === 'meet_on' || st.open === 'meet_in') {
       const mine = st.open === 'meet_on' ? meetOn : meetIn;
       const kind = st.open === 'meet_on' ? 'online' : 'in-person';
-      const mShown = mine.filter((it) => inSeg(it, st.seg));
-      const unShown = meetUn.filter((it) => inSeg(it, st.seg));
-      body.replaceChildren(segChips(mine.concat(meetUn)), mtList(head + (st.seg === 'all' ? '' : ' · ' + segName), mShown,
-        st.seg === 'all' ? 'No ' + kind + ' meetings on record ' + when + '.' : 'No ' + (st.seg === 'none' ? 'untagged people' : segName) + ' met ' + (kind === 'online' ? 'online' : 'in person') + ' ' + when + '.', close, multi),
-      ...(unShown.length ? [mtList('Not known: no join link, recording or place on record', unShown, '', null, multi)] : []),
-      ...(goneOf(st.open === 'meet_on' ? 'online' : 'inperson').filter((it) => inSeg(it, st.seg)).length
-        ? [mtList('Did not take place, not counted', goneOf(st.open === 'meet_on' ? 'online' : 'inperson').filter((it) => inSeg(it, st.seg)), '', null, multi)] : []));
+      const out = goneOf(st.open === 'meet_on' ? 'online' : 'inperson');
+      body.replaceChildren(mtList(head, mine, 'No ' + kind + ' meetings with B2B partners on record ' + when + '.', close, multi),
+        ...(meetUn.length ? [mtList('Not known: no join link, recording or place on record', meetUn, '', null, multi)] : []),
+        ...(out.length ? [mtList('Not counted', out, '', null, multi)] : []));
     } else if (st.open === 'two') {
       /* The running total, as the sheet kept it: every tracked day from Nov 2 through the last day written up. */
       let end = coveredTo && coveredTo < lastDay() ? coveredTo : lastDay();
@@ -1279,8 +1313,8 @@
         : twoSrc);
       body.replaceChildren(sum, fuList(head, twoDay, per.empty ? empty : pending && !twoCovered && !multi ? 'Nothing written up for this day yet.' : twoCovered ? 'The sheet lists no new B2B partner ' + when + '.' : 'No new B2B partner wrote back ' + when + '.', close, multi));
     } else if (head) {
-      const skip = st.open === 'all' ? skipped.filter((n) => inSeg(n, st.seg)) : [];
-      body.replaceChildren(segChips(base), fuList(head + (st.seg === 'all' ? '' : ' · ' + segName), shown, segEmpty, close, multi), ...(skip.length ? [notCounted(skip.sort(byDate), multi)] : []));
+      const skip = st.open === 'all' ? skipped : [];
+      body.replaceChildren(fuList(head, rows, empty, close, multi), ...(skip.length ? [notCounted(skip.sort(byDate), multi)] : []));
     } else body.replaceChildren();
     body.hidden = !st.open;
   };
@@ -1304,7 +1338,7 @@
     sheetUpto = sheet ? sheet.through : null;
     const marks = window.CC_SENT ? window.CC_SENT.all() : null;
     const pick = (it) => ({ day: it.on, id: it.contactId || null, name: it.name, owner: it.owner || (it.z && it.z.assigned) || null });
-    const followed = [...itemsOf(all, sheet, waDays(), marks).values()].filter((it) => it.sheet.length || segsOf(it).includes('b2b')).map(pick);
+    const followed = [...itemsOf(all, sheet, waDays(), marks, mailDays()).values()].filter((it) => it.sheet.length || segsOf(it).includes('b2b')).map(pick);
     const notesTo = [...all.map((n) => n.on), ...(marks || []).filter((m) => isSheetDay(m.day)).map((m) => m.day)].reduce((m, on) => (on && on <= lastDay() && (!m || on > m) ? on : m), null);
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const twoSh = twoSheet();

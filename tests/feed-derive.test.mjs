@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, deriveAll, matchPeople, rowsOf, showName, touchAll } from '../scripts/feed_derive.mjs';
+import { calAll, calInPerson, callSolo, ctDay, deriveAll, mailDays, matchPeople, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const at = (d, h = '15:00') => `2026-12-${String(d).padStart(2, '0')}T${h}:00.000Z`;
@@ -140,4 +140,62 @@ test('the bot\u2019s second copy of a person, under an address, is the same pers
   const m1 = cal.find((c) => c.k === 'm1');
   assert.equal(m1.people.filter((x) => x.zid === '1').length, 1);
   assert.equal(m1.people.length, 3);
+});
+
+test('callSolo: a short recording with one voice that is not the guest is a day nobody came', () => {
+  const lines = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: are you able to join, line ${i}`).join('\n');
+  const call = (id, d, h, mins, p, text) => ({ id, src: 'fireflies', at: at(d, h), end: new Date(Date.parse(at(d, h)) + mins * 60000).toISOString(), p, text });
+  const feed = { people, items: [
+    /* ten minutes, only our account speaks: nobody came */
+    call('f1', 8, '19:15', 10, [['a1', 'attendee'], ['tm', 'attendee']], lines('Tech Transpire', 12)),
+    /* the same pattern, but a real call with the same person later that day keeps the day */
+    call('f2', 9, '15:00', 9, [['b1', 'attendee']], lines('Tech Transpire', 8)),
+    call('f3', 9, '18:00', 40, [['b1', 'attendee']], lines('Tech Transpire', 20) + '\n' + lines('Bo', 20)),
+    /* one voice for forty minutes is a call recorded in the room, not an empty one */
+    call('f4', 7, '15:00', 40, [['e1', 'attendee']], lines('Tech Transpire', 30)),
+    /* the one voice is the guest's: they came and we did not, which is not this case */
+    call('f5', 6, '15:00', 8, [['e1', 'attendee']], lines('Eli Stone', 6)),
+    /* no speaker labels at all: not judged */
+    call('f6', 5, '15:00', 8, [['a1', 'attendee']], 'hello hello is anyone there\nwe will wait a few more minutes'),
+    /* two voices in a short call is a short call */
+    call('f7', 4, '15:00', 7, [['a1', 'attendee']], lines('Mack', 4) + '\n' + lines('Ana Ruiz', 4)),
+    /* nobody from outside on it */
+    call('f8', 3, '15:00', 6, [['tm', 'attendee']], lines('Tech Transpire', 6)),
+  ] };
+  const rows = callSolo(feed, matchPeople({ people }, contacts));
+  assert.deepEqual(rows.map((r) => `${r.zid}|${r.day}`), ['100|2026-12-08']);
+  assert.equal(rows[0].mins, 10);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'day', 'mins', 'zid'], 'ids, a day and minutes only');
+  assert.deepEqual(speakersOf('[1:47:01 - 1:47:23] Tech Transpire: one\n[1:47:30 - 1:47:35] Tech Transpire: two').speakers, ['tech transpire'], 'a time range in front of the label is read');
+  assert.equal(ctDay('2026-12-16T03:30:00Z'), '2026-12-15', 'a late evening in Central time is still that day');
+});
+
+test('calInPerson: the title says where people met, whatever link the invite carries', () => {
+  const feed = { people, meetings: [
+    { id: 'm1', box: 'mack@x.test', title: 'In Person meeting with Northwind and our team', at: at(14, '19:00'), p: ['a1', 'r1'] },
+    { id: 'm2', box: 'info@x.test', title: 'In Person meeting with Northwind and our team', at: at(14, '19:00'), p: ['a1'], cancelled: true },
+    { id: 'm3', box: 'mack@x.test', title: 'In-person lunch with Bo', at: at(12, '18:00'), p: ['b1'], cancelled: true },
+    { id: 'm4', box: 'mack@x.test', title: 'Intro call with Eli (not in person)', at: at(11, '18:00'), p: ['e1'] },
+    { id: 'm5', box: 'mack@x.test', title: 'Weekly sync with Eli', at: at(10, '18:00'), p: ['e1'] },
+  ] };
+  const rows = calInPerson(feed, matchPeople({ people }, contacts));
+  assert.deepEqual(rows, [{ zid: '100', day: '2026-12-14' }], 'one copy still standing keeps it; a cancelled one and a title that says otherwise do not');
+});
+
+test('mailDays: a worded email from our side to at most three outside people, by Central-time day', () => {
+  const mail = (id, d, h, from, to, text) => ({ id, src: 'm365_mail', at: at(d, h), from, p: [[from, 'sender'], ...to.map((x) => [x, 'to'])], text });
+  const feed = { people, items: [
+    mail('e1', 8, '15:00', 'tm', ['a1'], 'Following up on the proposal we discussed.'),
+    mail('e2', 8, '21:00', 'me', ['a1'], 'One more thing on timing.'),
+    mail('e3', 9, '03:30', 'me', ['a1'], 'Late evening Central is still the 8th.'),
+    mail('e4', 7, '15:00', 'tm', ['b1'], ''),
+    mail('e5', 7, '16:00', 'tm', ['b1'], 'Microsoft Teams meeting\nJoin the meeting now\nMeeting ID: 123'),
+    mail('e6', 6, '15:00', 'a1', ['tm'], 'A message from them is not one of ours.'),
+    mail('e7', 5, '15:00', 'tm', ['g0', 'g1', 'g2', 'g3', 'a1'], 'A mailing to a list.'),
+    mail('e8', 4, '15:00', 'tm', ['r1'], 'To someone who is not a Contact.'),
+    { id: 'w1', src: 'whatsapp', at: at(8, '15:00'), from: 'tm', p: [['tm', 'sender'], ['b1', 'to']], text: 'Not an email.' },
+  ] };
+  const rows = mailDays(feed, matchPeople({ people }, contacts), NOW);
+  assert.deepEqual(rows, [{ zid: '100', day: '2026-12-08', n: 3, by: 'Mack' }]);
+  assert.equal(mailDays(feed, matchPeople({ people }, contacts), NOW, { days: 1 }).length, 0, 'older than the window is left out');
 });

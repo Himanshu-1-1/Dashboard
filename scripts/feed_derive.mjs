@@ -8,6 +8,10 @@
 //                hold a copy, with who is on it, whether it is an internal or a recurring call, and no join link.
 //   touchAll     per person: the last worded message from them, the last from our side, the last call or meeting held,
 //                the next one booked, and what our side promised them that the bot still shows open.
+//   callSolo     person-days whose only recording is short and has one voice on it that is not the guest's: nobody
+//                came, so the meeting did not take place (Hemang, Dec 17, 2026).
+//   calInPerson  person-days with a meeting on a team calendar whose title says it is in person.
+//   mailDays     person-days on which our side sent that person a worded email.
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
 
@@ -21,6 +25,9 @@ const EMAIL_RE = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
 const isEmail = (v) => EMAIL_RE.test(str(v).trim());
 export const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : str(v));
+const CT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
+/* The Central-time day of a moment, as YYYY-MM-DD; null when it is not a time. */
+export const ctDay = (iso) => { const t = typeof iso === 'number' ? iso : Date.parse(iso); return Number.isFinite(t) ? CT_DAY.format(new Date(t)) : null; };
 
 /* Rows out of a fetched Zoho dataset, whatever wrapping it arrived in. */
 export function rowsOf(answer) {
@@ -229,8 +236,119 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   return rows;
 }
 
+/* ---------- a recording nobody else spoke on ----------
+   Dec 16, 2026 Sales Engine call: a partner whose meeting had moved still showed as met, because the old invite was
+   never cancelled and the recorder sat in the empty call for ten minutes. A recording counts as a held call by its
+   length alone, so the transcript is read: when every line that names its speaker names the same one, that speaker is
+   not the guest, and the call is under SOLO_MAX_MIN minutes, only our side was there. A day is given only when every
+   recording with that person that day reads this way, so a second, real call the same day keeps it.
+   Not judged: a transcript with no speaker labels, and a long one-voice recording (a call recorded in the room). */
+export const SOLO_MAX_MIN = 15;
+const SPEAKER_RE = /^(?:[[(]?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–]\s*\d{1,2}:\d{2}(?::\d{2})?)?[\])]?\s*[-–]?\s*)?([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.'’ -]{0,38}?)\s*(?:[[(]\d{1,2}:\d{2}(?::\d{2})?[\])])?\s*:\s+(\S.*)$/;
+export function speakersOf(text) {
+  const lines = str(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const speakers = new Set(); let labeled = 0;
+  for (const l of lines) {
+    const m = SPEAKER_RE.exec(l);
+    if (m && m[1].trim().split(/\s+/).length <= 4) { labeled += 1; speakers.add(normName(m[1])); }
+  }
+  return { lines: lines.length, labeled, speakers: [...speakers].filter(Boolean) };
+}
+const callMinutes = (it) => {
+  const a = Date.parse(it.at); const b = Date.parse(it.end);
+  if (Number.isFinite(a) && Number.isFinite(b) && b > a && b - a < 6 * 3600e3) return Math.round((b - a) / 60000);
+  const words = str(it.text).split(/\s+/).filter(Boolean).length;
+  return words ? Math.max(1, Math.round(words / 140)) : null;
+};
+export function callSolo(feed, match, opts = {}) {
+  const max = opts.maxMinutes ?? SOLO_MAX_MIN;
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const days = new Map();
+  for (const it of (feed && feed.items) || []) {
+    if (it.src !== 'fireflies') continue;
+    const day = ctDay(it.at); if (!day) continue;
+    const guests = [...new Set((Array.isArray(it.p) ? it.p : []).map((x) => x[0]).filter((pid) => person.has(pid) && !OUR_REL.has(person.get(pid).rel)))];
+    if (!guests.length) continue;
+    const sp = speakersOf(it.text);
+    const mins = callMinutes(it);
+    /* the guest's own name on the one label means they were there and our side was not: not this case */
+    const guestWords = new Set(guests.flatMap((pid) => normName(showName(person.get(pid))).split(' ')).filter((w) => w.length >= 3));
+    const oneVoice = sp.labeled >= 1 && sp.labeled / sp.lines >= 0.5 && sp.speakers.length === 1 && !sp.speakers[0].split(' ').some((w) => guestWords.has(w));
+    const solo = oneVoice && mins != null && mins < max;
+    for (const pid of guests) {
+      const m = match.get(pid); if (!m) continue;
+      const k = `${m.zid}|${day}`;
+      const d = days.get(k) || { zid: str(m.zid), day, n: 0, solo: 0, mins: 0, at: it.at };
+      d.n += 1; if (solo) { d.solo += 1; d.mins = Math.max(d.mins, mins); }
+      if (str(it.at) < str(d.at)) d.at = it.at;
+      days.set(k, d);
+    }
+  }
+  return [...days.values()].filter((d) => d.n > 0 && d.solo === d.n).map((d) => ({ zid: d.zid, day: d.day, at: d.at, mins: d.mins }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
+}
+
+/* ---------- in person, by the meeting's own title ----------
+   Outlook puts a Teams link on every invite, so a link says nothing about where people met (Dec 14, 2026: a meeting
+   titled "In Person ..." counted as online; one teammate did join it from Teams). The title is the team's own word for
+   it. Copies of one meeting across mailboxes are one meeting, cancelled only when every copy is. Ids and days only. */
+export function calInPerson(feed, match) {
+  const groups = new Map();
+  for (const m of (feed && feed.meetings) || []) {
+    const t = Date.parse(m && m.at); if (!Number.isFinite(t)) continue;
+    const k = `${titleKey(m.title)}|${Math.round(t / 60000)}`;
+    let g = groups.get(k);
+    if (!g) { g = { t, title: str(m.title).replace(CANCEL_RE, ''), live: false, pids: new Set() }; groups.set(k, g); }
+    if (!(m.cancelled === true || m.cancelled === 'true' || CANCEL_RE.test(str(m.title)))) g.live = true;
+    for (const x of m.p || []) g.pids.add(Array.isArray(x) ? x[0] : x);
+  }
+  const out = new Map();
+  for (const g of groups.values()) {
+    if (!g.live || !saysInPerson(g.title)) continue;
+    const day = ctDay(g.t);
+    for (const pid of g.pids) { const m = match.get(pid); if (m) out.set(`${m.zid}|${day}`, { zid: str(m.zid), day }); }
+  }
+  return [...out.values()].sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
+}
+
+/* ---------- the days we emailed someone ----------
+   Hemang, Dec 17, 2026: an email our side sends a partner is a follow-up like a LinkedIn or WhatsApp message, and the
+   page had no dated list of them. One row per person per Central-time day our side sent them an email with words in
+   it, with how many and whose mailbox wrote the last one. A thread with more than three outside people is a mailing,
+   not a message to each of them; an invite or acceptance with no words of its own is not a message. Ids, days,
+   counts and a teammate's first name; never a subject, an address or the words. */
+const INVITE_RE = /\b(?:join the meeting now|microsoft teams meeting|meeting id:|join zoom meeting|join with google meet)\b/i;
+export function mailDays(feed, match, nowMs, opts = {}) {
+  const keep = (opts.days ?? 120) * DAY;
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
+  const out = new Map();
+  for (const it of (feed && feed.items) || []) {
+    if (it.src !== 'm365_mail') continue;
+    const t = Date.parse(it.at); if (!Number.isFinite(t) || t > nowMs || nowMs - t > keep) continue;
+    const parts = Array.isArray(it.p) ? it.p : [];
+    const sender = (parts.find((x) => x[1] === 'sender' || x[1] === 'from') || [])[0] || it.from || null;
+    if (!sender || !ours(sender)) continue;
+    const text = str(it.text).trim();
+    if (!text || INVITE_RE.test(text)) continue;
+    const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))];
+    if (!outside.length || outside.length > 3) continue;
+    const day = ctDay(t);
+    for (const pid of outside) {
+      const m = match.get(pid); if (!m) continue;
+      const k = `${m.zid}|${day}`;
+      const d = out.get(k) || { zid: str(m.zid), day, n: 0, by: null, at: '' };
+      d.n += 1;
+      if (str(it.at) > d.at) { d.at = str(it.at); d.by = str((person.get(sender) || {}).name).split(' ')[0] || null; }
+      out.set(k, d);
+    }
+  }
+  return [...out.values()].map((d) => ({ zid: d.zid, day: d.day, n: d.n, by: d.by })).sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
+}
+
 /* Everything the build adds to the locked data from the feed. */
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
-  return { cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
+  return { cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
+    call_solo: callSolo(feed, match), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

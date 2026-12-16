@@ -19,3 +19,7 @@
 .cc-fu-fold > summary, .cc-fu-how > summary { cursor: pointer; color: var(--color-fg-muted); }
 .cc-fu-how { margin-top: var(--cds-gap-md); }
 .cc-fu-how .cc-b2-insight { margin: 6px 0 0; }
+
+/* Collapsible (Dec 17, 2026): the button sits at the end of the title row. */
+.cc-fu-collapse { margin-left: auto; }
+.cc-fu-rest[hidden] { display: none; }

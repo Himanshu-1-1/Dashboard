@@ -177,9 +177,17 @@ const normTimes = (rows, fields) => rows.map((r) => {
 const CAL_FROM = '2026-01-01';
 const CAL_FIELDS = new Set(['Zoho_Id', 'at', 'cancelled', 'cals', 'by', 'as_of', ...(PUBLISH_PLACE ? ['mode', 'place'] : [])]);
 
-/* Where a meeting is. Online when any copy has a join link, Graph says so, or the location is itself a link or names
-   a meeting service. In person when there is a location that is none of those. The join link never leaves. */
-const ONLINE_WORDS = /https?:\/\/|www\.|\b(?:microsoft teams|teams meeting|zoom|google meet|meet\.google|webex|gotomeeting|online|virtual|video call|phone call|dial[- ]?in)\b/i;
+/* Where a meeting is. In person wins (Hemang, Dec 17, 2026): Outlook puts a Teams link on every invite, so a link says
+   nothing about where people met, and a meeting in a room often has someone joining from Teams (Dec 14, 2026: a
+   meeting titled "In Person ..." counted as online, and no in-person meeting had ever been counted). In person when
+   the subject says so, or the invite's Location holds a real place: a part of it that is not a link, names no call
+   service and is not a filler word. Otherwise online when any copy has a join link, Graph says so, or the location
+   is itself a link or names a meeting service. The join link never leaves. */
+const ONLINE_WORDS = /https?:\/\/|www\.|\b(?:microsoft teams|ms teams|teams meeting|zoom|google meet|meet\.google|webex|gotomeeting|skype|online|virtual|video call|phone call|dial[- ]?in)\b/i;
+const NOT_A_PLACE = /^(?:tbd|tba|n\/?a|none|call|phone|telephone|conference call|teams|web|video|remote|whatsapp|facetime)$/i;
+const IN_PERSON_SUBJECT = /\bin[\s-]person\b/i;
+const NOT_IN_PERSON_SUBJECT = /\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b/i;
+const saysInPerson = (subject) => IN_PERSON_SUBJECT.test(String(subject ?? '')) && !NOT_IN_PERSON_SUBJECT.test(String(subject ?? ''));
 const placeText = (raw) => {
   let t = String(raw ?? '')
     .replace(/https?:\/\/\S+|www\.\S+/gi, ' ')
@@ -189,11 +197,17 @@ const placeText = (raw) => {
   if (t.length > 80) t = t.slice(0, 80).trim();
   return t;
 };
+/* The part of a Location that is a place. Outlook joins several locations with a semicolon, and a Teams meeting's
+   own location reads "Microsoft Teams Meeting". A link beside an address (a map link) is dropped and the address kept;
+   a part that is only a link, or names a call service, is not a place. */
+const realPlace = (raw) => String(raw ?? '').split(/[;\n|]+/)
+  .map((part) => { const bare = part.replace(/https?:\/\/\S+|www\.\S+/gi, ' '); return ONLINE_WORDS.test(bare) ? '' : placeText(bare); })
+  .find((t) => t && !NOT_A_PLACE.test(t) && /[A-Za-z]/.test(t)) || '';
 const meetingPlace = (copies) => {
+  const place = copies.map((c) => realPlace(c.location)).find(Boolean) || '';
+  if (place || copies.some((c) => saysInPerson(c.subject))) return { mode: 'in_person', place: place || null };
   const online = copies.some((c) => c.join_url || c.is_online === 1 || ONLINE_WORDS.test(String(c.location || '')));
-  if (online) return { mode: 'online', place: null };
-  const place = copies.map((c) => placeText(c.location)).find(Boolean) || '';
-  return place ? { mode: 'in_person', place } : { mode: null, place: null };
+  return online ? { mode: 'online', place: null } : { mode: null, place: null };
 };
 
 /* ---------- b2b_coverage: how far each source has been processed and filed ----------
@@ -643,7 +657,7 @@ function buildB2bCal(all, people, byEmail, prospects, boxes) {
       let rec = meets.get(k);
       if (!rec) { rec = { Zoho_Id: zid, at: String(m.start_utc), cals: new Set(), cancelled: true, by, copies: [] }; meets.set(k, rec); }
       rec.cals.add(box);
-      rec.copies.push({ join_url: m.join_url, is_online: m.is_online, location: m.location });
+      rec.copies.push({ join_url: m.join_url, is_online: m.is_online, location: m.location, subject: m.subject });
       if (!m.cancelled) rec.cancelled = false;
       if (by === 'email') rec.by = 'email';          /* an address is firmer than a subject, as it is in b2b_cal.py */
       /* The earliest copy's start wins so the row's time doesn't jitter with whichever mailbox is read first. */
