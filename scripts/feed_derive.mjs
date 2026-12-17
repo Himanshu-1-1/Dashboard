@@ -10,6 +10,8 @@
 //                the next one booked, and what our side promised them that the bot still shows open.
 //   callSolo     person-days whose only recording is short and has one voice on it that is not the guest's: nobody
 //                came, so the meeting did not take place (Hemang, Dec 17, 2026).
+//   callDays     person-days with a recorded call of five minutes or more that the person was on, by this file's own
+//                match, so a partner who joins from an address Zoho does not hold still has their recording.
 //   calInPerson  person-days with a meeting on a team calendar whose title says it is in person.
 //   mailDays     person-days on which our side sent that person a worded email.
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
@@ -77,18 +79,22 @@ export function sameAsContact(address, h) {
   return Boolean(l) && ((h.last.length >= 3 && l.includes(h.last)) || (h.first.length >= 3 && l.startsWith(h.first)) || (h.first && (l === h.first[0] || (h.last && l === h.first[0] + h.last[0]))));
 }
 
+/* The addresses a Zoho Contact carries. Additional Email 1 and 2 are the layout's fields for someone's other work
+   address (Dec 17, 2026: a partner who had changed employer joined from the new address, which Zoho held nowhere);
+   Secondary Email exists in Zoho but is on no layout, so nothing can be saved to it. */
+const EMAIL_FIELDS = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Secondary_Email'];
 export function matchPeople(feed, contacts) {
   const byEmail = new Map(); const byName = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
   for (const c of contacts || []) {
     const id = str(c.id); if (!id) continue;
     known.add(id);
-    for (const f of ['Email', 'Personal_Email', 'Secondary_Email']) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
+    for (const f of EMAIL_FIELDS) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     const name = normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
     if (name.split(' ').length >= 2) add(byName, name, { id, co: normCo(lookupName(c.Account_Name)) });
     const words = name.split(' ').filter(Boolean);
     hint.set(id, { first: alnum(words[0]), last: words.length > 1 ? alnum(words[words.length - 1]) : '', co: alnum(normCo(lookupName(c.Account_Name))),
-      domains: new Set(['Email', 'Personal_Email', 'Secondary_Email'].map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
+      domains: new Set(EMAIL_FIELDS.map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
   }
   const out = new Map();
   for (const p of (feed && feed.people) || []) {
@@ -260,6 +266,14 @@ const callMinutes = (it) => {
   const words = str(it.text).split(/\s+/).filter(Boolean).length;
   return words ? Math.max(1, Math.round(words / 140)) : null;
 };
+/* The people from outside on one recorded call, and whether the transcript has one voice on it that is not theirs. */
+const guestsOf = (it, person) => [...new Set((Array.isArray(it.p) ? it.p : []).map((x) => x[0]).filter((pid) => person.has(pid) && !OUR_REL.has(person.get(pid).rel)))];
+const oneVoiceOf = (it, guests, person) => {
+  const sp = speakersOf(it.text);
+  /* the guest's own name on the one label means they were there and our side was not: not this case */
+  const guestWords = new Set(guests.flatMap((pid) => normName(showName(person.get(pid))).split(' ')).filter((w) => w.length >= 3));
+  return sp.labeled >= 1 && sp.labeled / sp.lines >= 0.5 && sp.speakers.length === 1 && !sp.speakers[0].split(' ').some((w) => guestWords.has(w));
+};
 export function callSolo(feed, match, opts = {}) {
   const max = opts.maxMinutes ?? SOLO_MAX_MIN;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -267,14 +281,10 @@ export function callSolo(feed, match, opts = {}) {
   for (const it of (feed && feed.items) || []) {
     if (it.src !== 'fireflies') continue;
     const day = ctDay(it.at); if (!day) continue;
-    const guests = [...new Set((Array.isArray(it.p) ? it.p : []).map((x) => x[0]).filter((pid) => person.has(pid) && !OUR_REL.has(person.get(pid).rel)))];
+    const guests = guestsOf(it, person);
     if (!guests.length) continue;
-    const sp = speakersOf(it.text);
     const mins = callMinutes(it);
-    /* the guest's own name on the one label means they were there and our side was not: not this case */
-    const guestWords = new Set(guests.flatMap((pid) => normName(showName(person.get(pid))).split(' ')).filter((w) => w.length >= 3));
-    const oneVoice = sp.labeled >= 1 && sp.labeled / sp.lines >= 0.5 && sp.speakers.length === 1 && !sp.speakers[0].split(' ').some((w) => guestWords.has(w));
-    const solo = oneVoice && mins != null && mins < max;
+    const solo = oneVoiceOf(it, guests, person) && mins != null && mins < max;
     for (const pid of guests) {
       const m = match.get(pid); if (!m) continue;
       const k = `${m.zid}|${day}`;
@@ -286,6 +296,50 @@ export function callSolo(feed, match, opts = {}) {
   }
   return [...days.values()].filter((d) => d.n > 0 && d.solo === d.n).map((d) => ({ zid: d.zid, day: d.day, at: d.at, mins: d.mins }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
+}
+
+/* ---------- the days a call with someone was recorded ----------
+   Dec 17, 2026 (Shruti: "first meeting is done with him it still appears here"): a Priority 1 partner's first call was
+   recorded and still read as never met. The page's two lists of recordings (b2b_ff and ff_summaries) find a person by
+   the email address on their Zoho record, and he joins from his new employer's address, which Zoho did not hold. This
+   list uses matchPeople instead, which also knows the bot's own link, a name at the same company and the second copy
+   of someone the bot holds twice. One row per person per Central-time day with a recording of CALL_MIN_HELD minutes or
+   more that they were on. Left out, as the other two lists leave them out: a call with someone from an excluded
+   company on it, one whose summary says the guest did not join, and a short one-voice recording (callSolo); and a call
+   with more than `maxGuests` people from outside, which is a webinar, not a meeting with each of them. Being on the
+   invite is what puts a person on a recording, so this is as strong as the other two lists and no stronger. Ids,
+   days and minutes only. */
+export const CALL_MIN_HELD = 5;
+const CALL_EXCLUDED = ['asinpa.com'];
+const NO_SHOW_RE = /\b(did ?n[o'’]?t (join|show|attend)|no[- ]show|was absent|were absent|never joined|could not join|couldn['’]t join|didn['’]t make it)\b/i;
+/* someone who belongs to an excluded company: every address the bot holds for them is at that domain */
+const isExcluded = (p) => { const e = emailsOf(p); return e.length > 0 && e.every((a) => CALL_EXCLUDED.some((d) => a.endsWith('@' + d))); };
+export function callDays(feed, match, nowMs, opts = {}) {
+  const min = opts.minMinutes ?? CALL_MIN_HELD; const maxGuests = opts.maxGuests ?? 6;
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const days = new Map();
+  for (const it of (feed && feed.items) || []) {
+    if (it.src !== 'fireflies') continue;
+    const t = Date.parse(it.at); if (!Number.isFinite(t) || t > nowMs) continue;
+    const pids = [...new Set((Array.isArray(it.p) ? it.p : []).map((x) => x[0]).filter((pid) => person.has(pid)))];
+    if (pids.some((pid) => isExcluded(person.get(pid)))) continue;
+    const guests = guestsOf(it, person);
+    if (!guests.length || guests.length > maxGuests) continue;
+    const mins = callMinutes(it);
+    if (mins == null || mins < min) continue;
+    if (NO_SHOW_RE.test(str(it.sum))) continue;
+    if (mins < SOLO_MAX_MIN && oneVoiceOf(it, guests, person)) continue;
+    const day = ctDay(t);
+    for (const pid of guests) {
+      const m = match.get(pid); if (!m) continue;
+      const k = `${m.zid}|${day}`;
+      const d = days.get(k) || { zid: str(m.zid), day, at: str(it.at), mins: 0 };
+      if (str(it.at) < d.at) d.at = str(it.at);
+      d.mins = Math.max(d.mins, mins);
+      days.set(k, d);
+    }
+  }
+  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
 }
 
 /* ---------- in person, by the meeting's own title ----------
@@ -373,5 +427,5 @@ export function mailDays(feed, match, nowMs, opts = {}) {
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
   return { cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
-    call_solo: callSolo(feed, match), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
+    call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

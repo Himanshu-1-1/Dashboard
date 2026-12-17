@@ -590,15 +590,43 @@
   /* A prose note that tells of an earlier call being moved and then of the call set for its own day ("was rescheduled
      ... confirmed a call for today at 4") is about a meeting that is on, not one that was missed. */
   const STILL_ON_RE = /\b(?:call|meeting)\b[^.]{0,40}\b(?:for|is|at) today\b|\bconfirmed\b[^.]{0,60}\btoday\b|\bjoin the (?:call|meeting)\b[^.]{0,40}\btoday\b/i;
+  /* "The rescheduled call" is a meeting that was moved to a new time, and "rescheduled to today at 4" says where it
+     went. When the text puts that new time on the very day being judged, the meeting on that day is the one that is
+     on, not one that was missed (Dec 17, 2026: a next step reading "waiting on him to join the rescheduled Teams call
+     at 10:30 am CT on Dec 11", written on Dec 11, took that day's meeting out of every count, and a partner whose
+     first meeting was held kept showing under Ask for a first meeting). A day that is not named leaves it a sign of a
+     move, as before: nothing then says which day the new call is on. */
+  const SET_AGAIN_RE = /\b(?:the|our|this|that|your|my|a|today['’]?s)\s+re-?scheduled\s+(?:[A-Za-z-]+\s+){0,2}?(?:call|meeting|session|appointment|catch-?up|chat|discussion|sync|demo|intro(?:duction)?|time|slot)\b|\bre-?scheduled\s+(?:to|for)\b/gi;
+  const SAME_DAY_RE = /\b(?:today|now|this (?:morning|afternoon|evening)|tonight)\b/i;
+  const MONTH_NAMES = ['jan(?:uary)?', 'feb(?:ruary)?', 'mar(?:ch)?', 'apr(?:il)?', 'may', 'june?', 'july?', 'aug(?:ust)?', 'sept?(?:ember)?', 'oct(?:ober)?', 'nov(?:ember)?', 'dec(?:ember)?'];
+  /* Whether a text names one calendar day: "Dec 11", "December 11th", "11 Dec", "12/11" or the day as YYYY-MM-DD. */
+  function namesDay(text, iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(iso));
+    if (!m) return false;
+    const t = str(text).toLowerCase();
+    if (t.includes(m[0])) return true;
+    const mo = Number(m[2]); const d = Number(m[3]); const name = MONTH_NAMES[mo - 1];
+    return new RegExp(`\\b(?:${name})\\.?\\s+0?${d}(?:st|nd|rd|th)?(?![\\d:a-z])`).test(t)
+      || new RegExp(`(?<![\\d:/])0?${d}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${name})\\b`).test(t)
+      || new RegExp(`(?<![\\d/])0?${mo}/0?${d}(?![\\d])`).test(t);
+  }
+  /* Whether a text shows the meeting set for `day` was missed or moved. */
+  function movedOn(text, day) {
+    const t = str(text);
+    if (!MISSED_RE.test(t)) return false;
+    const rest = t.replace(SET_AGAIN_RE, ' ');
+    if (rest === t || MISSED_RE.test(rest)) return true;
+    return !(SAME_DAY_RE.test(t) || namesDay(t, day));
+  }
   /* The days a note shows a meeting was missed or moved: for an exact note the day of each message that says so (a
      LinkedIn note carries every message since the last one, so yesterday's "waiting for you on the call" must not
      void today's meeting), for a prose note and for the next step the note's own day. */
   function missedDays(n) {
     if (!n || !n.on) return [];
     const days = new Set();
-    if (n.exact && n.messages) n.messages.forEach((m) => { if (MISSED_RE.test(str(m.text))) days.add(m.on || n.on); });
-    else if (MISSED_RE.test(str(n.story)) && !STILL_ON_RE.test(str(n.story) + ' ' + str(n.next))) days.add(n.on);
-    if (MISSED_RE.test(str(n.next))) days.add(n.on);
+    if (n.exact && n.messages) n.messages.forEach((m) => { const on = m.on || n.on; if (movedOn(m.text, on)) days.add(on); });
+    else if (movedOn(n.story, n.on) && !STILL_ON_RE.test(str(n.story) + ' ' + str(n.next))) days.add(n.on);
+    if (movedOn(n.next, n.on)) days.add(n.on);
     return [...days];
   }
   function missedMeeting(n) { return missedDays(n).length > 0; }
@@ -614,7 +642,7 @@
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
 
-  const api = { stripTags, firstTwoWay, lastSides, missedMeeting, missedDays, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { stripTags, firstTwoWay, lastSides, missedMeeting, missedDays, namesDay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

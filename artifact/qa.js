@@ -327,6 +327,16 @@
       const notLogged = new Map((mtg_people || []).filter((m) => (m.to_create || []).length).map((m) => [String(m.id), m.to_create]));
       check('c-mtg-notlogged', 'Contacts', 'Meeting held but not logged in Zoho', 'low', 'A team calendar or a recording shows a meeting with this B2B prospect and Zoho has no meeting linked to them that day. It still counts once on the dashboard, but the contact’s record in Zoho is missing it.', 'Check the contact’s day in Zoho first: an event can exist with no contact linked, so link that one. Otherwise log the meeting on the contact with Meeting Status Completed (SOP 7).',
         people.filter((p) => notLogged.has(p.id)), (p) => { const l = notLogged.get(p.id); return l.length + (l.length === 1 ? ' meeting: ' : ' meetings: ') + l.map((x) => dayTxt(x.day)).join(', '); });
+      /* Past meetings that only Zoho holds (Hemang, Dec 17, 2026: off B2B Today, onto the quality side). A past Zoho
+         meeting still Scheduled or blank, on a day when no team calendar entry and no recording shows a meeting with
+         that B2B prospect. It is counted nowhere on the dashboard: team calendars and recordings decide whether a
+         meeting took place, and Zoho counts only once someone marks the meeting Completed. On B2B Today the same list
+         read as a chore, and meetings nobody could confirm were marked Completed. Low severity, so the clean score
+         does not move. */
+      const whenTxt = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' CT';
+      const zohoOnly = new Map((mtg_people || []).filter((m) => (m.unmarked || []).length).map((m) => [String(m.id), m.unmarked]));
+      check('c-mtg-zohoonly', 'Contacts', 'Past meeting in Zoho only: nothing confirms it took place', 'low', 'Zoho holds a past meeting with this B2B prospect that is still Scheduled or blank, and no team calendar entry and no recording shows a meeting with them that day. It is not counted as a meeting anywhere on the dashboard.', 'If it took place, mark it Completed in Zoho and it counts everywhere. If it did not, or it was booked again for another day, it needs nothing: it stays out of every count.',
+        people.filter((p) => zohoOnly.has(p.id)), (p) => { const l = zohoOnly.get(p.id); return l.length + (l.length === 1 ? ' meeting: ' : ' meetings: ') + l.map((u) => `${whenTxt(u.at)} (${u.status === 'Blank' ? 'no status' : u.status})`).join(', '); });
       /* LI Connect against Mack's LinkedIn export (connections, and the requests he sent that are still pending). Requests
          sent from another teammate's account aren't in his export, so the none-on-LinkedIn checks are low severity. */
       const liBy = new Map((li_dm || []).map((r) => [String(r.contact_id), r]));

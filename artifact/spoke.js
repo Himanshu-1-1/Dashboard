@@ -785,12 +785,26 @@
       const it = add(on, zid, null);
       real.forEach((r) => it.cal.push({ src: 'Fireflies', t: r.t, title: r.title, ff: r }));
     });
+    /* which person-days the Fireflies list has a row for, held or not: there its own flag decides */
+    const ffSeen = new Set();
     (dataOf('b2b_ff') || []).forEach((r) => {
       const t = Date.parse(r.at);
+      if (r.Zoho_Id && Number.isFinite(t)) ffSeen.add(String(r.Zoho_Id) + '|' + ctDay(t));
       if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true') || !isB2B(r.Zoho_Id)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
       const it = add(on, String(r.Zoho_Id), null);
+      if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
+    });
+    /* A call the build tied to this person by its own match (dataset call_days, scripts/feed_derive.mjs): the two
+       lists above find someone by the email on their Zoho record, so a partner who joined from another address had no
+       recording here (Dec 17, 2026). It fills gaps only, as in mtg_people. */
+    (dataOf('call_days') || []).forEach((r) => {
+      const t = Date.parse(r.at);
+      if (!r.zid || !past(t) || !isB2B(r.zid)) return;
+      const on = ctDay(t);
+      if (on < from || on > to || ffSeen.has(String(r.zid) + '|' + on)) return;
+      const it = add(on, String(r.zid), null);
       if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
     });
     /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: it is applied when a

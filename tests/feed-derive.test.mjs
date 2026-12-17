@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, calInPerson, callSolo, ctDay, deriveAll, mailDays, matchPeople, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
+import { calAll, calInPerson, callDays, callSolo, ctDay, deriveAll, mailDays, matchPeople, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const at = (d, h = '15:00') => `2026-12-${String(d).padStart(2, '0')}T${h}:00.000Z`;
@@ -168,6 +168,48 @@ test('callSolo: a short recording with one voice that is not the guest is a day 
   assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'day', 'mins', 'zid'], 'ids, a day and minutes only');
   assert.deepEqual(speakersOf('[1:47:01 - 1:47:23] Tech Transpire: one\n[1:47:30 - 1:47:35] Tech Transpire: two').speakers, ['tech transpire'], 'a time range in front of the label is read');
   assert.equal(ctDay('2026-12-16T03:30:00Z'), '2026-12-15', 'a late evening in Central time is still that day');
+});
+
+test('callDays: a recorded call counts for everyone on it the build can match, whatever address they joined from', () => {
+  const lines = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: line ${i}`).join('\n');
+  const call = (id, d, h, mins, p, text, sum) => ({ id, src: 'fireflies', at: at(d, h), end: new Date(Date.parse(at(d, h)) + mins * 60000).toISOString(), p, text, sum });
+  const both = lines('Tech Transpire', 6) + '\n' + lines('Guest', 6);
+  const all = [...people, { id: 'z1', name: 'Zed Other', rel: 'unknown', ids: [['email', 'zed@asinpa.com']] }];
+  const feed = { people: all, items: [
+    /* she joined from an address the bot holds apart from her named record: still her call */
+    call('c1', 8, '17:00', 30, [['a2', 'attendee'], ['tm', 'attendee']], both),
+    /* two calls with one person on one day are one row: the earliest start, the longest call */
+    call('c2', 8, '21:00', 45, [['a1', 'attendee']], both),
+    /* under five minutes is a call that never started */
+    call('c3', 7, '15:00', 4, [['b1', 'attendee']], both),
+    /* the summary says the guest did not join */
+    call('c4', 6, '15:00', 20, [['e1', 'attendee']], both, 'Eli did not join; the team reviewed the deck among themselves.'),
+    /* a short recording with only our voice on it is a no-show, and a real call later that day counts */
+    call('c5', 5, '15:00', 10, [['b1', 'attendee']], lines('Tech Transpire', 10)),
+    call('c6', 5, '19:00', 12, [['b1', 'attendee']], both),
+    /* seven people from outside is a webinar, not a meeting with each of them */
+    call('c7', 4, '15:00', 60, [['a1', 'attendee'], ...Array.from({ length: 7 }, (_, i) => ['g' + i, 'attendee'])], both),
+    /* someone from an excluded company is on it */
+    call('c8', 3, '15:00', 30, [['e1', 'attendee'], ['z1', 'attendee']], both),
+    /* not yet held, and a guest the build cannot tie to a Contact */
+    call('c9', 11, '15:00', 30, [['a1', 'attendee']], both),
+    call('c10', 2, '15:00', 30, [['r1', 'attendee']], both),
+    { id: 'm1', src: 'm365_mail', at: at(8, '10:00'), p: [['a1', 'sender']], text: 'not a call' },
+  ] };
+  const rows = callDays(feed, matchPeople({ people: all }, contacts), NOW);
+  assert.deepEqual(rows.map((r) => `${r.zid}|${r.day}|${r.mins}`), ['101|2026-12-05|12', '100|2026-12-08|45']);
+  assert.equal(rows[1].at, at(8, '17:00'), 'the earliest call that day');
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'day', 'mins', 'zid'], 'ids, a day and minutes only');
+  assert.equal(deriveAll(feed, contacts, NOW).call_days.length, 2, 'the build writes it with the other lists');
+});
+
+test('matchPeople: an additional email on the Contact is theirs too', () => {
+  /* a partner who changed employer: Zoho keeps the old address in Email and the new one in Additional Email 1 */
+  const cs = [...contacts, { id: '200', Full_Name: 'Hana Vale', Email: 'h@oldfirm.test', Additional_Email_1: 'Hana.Vale@newfirm.test', Additional_Email_2: 'hv@newfirm.test', Account_Name: { name: 'Newfirm', id: '5' } }];
+  const ps = [...people, { id: 'h1', name: 'hana.vale@newfirm.test', rel: 'unknown', ids: [['email', 'hana.vale@newfirm.test']] }, { id: 'h2', name: 'hv@newfirm.test', rel: 'unknown', ids: [] }];
+  const m = matchPeople({ people: ps }, cs);
+  assert.deepEqual(m.get('h1'), { zid: '200', by: 'email' });
+  assert.deepEqual(m.get('h2'), { zid: '200', by: 'email' });
 });
 
 test('calInPerson: the title says where people met, whatever link the invite carries', () => {

@@ -556,6 +556,30 @@ test('a note showing the meeting set for its day did not take place (Dec 9, 2026
   assert.equal(N.missedMeeting(prose('Pat asked whether Sam has joined our team. Sam hasn’t joined yet. Next: Waiting on Pat.')), false);
 });
 
+test('a call moved to the note’s own day is on, not missed (Dec 17, 2026)', () => {
+  const exact = (msgs, next) => N.parseNote(xrow('r1', `Dec 11, 2026: Exact messages:\n${msgs}\nLogged from Mack's LinkedIn messages. Next: ${next}`, '2026-12-11T15:00:00-06:00'));
+  /* the case from the page: the call was moved from Dec 10 to Dec 11, and the note written on Dec 11 says to join it */
+  const moved = exact('Pat Example (Dec 10, 9:10 AM): "Can we reschedule to tomorrow at 10:30?"\nOur side (Dec 10, 9:20 AM): "Sure, sending a new time."', 'Waiting on Pat to join the rescheduled Teams call at 10:30 am CT on Dec 11');
+  assert.deepEqual(N.missedDays(moved), ['2026-12-10'], 'the day it was moved from is missed; the day it was moved to is not');
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11, 10:28 AM): "Joining the rescheduled call now."', 'Waiting on Pat')), [], 'a message about joining the moved call is not a miss');
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11): "See you soon."', 'Join the rescheduled call with Pat today at 4')), []);
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11): "See you soon."', 'The call was rescheduled to Dec 11 at 4 pm; join it')), []);
+  /* still a miss: moved to another day, no day named, a request to move it, or another sign beside it */
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11): "No problem."', 'Waiting on Pat to join the rescheduled call on Dec 15')), ['2026-12-11']);
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11): "No problem."', 'Waiting on Pat to join the rescheduled call')), ['2026-12-11'], 'no day named: nothing says the new call is on this day');
+  assert.deepEqual(N.missedDays(exact('Pat Example (Dec 11): "Can we reschedule today’s call?"', 'We owe Pat a new time')), ['2026-12-11']);
+  assert.deepEqual(N.missedDays(exact('Our side (Dec 11): "You did not join, so I will see you on the rescheduled call today."', 'Waiting on Pat')), ['2026-12-11']);
+  const prose = (t) => N.parseNote(xrow('r2', `Dec 11, 2026: ${t}`, '2026-12-11T15:00:00-06:00'));
+  assert.equal(N.missedMeeting(prose('Pat joined the rescheduled call today and agreed to review the deck. Next: We owe Pat the deck.')), false);
+  assert.equal(N.missedMeeting(prose('Pat rescheduled the call to Dec 15. Next: Waiting on Pat.')), true);
+  assert.equal(N.namesDay('at 10:30 am CT on Dec 11', '2026-12-11'), true);
+  assert.equal(N.namesDay('December 11th', '2026-12-11'), true);
+  assert.equal(N.namesDay('12/11 at noon', '2026-12-11'), true);
+  assert.equal(N.namesDay('on Dec 1', '2026-12-11'), false, 'Dec 1 is not Dec 11');
+  assert.equal(N.namesDay('on Dec 11', '2026-12-01'), false, 'Dec 11 is not Dec 1');
+  assert.equal(N.namesDay('at 12:11 pm', '2026-12-11'), false, 'a time is not a day');
+});
+
 test('the newest day each side wrote, per contact', () => {
   const notes = [
     xrow('l1', 'Oct 1, 2026: Exact messages:\nOur side (Oct 1): "Hi Pat, following up."\nLogged from a shared screenshot.', '2026-10-01T10:00:00-05:00', '9'),
