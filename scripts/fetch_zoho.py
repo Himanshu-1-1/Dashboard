@@ -182,6 +182,8 @@ def redact_unlinked_meetings(rows):
 
 ONLINE_VENUE = re.compile(r"https?://|teams\.microsoft|zoom\.us|meet\.google|webex|\b(?:microsoft teams|ms teams|teams meeting|zoom|google meet|skype|online|virtual|video call|phone call)\b", re.I)
 NOT_A_PLACE = re.compile(r"^(?:tbd|tba|n/?a|none|call|phone|telephone|conference call|teams|web|video|remote|whatsapp|facetime)$", re.I)
+# A venue that says someone will ring ("I will call you", "Call me on my cell") is a call, never a place.
+CALL_WORDS = re.compile(r"\b(?:calls?|calling|phone|cell|whatsapp|facetime)\b", re.I)
 IN_PERSON_TITLE = re.compile(r"\bin[\s-]person\b", re.I)
 NOT_IN_PERSON_TITLE = re.compile(r"\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b", re.I)
 
@@ -198,7 +200,8 @@ def real_place(venue):
     for part in re.split(r"[;\n|]+", str(venue or "")):
         # a map link beside an address is dropped and the address kept; a part that is only a link is not a place
         text = re.sub(r"\s+", " ", re.sub(r"https?://\S+|www\.\S+", " ", part)).strip(" ,;-")
-        if text and not ONLINE_VENUE.search(text) and not NOT_A_PLACE.match(text) and re.search(r"[A-Za-z]", text):
+        if (text and not ONLINE_VENUE.search(text) and not CALL_WORDS.search(text) and not NOT_A_PLACE.match(text)
+                and re.search(r"[A-Za-z]", text)):
             return text
     return ""
 

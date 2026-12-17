@@ -27,6 +27,12 @@ test('online and unknown stay what they were', () => {
     assert.notEqual(meetingPlace([{ join_url: TEAMS, location: filler, subject: 'Sync' }]).mode, 'in_person', `${filler} is not a place`);
   }
   assert.equal(meetingPlace([{ join_url: TEAMS, location: 'Microsoft Teams Meeting', subject: 'Not in person this time' }]).mode, 'online');
+  /* a location that says someone will ring is a call: online with a join link, not known without one */
+  for (const ring of ['I will call you', 'Call me on my cell', 'Phone call on your drive back', 'WhatsApp']) {
+    assert.equal(meetingPlace([{ join_url: null, is_online: 0, location: ring, subject: 'Catch up' }]).mode === 'in_person', false, `${ring} is not a place`);
+    assert.equal(meetingPlace([{ join_url: TEAMS, is_online: 1, location: ring, subject: 'Catch up' }]).mode, 'online');
+  }
+  assert.deepEqual(meetingPlace([{ join_url: null, is_online: 0, location: 'I will call you', subject: 'Catch up' }]), { mode: null, place: null });
   assert.equal(meetingPlace([{ join_url: TEAMS, location: 'Microsoft Teams Meeting', subject: 'In person or Teams, your choice' }]).mode, 'online', 'a subject that also names a call app decides nothing');
   /* the place never carries a link, an address or a number */
   assert.equal(meetingPlace([{ location: 'Suite 400, see https://maps.example/x or mail front@desk.test', subject: 'Visit' }]).place, 'Suite 400, see or mail');
