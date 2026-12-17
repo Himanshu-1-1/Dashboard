@@ -161,6 +161,9 @@
       zid, name: z.name, account: z.account || null, account_id: z.account_id || null, dnc: Boolean(z.dnc),
       priority: clean(cur(zid, 'Priority', z.priority)), li: clean(cur(zid, 'LI_Connect', z.li)), assigned: clean(cur(zid, 'Assigned', z.assigned)),
       roles: splitRoles(cur(zid, 'Relationship_Type', splitRoles(z.rel))),
+      /* Founder Network by Relationship Type or the Founder_Network tag; in B2B when the B2B tag is on the record */
+      fn: (z.camps || []).includes('fn') || /(^|[^\w])Founder_Network([^\w]|$)/.test(typeof z.tags === 'string' ? z.tags : JSON.stringify(z.tags || '')),
+      b2b: Boolean(cur(zid, 'Tag', (z.camps || []).includes('rp'))),
     };
   };
   const whoText = (p) => p.name + (p.account ? ' · ' + p.account : '');
@@ -180,8 +183,8 @@
   const fmtPlain = (v) => (v == null || v === '' ? 'Not set' : str(v));
   const fmtOwner = (v) => (v == null || v === '' ? 'Not assigned' : str(v));
   const fmtRoles = (v) => (Array.isArray(v) && v.length ? v.join(', ') : 'None');
-  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage' };
-  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain };
+  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Tag: 'B2B tag' };
+  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain, Tag: (v) => (v ? 'In B2B' : 'Not in B2B') };
   const describe = (c) => {
     if (c.kind === 'deal_create') return 'Deal created: ' + str(c.new && c.new.name);
     const f = FIELD_FMT[c.field] || fmtPlain;
@@ -334,6 +337,9 @@
     kind: 'contact_roles', id: p.zid, field: 'Relationship_Type', value: picked, expect: p.roles, label: 'Relationship Type', fmt: fmtRoles, who: whoText(p),
     to: (f) => fmtRoles(rolesAfter(f.value, splitRoles(f.expect))), wants: (f) => rolesAfter(f.value, splitRoles(f.expect)), norm: (v) => splitRoles(v),
   });
+  /* Add to B2B: the B2B tag next to Founder Network, nothing else on the record touched (backend kind contact_b2b) */
+  const addB2b = (p) => runField({ kind: 'contact_b2b', id: p.zid, field: 'Tag', value: true, expect: false, label: 'B2B campaign', fmt: FIELD_FMT.Tag, who: whoText(p),
+    note: `This adds the B2B tag (${str(state.options && state.options.b2b_tag) || 'May 2026 - 100 B2B'}) next to Founder Network in Zoho now. Founder Network, every other tag, the CRM owner and Priority stay as they are. It can be undone from here, which takes off the B2B tag alone.` });
   const closeTask = (t, p) => runField({ kind: 'task_done', id: t.id, field: 'Status', value: 'Completed', expect: t.status, label: `Task “${t.subject}”`, fmt: fmtPlain, who: whoText(p) });
   const redateTask = (t, p, day) => runField({ kind: 'task_due', id: t.id, field: 'Due_Date', value: day, expect: t.due, label: `Due date of “${t.subject}”`, fmt: FIELD_FMT.Due_Date, who: whoText(p) });
   const meetName = (m) => `Meeting ${whenF(m.iso)}${m.title ? ', “' + m.title + '”' : ''}`;
@@ -571,6 +577,15 @@
         if (full || pick === 'li') rows.push(selectRow('LI Connect', 'li', p.li, opt('li', []), 'Not set', (v) => v, (to) => setLi(p, to)));
         if (full || pick === 'assigned') rows.push(selectRow('Assigned', 'assigned', p.assigned, opt('assigned', []), 'Not assigned', (v) => v, (to) => setAssigned(p, to)));
         if (full || pick === 'roles') rows.push(rolesRow(p));
+        if (full && p.fn) {
+          const row = el('div', 'cc-zc-field');
+          row.append(el('span', 'cc-zc-flabel', 'B2B campaign'));
+          const acts = el('div', 'cc-zc-acts');
+          if (!p.b2b) { acts.append(el('span', 'cc-zc-dim', 'Founder Network only. ')); acts.append(fixBtn('Add to B2B', () => addB2b(p).then(sync))); }
+          else if (known.has(zid + '|Tag') && known.get(zid + '|Tag').src === 'log') acts.append(doneChip('Added to B2B in Zoho', zid + '|Tag'));
+          else acts.append(el('span', 'cc-zc-dim', 'Already in B2B'));
+          row.append(acts); rows.push(row);
+        }
         parts.push(section(full ? 'On their record' : 'Set it here', rows));
       }
       if (full) {
@@ -672,6 +687,12 @@
       const made = dealsMade(zid).filter((c) => !lead.types || !lead.types.length || (c.new && Array.isArray(c.new.types) && c.new.types.some((t) => lead.types.includes(t))));
       if (made.length) { const c = made[made.length - 1]; const s = el('span', 'cc-zc-done'); s.append(el('span', 'cc-zc-donetext', `Deal created in Zoho by ${c.by}: `), link('Potentials', c.record, 'open it')); return [s]; }
       return [fixBtn('Create deal in Zoho', () => openPerson(zid, lead))];
+    }
+    if (lead.t === 'b2b') {
+      if (!p.fn) return [];
+      const key = zid + '|Tag';
+      if (p.b2b) return known.has(key) && known.get(key).src === 'log' ? [doneChip('Added to B2B in Zoho', key)] : [];
+      return [fixBtn('Add to B2B', () => addB2b(p))];
     }
     if (lead.t === 'any') return meetsOf(zid).some((m) => !m.done) || tasksOf(zid).some((t) => !t.closed) ? [fixBtn('Fix in Zoho', () => openPerson(zid, lead))] : [];
     return [];
@@ -782,6 +803,13 @@
       const host = li.querySelector('.cc-ft-top');
       if (m && host) rowBox((box) => host.append(box), m[2], m[1] === 'roles' ? { t: 'pick', field: 'roles' } : { t: 'any' });
     });
+    /* Add to B2B on Founder Network Today's people list (the overview's drop-down), in the Roles cell */
+    document.querySelectorAll('#ft-list table.cc-ft-tbl > tbody > tr:not([data-zc])').forEach((tr) => {
+      tr.dataset.zc = '1';
+      const c = tr.querySelector('[data-cid]'); const zid = c && /^\d+$/.test(c.dataset.cid || '') ? c.dataset.cid : null;
+      const cell = tr.children[4];
+      if (zid && cell) rowBox((box) => cell.append(box), zid, { t: 'b2b' });
+    });
     document.querySelectorAll('button.cc-ft-deal[data-zdeal]:not([data-zc])').forEach((b) => {
       b.dataset.zc = '1';
       let d = null;
@@ -794,7 +822,7 @@
 
   /* ---------- the brief ---------- */
   const sinceLine = (zid) => {
-    const bits = ['Priority', 'LI_Connect', 'Assigned', 'Relationship_Type'].map((f) => { const e = known.get(zid + '|' + f); return e && e.src === 'log' ? `${FIELD_NAME[f]} is now ${(FIELD_FMT[f])(e.v)} (${e.by}, ${stampF(e.at)})` : null; }).filter(Boolean);
+    const bits = ['Priority', 'LI_Connect', 'Assigned', 'Relationship_Type', 'Tag'].map((f) => { const e = known.get(zid + '|' + f); return e && e.src === 'log' ? `${FIELD_NAME[f]} is now ${(FIELD_FMT[f])(e.v)} (${e.by}, ${stampF(e.at)})` : null; }).filter(Boolean);
     return bits.length ? 'Changed in Zoho from the dashboard since this page was built: ' + bits.join('; ') + '.' : '';
   };
   const briefBox = () => {
@@ -838,11 +866,12 @@
     take('LI_Connect', (v) => 'LI Connect ' + fmtPlain(v));
     take('Assigned', (v) => (v ? 'Assigned ' + v : 'Not assigned'));
     take('Relationship_Type', () => 'Relationship Type changed');
+    take('Tag', (v) => (v ? 'In B2B' : 'Not in B2B'));
     return bits.length ? { text: 'Now ' + bits.join(' · '), title: `Changed in Zoho from the dashboard by ${by}, ${stampF(at)}. This list catches up at the next rebuild.` } : null;
   };
   const markAll = () => {
     const want = new Map();
-    known.forEach((e, k) => { if (e.src !== 'log') return; const [rec, f] = k.split('|'); if (!FIELD_NAME[f] || !['Priority', 'LI_Connect', 'Assigned', 'Relationship_Type'].includes(f) || want.has(rec)) return; const t = markText(rec); if (t) want.set(rec, t); });
+    known.forEach((e, k) => { if (e.src !== 'log') return; const [rec, f] = k.split('|'); if (!FIELD_NAME[f] || !['Priority', 'LI_Connect', 'Assigned', 'Relationship_Type', 'Tag'].includes(f) || want.has(rec)) return; const t = markText(rec); if (t) want.set(rec, t); });
     document.querySelectorAll('.cc-zc-mark').forEach((n) => { const w = want.get(n.dataset.cid); if (!w) n.remove(); else if (n.textContent !== w.text) { n.textContent = w.text; n.title = w.title; } });
     want.forEach((w, cid) => {
       document.querySelectorAll(`.cc-rl[data-cid="${cid}"]`).forEach((box) => {

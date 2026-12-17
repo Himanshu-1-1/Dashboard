@@ -21,7 +21,7 @@ const setup = (over = {}) => {
     Accounts: { [A1]: { id: A1 } },
     Deals: {},
   };
-  const seen = { token: 0, puts: [], posts: [], gets: 0, github: [], refuse: null, down: false, expireOnce: false };
+  const seen = { tags: [], tagRefuse: null, token: 0, puts: [], posts: [], gets: 0, github: [], refuse: null, down: false, expireOnce: false };
   const env = {
     DB: fakeD1(join(HERE, '..', 'backend', 'schema.sql')), ASK_ORIGINS: ORIGIN, ...loginEnv(),
     ZOHO_WRITE_CLIENT_ID: 'id', ZOHO_WRITE_CLIENT_SECRET: 'secret', ZOHO_WRITE_REFRESH_TOKEN: 'refresh',
@@ -44,6 +44,15 @@ const setup = (over = {}) => {
       if (!rec) return reply(204, null);
       const want = u.searchParams.get('fields').split(',');
       return reply(200, { data: [Object.fromEntries([['id', rec.id], ...want.filter((f) => f in rec).map((f) => [f, rec[f]])])] });
+    }
+    const tagAct = u.pathname.split('/')[6];
+    if (init.method === 'POST' && tagAct) {
+      const names = JSON.parse(init.body).tags.map((t) => t.name);
+      seen.tags.push({ mod, id, act: tagAct, names });
+      if (seen.tagRefuse) return reply(401, { code: seen.tagRefuse, message: 'scope', status: 'error' });
+      const rec = zoho[mod][id]; const cur = (rec.Tag || []).map((t) => t.name);
+      rec.Tag = (tagAct === 'add_tags' ? [...new Set([...cur, ...names])] : cur.filter((n) => !names.includes(n))).map((name) => ({ name }));
+      return reply(200, { data: [{ code: 'SUCCESS', details: { id }, status: 'success' }] });
     }
     const row = JSON.parse(init.body).data[0];
     if (seen.refuse) return reply(400, { data: [{ code: seen.refuse, details: { api_name: 'Priority' }, status: 'error' }] });
@@ -253,4 +262,42 @@ test('with a GitHub token a change asks for one rebuild, and a second change ins
   const none = setup();
   await none.call('POST', '/changes', { body: { kind: 'contact_priority', id: C1, value: '1' } });
   assert.equal(none.seen.github.length, 0);
+});
+
+test('Add to B2B adds only the B2B tag to a Founder Network contact, keeps every other tag, and undo takes only it off', async () => {
+  const { zoho, seen, call, log } = setup();
+  zoho.Contacts[C1].Tag = [{ name: 'Founder_Network' }, { name: 'Other tag' }];
+  const r = await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: true, expect: false } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(seen.tags, [{ mod: 'Contacts', id: C1, act: 'add_tags', names: ['May 2026 - 100 B2B'] }]);
+  assert.deepEqual(zoho.Contacts[C1].Tag.map((t) => t.name), ['Founder_Network', 'Other tag', 'May 2026 - 100 B2B']);
+  assert.equal(seen.puts.length, 0);
+  assert.equal(zoho.Contacts[C1].Priority, '3');
+  assert.equal(zoho.Contacts[C1].Assigned, null);
+  assert.equal(r.json.change.old, false); assert.equal(r.json.change.new, true);
+  const again = await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: true } });
+  assert.equal(again.json.unchanged, true);
+  assert.equal(seen.tags.length, 1);
+  const moved = await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: true, expect: false } });
+  assert.equal(moved.status, 409);
+  const u = await call('POST', '/changes/undo', { body: { id: r.json.change.id } });
+  assert.equal(u.status, 200, JSON.stringify(u.json));
+  assert.deepEqual(seen.tags[1], { mod: 'Contacts', id: C1, act: 'remove_tags', names: ['May 2026 - 100 B2B'] });
+  assert.deepEqual(zoho.Contacts[C1].Tag.map((t) => t.name), ['Founder_Network', 'Other tag']);
+  assert.equal(log().filter((x) => x.kind === 'contact_b2b' && x.state === 'done').length, 2);
+});
+
+test('Add to B2B is refused for someone outside the Founder Network, for any other value, and says why when Zoho refuses', async () => {
+  const { zoho, seen, call } = setup();
+  zoho.Contacts[C1].Relationship_Type = ['Client']; zoho.Contacts[C1].Tag = [];
+  assert.equal((await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: true } })).status, 409);
+  zoho.Contacts[C1].Tag = [{ name: 'Founder_Network' }];
+  assert.equal((await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: false } })).status, 400);
+  assert.equal((await call('POST', '/changes', { user: 'Devjet', body: { kind: 'contact_b2b', id: C1, value: true } })).status, 403);
+  seen.tagRefuse = 'OAUTH_SCOPE_MISMATCH';
+  const r = await call('POST', '/changes', { body: { kind: 'contact_b2b', id: C1, value: true } });
+  assert.equal(r.status, 502);
+  assert.match(r.json.error || r.json.message || JSON.stringify(r.json), /OAUTH_SCOPE_MISMATCH/);
+  assert.equal(zoho.Contacts[C1].Tag.length, 1);
+  assert.equal((await call('GET', '/changes')).json.options.b2b_tag, 'May 2026 - 100 B2B');
 });

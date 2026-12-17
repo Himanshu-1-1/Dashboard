@@ -61,6 +61,7 @@ p.cc-zc-brief { margin: 0; padding: 10px 16px; }
 
 .cc-zc-field { display: grid; grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr); align-items: center; gap: 6px 12px; }
 .cc-zc-field > label { font-size: 13px; color: var(--color-fg-muted); }
+.cc-zc-field > .cc-zc-flabel { font-size: 13px; color: var(--color-fg-muted); }
 .cc-zc-field > .cc-zc-done { grid-column: 2; }
 .cc-zc-roles { grid-template-columns: minmax(0, 1fr); }
 .cc-zc-roles fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; }

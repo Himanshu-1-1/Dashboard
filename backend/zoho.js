@@ -69,10 +69,26 @@ const KINDS = {
     throw new ChangeRefused(409, 'stage', cur ? `That deal is at ${cur} in Zoho, so it cannot be set to ${want} from here.` : `That deal has no stage in Zoho, so it cannot be set to ${want} from here.`, { current: cur });
   } },
 };
+/* Add to B2B (Hemang, Dec 17, 2026): the B2B tag added to a Founder Network contact, beside Founder Network and every
+   other tag, which Zoho's tag call never touches. Undo takes that one tag off again. Owner and Priority stay as they are. */
+export const B2B_TAG = 'May 2026 - 100 B2B';
+const FN_TAG = 'Founder_Network';
+const tagNames = (v) => (Array.isArray(v) ? v.map((t) => str(t && typeof t === 'object' ? t.name : t)) : []);
+const b2bTagOf = (env) => str(env.B2B_TAG) || B2B_TAG;
+KINDS.contact_b2b = {
+  module: 'Contacts', field: 'Tag', label: 'B2B tag', tag: true, extra: ['Relationship_Type'],
+  value: (v) => { if (v !== true) throw new ChangeRefused(400, 'bad', 'Add to B2B takes no other value.'); return true; },
+  check: (rec, want) => {
+    if (!want) return;
+    const rt = Array.isArray(rec.Relationship_Type) ? rec.Relationship_Type.map(str) : str(rec.Relationship_Type).split(';').map((x) => x.trim());
+    if (!rt.includes('Founder Network') && !tagNames(rec.Tag).includes(FN_TAG)) throw new ChangeRefused(409, 'bad', 'That contact is not in the Founder Network in Zoho, so Add to B2B is not offered for them.');
+  },
+};
 const DEAL = { module: 'Deals', field: 'create', label: 'New deal' };
 export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create'];
 
-const norm = (spec, v) => {
+const norm = (spec, v, env) => {
+  if (spec.tag) return Array.isArray(v) ? tagNames(v).includes(b2bTagOf(env || {})) : v === true;
   if (spec.multi) return (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(str).filter(Boolean).sort();
   if (spec.canon) return spec.canon(v);
   return v == null || v === '' ? null : str(v);
@@ -80,6 +96,7 @@ const norm = (spec, v) => {
 /* One field written to Zoho. A field whose values Zoho may also know by another name (Stage) is tried once more by
    that name when Zoho calls the first one invalid. */
 async function putField(env, now, spec, id, want) {
+  if (spec.tag) return zoho(env, now, 'POST', `/${spec.module}/${id}/actions/${want ? 'add_tags' : 'remove_tags'}`, { tags: [{ name: b2bTagOf(env) }] });
   let r = await zoho(env, now, 'PUT', `/${spec.module}/${id}`, { data: [{ id, [spec.field]: want }] });
   const row = zohoRow(r);
   const other = spec.alias && typeof want === 'string' ? spec.alias[want] : null;
@@ -148,7 +165,7 @@ export async function readRecord(env, now, spec, id, extra) {
   return rec;
 }
 
-export const zohoRow = (r) => (r.body && Array.isArray(r.body.data) ? r.body.data[0] : null);
+export const zohoRow = (r) => (r.body && Array.isArray(r.body.data) ? r.body.data[0] : r.body && r.body.code ? r.body : null);
 export const zohoWhy = (row) => {
   const code = str(row && row.code) || 'no reason given';
   const at = row && row.details && row.details.api_name;
@@ -192,15 +209,16 @@ export async function replay(env, who, key) {
 async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
   const spec = KINDS[kind];
   const F = fieldsFor(env);
-  const asked = norm(spec, spec.value(value, F, now));
-  const rec = await readRecord(env, now, spec, id);
-  const cur = norm(spec, rec[spec.field]);
+  const asked = norm(spec, spec.value(value, F, now), env);
+  const rec = await readRecord(env, now, spec, id, spec.extra);
+  const cur = norm(spec, rec[spec.field], env);
   /* A multi-select is written whole. A value the dashboard cannot set (one outside its list) is kept as Zoho holds it. */
-  const want = spec.multi ? norm(spec, [...new Set([...asked, ...cur.filter((x) => !spec.known(F).includes(x))])]) : asked;
+  const want = spec.multi ? norm(spec, [...new Set([...asked, ...cur.filter((x) => !spec.known(F).includes(x))])], env) : asked;
   const about = spec.who ? (rec.Who_Id && ZID_RE.test(str(rec.Who_Id.id)) ? str(rec.Who_Id.id) : null) : id;
   if (spec.past && !(Date.parse(str(rec.Start_DateTime)) <= now.getTime())) throw new ChangeRefused(409, 'bad', 'That meeting has not happened yet, so it cannot be marked Completed.');
-  if (expect !== undefined && !same(norm(spec, expect), cur)) throw new ChangeRefused(409, 'moved', `${spec.label} changed in Zoho since the dashboard last loaded. Nothing was changed.`, { current: cur });
+  if (expect !== undefined && !same(norm(spec, expect, env), cur)) throw new ChangeRefused(409, 'moved', `${spec.label} changed in Zoho since the dashboard last loaded. Nothing was changed.`, { current: cur });
   if (spec.from) spec.from(want, cur, F);
+  if (spec.check) spec.check(rec, want);
   if (same(cur, want)) return { ok: true, unchanged: true, current: cur };
   const logId = await begin(env, now, who, kind, spec, id, about, cur, want, key, undoOf);
   let r;
@@ -283,9 +301,9 @@ export async function undoChange(env, now, who, body) {
   const spec = KINDS[str(c.kind)];
   const made = JSON.parse(c.new); const before = c.old == null ? null : JSON.parse(c.old);
   const rec = await readRecord(env, now, spec, str(c.record));
-  const cur = norm(spec, rec[spec.field]);
-  if (!same(cur, norm(spec, made))) throw new ChangeRefused(409, 'moved', `${spec.label} has changed in Zoho since then, so this cannot be undone from here.`, { current: cur });
-  const want = norm(spec, before);
+  const cur = norm(spec, rec[spec.field], env);
+  if (!same(cur, norm(spec, made, env))) throw new ChangeRefused(409, 'moved', `${spec.label} has changed in Zoho since then, so this cannot be undone from here.`, { current: cur });
+  const want = norm(spec, before, env);
   const logId = await begin(env, now, who, str(c.kind), spec, str(c.record), c.about == null ? null : str(c.about), cur, want, null, id);
   let r;
   try { r = await putField(env, now, spec, str(c.record), want); } catch (err) {
@@ -313,7 +331,7 @@ export async function listChanges(env, now, since) {
   return (rows.results || []).map(rowOut);
 }
 
-export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves }; };
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env) }; };
 
 /* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
 export async function maybeRebuild(env, now, changed) {
