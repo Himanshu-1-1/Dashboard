@@ -177,7 +177,10 @@
     };
     rowsOf('b2b_meetings').forEach((m) => { if (m.Meeting_Status === 'Completed') mark(m.Who_Id_id, Date.parse(m.Start_DateTime), 'zoho'); });
     rowsOf('b2b_cal').forEach((r) => { if (r.at && r.cancelled !== true && r.cancelled !== 'true') mark(r.Zoho_Id, Date.parse(r.at), 'outlook'); });
-    rowsOf('b2b_ff').forEach((r) => { if (r.held === true || r.held === 'true') mark(r.Zoho_Id, Date.parse(r.at), 'fireflies'); });
+    /* recordings by the same rule as mtg_people (b2b-today.js `ffHeld`): the Fireflies list, its summaries, and the
+       build's own match of who was on each call */
+    if (typeof window.CC_FF_HELD === 'function') window.CC_FF_HELD(rowsOf('b2b_ff'), rowsOf('ff_summaries'), rowsOf('call_days')).forEach((list, zid) => list.forEach((t) => mark(zid, t, 'fireflies')));
+    else rowsOf('b2b_ff').forEach((r) => { if (r.held === true || r.held === 'true') mark(r.Zoho_Id, Date.parse(r.at), 'fireflies'); });
     rest.forEach((r) => {
       const id = String(r.id);
       /* A meeting that did not take place never counts (marks.js), as in mtg_people. */

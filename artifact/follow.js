@@ -91,12 +91,12 @@
   const build = () => {
     const ppl = dataOf('b2b_people');
     if (!ppl) return null;
-    const src = ['b2b_people', 'mtg_people', 'b2b_mail_people', 'b2b_li_people', 'qa_contact_rows', 'li_twoway', 'shruti_network', 'mack_network', 'introductions', 'deals_tagged', 'contact_notes', 'wa_threads', 'fn_drafts'].map(dataOf);
+    const src = ['b2b_people', 'mtg_people', 'b2b_mail_people', 'b2b_li_people', 'qa_contact_rows', 'li_twoway', 'shruti_network', 'mack_network', 'introductions', 'deals_tagged', 'contact_notes', 'wa_threads', 'fn_drafts', 'mail_days'].map(dataOf);
     /* messages a teammate marked as sent on a channel nothing here reads (marks.js); a change to them rebuilds the list */
     const SENT = window.CC_SENT || null;
     src.push(SENT ? SENT.rev() : 0);
     if (memo && memo.src.every((x, i) => x === src[i])) return memo.out;
-    const [, mtgR, mailR, liR, qaR, twR, snR, mnR, inR, dealR, notesR, waR, drR] = src;
+    const [, mtgR, mailR, liR, qaR, twR, snR, mnR, inR, dealR, notesR, waR, drR, mdR] = src;
     const by = (rows, k) => new Map((rows || []).map((r) => [str(k(r)), r]));
     const mtg = by(mtgR, (r) => r.id); const mail = by(mailR, (r) => r.id); const li = by(liR, (r) => r.id); const qa = by(qaR, (r) => r.id);
     const tw = new Map(); for (const r of twR || []) { if (r.kind === 'export' || !r.slug) continue; const k = str(r.slug).toLowerCase(); if (!tw.has(k)) tw.set(k, []); tw.get(k).push(r); }
@@ -108,21 +108,33 @@
     const notes = new Map();
     if (N && notesR) for (const r of notesR) { if (!N.isBotNote(r)) continue; const n = N.parseNote(r); if (!n.contactId || !n.on) continue; const k = str(n.contactId); if (!notes.has(k)) notes.set(k, []); notes.get(k).push(n); }
     const wa = F.waIndex(waR || []);
+    /* the newest day our side emailed each person, by the build's own match of people (mail_days): an email to an
+       address their Zoho record does not hold is still an email to them */
+    const mailDay = new Map(); for (const r of mdR || []) { const k = str(r.zid); const prev = mailDay.get(k); if (r.day && (!prev || str(r.day) > str(prev.day))) mailDay.set(k, r); }
     const drafts = new Map((drR || []).filter((x) => x.kind_row === 'draft' && x.zid).map((x) => [str(x.zid), x]));
     const run = (drR || []).find((x) => x.kind_row === 'run') || null;
     const out = [];
+    /* When each side last wrote, on any channel this list reads, for every B2B partner who may be contacted, whatever
+       their Priority. The ordered list below is Priority 1, 3 and 99; other cards (the two-way lists and the LinkedIn
+       card on B2B Today) read this so "our last message" is one answer everywhere (Dec 17, 2026). */
+    const sides = new Map();
     for (const p of ppl) {
-      if (p.dnc || !['1', '3', '99'].includes(str(p.priority))) continue;
+      if (p.dnc) continue;
       const id = str(p.id); const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {};
       const slug = q.li_slug || null;
       const ours = []; const theirs = [];
       const put = (arr, at, label) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push({ t, label }); };
       put(ours, ml.last_out, 'Email' + (ml.last_out_by ? ` (${ml.last_out_by}@)` : '')); put(theirs, ml.last_in, 'Email');
+      const md = mailDay.get(id); if (md) put(ours, md.day, 'Email' + (md.by ? ` (${md.by})` : ''));
       put(ours, l.last_out, 'LinkedIn (Mack)'); put(theirs, l.last_in, 'LinkedIn');
       for (const r of (slug && tw.get(slug)) || []) { put(ours, r.last_out, `LinkedIn (${str(r.who) || 'ours'})`); put(theirs, r.last_in, 'LinkedIn'); }
       for (const n of notes.get(id) || []) {
         const lab = n.channel === 'linkedin' ? 'LinkedIn (note)' : 'Chat (note)';
-        if (['sent', 'first', 'followup'].includes(n.kind)) put(ours, n.on, lab); else if (n.kind === 'theirs') put(theirs, n.on, lab);
+        /* an exact-message note says who wrote each message and on which day, so each side is read from its own
+           messages (as the engine's lastSides does); a note that held both sides used to count for ours alone, on the
+           note's last day, which hid a reply that came after our message (Dec 17, 2026) */
+        if (n.exact && n.messages && n.messages.length) { for (const m of n.messages) if (!m.unknown) put(m.ours ? ours : theirs, m.on || n.on, lab); }
+        else if (['sent', 'first', 'followup'].includes(n.kind)) put(ours, n.on, lab); else if (n.kind === 'theirs') put(theirs, n.on, lab);
       }
       const wo = wa.ours.get(id); const wt = wa.theirs.get(id);
       if (wo && wo[0]) put(ours, wo[0].raw, `WhatsApp (${wo[0].by || 'ours'})`);
@@ -132,6 +144,8 @@
       if (wReal) put(theirs, wReal.raw, 'WhatsApp');
       const ack = wt && wt[0] && wt[0].ack && (!wReal || wt[0].at > wReal.at) ? wt[0] : null;
       ours.sort((a, b) => b.t - a.t); theirs.sort((a, b) => b.t - a.t);
+      sides.set(id, { ours: ours[0] ? ours[0].t : null, oursLabel: ours[0] ? ours[0].label : '', theirs: theirs[0] ? theirs[0].t : null, theirsLabel: theirs[0] ? theirs[0].label : '' });
+      if (!['1', '3', '99'].includes(str(p.priority))) continue;
       const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const sdm = slug && sn.get(slug) ? parse(sn.get(slug).dm) : null;
       const dr = drafts.get(id) || null;
@@ -151,7 +165,7 @@
         draft: dr,
       });
     }
-    memo = { src, out: { people: out, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
+    memo = { src, out: { people: out, sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
     return memo.out;
   };
 
@@ -294,7 +308,7 @@
     return (rows && rows.length ? F.waClear(item, waMemo.idx, now) : null)
       || (window.CC_SENT && item && item.id ? F.sentClear(item, window.CC_SENT.of(item.id), now) : null);
   };
-  window.CC_FOLLOW_VIEW = { render, people: () => { const b = build(); return b ? F.rank(b.people, Date.now()) : null; } };
+  window.CC_FOLLOW_VIEW = { render, people: () => { const b = build(); return b ? F.rank(b.people, Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

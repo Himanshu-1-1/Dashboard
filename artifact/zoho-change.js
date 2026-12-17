@@ -73,6 +73,8 @@
     return groupBy([...seen.values()], (m) => m.zid);
   });
   const markDays = () => cached('markdays', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.to_mark || []).length).map((p) => [str(p.id), new Set(p.to_mark.map((x) => str(x.day)))])));
+  /* the days on which only Zoho holds a past meeting with someone (mtg_people.unmarked) */
+  const zohoOnlyDays = () => cached('zohoonly', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.unmarked || []).length).map((p) => [str(p.id), new Set(p.unmarked.map((x) => str(x.day)))])));
   const queuePool = () => cached('queue', ['b2b_queue', 'b2b_actions', 'b2b_li_queue'], (q, a, li) => [...(q.length ? q : a), ...li]);
   const dealsBy = () => cached('deals', ['deals_tagged'], (rows) => ({ contact: groupBy(rows, (d) => d.contact_id), account: groupBy(rows, (d) => d.account_id) }));
 
@@ -551,7 +553,10 @@
       else if (lead && lead.t === 'priority') sug.push(prioRow(lead.to, lead.why));
       else if (lead && lead.t === 'li') sug.push(liRow(lead.to));
       else if (lead && lead.t === 'meeting') { const m = meets.find((x) => x.id === lead.id); if (m) { sug.push(meetRow(m, p, days.has(ctDay(m.iso)))); shown.meets.add(m.id); } }
-      else if (lead && lead.t === 'meetings') meets.filter((m) => !lead.days || days.has(ctDay(m.iso))).forEach((m) => { sug.push(meetRow(m, p, days.has(ctDay(m.iso)))); shown.meets.add(m.id); });
+      else if (lead && lead.t === 'meetings') {
+        const only = lead.only === 'zoho' ? zohoOnlyDays().get(zid) || new Set() : null;
+        meets.filter((m) => (only ? only.has(ctDay(m.iso)) : !lead.days || days.has(ctDay(m.iso)))).forEach((m) => { sug.push(meetRow(m, p, days.has(ctDay(m.iso)))); shown.meets.add(m.id); });
+      }
       /* what else the queue and the calendars say to fix for them */
       const also = [];
       queuePool().filter((a) => str(a.id) === zid && a.type === 'Update Zoho').forEach((a) => { const m = /^Move to Priority (\d+)$/.exec(one(a.action)); if (m && !(lead && lead.t === 'priority' && str(lead.to) === m[1])) also.push(prioRow(m[1], one(a.why_now))); });
@@ -650,8 +655,8 @@
       return m.done ? [doneChip('Marked Completed in Zoho', m.id + '|Meeting_Status')] : [fixBtn('Mark Completed in Zoho', () => markMeeting(m, p))];
     }
     if (lead.t === 'meetings') {
-      const days = markDays().get(zid) || new Set();
-      const ms = meetsOf(zid).filter((m) => !lead.days || days.has(ctDay(m.iso)));
+      const days = (lead.only === 'zoho' ? zohoOnlyDays() : markDays()).get(zid) || new Set();
+      const ms = meetsOf(zid).filter((m) => !(lead.days || lead.only) || days.has(ctDay(m.iso)));
       const open = ms.filter((m) => !m.done);
       if (!ms.length) return [];
       if (!open.length) return [doneChip('Marked Completed in Zoho', ms[0].id + '|Meeting_Status')];
@@ -691,6 +696,8 @@
   const QA_LEAD = {
     'c-dnc': { t: 'priority', to: '11' }, 'c-noprio': { t: 'pick', field: 'priority' }, 'c-noowner': { t: 'pick', field: 'assigned' },
     'c-li-conn': { t: 'li', to: 'Connected' }, 'c-li-pend': { t: 'li', to: 'Requested' }, 'c-fn-norole': { t: 'pick', field: 'roles' }, 'c-fn-prio': { t: 'pick', field: 'priority' },
+    /* past meetings only Zoho holds (moved here from B2B Today on Dec 17, 2026): the row offers Completed for those meetings alone */
+    'c-mtg-zohoonly': { t: 'meetings', only: 'zoho' },
   };
   const headsOf = (tbl) => [...tbl.querySelectorAll(':scope > thead th')].map((th) => one(th.textContent));
   const colOf = (heads, re) => heads.findIndex((h) => re.test(h));
@@ -700,8 +707,7 @@
     else if (tbl.closest('#qa-checklist')) { const open = document.querySelector('.cc-qa-check[aria-expanded="true"]'); const k = open && open.dataset.k; if (k && QA_LEAD[k]) tag = 'qa:' + k; }
     else {
       const heads = headsOf(tbl);
-      if (colOf(heads, /^Meeting Status/) >= 0 && colOf(heads, /^Meeting \(CT\)/) >= 0) tag = 'unmarked';
-      else if (colOf(heads, /^Referral Partner Deal/) >= 0 && colOf(heads, /^Contact Name/) >= 0) tag = 'pm';
+      if (colOf(heads, /^Referral Partner Deal/) >= 0 && colOf(heads, /^Contact Name/) >= 0) tag = 'pm';
       /* The two-way card's lists (B2B Today, Priority 3 panel): someone at Priority 3 with a reply on record is in a
          two-way conversation, so the row offers Priority 1 (Dec 9, 2026 Sales Engine call: a list and one button,
          with a person checking each one; nothing moves on its own). */
@@ -739,12 +745,7 @@
     if (!zid) return;
     let lead = null; let cell = null;
     if (tag === 'queue') { const q = queueLead(tr, zid); if (q) { lead = q.lead; cell = q.cell; } }
-    else if (tag === 'unmarked') {
-      const when = one((tr.children[colOf(heads, /^Meeting \(CT\)/)] || {}).textContent);
-      const hit = meetsOf(zid).filter((m) => whenF(m.iso) === when);
-      lead = hit.length === 1 ? { t: 'meeting', id: hit[0].id } : { t: 'meetings' };
-      cell = tr.children[colOf(heads, /^Meeting Status/)];
-    } else if (tag === 'pm') {
+    else if (tag === 'pm') {
       const miss = tr.querySelector('.cc-pm-missing');
       if (miss && !miss.querySelector('small')) {
         const p = person(zid);

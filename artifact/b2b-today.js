@@ -112,9 +112,12 @@
     return 'Other title';
   };
 
-  dash.calc('b2b_people', {
-    title: 'B2B prospects, one row each',
-    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the B2B Campaign tab leaves those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), meetings, partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
+  /* The people, before meetings are counted. `met` here is Zoho's own counter (Total Meetings Created); b2b_people
+     below replaces it with the page's meeting rule. mtg_people reads this calc, never b2b_people, so the two do not
+     depend on each other in a circle. */
+  dash.calc('b2b_base', {
+    title: 'B2B prospects, one row each, before meetings are counted',
+    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the B2B Campaign tab leaves those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), Zoho’s own meeting counter, partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
     inputs: ['wi_b2b_people', 'wi_introducers', 'deals_tagged', 'referral_links', 'tasks_tagged', 'agreements', 'li_sync', 'wi_mack'],
     fn: (wi_b2b_people, wi_introducers, deals_tagged, referral_links, tasks_tagged, agreements, li_sync, wi_mack) => {
       const on = new Map();
@@ -172,9 +175,27 @@
     },
   });
 
+  /* One meeting rule everywhere on this tab (Hemang, Dec 17, 2026). Until then `met` was Zoho's Total Meetings
+     Created, which counts every Zoho meeting ever linked to the person and nothing a team calendar or a recording
+     saw, so the funnel read 56 met while the meeting cards counted 64 (Shruti, Dec 17: "we have met a lot of people
+     but they are not reflecting in this one"). `met` is now the days a meeting was held by the page's own rule
+     (mtg_people.n), for every reader of this calc: the funnel, the segment table, the queue, the email and LinkedIn
+     cards. `met_zoho` keeps Zoho's counter for the two places that mean it. When the meeting lists did not load,
+     Zoho's counter stands in and `met_src` says so. */
+  dash.calc('b2b_people', {
+    title: 'B2B prospects, one row each',
+    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the B2B Campaign tab leaves those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), meetings held (met: the days a meeting was held by the same rule as the meeting cards: a team-calendar entry that was not cancelled and has passed, a recording of 5+ minutes, or Zoho Meeting Status Completed; met_zoho: Zoho’s own counter), partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
+    inputs: ['b2b_base'],
+    fn: (b2b_base) => {
+      const m = dash.data('mtg_people');
+      const held = m && m.status === 'ok' ? new Map(m.data.map((r) => [String(r.id), Number(r.n || 0)])) : null;
+      return b2b_base.map((p) => ({ ...p, met_zoho: p.met, met: held && held.has(String(p.id)) ? held.get(String(p.id)) : p.met, met_src: held && held.has(String(p.id)) ? 'rule' : 'zoho' }));
+    },
+  });
+
   dash.calc('b2b_funnel', {
     title: 'B2B partner funnel',
-    description: 'Prospects at each step from campaign contact to a partner who has introduced a client. Steps are counted separately, so a person can show at a later step without a logged earlier one (for example, a signed partner with no meeting recorded).',
+    description: 'Prospects at each step from campaign contact to a partner who has introduced a client. Steps are counted separately, so a person can show at a later step without a logged earlier one (for example, a signed partner with no meeting recorded). Met at least once is anyone with a meeting held by the same rule as the meeting cards (a team-calendar entry that was not cancelled and has passed, a recording of 5+ minutes, or Zoho Meeting Status Completed), not Zoho’s own meeting counter.',
     inputs: ['b2b_people'],
     fn: (b2b_people) => {
       const n = (keep) => b2b_people.filter(keep).length;
@@ -819,13 +840,22 @@
      nothing else confirms never counts, unless the team marked that it did take place (marks.js). Nobody is asked to
      mark meetings Completed in Zoho any more (Mack on that call: Zoho is a record, Outlook is a record). */
   const FF_MIN_HELD = 5;
-  const ffHeld = (b2b_ff, ff_summaries) => {
+  /* A third list of recordings since Dec 17, 2026: call_days, worked out at the build from the same calls with the
+     build's own match of people (scripts/feed_derive.mjs `callDays`). The first two find a person by the email on
+     their Zoho record, so a partner who joined from another address had a calendar entry and no recording, and a note
+     about the moved call then took the meeting out (Shruti, Dec 17: a first meeting held, still under Ask for a first
+     meeting). It fills gaps only: where the Fireflies list has a row for that person that day, that row decides. */
+  const ffHeld = (b2b_ff, ff_summaries, call_days) => {
     const ff = new Map();
+    const known = new Set();
     const put = (zid, t) => { if (!zid || !Number.isFinite(t)) return; const k = String(zid); if (!ff.has(k)) ff.set(k, []); ff.get(k).push(t); };
-    (b2b_ff || []).forEach((r) => { if (r.held === true || r.held === 'true') put(r.Zoho_Id, Date.parse(r.at)); });
+    (b2b_ff || []).forEach((r) => { const t = Date.parse(r.at); if (r.Zoho_Id && Number.isFinite(t)) known.add(String(r.Zoho_Id) + '|' + ctDate(t)); if (r.held === true || r.held === 'true') put(r.Zoho_Id, t); });
     (ff_summaries || []).forEach((r) => { const mins = Number(r.mins); if (!(mins > 0 && mins < FF_MIN_HELD)) put(r.zid, Date.parse(r.at)); });
+    (call_days || []).forEach((r) => { const t = Date.parse(r.at); if (r.zid && Number.isFinite(t) && !known.has(String(r.zid) + '|' + ctDate(t))) put(r.zid, t); });
     return ff;
   };
+  /* the same rule for the cards drawn by other files (p1move.js) */
+  window.CC_FF_HELD = ffHeld;
   const teamSaysHeld = (id, day) => { const M = window.CC_MARKS; return Boolean(M && typeof M.get === 'function' && M.get('meeting_held', String(id) + '|' + day)); };
 
   /* Meetings come from two places: Zoho Events (Meeting Status Completed counts once its start time has passed) and the
@@ -833,10 +863,10 @@
      booking customer, or named in the subject). A Central-time day with a meeting from either source counts once. */
   dash.calc('mtg_people', {
     title: 'B2B prospects by meetings held',
-    description: 'One row per B2B prospect: days with a meeting held (Zoho Meeting Status Completed, a past uncancelled meeting on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a recorded call of 5+ minutes with them on it, from the Fireflies list or its summaries; a past Zoho meeting nothing else confirms counts only when the team marked that it took place; a day whose only recording is short and one-sided does not count; one per Central-time day, with the source of each), the day they entered each meeting-count stage, the next meeting booked in Zoho or Outlook, meetings held that Zoho does not show as Completed, and past Zoho meetings not marked Completed that nothing else confirms.',
-    inputs: ['b2b_people', 'b2b_added', 'b2b_meetings', 'b2b_cal', 'b2b_ff', 'ff_summaries'],
-    fn: (b2b_people, b2b_added, b2b_meetings, b2b_cal, b2b_ff, ff_summaries) => {
-      const ff = ffHeld(b2b_ff, ff_summaries);
+    description: 'One row per B2B prospect: days with a meeting held (Zoho Meeting Status Completed, a past uncancelled meeting on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a recorded call of 5+ minutes with them on it, from the Fireflies list, its summaries or the build’s own match of who was on each call; a past Zoho meeting nothing else confirms counts only when the team marked that it took place; a day whose only recording is short and one-sided does not count; one per Central-time day, with the source of each), the day they entered each meeting-count stage, the next meeting booked in Zoho or Outlook, meetings held that Zoho does not show as Completed, and past Zoho meetings not marked Completed that nothing else confirms.',
+    inputs: ['b2b_base', 'b2b_added', 'b2b_meetings', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days'],
+    fn: (b2b_people, b2b_added, b2b_meetings, b2b_cal, b2b_ff, ff_summaries, call_days) => {
+      const ff = ffHeld(b2b_ff, ff_summaries, call_days);
       const now = Date.now();
       const added = new Map(b2b_added.map((r) => [String(r.id), r]));
       const cal = new Map();
@@ -928,8 +958,8 @@
   dash.calc('mt3_meetings', {
     title: 'Partner meetings from Fireflies, Outlook and Zoho',
     description: `One row per B2B prospect at Priority ${MT3_PRIORITIES.join(' or ')} per Central-time day with a meeting in any source. Held: a recorded call (the Fireflies list, or a summarized call of 5+ minutes), a past uncancelled event on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a past Zoho Meeting with Meeting Status Completed or that the team marked as having taken place. Scheduled: a future uncancelled Outlook event or a future Zoho Meeting. Cancelled: only cancelled Outlook copies that day. Not confirmed: a past Zoho Meeting still Scheduled or blank that nothing else confirms. Only held and scheduled count toward the target of ${MT3_TARGET} a weekday from ${MT3_START}.`,
-    inputs: ['b2b_people', 'b2b_added', 'b2b_cal', 'b2b_meetings', 'b2b_ff', 'ff_summaries'],
-    fn: (b2b_people, b2b_added, b2b_cal, b2b_meetings, b2b_ff, ff_summaries) => {
+    inputs: ['b2b_base', 'b2b_added', 'b2b_cal', 'b2b_meetings', 'b2b_ff', 'ff_summaries', 'call_days'],
+    fn: (b2b_people, b2b_added, b2b_cal, b2b_meetings, b2b_ff, ff_summaries, call_days) => {
       const now = Date.now();
       const ppl = new Map(b2b_people.filter((p) => MT3_PRIORITIES.includes(String(p.priority))).map((p) => [String(p.id), p]));
       const own = new Map(b2b_added.map((r) => [String(r.id), r.Assigned || null]));
@@ -945,7 +975,7 @@
         if (kind === 'held' || kind === 'sched') d.src.add(extra.src);
         if (extra.cals) extra.cals.split(',').filter(Boolean).forEach((c) => d.cals.add(c));
       };
-      ffHeld(b2b_ff, ff_summaries).forEach((list, zid) => list.forEach((t) => { if (t <= now) add(zid, t, 'held', { src: 'Fireflies' }); }));
+      ffHeld(b2b_ff, ff_summaries, call_days).forEach((list, zid) => list.forEach((t) => { if (t <= now) add(zid, t, 'held', { src: 'Fireflies' }); }));
       (b2b_cal || []).forEach((r) => {
         const t = Date.parse(r.at);
         if (!r.at || !Number.isFinite(t)) return;
@@ -981,14 +1011,16 @@
   const AGAIN_DAYS = 30;
   dash.calc('p1_meet_plan', {
     title: 'Priority 1 meeting plan',
-    description: `One row per B2B prospect at Priority 1 now with its group: ask (no meeting held or booked), booked (a meeting is booked), again (last meeting ${AGAIN_DAYS}+ days ago, nothing booked), recent (met within ${AGAIN_DAYS} days, nothing booked); plus days since the last meeting and Outlook meetings Zoho does not show as Completed.`,
+    description: `One row per B2B prospect at Priority 1 now with its group: ask (no meeting held or booked), booked (a meeting is booked), again (last meeting ${AGAIN_DAYS}+ days ago, nothing booked), recent (met within ${AGAIN_DAYS} days, nothing booked); met_recent (met within ${AGAIN_DAYS} days, whether or not the next meeting is booked); plus days since the last meeting and Outlook meetings Zoho does not show as Completed.`,
     inputs: ['mtg_people'],
     fn: (mtg_people) => {
       const t0 = dayMs(todayCT());
       return mtg_people.filter((p) => p.priority === MTG_PRIORITY).map((p) => {
         const since = p.last ? Math.round((t0 - dayMs(p.last)) / 864e5) : null;
         const group = p.next ? 'booked' : !p.n ? 'ask' : since >= AGAIN_DAYS ? 'again' : 'recent';
-        return { ...p, since, group };
+        /* Met recently lists everyone met in the window, booked or not (Hemang, Dec 17, 2026: a partner met two days
+           ago with the next call booked was missing from it, and the team read that as a meeting not counted). */
+        return { ...p, since, group, met_recent: since != null && since < AGAIN_DAYS };
       });
     },
   });
@@ -1212,7 +1244,7 @@
           if (m.n) why.push(`${m.n} meeting${m.n === 1 ? '' : 's'} held`);
           if (m.next) why.push('meeting scheduled');
           if (m.unmarked.length) why.push(`${m.unmarked.length} past meeting${m.unmarked.length === 1 ? '' : 's'} not marked Completed`);
-          if (!m.n && !m.next && !m.unmarked.length && p.met > 0) why.push(`Zoho counts ${p.met} meeting${p.met === 1 ? '' : 's'}`);
+          if (!m.n && !m.next && !m.unmarked.length && p.met_zoho > 0) why.push(`Zoho counts ${p.met_zoho} meeting${p.met_zoho === 1 ? '' : 's'}`);
           if (why.length && !accOk && !(window.CC_GAP_SKIP && window.CC_GAP_SKIP(p.id))) {
             out.push({
               kind: 'no_account', key: 'n' + p.id, id: p.id, name: p.name, priority: p.priority, why,
@@ -1413,11 +1445,13 @@
   const liCard = card('b2-li', 'LinkedIn with B2B prospects', 'From Mack’s LinkedIn data export, matched to Zoho by LinkedIn profile. Each conversation was read once and given a status and a short note; message text isn’t kept.');
   const liPeriodBar = el('div', 'cc-tools cc-b2-chips');
   const liStats = el('div', 'cc-b2-mstats');
+  /* which figures are live and which are as old as Mack's export (Dec 17, 2026) */
+  const liSrc = el('p', 'cc-b2-insight cc-b2-lisrc');
   const liNote = el('p', 'cc-b2-insight');
   const liTools = el('div', 'cc-tools cc-b2-chips');
   const liBody = el('div', 'cc-b2-wrap');
   const liFoot = el('p', 'cc-b2-mfoot');
-  liCard.append(liPeriodBar, liStats, liNote, liTools, liBody, liFoot);
+  liCard.append(liPeriodBar, liSrc, liStats, liNote, liTools, liBody, liFoot);
   const mtg = el('section', 'cc-card cc-mt');
   mtg.id = 'b2-mtg';
   mtg.setAttribute('aria-labelledby', 'b2-mtg-title');
@@ -2070,7 +2104,7 @@
     });
     if (worst) funnelBody.children[worst.i].classList.add('cc-b2-worst');
     const lc = (x) => x.charAt(0).toLowerCase() + x.slice(1);
-    if (worst) fillParts(funnelNote, [`Biggest drop: ${lc(fun[worst.i - 1].label)} to ${lc(worst.r.label)}, ${pct(worst.r.value, worst.prev)} carry on. Steps are counted separately: `, nb(intF(ppl.filter((p) => p.signed && !p.met).length), () => showPeople('Signed partners with no logged meeting', ppl.filter((p) => p.signed && !p.met))), ' signed partners show no logged meeting, so the logged meeting count is low.']); else funnelNote.textContent = '';
+    if (worst) fillParts(funnelNote, [`Biggest drop: ${lc(fun[worst.i - 1].label)} to ${lc(worst.r.label)}, ${pct(worst.r.value, worst.prev)} carry on. Steps are counted separately: `, nb(intF(ppl.filter((p) => p.signed && !p.met).length), () => showPeople('Signed partners with no meeting on record', ppl.filter((p) => p.signed && !p.met))), ' signed partners show no meeting on a team calendar, on a recording or marked Completed in Zoho. Met at least once uses the same rule as the meeting cards.']); else funnelNote.textContent = '';
 
     /* Next steps. */
     stepsBody.replaceChildren();
@@ -2469,7 +2503,7 @@
      Mack on the Dec 16 Sales Engine call: an old metric, too much data; the partner campaign grows connections by
      itself. A small trend of connections per outreach account is to replace it once the accounts are agreed. */
   const drawLi = () => {
-    const clear = () => { [liStats, liTools, liBody].forEach((n) => n.replaceChildren()); liFoot.textContent = ''; };
+    const clear = () => { [liStats, liTools, liBody].forEach((n) => n.replaceChildren()); liFoot.textContent = ''; liSrc.textContent = ''; liSrc.hidden = true; };
     const st = state(['li_dm', 'b2b_li_people']);
     if (st === 'loading') { clear(); liNote.textContent = 'Loading Mack’s LinkedIn data…'; return; }
     if (!liHas() || st !== 'ok') {
@@ -2499,25 +2533,50 @@
     }));
 
     liStats.replaceChildren();
-    const stat = (big, label, sub, go, cls) => {
+    /* Every tile says where its number comes from (Hemang, Dec 17, 2026, after Shruti reported "connected, never
+       messaged" as wrong: it read 105 from an export 17 days old, and most of those people had been written to since).
+       That one tile is now live; the rest stay on Mack's export and say so, with its date. */
+    const asOfDay = asOf ? fullDayF(ctDay(asOf)) : null;
+    const exAge = asOf ? Math.round((dayMs(todayCT()) - dayMs(ctDay(asOf))) / 864e5) : null;
+    const exTag = { text: asOfDay ? `Mack’s export, ${dayF(ctDay(asOf))}` : 'Mack’s export' };
+    const stat = (big, label, sub, go, cls, src) => {
       const c = el('div', 'cc-b2-mstat' + (cls ? ' ' + cls : ''));
       c.append(el('b', null, big), el('span', null, label));
       if (sub) c.append(Array.isArray(sub) ? fillParts(el('small'), sub) : el('small', null, sub));
+      if (src) c.append(el('em', 'cc-b2-msrc' + (src.live ? ' is-live' : ''), src.text));
       if (go) press(c, go);
       liStats.append(c);
     };
+    /* Our last message to each partner on any channel, from the follow-up list (follow.js), so the two cannot disagree. */
+    const FV = window.CC_FOLLOW_VIEW;
+    const sidesBy = FV && typeof FV.sides === 'function' ? FV.sides() : null;
+    const exLine = `Mack’s LinkedIn export${asOfDay ? ` of ${asOfDay}` : ''}${exAge != null && exAge > 0 ? ` (${intF(exAge)} ${exAge === 1 ? 'day' : 'days'} old)` : ''}`;
+    liSrc.hidden = false;
+    liSrc.classList.toggle('cc-b2-lisrc-old', exAge != null && exAge > LI_STALE_DAYS);
     if (liPeriod === 'month') {
-      const live = ppl.filter((p) => p.in_export && !p.dnc && !['9', '11'].includes(p.priority));
+      const eligible = ppl.filter((p) => !p.dnc && !['9', '11'].includes(p.priority));
+      const live = eligible.filter((p) => p.in_export);
       const groups = LI_MONTH_GROUPS.map(([k, label, keep, note]) => ({ k, label, note, list: live.filter((p) => keep(p, inM)) }));
       const g = (k) => groups.find((x) => x.k === k);
+      /* Connected, never messaged, live: connected by Zoho's LI Connect or on Mack's LinkedIn, and no message from our
+         side on any channel the dashboard reads. Without the follow-up list it falls back to the export and says so. */
+      const zohoBy = state(['b2b_people']) === 'ok' ? new Map(rows('b2b_people').map((p) => [String(p.id), p])) : new Map();
+      if (sidesBy) {
+        const nv = g('never');
+        nv.live = true;
+        nv.list = eligible.filter((p) => { const z = zohoBy.get(String(p.id)); const sd = sidesBy.get(String(p.id)); return ((z && z.connected) || p.actual === 'connected') && !(sd && sd.ours); });
+        nv.note = 'Live, not from the export. Connected on LinkedIn (Zoho’s LI Connect, or Mack’s LinkedIn) with no message from our side on any channel the dashboard reads: email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp, or a message marked as sent. A message nobody captured cannot be seen. Start the conversation.';
+      }
       const pickG = (k) => () => { liGroup = k; liAll = false; drawLi(); liTools.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-      const asOfDay = asOf ? dayF(ctDay(asOf)) : null;
-      stat(intF(g('reply').list.length), 'left to reply to', `They wrote in ${monthF(month)} and the thread waits on us.`, pickG('reply'), g('reply').list.length ? 'cc-b2-mwarn' : null);
-      stat(intF(g('awaiting').list.length), 'we wrote, no answer yet', `Mack wrote in ${monthF(month)}; their reply hasn’t come.`, pickG('awaiting'));
-      stat(intF(g('never').list.length), 'connected, never messaged', 'No message either way since connecting: not reached out yet.', pickG('never'), g('never').list.length ? 'cc-b2-mwarn' : null);
+      stat(intF(g('reply').list.length), 'left to reply to', `They wrote in ${monthF(month)} and the thread waits on us.`, pickG('reply'), g('reply').list.length ? 'cc-b2-mwarn' : null, exTag);
+      stat(intF(g('awaiting').list.length), 'we wrote, no answer yet', `Mack wrote in ${monthF(month)}; their reply hasn’t come.`, pickG('awaiting'), null, exTag);
+      stat(intF(g('never').list.length), 'connected, never messaged', g('never').live ? 'Connected, and no message from us on any channel: not reached out yet.' : 'No message either way since connecting: not reached out yet.', pickG('never'), g('never').list.length ? 'cc-b2-mwarn' : null, g('never').live ? { live: true, text: 'Live' } : exTag);
       const anyM = live.filter((p) => inM(p.last_in) || inM(p.last_out));
-      stat(intF(anyM.length), `prospects messaged in ${monthF(month)}`, [nb(intF(g('talked').list.length), pickG('talked')), ' talked both ways; ', nb(intF(g('connected').list.length), pickG('connected')), ' connected this month.'], () => showLiPeople(`Messaged on LinkedIn in ${monthName}`, anyM));
-      liNote.textContent = `${monthName}${asOfDay ? ` up to ${asOfDay}, the date of Mack’s export` : ''}. B2B campaign prospects only (Do Not Contact and Priority 9 and 11 left out), matched to Zoho by LinkedIn profile. All time shows every conversation’s reviewed status.`;
+      stat(intF(anyM.length), `prospects messaged in ${monthF(month)}`, [nb(intF(g('talked').list.length), pickG('talked')), ' talked both ways; ', nb(intF(g('connected').list.length), pickG('connected')), ' connected this month.'], () => showLiPeople(`Messaged on LinkedIn in ${monthName}`, anyM), null, exTag);
+      liSrc.textContent = g('never').live
+        ? `Connected, never messaged is live. Everything else on this card comes from ${exLine}: a message or a connection since then is not in it.`
+        : `Everything on this card comes from ${exLine}: a message or a connection since then is not in it.`;
+      liNote.textContent = `${monthName}${asOfDay ? `, the month of Mack’s export` : ''}. B2B campaign prospects only (Do Not Contact and Priority 9 and 11 left out), matched to Zoho by LinkedIn profile. All time shows every conversation’s reviewed status.`;
       if (!groups.some((x) => x.k === liGroup && x.list.length)) liGroup = (groups.find((x) => x.list.length) || groups[0]).k;
       liTools.replaceChildren(...groups.map((x) => {
         const b = el('button', 'cc-chip', `${x.label} (${intF(x.list.length)})`);
@@ -2527,8 +2586,11 @@
       }));
       const cur = g(liGroup);
       const lst = cur.list.slice().sort((x, y) => String(y.last || y.connected_on || '').localeCompare(String(x.last || x.connected_on || '')) || String(x.name).localeCompare(String(y.name)));
-      const linkCol = ['On LinkedIn', (p) => (p.actual === 'connected' ? 'Connected' + (p.connected_on ? ', ' + fullDayF(p.connected_on) : '') : p.actual === 'pending' ? 'Request pending' + (p.invited_at ? ' since ' + fullDayF(ctDay(p.invited_at)) : '') : 'Not connected')];
-      const mcols = ['never', 'pending', 'connected'].includes(liGroup) ? LI_COLS.filter(([h]) => ['Name', 'Company', 'Priority', 'Assigned'].includes(h)).concat([linkCol]) : LI_COLS;
+      const linkCol = ['On Mack’s LinkedIn', (p) => (p.actual === 'connected' ? 'Connected' + (p.connected_on ? ', ' + fullDayF(p.connected_on) : '') : p.actual === 'pending' ? 'Request pending' + (p.invited_at ? ' since ' + fullDayF(ctDay(p.invited_at)) : '') : p.in_export ? 'Not connected' : 'Not in his export')];
+      const fromThem = ['Last from them', (p) => { const sd = sidesBy ? sidesBy.get(String(p.id)) : null; return sd && sd.theirs ? fullDayF(ctDay(sd.theirs)) + (sd.theirsLabel ? ' · ' + sd.theirsLabel : '') : 'Never'; }];
+      const few = LI_COLS.filter(([h]) => ['Name', 'Company', 'Priority', 'Assigned'].includes(h));
+      const mcols = liGroup === 'never' && cur.live ? few.concat([['LI Connect in Zoho', (p) => p.li || 'Empty'], linkCol, fromThem])
+        : ['never', 'pending', 'connected'].includes(liGroup) ? few.concat([linkCol]) : LI_COLS;
       const t2 = el('table', 'cc-tbl'); const th2 = el('thead'); const hr2 = el('tr');
       mcols.forEach(([h]) => { const c = el('th', null, h); c.scope = 'col'; hr2.append(c); });
       th2.append(hr2); t2.append(th2);
@@ -2548,10 +2610,11 @@
         liBody.append(bar);
       }
     } else {
-    stat(intF(waiting.length), 'LinkedIn messages waiting on us', `Their message asks or offers something, unanswered, in the last ${LI_REPLY_DAYS} days.`, () => showLiPeople('LinkedIn messages waiting on us', waiting, 'Their latest message asks a question, offers a time, shares a contact or proposes something, and Mack hasn’t answered. The queue drops one once we email them or meet them after it.'), waiting.length ? 'cc-b2-mwarn' : null);
-    stat(intF(yes.length), 'said yes, nothing booked', 'They agreed to talk on LinkedIn; no meeting held or booked since.', () => showLiPeople('Said yes on LinkedIn, nothing booked', ppl.filter((p) => yesIds.has(p.id)), 'Book the meeting they agreed to (SOP 4), then log it in Zoho.'), yes.length ? 'cc-b2-mwarn' : null);
-    stat(pct(wroteBack.length, messaged.length), 'of the prospects Mack messaged wrote back', `${intF(wroteBack.length)} of ${intF(messaged.length)}.`, () => showLiPeople('Messaged on LinkedIn and wrote back', wroteBack, `${intF(wroteBack.length)} of the ${intF(messaged.length)} prospects Mack messaged have written back at least once.`));
-    stat(intF(inEx.length), `of ${intF(ppl.length)} prospects found in Mack’s LinkedIn`, `By LinkedIn profile; ${intF(ppl.length - inEx.length)} have no profile in Zoho or aren’t in his export.`, () => showLiPeople('B2B prospects found in Mack’s LinkedIn', inEx, 'Matched by the LinkedIn profile in Zoho. A connection, a request or a message puts them in the export.'));
+    liSrc.textContent = `Everything in this view comes from ${exLine}: a message or a connection since then is not in it.`;
+    stat(intF(waiting.length), 'LinkedIn messages waiting on us', `Their message asks or offers something, unanswered, in the last ${LI_REPLY_DAYS} days.`, () => showLiPeople('LinkedIn messages waiting on us', waiting, 'Their latest message asks a question, offers a time, shares a contact or proposes something, and Mack hasn’t answered. The queue drops one once we email them or meet them after it.'), waiting.length ? 'cc-b2-mwarn' : null, exTag);
+    stat(intF(yes.length), 'said yes, nothing booked', 'They agreed to talk on LinkedIn; no meeting held or booked since.', () => showLiPeople('Said yes on LinkedIn, nothing booked', ppl.filter((p) => yesIds.has(p.id)), 'Book the meeting they agreed to (SOP 4), then log it in Zoho.'), yes.length ? 'cc-b2-mwarn' : null, exTag);
+    stat(pct(wroteBack.length, messaged.length), 'of the prospects Mack messaged wrote back', `${intF(wroteBack.length)} of ${intF(messaged.length)}.`, () => showLiPeople('Messaged on LinkedIn and wrote back', wroteBack, `${intF(wroteBack.length)} of the ${intF(messaged.length)} prospects Mack messaged have written back at least once.`), null, exTag);
+    stat(intF(inEx.length), `of ${intF(ppl.length)} prospects found in Mack’s LinkedIn`, `By LinkedIn profile; ${intF(ppl.length - inEx.length)} have no profile in Zoho or aren’t in his export.`, () => showLiPeople('B2B prospects found in Mack’s LinkedIn', inEx, 'Matched by the LinkedIn profile in Zoho. A connection, a request or a message puts them in the export.'), null, exTag);
 
     const talkP3 = by('talking').filter((p) => p.priority === '3').length;
     const declinedOpen = by('declined').filter((p) => ['1', '3', '5'].includes(p.priority)).length;
@@ -3019,6 +3082,12 @@
       liBy.size || twAsOf.mack ? `Mack’s export ${liAsOf ? 'as of ' + dayF(liAsOf) : 'date unknown'}` : null,
       snBy.size || twAsOf.shruti ? `Shruti’s ${snAsOf ? 'as of ' + dayF(snAsOf) : 'date unknown'}` : 'Shruti’s LinkedIn is not in this build',
     ].filter(Boolean).join('; ');
+    /* Our newest message to each person, on any channel, beside their last reply (Dec 17, 2026 Sales Engine call: the
+       Priority 3 lists showed a reply from months ago and nothing of the follow-up sent last week, so nobody could tell
+       who was already being worked). From the follow-up list (follow.js), so the two cannot disagree. */
+    const twFV = window.CC_FOLLOW_VIEW;
+    const twSides = twFV && typeof twFV.sides === 'function' ? twFV.sides() : null;
+    const lastOursCol = twSides ? [['Last from us', (p) => { const sd = twSides.get(String(p.id)); return sd && sd.ours ? fullDayF(ctDay(sd.ours)) + (sd.oursLabel ? ' · ' + sd.oursLabel : '') : 'Never'; }]] : [];
     const TW_COLS = [
       ['Name', (p) => link('Contacts', p.id, p.name)],
       ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account) : p.account || 'No company')],
@@ -3026,9 +3095,10 @@
       ['LI Connect', (p) => p.li || 'Empty'],
       ['Assigned', (p) => assignedOf(p.id)],
       ['Last reply', (p) => (p.replied ? fullDayF(p.replied) : '—')],
+      ...lastOursCol,
       ['Reply on record', (p) => (p.proof.length ? p.proof.join('; ') : 'None found: no meeting, email, LinkedIn reply or conversation note')],
     ];
-    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, LinkedIn messages both ways on Mack’s or Shruti’s account, or a conversation note from the Chief of Staff bot showing they wrote back after we wrote.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.`;
+    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, LinkedIn messages both ways on Mack’s or Shruti’s account, or a conversation note from the Chief of Staff bot showing they wrote back after we wrote.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.${twSides ? ' Last from us is our newest message on any channel the dashboard reads (email, both LinkedIn accounts, the bot’s conversation notes, WhatsApp, or one marked as sent); select the column to sort by it.' : ''}`;
     const since = (pr('all') || {}).tracked;
     kpi({ key: 'twoway', theme: 'good', icon: 'twoway', label: 'Two-way conversations', big: intF(twoWay.length + p3Talking.length),
       sub: 'Priority 1 and 3 prospects who replied (meeting, email, LinkedIn or a conversation note)',
@@ -3608,7 +3678,7 @@
     ['ask', 'Ask for a first meeting', 'No meeting held or booked', 'warn'],
     ['booked', 'Meeting booked', 'Next meeting on a calendar or in Zoho', 'ok'],
     ['again', 'Talk to again', `Last met ${AGAIN_DAYS}+ days ago, nothing booked`, 'warn'],
-    ['recent', 'Met recently', `Met within ${AGAIN_DAYS} days, nothing booked`, 'none'],
+    ['recent', 'Met recently', `Met within ${AGAIN_DAYS} days`, 'none'],
   ];
   const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]+\S*$/, '') + '…' : t; };
   const agRank = { 'Out for signature': 3, 'Expired, not re-sent': 2, Signed: 4 };
@@ -3625,7 +3695,7 @@
         || (b.m && b.m.status === 'They wrote last' ? 1 : 0) - (a.m && a.m.status === 'They wrote last' ? 1 : 0) || byName(a, b)),
       booked: rowsE.filter((r) => r.group === 'booked').sort((a, b) => String(a.next).localeCompare(String(b.next))),
       again: rowsE.filter((r) => r.group === 'again').sort((a, b) => (b.since || 0) - (a.since || 0)),
-      recent: rowsE.filter((r) => r.group === 'recent').sort((a, b) => (a.since || 0) - (b.since || 0)),
+      recent: rowsE.filter((r) => r.met_recent).sort((a, b) => (a.since || 0) - (b.since || 0) || byName(a, b)),
       log: rowsE.filter((r) => (r.to_create || []).length).sort((a, b) => b.to_create.length - a.to_create.length || byName(a, b)),
     };
     const nameC = ['Name', (r) => link('Contacts', r.id, r.name)];
@@ -3639,14 +3709,14 @@
       ask: [nameC, coC, ['LinkedIn', (r) => r.li || 'Not set'], ...mailC, stepC, ownC, ...ctxC],
       booked: [nameC, coC, ['Next meeting', (r) => whenF(r.next)], ['Meetings so far', (r) => intF(r.n)], lastC, stepC, ownC, ...ctxC],
       again: [nameC, coC, lastC, ['Days since', (r) => intF(r.since)], ['Meetings', (r) => intF(r.n)], stepC, ownC, ...ctxC],
-      recent: [nameC, coC, lastC, ['Days since', (r) => intF(r.since)], ['Meetings', (r) => intF(r.n)], ['Source', srcF], stepC, ownC, ...ctxC],
+      recent: [nameC, coC, lastC, ['Days since', (r) => intF(r.since)], ['Meetings', (r) => intF(r.n)], ['Source', srcF], ['Next meeting', (r) => (r.next ? whenF(r.next) : 'None booked')], stepC, ownC, ...ctxC],
       log: [nameC, coC, ['Meetings to log (CT)', (r) => r.to_create.map((x) => fullDayF(x.day)).join(', ')], ['Calendars', (r) => calsF([...new Set(r.to_create.flatMap((x) => x.cals.split(',')))].join(','))], ownC],
     };
     const NOTE = {
       ask: 'Priority 1 prospects with no meeting held in Zoho or on any team calendar, and nothing booked. Ready to ask first (connected, then those who wrote last); those to check are at the bottom. Ask with SOP 4.',
       booked: 'A meeting is booked in Zoho or on a team calendar. Soonest first.',
       again: `Met before, last meeting ${AGAIN_DAYS} or more days ago, and nothing booked. Longest gap first; the step uses the “ask next” point from their meeting brief where there is one.`,
-      recent: `Met within the last ${AGAIN_DAYS} days with nothing booked yet. They move to Talk to again after ${AGAIN_DAYS} days.`,
+      recent: `Everyone met in the last ${AGAIN_DAYS} days, most recent first. Those with the next meeting already booked are listed here and under Meeting booked, so the four tiles can add up to more than the people. With nothing booked they move to Talk to again after ${AGAIN_DAYS} days.`,
       log: 'A meeting on a team calendar with no Zoho record linked to this contact that day. Log it in Zoho as a meeting linked to the contact with Meeting Status Completed (SOP 7). Check the contact’s day in Zoho first: an event can exist with no contact linked, and this list cannot see those (unlinked meetings are published without titles).',
     };
     const ALL = PLAN;
@@ -3677,7 +3747,8 @@
       b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-controls', 'b2-mp-list');
       const txt = el('span', 'cc-na-txt');
       const long = k === 'again' ? lists.again.filter((r) => (r.since || 0) >= AGAIN_LONG).length : 0;
-      txt.append(el('span', 'cc-pm-label', label), el('span', 'cc-pm-sub', sub + (long ? `; ${intF(long)} over ${AGAIN_LONG} days` : '')));
+      const alsoBooked = k === 'recent' ? lists.recent.filter((r) => r.next).length : 0;
+      txt.append(el('span', 'cc-pm-label', label), el('span', 'cc-pm-sub', sub + (long ? `; ${intF(long)} over ${AGAIN_LONG} days` : '') + (alsoBooked ? `; ${intF(alsoBooked)} with the next one booked` : '')));
       b.append(el('span', 'cc-pm-num', intF(n)), txt, el('span', 'cc-na-chev'));
       b.setAttribute('aria-label', `${label}: ${intF(n)}. ${planTab === k ? 'Hide' : 'Show'} the list.`);
       b.addEventListener('click', () => show(planTab === k ? null : k));
@@ -3690,13 +3761,11 @@
     show(ALL.some(([k]) => k === planTab) ? planTab : null);
   };
 
-  const showMtg = (title, list, note, mode) => {
+  const showMtg = (title, list, note) => {
     drill.querySelector('h3').textContent = title + ' (' + intF(list.length) + ')';
     const tbl = el('table', 'cc-tbl');
     const th = el('thead'); const hr = el('tr');
-    (mode === 'unmarked'
-      ? ['Name', 'Company', 'Owner (Assigned)', 'Meeting (CT)', 'Meeting Status', 'Completed meetings']
-      : ['Name', 'Company', 'Owner (Assigned)', 'Last meeting', 'Meetings', 'Source', 'Next meeting']).forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
+    ['Name', 'Company', 'Owner (Assigned)', 'Last meeting', 'Meetings', 'Source', 'Next meeting'].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
     th.append(hr); tbl.append(th);
     const tb = el('tbody');
     list.forEach((r) => {
@@ -3708,15 +3777,13 @@
       const cnt = el('td');
       if (p.n) cnt.append(daysBtn(p.n, `${p.name}: ${intF(p.n)} ${p.n === 1 ? 'meeting' : 'meetings'} held. Show the dates under this row.`, mtgDaysInfo(p)));
       else cnt.textContent = intF(p.n);
-      if (mode === 'unmarked') tr.append(el('td', null, whenF(r.u.at)), el('td', 'cc-b2-late', r.u.status), cnt);
-      else tr.append(el('td', null, p.last ? fullDayF(p.last) : 'None'), cnt, el('td', null, srcF(p)), el('td', null, p.next ? whenF(p.next) : 'None booked'));
+      tr.append(el('td', null, p.last ? fullDayF(p.last) : 'None'), cnt, el('td', null, srcF(p)), el('td', null, p.next ? whenF(p.next) : 'None booked'));
       tb.append(tr);
     });
     tbl.append(tb);
     drillBody.replaceChildren(tbl);
     const hint = list.some((r) => (r.p || r).n) ? ' Select a meeting count to see that person’s meeting dates under their row; select it again to close.' : '';
     if (note || hint) drillBody.prepend(el('p', 'cc-b2-insight', (note || '').trim() + hint));
-    if (mode === 'unmarked') drillBody.prepend(sopBtn(7, 'SOP 7 Log a meeting'));
     placeDrill();
     drill.hidden = false;
     if (!drillQuiet) drill.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3767,16 +3834,10 @@
     const tmon = (() => { const t = new Date(tday + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); })();
     const periodStart = { Today: tday, 'This week': tmon, 'This month': tday.slice(0, 8) + '01' };
 
-    const unmarked = ppl.flatMap((p) => p.unmarked.map((u) => ({ p, u }))).sort((a, b) => b.u.at.localeCompare(a.u.at));
-    if (unmarked.length) {
-      const who = new Set(unmarked.map((x) => x.p.id)).size;
-      const txt = el('p');
-      txt.append(el('b', null, `${intF(unmarked.length)} past meeting${unmarked.length === 1 ? '' : 's'} with ${intF(who)} Priority 1 partner${who === 1 ? '' : 's'} ${unmarked.length === 1 ? 'is' : 'are'} in Zoho only`), document.createTextNode(': no team calendar entry and no recording confirms ' + (unmarked.length === 1 ? 'it' : 'them') + ', so ' + (unmarked.length === 1 ? 'it is' : 'they are') + ' not counted in the stages below. Nothing needs marking for a meeting that a calendar or a recording shows. One that really took place with neither counts once it is marked Completed in Zoho.'));
-      const b = el('button', 'cc-go', 'List them'); b.type = 'button';
-      b.addEventListener('click', opener('unmarked', () => showMtg(tag + 'Past meetings in Zoho only', unmarked, 'Newest first. Each one stays out of the counts unless a team calendar entry or a recording shows it, or its Meeting Status says Completed.', 'unmarked')));
-      mtgGap.replaceChildren(txt, b);
-      mtgGap.hidden = false;
-    } else mtgGap.hidden = true;
+    /* Past meetings that only Zoho holds moved to Quality Assurance on Dec 17, 2026 (Hemang: off B2B Today). The team
+       read the banner here as a list of meetings to mark, and marked two that nobody could confirm; team calendars
+       and recordings decide whether a meeting counts, and that list is a data question (qa.js, c-mtg-zohoonly). */
+    mtgGap.hidden = true;
 
     const prevDay = (stages[0] || {}).prev_day;
     mtgGrid.replaceChildren(...MTG_STAGES.map((s) => {
@@ -4648,7 +4709,7 @@
       return b;
     }));
     show(TABS.some((x) => x[0] === naTab) ? naTab : null);
-    const dnc = rows('b2b_people').filter((p) => p.dnc && (p.priority === '1' || p.met > 0) && !p.account_id).length;
+    const dnc = rows('b2b_people').filter((p) => p.dnc && (p.priority === '1' || p.met > 0 || p.met_zoho > 0) && !p.account_id).length;
     naNote.textContent = 'Counts B2B prospects (May 2026 - 100 B2B, Priority 9 and 11 left out) at Priority 1 or with any meeting in Zoho: completed, scheduled, past and not marked Completed, or counted in Total Meetings. An Account that is our own company (Tech Transpire, True Lean) counts as none. Upcoming is the part of No Account with a meeting still to come. The deal check covers every Referral Partner deal whose Contact Name is a B2B prospect, any stage.'
       + (dnc ? ` ${intF(dnc)} Do Not Contact ${dnc === 1 ? 'record is' : 'records are'} left out, since no deal will follow.` : '') + ' Fix it in Zoho and it drops off at the next refresh.';
   };
