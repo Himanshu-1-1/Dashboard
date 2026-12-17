@@ -185,6 +185,8 @@ const CAL_FIELDS = new Set(['Zoho_Id', 'at', 'cancelled', 'cals', 'by', 'as_of',
    is itself a link or names a meeting service. The join link never leaves. */
 const ONLINE_WORDS = /https?:\/\/|www\.|\b(?:microsoft teams|ms teams|teams meeting|zoom|google meet|meet\.google|webex|gotomeeting|skype|online|virtual|video call|phone call|dial[- ]?in)\b/i;
 const NOT_A_PLACE = /^(?:tbd|tba|n\/?a|none|call|phone|telephone|conference call|teams|web|video|remote|whatsapp|facetime)$/i;
+/* A location that says someone will ring ("I will call you", "Call me on my cell") is a call, never a place. */
+const CALL_WORDS = /\b(?:calls?|calling|phone|cell|whatsapp|facetime)\b/i;
 const IN_PERSON_SUBJECT = /\bin[\s-]person\b/i;
 const NOT_IN_PERSON_SUBJECT = /\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b/i;
 const saysInPerson = (subject) => IN_PERSON_SUBJECT.test(String(subject ?? '')) && !NOT_IN_PERSON_SUBJECT.test(String(subject ?? ''));
@@ -199,9 +201,9 @@ const placeText = (raw) => {
 };
 /* The part of a Location that is a place. Outlook joins several locations with a semicolon, and a Teams meeting's
    own location reads "Microsoft Teams Meeting". A link beside an address (a map link) is dropped and the address kept;
-   a part that is only a link, or names a call service, is not a place. */
+   a part that is only a link, names a call service, or says someone will call, is not a place. */
 const realPlace = (raw) => String(raw ?? '').split(/[;\n|]+/)
-  .map((part) => { const bare = part.replace(/https?:\/\/\S+|www\.\S+/gi, ' '); return ONLINE_WORDS.test(bare) ? '' : placeText(bare); })
+  .map((part) => { const bare = part.replace(/https?:\/\/\S+|www\.\S+/gi, ' '); return ONLINE_WORDS.test(bare) || CALL_WORDS.test(bare) ? '' : placeText(bare); })
   .find((t) => t && !NOT_A_PLACE.test(t) && /[A-Za-z]/.test(t)) || '';
 const meetingPlace = (copies) => {
   const place = copies.map((c) => realPlace(c.location)).find(Boolean) || '';
