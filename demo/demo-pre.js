@@ -94,13 +94,26 @@
       c.undone_by = u.id; S.changes.push(u); store.save();
       return json(200, { ok: true, change: u, undid: c.id });
     }
-    if (path === '/marks' && method === 'GET') return json(200, { ok: true, marks: S.marks, can_mark: true, channels: ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'], sent_back: 7, now: nowIso() });
+    if (path === '/marks' && method === 'GET') return json(200, { ok: true, marks: S.marks, words: S.words || [], can_mark: true, channels: ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'], sent_back: 7, now: nowIso() });
+    /* words pasted with "I sent it": the demo keeps only that they were given and how long they were, never the words */
+    if (path === '/sent/words' && method === 'POST') {
+      const w = { zid: String(body.zid), day: String(body.day), by: me(), at: nowIso(), len: String(body.text || '').trim().length };
+      S.words = (S.words || []).filter((x) => !(x.zid === w.zid && x.day === w.day)); S.words.push(w); store.save();
+      return json(200, { ok: true, words: w });
+    }
+    if (path === '/sent/words' && method === 'DELETE') { S.words = (S.words || []).filter((x) => !(x.zid === q.get('zid') && x.day === q.get('day'))); store.save(); return json(200, { ok: true }); }
+    if (path === '/learn/switches' && method === 'GET') return json(200, { ok: true, switches: S.switches || [], can_switch: true, can_switch_all: false });
+    if (path === '/learn/switch' && method === 'POST') {
+      const sw = { key: String(body.key), off: Boolean(body.off), by: me(), at: nowIso() };
+      S.switches = (S.switches || []).filter((x) => x.key !== sw.key); S.switches.push(sw); store.save();
+      return json(200, Object.assign({ ok: true }, sw));
+    }
     if (path === '/marks' && method === 'POST') {
       const mark = { kind: body.kind, ref: body.ref, by: me(), at: nowIso(), note: body.note || null };
       S.marks = S.marks.filter((m) => !(m.kind === mark.kind && m.ref === mark.ref)); S.marks.push(mark); store.save();
       return json(200, { ok: true, mark });
     }
-    if (path === '/marks/clear' && method === 'POST') { S.marks = S.marks.filter((m) => !(m.kind === body.kind && m.ref === body.ref)); store.save(); return json(200, { ok: true, kind: body.kind, ref: body.ref }); }
+    if (path === '/marks/clear' && method === 'POST') { S.marks = S.marks.filter((m) => !(m.kind === body.kind && m.ref === body.ref)); if (body.kind === 'sent') S.words = (S.words || []).filter((x) => x.zid + '|' + x.day !== body.ref); store.save(); return json(200, { ok: true, kind: body.kind, ref: body.ref }); }
     if (path === '/drafts' && method === 'GET') return json(200, { ok: true, drafts: S.drafts });
     if (path === '/drafts' && method === 'POST') { const saved = { zid: String(body.zid), text: String(body.text || ''), by: me(), at: nowIso(), how: 'hand', ask: null, base_at: body.base_at || null }; S.drafts = S.drafts.filter((d) => d.zid !== saved.zid); S.drafts.unshift(saved); store.save(); return json(200, { ok: true, saved }); }
     if (path === '/drafts' && method === 'DELETE') { const zid = q.get('zid'); S.drafts = S.drafts.filter((d) => d.zid !== zid); store.save(); return json(200, { ok: true, zid }); }

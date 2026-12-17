@@ -30,6 +30,7 @@ import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct
 import { WorkRefused, listWorkTicks, setWorkTick, listDealChecks, setDealCheck, canSeeChecks, canAnswerCheck, canTick as canTickWork } from './work.js';
 import { runTimer, timerState } from './timer.js';
 import { HistoryRefused, listHistory, readDoc, saveReview, docAction, saveAuto, autoKeys } from './legal_history.js';
+import { LearnRefused, saveWords, dropWords, forgetWords, listWords, listSwitches, setSwitch, exportLearn } from './learn.js';
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -319,6 +320,13 @@ async function route(req, env, now, ctx, headers) {
     if (req.method === 'POST' && path === '/legal/auto') return saveAuto(env, now, await readBody(req));
     throw new Refuse(404, 'bad', 'Not found.');
   }
+  /* The daily drafts job (scripts/fn_drafts.mjs) reads what the suggested messages learn from, with the same proof:
+     the words teammates pasted when marking a message sent, the edits they saved, and what is switched off. */
+  if (path === '/learn/export') {
+    if (!(await isJob(req, env))) throw new Refuse(401, 'auth', 'Not allowed.');
+    if (req.method === 'GET') return exportLearn(env, now, url.searchParams.get('days'));
+    throw new Refuse(404, 'bad', 'Not found.');
+  }
   const who = await identify(req, env, now);
   if (!who) throw new Refuse(401, 'auth', 'Sign in to the dashboard again.');
   /* A demo login (backend/scope.js) opens a made-up firm in the browser and nothing here. It may sign in, be checked
@@ -391,7 +399,7 @@ async function route(req, env, now, ctx, headers) {
   if (req.method === 'POST' && path === '/ask') return ask(req, env, who, now);
   /* Legal review (backend/legal.js): the one route that answers with a stream, Claude's own, passed through. */
   if (req.method === 'POST' && path === '/legal') return legalReview(env, now, who, await readBody(req), ctx, { set, usage, headers });
-  if (limited && (path === '/changes' || path === '/changes/undo' || path === '/marks' || path === '/marks/clear' || path === '/drafts')) {
+  if (limited && (path === '/changes' || path === '/changes/undo' || path === '/marks' || path === '/marks/clear' || path === '/drafts' || path === '/sent/words' || path === '/learn/switches' || path === '/learn/switch')) {
     throw new Refuse(403, 'forbidden', 'That is not part of the data this login opens.');
   }
   if (path === '/changes') {
@@ -413,10 +421,28 @@ async function route(req, env, now, ctx, headers) {
   /* Decisions Zoho has no field for (backend/marks.js): everyone signed in reads them, a named login allowed to
      change Zoho sets and clears them. They need no Zoho connection. */
   if (path === '/marks') {
-    if (req.method === 'GET') return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, now: now.toISOString() };
+    if (req.method === 'GET') {
+      /* which sent marks carry the words that were sent (never the words: backend/learn.js) */
+      let words = [];
+      try { words = await listWords(env); } catch (err) { words = []; }
+      return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, words, now: now.toISOString() };
+    }
     if (req.method === 'POST') return setMark(env, now, who, canChange(env, who), await readBody(req));
   }
-  if (req.method === 'POST' && path === '/marks/clear') return clearMark(env, now, who, canChange(env, who), await readBody(req));
+  if (req.method === 'POST' && path === '/marks/clear') {
+    const body = await readBody(req);
+    const out = await clearMark(env, now, who, canChange(env, who), body);
+    if (str(body && body.kind) === 'sent') await forgetWords(env, str(body.ref)); /* the words go with their mark */
+    return out;
+  }
+  /* What the suggested messages learn from (backend/learn.js): the words of a message marked sent, kept encrypted and
+     given back to no login, and the switches on what was learned. */
+  if (path === '/sent/words') {
+    if (req.method === 'POST') return saveWords(env, now, who, canChange(env, who), await readBody(req));
+    if (req.method === 'DELETE') return dropWords(env, now, who, canChange(env, who), { zid: url.searchParams.get('zid'), day: url.searchParams.get('day') });
+  }
+  if (req.method === 'GET' && path === '/learn/switches') return { ok: true, switches: await listSwitches(env), can_switch: canChange(env, who), can_switch_all: who.perms.has('manage'), now: now.toISOString() };
+  if (req.method === 'POST' && path === '/learn/switch') return setSwitch(env, now, who, canChange(env, who), await readBody(req));
   if (path === '/drafts') {
     if (req.method === 'GET') {
       const rows = await env.DB.prepare('SELECT zid, text, by, at, how, ask, base_at FROM drafts ORDER BY at DESC LIMIT 2000').all();
@@ -454,7 +480,7 @@ export default {
       const out = await route(req, env, new Date(), ctx, c.headers);
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused || err instanceof LearnRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);

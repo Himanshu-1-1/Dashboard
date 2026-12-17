@@ -300,3 +300,32 @@ CREATE TABLE IF NOT EXISTS brands (
   at TEXT NOT NULL,
   by TEXT NOT NULL
 );
+
+-- What the suggested messages learn from (backend/learn.js, Dec 17, 2026).
+-- sent_words: what a teammate pasted when marking a message sent, one row per contact and day, tied to that sent mark
+-- and removed with it. The words are encrypted (sealed); only their length, who gave them and when stay readable.
+CREATE TABLE IF NOT EXISTS sent_words (
+  zid TEXT NOT NULL,
+  day TEXT NOT NULL,
+  channel TEXT,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  len INTEGER NOT NULL,
+  sealed TEXT NOT NULL,
+  PRIMARY KEY (zid, day)
+);
+CREATE INDEX IF NOT EXISTS sent_words_at ON sent_words (at);
+-- learn_switch: a learned rule, one person's notes or everything ("all") switched off; learn_log: every switch.
+CREATE TABLE IF NOT EXISTS learn_switch (
+  key TEXT PRIMARY KEY,
+  off INTEGER NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learn_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL,
+  what TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL
+);

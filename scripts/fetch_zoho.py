@@ -428,7 +428,12 @@ def review_queries(days=120):
         # Every contact, to tell which Contact a person in the Chief of Staff feed is and which campaign they are in
         # (scripts/missed_read.mjs, Hemang, Dec 10, 2026: follow-ups we may be missing with people outside the two
         # campaigns). Addresses are used only for that match; they never go into a prompt or a published row.
-        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Tag, Priority, DO_NOT_CONTACT from Contacts where id is not null order by id asc", "paged": True},
+        # Since Dec 17, 2026 the suggested messages (scripts/fn_drafts.mjs) are written for every contact with a
+        # conversation on record, so this also carries who owns them and their LinkedIn profile.
+        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where id is not null order by id asc", "paged": True},
+        # Descriptions of meetings linked to anyone, for those drafts (fn_meeting_notes above stays Founder Network only,
+        # which is what the deal review reads).
+        "draft_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
         # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
         "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},

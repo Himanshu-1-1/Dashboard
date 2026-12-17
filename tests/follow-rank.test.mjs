@@ -150,3 +150,21 @@ test('a marked-sent message rests the person for a day like any message from us'
   const r = F.rank([{ id: 'a', name: 'Owed then answered', lastOurs: sentAt, lastTheirs: dAgo(1), biz: {} }], NOW);
   assert.equal(r[0].band, 'Resting');
 });
+
+test('a day they named rests the person until it comes; a reply owed and a later message from them never wait', () => {
+  const base = { id: 'a', lastOurs: dAgo(9), lastTheirs: dAgo(8), biz: {}, waitAt: dAgo(2) };
+  const w = F.scoreOne({ ...base, waitUntil: '2026-12-20' }, NOW);
+  assert.equal(w.band, 'Resting');
+  assert.equal(w.reach.wait, true);
+  assert.equal(w.reach.why, 'They asked us to come back on Dec 20');
+  assert.equal(w.reach.until, Date.parse('2026-12-20T06:00:00Z'));
+  /* the day has come, or nothing usable was named: their message is ours to answer again */
+  for (const v of ['2026-12-08', '2026-11-30', '', null, 'January']) assert.equal(F.scoreOne({ ...base, waitUntil: v }, NOW).band, 'Reply owed', String(v));
+  /* we wrote last and they named a day: resting until it, then ready */
+  assert.equal(F.scoreOne({ id: 'b', lastOurs: dAgo(5), biz: {}, waitAt: dAgo(2), waitUntil: '2026-12-20' }, NOW).band, 'Resting');
+  assert.equal(F.scoreOne({ id: 'b', lastOurs: dAgo(5), biz: {}, waitAt: dAgo(2), waitUntil: '2026-12-08' }, NOW).band, 'Ready');
+  /* they wrote after it was read: the reply is owed, not waited on */
+  assert.equal(F.scoreOne({ ...base, lastOurs: dAgo(9), lastTheirs: dAgo(1), waitUntil: '2026-12-20' }, NOW).band, 'Reply owed');
+  /* an unhappy reaction still holds */
+  assert.equal(F.scoreOne({ ...base, mood: 'unhappy', waitUntil: '2026-12-20' }, NOW).band, 'Hold');
+});

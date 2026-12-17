@@ -143,6 +143,8 @@
         lastAck: ack ? ack.raw : null,
         lastMeeting: m.last || null, nextMeeting: m.next || null,
         mood: dr && dr.mood ? dr.mood : null, moodQuote: dr ? dr.mood_quote : '', moodDate: dr ? dr.mood_date : '',
+        /* a day they asked us to wait for, in their own words (the daily drafts job) */
+        waitUntil: dr && dr.sit ? dr.sit.wait_until || null : null, waitAt: dr ? dr.at : null,
         liStatus: l.status && l.status !== 'none' ? l.status : (sdm && sdm.status ? sdm.status : null),
         biz: { fit: grade ? grade.fit : null, kind: grade ? grade.type : null, title: p.title, intros: (intros.get(id) || 0), referred: Number(p.intros || 0),
           clientDeals: p.account_id && clientAcct.has(str(p.account_id)) ? 1 : 0, meetings: Number(m.n || 0), signed: Boolean(p.signed), country: q.country || null },
@@ -164,7 +166,7 @@
   const draftBox = (r) => {
     const d = r.draft;
     const box = el('div', 'cc-fu-draft');
-    if (!d) { box.append(el('p', 'cc-b2-insight', 'No suggested message yet: the daily run drafts one for everyone at Priority 1, 3 and 99.')); return box; }
+    if (!d) { box.append(el('p', 'cc-b2-insight', 'No suggested message yet: the daily run writes one for everyone at Priority 1, 3 and 99, so this one is waiting for its next run.')); return box; }
     const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
     const h = el('p', 'cc-fu-dhead'); h.append(el('b', null, KIND[d.kind] || 'Suggested message'), document.createTextNode(` · ${d.channel} from ${d.from}`));
     const ta = el('textarea', 'cc-fu-ta'); ta.value = (d.subject ? 'Subject: ' + d.subject + '\n\n' : '') + str(d.message);
@@ -206,7 +208,7 @@
       const mb = btn('cc-chip cc-days-btn', r.draft ? (r.draft.kind === 'reply' ? 'Reply' : 'Message') : 'Not drafted', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
       mb.setAttribute('aria-expanded', String(open));
       msg.append(mb);
-      const why = el('small', null, r.band === 'Resting' && r.reach.until ? `Rests until ${stampFmt.format(new Date(r.reach.until))} CT` : r.reach.why);
+      const why = el('small', null, r.band === 'Resting' && r.reach.until && !r.reach.wait ? `Rests until ${stampFmt.format(new Date(r.reach.until))} CT` : r.reach.why);
       const days = el('td', null, r.reach.daysSince == null ? 'Never' : String(r.reach.daysSince)); days.append(why);
       tr.append(el('td', null, String(i + 1)), who, el('td', null, r.priority === '99' ? 'P99' : 'P' + r.priority), el('td', null, MET[r.met]), days,
         last(r.lastOurs, r.oursLabel), last(r.lastTheirs, r.theirsLabel), re, biz, el('td', null, String(r.score)), msg);
@@ -269,7 +271,7 @@
       d.append(el('summary', null, `${label} (${intF(list.length)})`), el('p', 'cc-b2-insight', note), table(list, label));
       parts.push(d);
     };
-    fold('Resting', resting, 'We wrote to them in the last day and nothing has come back. Each comes back once a day has passed.');
+    fold('Resting', resting, 'We wrote to them in the last day and nothing has come back, or they asked us to come back on a day they named. Each comes back once that time has passed.');
     fold('Meeting booked', booked, 'A meeting is on the calendar: prepare for it rather than message.');
     fold('Held', hold, 'They sounded unhappy or declined. Not chased; review whether to keep them at this Priority.');
     if (b.run) parts.push(el('p', 'cc-b2-insight', `Suggested messages and reactions from the daily Claude run of ${dayF(F.ms(b.run.at))}${b.run.pending ? `; ${intF(b.run.pending)} people still waiting to be read` : ''}.`));

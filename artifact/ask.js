@@ -166,6 +166,18 @@
     }
     const dr = index('fn_drafts', (r) => (r.kind_row === 'draft' ? r.zid : '')).get(zid);
     if (dr) out.push(`Suggested message on file (drafted ${dayOf(dr.at)} by the daily run, ${dr.channel} from ${dr.from}, ${str(dr.kind).replace('_', ' ')}): “${clipRaw((dr.subject ? 'Subject: ' + dr.subject + '\n' : '') + str(dr.message), 1500)}”${dr.basis ? ' Based on: ' + clip(dr.basis, 300) : ''}${dr.mood ? ` Their reaction to us, read from their own words: ${dr.mood}${dr.mood_quote ? ' (“' + clip(dr.mood_quote, 200) + '”' + (dr.mood_date ? ', ' + dr.mood_date : '') + ')' : ''}.` : ''}`);
+    /* where things stand, as the daily run wrote it and held it to the record (Dec 17, 2026) */
+    if (dr && dr.sit && (dr.sit.stands || dr.sit.who)) {
+      const st = dr.sit;
+      const bits = [clip(st.stands, 260)];
+      if (st.who) bits.push('Who they are to us: ' + clip(st.who, 180));
+      if (st.agreed) bits.push(`Agreed: ${clip(st.agreed, 200)}${st.agreed_quote ? ' (“' + clip(st.agreed_quote, 200) + '”)' : ''}`);
+      if (st.wait_until) bits.push(`They asked us to wait until ${st.wait_until}${st.wait_quote ? ' (“' + clip(st.wait_quote, 200) + '”)' : ''}`);
+      if (Array.isArray(st.works) && st.works.length) bits.push('Lands with them: ' + st.works.map((x) => clip(x.what, 120)).join('; '));
+      if (Array.isArray(st.avoid) && st.avoid.length) bits.push('Avoid: ' + st.avoid.map((x) => clip(x.what, 120)).join('; '));
+      out.push('Where things stand, from the daily run: ' + bits.filter(Boolean).join('. ') + '.');
+    }
+    if (dr && Array.isArray(dr.notes) && dr.notes.length) out.push('What the team changed before sending to them earlier: ' + dr.notes.map((n) => clip(n.text, 200)).join(' '));
     return { z, lines: out };
   };
 

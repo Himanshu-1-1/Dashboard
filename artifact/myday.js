@@ -329,7 +329,7 @@
     if (r.also && r.also.length) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'Also open with them: '), r.also.join(' · ')); box.append(p); }
     if (r.next) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'How: '), r.next); box.append(p); }
     if (!d) {
-      box.append(el('p', 'cc-md-sub', 'No suggested message yet: the daily run drafts one for Founder Network people and for B2B partners at Priority 1, 3 and 99. Their brief has what is on record.'));
+      box.append(el('p', 'cc-md-sub', 'No suggested message yet: the daily run writes one for everyone with a conversation on record, so this one is waiting for its next run. Their brief has what is on record.'));
       return box;
     }
     const h = el('p', 'cc-md-dhead');
@@ -584,7 +584,7 @@
 
     /* message next */
     nxt.body.replaceChildren();
-    const rest = [d.resting ? `${plural(d.resting, 'B2B partner is', 'B2B partners are')} resting (written to in the last day)` : '', d.booked ? `${plural(d.booked, 'has', 'have')} a meeting booked` : '', d.held ? `${intF(d.held)} held (unhappy or declined)` : ''].filter(Boolean).join(', ');
+    const rest = [d.resting ? `${plural(d.resting, 'B2B partner is', 'B2B partners are')} resting (written to in the last day, or asked us to come back later)` : '', d.booked ? `${plural(d.booked, 'has', 'have')} a meeting booked` : '', d.held ? `${intF(d.held)} held (unhappy or declined)` : ''].filter(Boolean).join(', ');
     nxt.sub.textContent = d.next.length
       ? `${plural(d.next.length, 'person', 'people')} in order of score, across B2B and the Founder Network.${rest ? ' ' + rest[0].toUpperCase() + rest.slice(1) + '.' : ''}`
       : (g.b2b ? `Nobody is ready for a message right now.${rest ? ' ' + rest[0].toUpperCase() + rest.slice(1) + '.' : ''}` : 'Loading…');
