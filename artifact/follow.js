@@ -135,9 +135,10 @@
            note's last day, which hid a reply that came after our message (Dec 17, 2026) */
         const known = n.exact && n.messages ? n.messages.filter((m) => !m.unknown) : [];
         if (known.length) {
-          /* messages carry a day and not always a time, so two on one day keep the order the note lists them in:
-             our message and then their reply the same day is a reply, not a rest */
-          n.messages.forEach((m, i) => { if (m.unknown) return; const t = F.ms(m.on || n.on); if (Number.isFinite(t)) (m.ours ? ours : theirs).push({ t: t + i, label: lab }); });
+          /* a message carries its day and not always a time. When both sides wrote on one day, ours counts as the
+             later one, as it did when the whole note counted for our side (and as Founder Network Today reads a
+             same-day exchange): a reply is owed only when their message is on a later day than ours. */
+          for (const m of known) { const t = F.ms(m.on || n.on); if (Number.isFinite(t)) (m.ours ? ours : theirs).push({ t: t + (m.ours ? 1 : 0), label: lab }); }
         }
         /* a note whose senders are all unknown (a cropped screenshot) says nothing per message: it counts as before,
            by the note's own kind on its own day, so a reply it may hold is never dropped */
