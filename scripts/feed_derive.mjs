@@ -326,6 +326,14 @@ const AUTO_TITLE = /^\s*(?:\d+\s*-?\s*min(?:ute)?s?\b|reminder\s*:|invoice\s*-|y
 const AUTO_TEXT = /^(?:customer info\b|_{8,})/i;
 const CAL_REPLY = /^\s*(?:canceled|cancelled|accepted|declined|tentative(?:ly accepted)?|updated|new time proposed)\s*:\s*/i;
 const mailTitle = (t) => str(t).replace(CAL_REPLY, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/* The titles of the meetings on the team calendars, as an invite's mail carries them; and whether one piece of mail
+   from our side is such a notice and not a message a person wrote. Shared with the drafts job (scripts/fn_drafts.mjs),
+   which must not learn a teammate's voice from a booking service. */
+export const meetTitleSet = (feed) => new Set(((feed && feed.meetings) || []).map((m) => mailTitle(m.title)).filter(Boolean));
+export function isAutoMail(title, text, meetTitles) {
+  const body = str(text).trim(); const t = str(title);
+  return !body || INVITE_RE.test(body) || AUTO_TEXT.test(body) || AUTO_TITLE.test(t) || Boolean(t && meetTitles && meetTitles.has(mailTitle(t)));
+}
 export function mailDays(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -333,7 +341,7 @@ export function mailDays(feed, match, nowMs, opts = {}) {
   /* A teammate's first name; a shared mailbox the bot knows only by its address reads as that mailbox ("info@"),
      never the whole address. */
   const senderName = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0] || null; };
-  const meetTitles = new Set(((feed && feed.meetings) || []).map((m) => mailTitle(m.title)).filter(Boolean));
+  const meetTitles = meetTitleSet(feed);
   const out = new Map();
   for (const it of (feed && feed.items) || []) {
     if (it.src !== 'm365_mail') continue;
@@ -342,9 +350,7 @@ export function mailDays(feed, match, nowMs, opts = {}) {
     const sender = (parts.find((x) => x[1] === 'sender' || x[1] === 'from') || [])[0] || it.from || null;
     if (!sender || !ours(sender)) continue;
     const text = str(it.text).trim();
-    if (!text || INVITE_RE.test(text) || AUTO_TEXT.test(text)) continue;
-    const title = str(it.title);
-    if (AUTO_TITLE.test(title) || (title && meetTitles.has(mailTitle(title)))) continue;
+    if (isAutoMail(it.title, text, meetTitles)) continue;
     const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))];
     if (!outside.length || outside.length > 3) continue;
     const day = ctDay(t);

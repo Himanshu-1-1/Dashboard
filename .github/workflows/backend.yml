@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs
 
       - name: Find or create the database
         run: |
@@ -179,6 +179,18 @@ jobs:
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/legal/auto-keys" -H 'x-cc-job: not-the-job')
           [ "$code" = "401" ] || { echo "::error::The ops job's route did not refuse a wrong proof (HTTP $code)."; exit 1; }
           echo "The ops job's route refuses a wrong proof: HTTP $code"
+          # What the suggested messages learn from (backend/learn.js): the job's export refuses a wrong proof, the
+          # deploy check may not paste words or switch a rule, and the switches table answers.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/learn/export" -H 'x-cc-job: not-the-job')
+          [ "$code" = "401" ] || { echo "::error::The drafts job's export did not refuse a wrong proof (HTTP $code)."; exit 1; }
+          echo "The drafts job's export refuses a wrong proof: HTTP $code"
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/sent/words" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"zid":"1000000","day":"2026-12-17","text":"deploy check"}')
+          [ "$code" = "403" ] || { echo "::error::Pasting a sent message did not refuse the deploy check (HTTP $code)."; exit 1; }
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/learn/switch" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"key":"c:client.reply:no_call_ask","off":true}')
+          [ "$code" = "403" ] || { echo "::error::Switching a learned rule did not refuse the deploy check (HTTP $code)."; exit 1; }
+          sw=$(curl -sS --max-time 30 "$ASK_URL/learn/switches" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          echo "$sw" | grep -q '"can_switch":false' || { echo "::error::The switches on what the drafts learned did not answer as expected."; exit 1; }
+          echo "Pasting words and switching a rule refuse the deploy check; the switches answer."
           # Signing in: a password the backend does not know is refused, and the deploy check may not manage logins.
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/auth/signin" -H 'content-type: application/json' -d '{"v":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","remember":false}')
           [ "$code" = "401" ] || { echo "::error::Signing in with a password nobody has was not refused (HTTP $code)."; exit 1; }
