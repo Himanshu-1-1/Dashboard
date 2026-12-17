@@ -90,7 +90,7 @@
     if (has('ff_summaries')) out.push(timed('calls', 'Fireflies call summaries', newest(rows('ff_summaries'), (r) => r.at), LIMITS.callsH, now, 'Meetings held, call summaries on the brief', 'A daily task'));
     const runOf = (id) => rows(id).find((r) => r && (r.kind === 'run' || r.kind_row === 'run')) || null;
     if (has('deal_signals')) out.push(timed('review', 'Daily review for possible deals', ms((runOf('deal_signals') || {}).at), LIMITS.reviewH, now, 'Possible deals not in Zoho', 'A daily job on GitHub'));
-    if (has('fn_drafts')) out.push(timed('drafts', 'Suggested messages', ms((runOf('fn_drafts') || {}).at), LIMITS.draftsH, now, 'The drafts and reactions on both follow-up lists', 'A daily job on GitHub'));
+    if (has('fn_drafts')) out.push(timed('drafts', 'Suggested messages', ms((runOf('fn_drafts') || {}).at), LIMITS.draftsH, now, 'The drafts, where things stand with each person and what the drafts have learned', 'A daily job on GitHub'));
     if (has('call_scores')) out.push(timed('callscores', 'Recorded calls scored', ms((runOf('call_scores') || {}).at), LIMITS.reviewH, now, 'On the call, on the Sales process tab', 'A daily job on GitHub'));
     if (has('coach_library')) out.push(timed('coach', 'Weekly sales research', ms((runOf('coach_library') || {}).at), LIMITS.reviewH, now, 'What the research found, on the Sales process tab', 'A daily job on GitHub; each topic is looked up once a week'));
     if (has('meet_briefs')) out.push(timed('briefs', 'Meeting briefs', ms((runOf('meet_briefs') || {}).at), LIMITS.briefsH, now, 'The brief for each meeting booked', 'A job on GitHub, three times a day'));

@@ -438,8 +438,15 @@
       || touches.some((x) => x.day === day && x.dir !== 'in' && x !== newestMsg && !((x.kind === 'msg' || x.kind === 'email') && Number.isFinite(inAt) && x.at && Date.parse(x.at) < inAt));
     /* A LinkedIn message someone reviewed and marked as needing no reply is not owed by date alone (Kuntal Apte). */
     const reviewedNo = (m) => m && m.ch === 'LinkedIn' && [f.liDm, f.linkedinConn && f.linkedinConn.dm].some((dm) => dm && dm.reply_needed === false && dm.status && ctDay(dm.last_in || dm.last) === m.day);
+    /* A day they named themselves, read with their own words by the daily drafts job (fn_drafts `sit.wait_until`):
+       their message is not a reply owed and there is no next move until that day, unless they have written since the
+       draft was made. A step a conversation note says we owe still stands. */
+    const dr = zid && X.drafts ? X.drafts.get(zid) || null : null;
+    const waitDay = dr && dr.sit && /^\d{4}-\d{2}-\d{2}$/.test(str(dr.sit.wait_until)) ? str(dr.sit.wait_until) : '';
+    const wroteSince = Boolean(newestMsg && newestMsg.dir === 'in' && dr && (newestMsg.at ? Date.parse(newestMsg.at) > Date.parse(dr.at) : newestMsg.day > str(dr.at).slice(0, 10)));
+    const waiting = waitDay && waitDay > today && !wroteSince ? { until: Date.parse(waitDay + 'T06:00:00Z'), ch: 'wait', day: waitDay } : null;
     let owed = null;
-    if (newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
+    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
     if (!owed && noteItem) owed = { who: noteItem.direction === 'ours' ? 'ours' : 'theirs', why: 'Conversation note: ' + str(noteItem.next), note: noteItem, day: noteItem.on };
     const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done') || null;
@@ -487,7 +494,6 @@
     /* Dec 8, 2026 (Hemang, after the Sushil & TT call): how they reacted, read by Claude in the daily run from their own
        words (fn_drafts mood), and a 1-day pause after we write. Unhappy holds the next move; happy ranks a little higher;
        anyone we wrote to in the last day with nothing back rests. A reply owed is never held or rested. */
-    const dr = zid && X.drafts ? X.drafts.get(zid) || null : null;
     const mood = dr && ['happy', 'neutral', 'unhappy'].includes(dr.mood) ? { key: dr.mood, quote: str(dr.mood_quote), day: str(dr.mood_date) } : null;
     const lastSent = touches.find((x) => x.dir === 'out' && (x.kind === 'msg' || x.kind === 'email')) || null;
     const sentMs = lastSent ? (lastSent.at ? Date.parse(lastSent.at) : Date.parse(lastSent.day + 'T12:00:00Z')) : NaN;
@@ -499,7 +505,7 @@
 
     return { f, zid, name: f.name, company: f.company, owner: f.owner || null, priority: pr, touches, lastTouch, lastIn, lastOut, meetDays, lastMeet,
       warmth, intros, agreement: ag, signed, stage, owed, liOwed, noteItem, cadence, sinceTouch, due, fit: L.fit || null, commercial: com,
-      score: scoreM, mood, resting, held, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions, urgent,
+      score: scoreM, mood, resting: resting || waiting, held, dormant, upcoming, timingWhy, dm, mentions, lastMention, commitments, callActions, urgent,
       roles: RO.roles, roleFixes: RO.fixes, angles: RO.angles, needsRole: RO.qa, deals, clientDeals: RO.clientDeals };
   }
 
@@ -1748,6 +1754,7 @@
     /* a row with no move says why instead of a dash (Hemang, Dec 8, 2026) */
     const noMove = (td, r) => {
       const t = r.lastTouch;
+      if (r.resting && r.resting.ch === 'wait') { td.append(el('b', null, 'Waiting until ' + dayF(r.resting.day)), document.createTextNode(': they asked us to come back then')); return td; }
       if (t && t.dir === 'out') { td.append(el('b', null, 'Waiting on them'), document.createTextNode(` since ${dayF(t.day)}`)); return td; }
       if (t) { td.append(el('b', null, 'Nothing due yet'), document.createTextNode(`: last contact ${dayF(t.day)}`)); return td; }
       td.textContent = 'Nothing due yet'; return td;

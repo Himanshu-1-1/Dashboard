@@ -61,6 +61,9 @@
   /* ---------- the marks ---------- */
   const state = { loaded: false, can: false, at: 0, loading: null, sig: '' };
   const marks = new Map();
+  /* which sent marks carry the words that were sent (zid|day): the page is told that words are held and how long
+     they are, never what they say */
+  const words = new Map();
   const key = (kind, ref) => kind + '\n' + ref;
   const get = (kind, ref) => marks.get(key(kind, str(ref))) || null;
   const listOf = (kind) => [...marks.values()].filter((m) => m.kind === kind);
@@ -84,6 +87,8 @@
       return call('GET', '/marks').then((j) => {
         marks.clear();
         (Array.isArray(j.marks) ? j.marks : []).forEach((m) => { if (m && m.kind && m.ref) marks.set(key(m.kind, m.ref), { kind: str(m.kind), ref: str(m.ref), by: str(m.by), at: str(m.at), note: m.note || null }); });
+        words.clear();
+        (Array.isArray(j.words) ? j.words : []).forEach((w) => { if (w && w.zid && w.day) words.set(str(w.zid) + '|' + str(w.day), { by: str(w.by), at: str(w.at), len: Number(w.len) || 0 }); });
         if (Array.isArray(j.channels) && j.channels.length) sentMeta.channels = j.channels.map(str);
         if (Number(j.sent_back) > 0) sentMeta.back = Number(j.sent_back);
         rev += 1;
@@ -104,6 +109,7 @@
   const clear = async (kind, ref) => {
     await call('POST', '/marks/clear', { kind, ref: str(ref) });
     marks.delete(key(kind, str(ref)));
+    if (kind === 'sent') words.delete(str(ref)); /* the backend drops the words with their mark */
     rev += 1;
     settle(state.can);
   };
@@ -225,8 +231,10 @@
   /* ---------- sent, on a channel the dashboard does not read ---------- */
   /* Hemang, Dec 10, 2026: a teammate who has written to someone where nothing captures it (a call, a text, an email
      from a personal address, a LinkedIn message the scan has not reached) says so with one button, so the person
-     stops reading as owed and the follow-up counts. The mark is who, the day and the channel: never the words, and
-     never a Zoho note, because Zoho's record of a conversation comes from the source itself through the bot.
+     stops reading as owed and the follow-up counts. The mark is who, the day and the channel, and never a Zoho note,
+     because Zoho's record of a conversation comes from the source itself through the bot. Since Dec 17, 2026 (Hemang)
+     the words that were sent can be pasted with it, optionally: they are kept sealed in the backend for the daily
+     drafts job to learn from, and are never shown on the dashboard, to the person who pasted them included.
      `window.CC_SENT` is read by the follow-up order (follow.js), Today's queue (through CC_WA_CLEAR), Who we spoke
      with (spoke.js), the 45-day quiet list (p3quiet.js), Founder Network Today, the contact brief and My day. A mark
      made on the day it names carries its own time; one made for an earlier day stands at the end of that day. */
@@ -257,8 +265,48 @@
   };
   const sentOf = (zid) => sentIdx().by.get(str(zid)) || [];
   const sentOn = (zid, day) => sentOf(zid).find((m) => m.day === day) || null;
-  const pick = { zid: null, day: null };
+  const pick = { zid: null, day: null, text: '' };
+  /* the words for a mark already made: which mark's box is open, what is typed in it, what went wrong */
+  const wpick = { key: null, text: '', err: '' };
+  const WORDS_MAX = 4000;
   const refresh = () => { document.querySelectorAll('.cc-sent[data-zid]').forEach((box) => fill(box)); };
+  const saveWords = async (zid, day, text) => {
+    const j = await call('POST', '/sent/words', { zid: str(zid), day: str(day), text });
+    const w = j.words || {};
+    words.set(str(zid) + '|' + str(day), { by: str(w.by), at: str(w.at), len: Number(w.len) || text.length });
+  };
+  const dropWords = async (zid, day) => {
+    await call('DELETE', `/sent/words?zid=${encodeURIComponent(str(zid))}&day=${encodeURIComponent(str(day))}`);
+    words.delete(str(zid) + '|' + str(day));
+  };
+  /* the suggested message shown beside this control, when there is one: what "Use the text above" copies */
+  const draftNear = (box, zid) => {
+    let n = box.parentElement;
+    for (let i = 0; n && i < 7; i += 1, n = n.parentElement) {
+      const ta = n.querySelector(`textarea.cc-ft-ta[data-zid="${zid}"], textarea.cc-fu-ta[data-zid="${zid}"]`);
+      if (ta) return ta;
+    }
+    return null;
+  };
+  const wordsArea = (zid, value, onInput) => {
+    const ta = el('textarea', 'cc-sent-words');
+    ta.rows = 3; ta.maxLength = WORDS_MAX; ta.value = value || '';
+    ta.placeholder = 'Paste what you sent (optional), then choose how it went out';
+    ta.setAttribute('aria-label', 'What you sent, optional. Used only to improve the next drafts; never shown on the dashboard.');
+    ta.addEventListener('input', () => onInput(ta.value));
+    ta.addEventListener('click', (e) => e.stopPropagation());
+    return ta;
+  };
+  /* copies the suggested message as it stands (edited or not) into the box, for a message that went out that way */
+  const useBtn = (near, ta, onSet) => {
+    const use = el('button', 'cc-mk-btn', 'Use the suggested message');
+    use.type = 'button';
+    use.title = 'Copy the suggested message as it stands now into this box, if that is what you sent.';
+    use.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ta.value = near.value.slice(0, WORDS_MAX); onSet(ta.value); ta.focus(); });
+    return use;
+  };
+  const WORDS_HELP = 'Optional. The daily run compares it with the draft so the next ones read more like you. Kept sealed, never shown on the dashboard, never written to Zoho.';
+  const WORDS_PH_LATER = 'Paste what you sent';
   function fill(box) {
     const zid = box.dataset.zid;
     const today = ctDay(new Date());
@@ -266,8 +314,39 @@
     const recent = last && last.day >= shiftDay(today, -1) ? last : null;
     box.replaceChildren();
     if (recent) {
+      const wkey = zid + '|' + recent.day;
       box.append(el('span', 'cc-sent-done', `Marked sent ${dayWords(recent.day)} · ${recent.channel} · by ${recent.by}`));
-      if (state.can) box.append(' ', actBtn('Undo', 'Take this mark away for everyone.', () => clear('sent', zid + '|' + recent.day)));
+      if (state.can) box.append(' ', actBtn('Undo', 'Take this mark away for everyone.', () => clear('sent', wkey)));
+      const held = words.get(wkey);
+      if (held) {
+        box.append(el('span', 'cc-sent-was', ` The words are kept for the drafts to learn from (${held.len} characters${held.by && held.by !== recent.by ? ', pasted by ' + held.by : ''}).`));
+        if (state.can) box.append(' ', actBtn('Remove the words', 'Take the pasted words away. The mark stays.', () => dropWords(zid, recent.day).then(refresh)));
+      } else if (state.can && wpick.key !== wkey) {
+        const b = el('button', 'cc-mk-btn cc-sent-addwords', 'Add what you sent');
+        b.type = 'button';
+        b.title = WORDS_HELP;
+        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); wpick.key = wkey; wpick.text = ''; wpick.err = ''; refresh(); });
+        box.append(' ', b);
+      } else if (state.can) {
+        const form = el('span', 'cc-sent-wform');
+        const ta = wordsArea(zid, wpick.text, (v) => { wpick.text = v; });
+        ta.placeholder = WORDS_PH_LATER;
+        const near = draftNear(box, zid);
+        const save = actBtn('Save the words', null, () => {
+          const text = ta.value.trim();
+          if (text.length < 2) throw new Error('Paste the message first.');
+          return saveWords(zid, recent.day, text).then(() => { wpick.key = null; wpick.text = ''; wpick.err = ''; refresh(); });
+        });
+        const cancel = el('button', 'cc-mk-btn cc-sent-cancel', 'Cancel');
+        cancel.type = 'button';
+        cancel.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); wpick.key = null; wpick.text = ''; wpick.err = ''; refresh(); });
+        form.append(ta);
+        if (near) form.append(useBtn(near, ta, (v) => { wpick.text = v; }));
+        form.append(save, cancel);
+        if (wpick.err) form.append(el('span', 'cc-mk-err', ' ' + wpick.err));
+        form.append(el('span', 'cc-sent-help', WORDS_HELP));
+        box.append(form);
+      }
       return;
     }
     if (!state.can) return;
@@ -275,7 +354,7 @@
       const b = el('button', 'cc-mk-btn cc-sent-open', 'I sent it');
       b.type = 'button';
       b.title = 'Say you wrote to them on a channel the dashboard does not read. Everyone sees it; nothing is written to Zoho.';
-      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = zid; pick.day = today; refresh(); });
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = zid; pick.day = today; pick.text = ''; refresh(); });
       box.append(b);
       if (last) box.append(el('span', 'cc-sent-was', ` Last marked ${dayWords(last.day)} (${last.channel}, ${last.by})`));
       return;
@@ -290,12 +369,28 @@
     sel.addEventListener('change', () => { pick.day = sel.value; });
     sel.addEventListener('click', (e) => e.stopPropagation());
     row.append(el('span', 'cc-sent-lab', 'Sent'), sel, el('span', 'cc-sent-lab', 'on'));
-    sentMeta.channels.forEach((c) => row.append(actBtn(c, null, () => { const day = sel.value; pick.zid = null; return set('sent', zid + '|' + day, c); })));
+    /* The mark is saved first. Words pasted with it follow; when they cannot be saved, the mark stands and the box
+       for them reopens with what was typed and the reason. */
+    sentMeta.channels.forEach((c) => row.append(actBtn(c, null, () => {
+      const day = sel.value; const text = pick.text.trim();
+      pick.zid = null; pick.text = '';
+      return set('sent', zid + '|' + day, c).then(() => {
+        if (text.length < 2) return null;
+        return saveWords(zid, day, text).then(refresh).catch((err) => { wpick.key = zid + '|' + day; wpick.text = text; wpick.err = (err && err.message) || 'The words could not be saved.'; refresh(); });
+      });
+    })));
     const cancel = el('button', 'cc-mk-btn cc-sent-cancel', 'Cancel');
     cancel.type = 'button';
-    cancel.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = null; refresh(); });
+    cancel.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick.zid = null; pick.text = ''; refresh(); });
     row.append(cancel);
-    box.append(row);
+    /* the words first, since choosing the channel is what saves */
+    const wrow = el('span', 'cc-sent-wform');
+    const ta = wordsArea(zid, pick.text, (v) => { pick.text = v; });
+    wrow.append(ta);
+    const near = draftNear(box, zid);
+    if (near) wrow.append(useBtn(near, ta, (v) => { pick.text = v; }));
+    wrow.append(el('span', 'cc-sent-help', WORDS_HELP));
+    box.append(wrow, row);
   }
   /* The control for one person: the button, the small picker it opens, or who marked it and Undo. */
   const sentControl = (zid) => {
@@ -324,7 +419,7 @@
     of: sentOf, on: sentOn, all: () => sentIdx().all, rev: () => rev, can: () => state.can,
     channels: () => sentMeta.channels.slice(), back: () => sentMeta.back,
     set: (zid, day, channel) => set('sent', str(zid) + '|' + str(day), channel), clear: (zid, day) => clear('sent', str(zid) + '|' + str(day)),
-    control: sentControl,
+    control: sentControl, hasWords: (zid, day) => words.has(str(zid) + '|' + str(day)),
   };
 
   /* ---------- start ---------- */

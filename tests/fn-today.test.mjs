@@ -448,6 +448,24 @@ test('an unhappy reaction holds the next move; a happy one ranks higher', () => 
   assert.equal(T.readFounder(founder(), X(d('none')), E, TODAY).mood, null);
 });
 
+test('a day they named holds the next move until it comes, unless they have written since it was read', () => {
+  const dr = (wait_until, at = '2026-12-06T11:00:00Z') => ({ drafts: new Map([['1', { zid: '1', kind_row: 'draft', at, sit: { wait_until } }]]) });
+  const wait = T.readFounder(founder(), X(dr('2026-12-20')), E, TODAY);
+  assert.equal(wait.resting.ch, 'wait');
+  assert.equal(wait.resting.day, '2026-12-20');
+  assert.equal(T.actionsOf(wait, E, TODAY).filter((a) => a.move).length, 0);
+  /* the day has come, no day was named, or the value is not a day: the usual rules */
+  for (const v of ['2026-12-07', '2026-12-01', null, 'soon']) assert.equal(T.readFounder(founder(), X(dr(v)), E, TODAY).resting, null, String(v));
+  /* they wrote after the draft was made: the wait is over */
+  const wrote = T.readFounder(founder(), waX([{ at: '2026-12-06T09:00:00Z', side: 'ours', t: 'Checking in on the plan' }, { at: '2026-12-07T15:00:00Z', side: 'theirs', t: 'Actually, can we talk this week?' }], dr('2026-12-20')), E, TODAY);
+  assert.equal(wrote.resting, null);
+  /* they wrote before it: still waiting */
+  const before = T.readFounder(founder(), waX([{ at: '2026-12-05T15:00:00Z', side: 'theirs', t: 'Thanks, talk after the holidays' }], dr('2026-12-20')), E, TODAY);
+  assert.equal(before.resting.ch, 'wait');
+  assert.equal(before.owed, null, 'the message that named the day is not a reply owed');
+  assert.equal(T.readFounder(founder(), waX([{ at: '2026-12-05T15:00:00Z', side: 'theirs', t: 'Can you send the deck?' }]), E, TODAY).owed.who, 'ours');
+});
+
 test('a WhatsApp thank-you after our message is contact, never a reply owed; a question is', () => {
   const thanks = T.readFounder(founder(), waX([{ at: '2026-11-27T13:00:00Z', side: 'ours', t: 'Happy Thanksgiving' }, { at: '2026-11-27T17:00:00Z', side: 'theirs', t: 'Thank you Mack! Wishing you and your family the same' }]), E, TODAY);
   assert.equal(thanks.owed, null);

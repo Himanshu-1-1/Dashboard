@@ -22,7 +22,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 180  # the suggested-messages step covers B2B partners too since Dec 8, 2026 (up to 1,500 calls)
+    timeout-minutes: 180  # the suggested-messages step writes up to 1,500 drafts a run
     steps:
       - uses: actions/checkout@v4
 
@@ -108,9 +108,12 @@ jobs:
           DEAL_SIGNALS_MAX_CALLS: ${{ vars.DEAL_SIGNALS_MAX_CALLS }}
         run: node scripts/deal_signals.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
 
-      # Suggested messages and reactions (scripts/fn_drafts.mjs): one draft and one reaction read per Founder Network person and
-      # B2B partner at Priority 1, 3 or 99, from everything on record with them, WhatsApp notes included. Its own budget
-      # (FN_DRAFTS_MAX_CALLS, default 1,500); a failure here never stops the deal review.
+      # Suggested messages (scripts/fn_drafts.mjs): for every Founder Network person, every B2B partner at Priority 1, 3 or
+      # 99 and, since Dec 17, 2026, every other contact with a conversation on record: where things stand, the next
+      # message, and how they reacted. The same step compares earlier drafts with what our side then sent and keeps what
+      # that teaches (scripts/draft_learn.mjs); it asks the backend, with the job's own proof, for the words teammates
+      # pasted, the edits they saved and what is switched off. Its own budgets (FN_DRAFTS_MAX_CALLS, default 1,500
+      # drafts; DRAFT_LEARN_MAX_CALLS, default 150 comparisons); a failure here never stops the deal review.
       - name: Draft suggested messages
         id: drafts
         if: always() && steps.gate.outputs.run == 'true'
@@ -122,6 +125,8 @@ jobs:
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           FN_DRAFTS_MODEL: ${{ vars.FN_DRAFTS_MODEL }}
           FN_DRAFTS_MAX_CALLS: ${{ vars.FN_DRAFTS_MAX_CALLS }}
+          DRAFT_LEARN_MAX_CALLS: ${{ vars.DRAFT_LEARN_MAX_CALLS }}
+          DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL }}
         run: node scripts/fn_drafts.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/drafts"
 
       - name: Seal and push to drafts-snapshot
@@ -130,7 +135,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pub="$RUNNER_TEMP/pubd"; rm -rf "$pub"; mkdir -p "$pub"
-          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/drafts.sealed.json" fn_drafts="$RUNNER_TEMP/drafts/fn_drafts.json"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/drafts.sealed.json" fn_drafts="$RUNNER_TEMP/drafts/fn_drafts.json" draft_learn="$RUNNER_TEMP/drafts/draft_learn.json"
           node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/drafts_state.sealed.json" fn_drafts_state="$RUNNER_TEMP/drafts/fn_drafts_state.json"
           rm -rf "$RUNNER_TEMP/drafts"
           cd "$pub"

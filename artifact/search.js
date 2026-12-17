@@ -370,6 +370,13 @@
 
   /* The draft, by the same rule as the Founder Network tab: email when there's mail on record, a LinkedIn message when
      they're connected, else a connection note of 300 characters at most. What it says follows the evidence. */
+  /* the daily draft for one person, when the build carries one with words in it */
+  let draftMemo = { src: null, map: new Map() };
+  const dailyDraft = (id) => {
+    const src = rows('fn_drafts');
+    if (draftMemo.src !== src) draftMemo = { src, map: new Map(src.filter((r) => r && r.kind_row === 'draft' && r.zid && r.message).map((r) => [String(r.zid), r])) };
+    return draftMemo.map.get(String(id)) || null;
+  };
   const draftFor = (b) => {
     const first = firstName(b.z.name);
     const co = cleanCo(b.z.account);
@@ -769,7 +776,58 @@
       const age = Math.round((dayMs(todayCT()) - dayMs(b.note.on)) / 864e5);
       if (age > 14) next.append(el('p', 'cc-fd-stale', `Written from the conversation of ${dayF(b.note.on)}, ${intF(age)} days ago. Check it still stands before acting on it.`));
     }
-    if (!z.dnc) {
+    const ai = z.dnc ? null : dailyDraft(b.id);
+    if (ai) {
+      /* The daily draft (scripts/fn_drafts.mjs): written from everything on record with this person, with where
+         things stand, and adjusted by what the team actually sends. It carries the classes the follow-up lists use,
+         so Ask Claude revises it, the team's edit is shared, and drafts-learn.js shows the situation above it. */
+      const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+      const t0 = draftFor(b);
+      const det = el('details', 'cc-fd-draft cc-fd-draft-ai');
+      det.open = draftOpen === String(b.id);
+      det.addEventListener('toggle', () => { if (det.open) draftOpen = String(b.id); else if (draftOpen === String(b.id)) draftOpen = null; });
+      const sm = el('summary', null, `${KIND[ai.kind] || 'Suggested message'} · ${ai.channel} from ${ai.from}`);
+      det.append(sm);
+      const body = el('div', 'cc-fd-draftbody');
+      const ta = el('textarea', 'cc-fd-text-area cc-fu-ta');
+      ta.value = (ai.subject ? 'Subject: ' + ai.subject + '\n\n' : '') + String(ai.message || '');
+      ta.rows = Math.min(14, Math.max(3, Math.ceil(ta.value.length / 80) + 2));
+      ta.setAttribute('aria-label', `${KIND[ai.kind] || 'Suggested message'} for ${z.name}, editable`);
+      ta.dataset.zid = String(b.id);
+      ta.dataset.sent = '1'; /* this fold has its own "I sent it" slot */
+      body.append(ta);
+      const row = el('div', 'cc-fd-draftacts');
+      const cp = btn('cc-fd-copy', 'Copy the draft', () => {
+        navigator.clipboard.writeText(ta.value).then(() => { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy the draft'; }, 1600); }).catch(() => { cp.textContent = 'Press Ctrl-C'; });
+      });
+      row.append(cp);
+      const split = () => { const m = /^Subject: ([^\n]*)\n+([\s\S]*)$/.exec(ta.value); return m ? { subject: m[1], text: m[2] } : { subject: '', text: ta.value }; };
+      if (ai.channel === 'Email' && z.email) {
+        const a = el('a', 'cc-fd-go', 'Open in your mail app');
+        const href = () => { const x = split(); return `mailto:${encodeURIComponent(z.email)}?subject=${encodeURIComponent(x.subject)}&body=${encodeURIComponent(x.text)}`; };
+        a.href = href();
+        a.addEventListener('mousedown', () => { a.href = href(); });
+        row.append(a);
+      } else if (ai.channel === 'LinkedIn' && safeUrl(z.linkedin)) {
+        const a = el('a', 'cc-fd-go', 'Open LinkedIn ↗'); a.href = safeUrl(z.linkedin); a.target = '_blank'; a.rel = 'noopener'; row.append(a);
+      }
+      row.append(el('span', 'cc-fd-dim', 'Nothing is sent from here: copy it into the app you write from.'));
+      const sentSlot = el('span', 'cc-fd-sentslot'); sentSlot.dataset.sentZid = String(b.id); row.append(sentSlot);
+      body.append(row);
+      if (ai.basis) body.append(el('p', 'cc-fd-dim', 'Based on: ' + ai.basis));
+      if (ai.caution) body.append(el('p', 'cc-fd-stale', 'Check first: ' + ai.caution));
+      if (ai.stale) body.append(el('p', 'cc-fd-stale', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+      const when = new Date(ai.at);
+      body.append(el('p', 'cc-fd-dim', `Drafted ${Number.isNaN(when.getTime()) ? 'earlier' : when.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })} by Claude from the records on file.`));
+      /* the rule-based draft stays one click away: it follows the latest CRM facts even on a day the daily run is behind */
+      const alt = el('details', 'cc-fd-draftalt');
+      alt.append(el('summary', null, `Or start from the plain template (${t0.channel})`));
+      const at = el('textarea', 'cc-fd-text-area'); at.value = t0.body; at.rows = Math.min(10, t0.body.split('\n').length + 2); at.setAttribute('aria-label', `Template ${t0.channel} to ${z.name}`);
+      alt.append(el('p', 'cc-fd-dim', t0.basis), at, copyBtn((t0.subject ? `Subject: ${t0.subject}\n\n` : '') + t0.body, 'Copy the template'));
+      body.append(alt);
+      det.append(body);
+      next.append(det);
+    } else if (!z.dnc) {
       const d = draftFor(b);
       const det = el('details', 'cc-fd-draft');
       /* stays as the person left it when the brief redraws (a mark or a change in Zoho redraws it) */

@@ -36,6 +36,18 @@
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
 
   const agoF = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
+  /* The day they asked us to wait for, when it has not come and they have not written since it was read. The day
+     starts at 6:00 UTC, midnight Central in winter, so it never opens late in the evening before. */
+  function waitOf(p, now) {
+    const day = str(p && p.waitUntil);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    const until = Date.parse(day + 'T06:00:00Z');
+    if (!Number.isFinite(until) || until <= now) return null;
+    const read = ms(p.waitAt); const theirs = ms(p.lastTheirs);
+    if (Number.isFinite(read) && Number.isFinite(theirs) && theirs > read) return null;
+    const words = 'on ' + new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+    return { until, day, words };
+  }
   /* ---------- when we last reached out ---------- */
   function reachOf(p, now) {
     const ours = ms(p.lastOurs); const theirs = ms(p.lastTheirs);
@@ -44,6 +56,11 @@
     const daysSince = Number.isFinite(last) ? Math.max(0, Math.floor((now - last) / D)) : null;
     const sinceOurs = Number.isFinite(ours) ? (now - ours) / D : null;
     const resting = !ownedReply && Number.isFinite(ours) && (!Number.isFinite(theirs) || theirs < ours) && now - ours < SET.pauseHours * H;
+    /* A day they named themselves ("back on the 6th"), read with their own words by the daily drafts job and held to
+       the record there (fn_drafts `sit.wait_until`): the row rests until that day and their message is not a reply
+       owed, unless they have written since the draft was made. */
+    const wait = waitOf(p, now);
+    if (wait) return { v: 0, owed: false, resting: true, wait: true, daysSince, until: wait.until, why: `They asked us to come back ${wait.words}` };
     if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(Math.floor((now - theirs) / D))}, we have not answered` };
     if (resting) return { v: 0, owed: false, resting: true, daysSince, until: ours + SET.pauseHours * H, why: 'We wrote in the last day; give it a day' };
     const v = sinceOurs == null ? 1 : Math.min(1, sinceOurs / SET.cadenceDays);
