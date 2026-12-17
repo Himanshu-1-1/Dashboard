@@ -133,7 +133,14 @@
         /* an exact-message note says who wrote each message and on which day, so each side is read from its own
            messages (as the engine's lastSides does); a note that held both sides used to count for ours alone, on the
            note's last day, which hid a reply that came after our message (Dec 17, 2026) */
-        if (n.exact && n.messages && n.messages.length) { for (const m of n.messages) if (!m.unknown) put(m.ours ? ours : theirs, m.on || n.on, lab); }
+        const known = n.exact && n.messages ? n.messages.filter((m) => !m.unknown) : [];
+        if (known.length) {
+          /* messages carry a day and not always a time, so two on one day keep the order the note lists them in:
+             our message and then their reply the same day is a reply, not a rest */
+          n.messages.forEach((m, i) => { if (m.unknown) return; const t = F.ms(m.on || n.on); if (Number.isFinite(t)) (m.ours ? ours : theirs).push({ t: t + i, label: lab }); });
+        }
+        /* a note whose senders are all unknown (a cropped screenshot) says nothing per message: it counts as before,
+           by the note's own kind on its own day, so a reply it may hold is never dropped */
         else if (['sent', 'first', 'followup'].includes(n.kind)) put(ours, n.on, lab); else if (n.kind === 'theirs') put(theirs, n.on, lab);
       }
       const wo = wa.ours.get(id); const wt = wa.theirs.get(id);
