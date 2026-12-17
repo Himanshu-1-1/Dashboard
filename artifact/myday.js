@@ -421,7 +421,9 @@
     if (N && noteRows && noteRows.length && typeof N.actionItems === 'function') { try { notes = N.actionItems(noteRows, {}); } catch (err) { notes = []; } }
     const wa = (a) => (typeof root.CC_WA_CLEAR === 'function' ? root.CC_WA_CLEAR(a) : null);
     const queue = [...(rowsOf('b2b_queue') || rowsOf('b2b_actions') || []), ...(rowsOf('b2b_li_queue') || [])].filter((a) => !wa(a));
-    const toMark = (rowsOf('mtg_people') || []).filter((p) => p.to_mark && p.to_mark.length && ['1', '3', '99'].includes(str(p.priority))).map((p) => ({ id: p.id, name: p.name, account: p.account, assigned: p.assigned, days: p.to_mark.slice(0, 3).map((h) => shortFmt.format(new Date(str(h.day || h) + 'T18:00:00Z'))) }));
+    /* Nobody is asked to mark meetings Completed in Zoho any more (Mack, Dec 16, 2026 Sales Engine call: Zoho is a record,
+       Outlook is a record; the dashboard works out which meetings were held). The rule still takes the list. */
+    const toMark = [];
     const up = root.CC_UPCOMING && typeof root.CC_UPCOMING.build === 'function' ? root.CC_UPCOMING.build() : null;
     const today = ctDay(now);
     const meetings = up ? up.rows.filter((r) => r.day === today) : null;

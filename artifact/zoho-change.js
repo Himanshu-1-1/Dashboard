@@ -700,8 +700,7 @@
     else if (tbl.closest('#qa-checklist')) { const open = document.querySelector('.cc-qa-check[aria-expanded="true"]'); const k = open && open.dataset.k; if (k && QA_LEAD[k]) tag = 'qa:' + k; }
     else {
       const heads = headsOf(tbl);
-      if (colOf(heads, /^Days to mark Completed/) >= 0) tag = 'mark';
-      else if (colOf(heads, /^Meeting Status/) >= 0 && colOf(heads, /^Meeting \(CT\)/) >= 0) tag = 'unmarked';
+      if (colOf(heads, /^Meeting Status/) >= 0 && colOf(heads, /^Meeting \(CT\)/) >= 0) tag = 'unmarked';
       else if (colOf(heads, /^Referral Partner Deal/) >= 0 && colOf(heads, /^Contact Name/) >= 0) tag = 'pm';
       /* The two-way card's lists (B2B Today, Priority 3 panel): someone at Priority 3 with a reply on record is in a
          two-way conversation, so the row offers Priority 1 (Dec 9, 2026 Sales Engine call: a list and one button,
@@ -740,7 +739,6 @@
     if (!zid) return;
     let lead = null; let cell = null;
     if (tag === 'queue') { const q = queueLead(tr, zid); if (q) { lead = q.lead; cell = q.cell; } }
-    else if (tag === 'mark') { lead = { t: 'meetings', days: true }; cell = tr.children[colOf(heads, /^Days to mark Completed/)]; }
     else if (tag === 'unmarked') {
       const when = one((tr.children[colOf(heads, /^Meeting \(CT\)/)] || {}).textContent);
       const hit = meetsOf(zid).filter((m) => whenF(m.iso) === when);

@@ -78,7 +78,7 @@ QUERIES = {
     'wi_introducers': {"sql": f"select Full_Name, Title, Account_Name, Account_Name.Industries, Account_Name.Billing_State, Industry, Relationship_Type, Tag, LI_Connect, Total_Meetings_Created, Last_Activity_Time, DO_NOT_CONTACT, Priority from Contacts where (Relationship_Type is not null and {ACTIVE}) order by Full_Name asc", "paged": True},
     'fn_people': {"sql": "select Full_Name, Account_Name, Priority, LI_Connect, Assigned, Total_Meetings_Created from Contacts where (Relationship_Type like '%Founder Network%' and Priority in ('1','3')) order by Priority asc", "paged": True},
     'met_contacts': {"sql": 'select Full_Name, Account_Name, Account_Name.Priority, Account_Name.Tag, Relationship_Type, Tag, Priority, LI_Connect, Assigned, Total_Meetings_Created from Contacts where Total_Meetings_Created is not null order by Total_Meetings_Created desc', "paged": True},
-    'referral_links': {"sql": "select Referred_By_Contact, Referred_By_Account from Deals where ((Referred_By_Contact is not null or Referred_By_Account is not null) and (Deal_Type not like '%Referral Partner%' and Deal_Type not like '%Platform Provider%'))", "paged": True},
+    'referral_links': {"sql": "select Deal_Name, Stage, Account_Name, Referred_By_Contact, Referred_By_Account from Deals where ((Referred_By_Contact is not null or Referred_By_Account is not null) and (Deal_Type not like '%Referral Partner%' and Deal_Type not like '%Platform Provider%'))", "paged": True},
     'partner_agreements': {"sql": "select Deal_Name, Stage, Contact_Name, Account_Name from Deals where Deal_Type like '%Referral Partner%'", "paged": True},
     'boxbyte_contacts': {"sql": "select Full_Name, Account_Name, Title, LI_Connect, Total_Meetings_Created, Created_Time from Contacts where Tag like '%BoxByte%'", "paged": True},
     'b2b_meetings': {"sql": f"select Who_Id, Start_DateTime, End_DateTime, Meeting_Status from Events where Who_Id.Tag like '%{B2B_TAG}%' order by Start_DateTime asc", "paged": True},
@@ -180,26 +180,47 @@ def redact_unlinked_meetings(rows):
             row["Event_Title"] = "Meeting (no contact linked)"
 
 
-ONLINE_VENUE = re.compile(r"https?://|teams\.microsoft|zoom\.us|meet\.google|webex|\b(?:microsoft teams|zoom|google meet|online|virtual|video call|phone call)\b", re.I)
+ONLINE_VENUE = re.compile(r"https?://|teams\.microsoft|zoom\.us|meet\.google|webex|\b(?:microsoft teams|ms teams|teams meeting|zoom|google meet|skype|online|virtual|video call|phone call)\b", re.I)
+NOT_A_PLACE = re.compile(r"^(?:tbd|tba|n/?a|none|call|phone|telephone|conference call|teams|web|video|remote|whatsapp|facetime)$", re.I)
+IN_PERSON_TITLE = re.compile(r"\bin[\s-]person\b", re.I)
+NOT_IN_PERSON_TITLE = re.compile(r"\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b", re.I)
+
+
+def says_in_person(title):
+    """The meeting's own title says people met in a room (the same rule as scripts/feed_derive.mjs)."""
+    t = str(title or "")
+    return bool(IN_PERSON_TITLE.search(t)) and not NOT_IN_PERSON_TITLE.search(t)
+
+
+def real_place(venue):
+    """The part of a Venue that is a place: not a link, not the name of a call service, not a filler word,
+    and holding at least one letter. Outlook and Zoho join several locations with a semicolon."""
+    for part in re.split(r"[;\n|]+", str(venue or "")):
+        # a map link beside an address is dropped and the address kept; a part that is only a link is not a place
+        text = re.sub(r"\s+", " ", re.sub(r"https?://\S+|www\.\S+", " ", part)).strip(" ,;-")
+        if text and not ONLINE_VENUE.search(text) and not NOT_A_PLACE.match(text) and re.search(r"[A-Za-z]", text):
+            return text
+    return ""
 
 
 def classify_meeting_venue(rows):
-    """Online or in person, from the meeting's Venue (Hemang, Dec 2, 2026): a join link or the name of a
-    video service is online, any other text is a place and so in person, and an empty Venue says nothing.
+    """Online or in person (Hemang, Dec 2, 2026). In person wins (Hemang, Dec 17, 2026): a join link sits on nearly
+    every invite, so it says nothing about where people met, and a meeting in a room often has someone joining by
+    video. In person when the title says so or the Venue holds a real place; otherwise online when the Venue is a
+    join link or names a video service; an empty Venue with a plain title says nothing.
     The join link itself is never published: a link lets anyone into the meeting. A place is kept only
     on a meeting with a contact linked, since the calendar also holds personal events."""
     for row in rows:
         venue = (row.pop("Venue", None) or "").strip()
         row["Meet_Mode"] = None
         row["Venue"] = None
-        if not venue:
-            continue
-        if ONLINE_VENUE.search(venue):
-            row["Meet_Mode"] = "online"
-        else:
+        place = real_place(venue)
+        if place or says_in_person(row.get("Event_Title")):
             row["Meet_Mode"] = "in_person"
-            if row.get("Who_Id"):
-                row["Venue"] = venue[:80]
+            if place and row.get("Who_Id"):
+                row["Venue"] = place[:80]
+        elif venue and ONLINE_VENUE.search(venue):
+            row["Meet_Mode"] = "online"
 
 
 # WhatsApp notes (the Chief of Staff bot files Hemang's and Mack's WhatsApp chats on the contact, Dec 8, 2026). Two kinds

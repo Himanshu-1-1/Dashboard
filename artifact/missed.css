@@ -33,3 +33,6 @@
 .cc-ms-how summary { cursor: pointer; color: var(--color-fg-muted); font-size: 13px; }
 .cc-ms-note { margin: 6px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); max-width: 96ch; }
 .cc-md-missed:empty { display: none; }
+
+/* What the card is, in one plain line (Dec 17, 2026). */
+.cc-ms-about { margin: 4px 0 0; color: var(--color-fg-muted); max-width: 78ch; }

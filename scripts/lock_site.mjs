@@ -164,7 +164,11 @@ if (sealedFiles.length) {
       const d = deriveAll(feedObj, contacts, Date.now());
       sealed.cal_all = d.cal_all;
       sealed.touch_all = d.touch_all;
-      console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}).`);
+      /* Dec 17, 2026: days nobody joined a recorded call, meetings a title says were in person, and the days we emailed someone */
+      sealed.call_solo = d.call_solo;
+      sealed.cal_inperson = d.cal_inperson;
+      sealed.mail_days = d.mail_days;
+      console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
     } catch (err) {
       console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
     }

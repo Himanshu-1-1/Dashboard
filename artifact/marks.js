@@ -8,10 +8,15 @@
    meetings cards in spoke.js):
      - the team marked that day "did not take place": it never counts, whatever saw it;
      - the team marked it "did take place": it counts;
+     - otherwise, when the only recording with them that day is short and has one voice on it that is not theirs
+       (dataset call_solo, worked out at the build from the transcripts), nobody came, so it does not count,
+       unless Zoho says Completed (Hemang, Dec 17, 2026, from the Dec 16 Sales Engine call: a partner whose meeting
+       had moved showed as met, because the old invite stood and the recorder sat in the empty call);
      - otherwise, when nothing but a calendar saw it (no recording, not marked Completed in Zoho) and one of that
        person's conversation notes shows, on that day, that it was missed or moved (notes-engine.js `missedDays`),
        it does not count.
-   It answers null (counts) or why not: { why: 'mark', by, at } or { why: 'notes' }.
+   It answers null (counts) or why not: { why: 'mark', by, at }, { why: 'solo' } or { why: 'notes' }. A list may add
+   its own { why: 'unconfirmed' } for a meeting that only Zoho holds and nothing confirms (spoke.js).
 
    Left off the no-Account list. `window.CC_GAP_SKIP(contactId)` is true for a person the team dismissed from the
    "No Account" check on B2B Today (b2b_account_gaps), so the same people stop reading red every day. This file adds
@@ -135,16 +140,31 @@
     }
     return missed;
   };
+  /* Person-days whose only recording is short and one-sided (scripts/feed_derive.mjs `callSolo`): "zid|day". */
+  let soloSrc = null;
+  let solo = new Set();
+  const soloDays = () => {
+    let d = null;
+    try { d = dash.data('call_solo'); } catch (err) { d = null; }
+    if (!d || d.status !== 'ok') return solo;
+    if (d.data !== soloSrc) { soloSrc = d.data; solo = new Set((d.data || []).map((r) => str(r.zid) + '|' + str(r.day))); }
+    return solo;
+  };
   window.CC_MEET_VOID = (id, day, src) => {
     const ref = str(id) + '|' + str(day);
     const v = get('meeting_void', ref);
     if (v) return { why: 'mark', by: v.by, at: v.at };
     if (get('meeting_held', ref)) return null;
-    if (src && (src.zoho || src.fireflies)) return null;
+    if (src && src.zoho) return null;
+    if (soloDays().has(ref)) return { why: 'solo' };
+    if (src && src.fireflies) return null;
     return missedDays().has(ref) ? { why: 'notes' } : null;
   };
   /* The words for why a day does not count, and the two buttons, for any list that shows meetings. */
-  const voidText = (why) => (!why ? '' : why.why === 'mark' ? `marked did not take place by ${why.by}${dayF(why.at) ? ', ' + dayF(why.at) : ''}` : 'that day’s notes show it was missed or moved');
+  const voidText = (why) => (!why ? '' : why.why === 'mark' ? `marked did not take place by ${why.by}${dayF(why.at) ? ', ' + dayF(why.at) : ''}`
+    : why.why === 'solo' ? 'only our side is on the recording, so nobody joined'
+      : why.why === 'unconfirmed' ? 'in Zoho only: no calendar entry or recording confirms it'
+        : 'that day’s notes show it was missed or moved');
   const meetingButtons = (id, day, why) => {
     if (!state.can || !id || !day) return null;
     const ref = str(id) + '|' + str(day);
