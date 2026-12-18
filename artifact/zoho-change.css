@@ -123,3 +123,8 @@ body.cc-zc-can .cc-ft-bm { display: none; }
 
 @media (max-width: 640px) { .cc-zc-field { grid-template-columns: minmax(0, 1fr); } .cc-zc-field > .cc-zc-done { grid-column: 1; } }
 @media print { .cc-zc-row, .cc-zc-brief, .cc-zc-mark, .cc-zc-toast { display: none; } }
+
+/* Mack's review: the suggested Priority, Other, and the set-all button */
+.cc-zc-other { margin-left: 6px; max-width: 11em; }
+.cc-zc-bulk { margin-right: 8px; }
+.cc-zc-confirm .cc-zc-clines { max-height: 50vh; overflow: auto; }
