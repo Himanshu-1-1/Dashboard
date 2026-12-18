@@ -305,7 +305,7 @@ test("Mack's view: scope split by B2B, follow-ups missed by Priority, Priority 5
   const mail = (day) => [{ type: 'Email', day, twoWay: false }];
   const f1 = founder({ id: 'z:1', zoho: { id: '1', Relationship_Type: 'Founder Network' }, priority: '1', activities: mail('2026-10-01') });
   const f2 = founder({ id: 'z:2', name: 'Sam Roe', zoho: { id: '2', Relationship_Type: 'Founder Network' }, priority: '1', activities: mail('2026-12-01') });
-  const f3 = founder({ id: 'z:3', name: 'Lee Poe', zoho: { id: '3', Relationship_Type: 'Founder Network' }, priority: '5' });
+  const f3 = founder({ id: 'z:3', name: 'Lee Poe', zoho: { id: '3', Relationship_Type: 'Founder Network' }, priority: '' });
   const f4 = founder({ id: 'z:4', name: 'Kim Woe', zoho: { id: '4', Relationship_Type: 'Founder Network, Referral Partner', Tag: B2B }, priority: '3' });
   const tg = founder({ id: 'tg:Ravi Kumar', name: 'Ravi Kumar', zoho: null, inFN: false, identities: [{ source: 'Telegram', record: 'Ravi Kumar' }],
     activities: [{ source: 'Telegram', type: 'Telegram message', day: '2026-11-20' }], issues: [{ type: 'Missing from Zoho', fix: 'Add the contact in Zoho', severity: 'high' }] });
@@ -371,19 +371,35 @@ test('tgCandidates: a hint plus Founder Network never stands in for a last-name 
   assert.equal(T.tgCandidates({ name: 'John McKeon', title: 'Chief Technology Officer' }, zs).cands.length, 0);
 });
 
-test("reviewOf: Priority follows communication in the window, 99 is kept, only Founder Network counts", () => {
-  const mk = (name, priority, since, extra = {}) => ({ zid: name, name, priority, f: { inFN: true }, sinceTouch: since, lastTouch: since == null ? null : { day: '2026-12-01', ch: 'Email', dir: 'in' }, ...extra });
+test('reviewOf: Priority follows where they stand (1 interested or helping, 3 talked business, 5 not yet), 99 kept, Founder Network only', () => {
+  const T0 = '2026-12-08';
+  const mk = (name, priority, extra = {}) => ({ zid: name, name, priority, f: { inFN: true }, sinceTouch: null, lastTouch: null, meetDays: [], intros: [], deals: [], roles: [], ...extra });
   const rows = [
-    mk('a', '5', 10), mk('b', '1', 10), mk('c', '1', 200), mk('d', '3', null), mk('e', '', 90), mk('f', '99', null), mk('g', '3', 91),
-    { ...mk('h', '5', 5), f: { inFN: false } },
+    mk('intro', '5', { intros: [{ kind: 'Introduced', who: 'Ana Ray', day: '2026-06-01' }] }),
+    mk('oldIntro', '5', { intros: [{ kind: 'Introduced', who: 'Old One', day: '2025-06-01' }] }),
+    mk('advisor', '3', { roles: [{ key: 'advisor', state: 'agreed', evidence: 'Listed on the Tech Transpire website' }] }),
+    mk('pursuedAdvisor', '1', { roles: [{ key: 'advisor', state: 'pursued' }] }),
+    mk('client', '3', { deals: [{ Deal_Type: 'Fixed Bid', Stage: 'Discovery', Deal_Name: 'App' }] }),
+    mk('lost', '1', { deals: [{ Deal_Type: 'Fixed Bid', Stage: 'Closed Lost', Deal_Name: 'App' }] }),
+    mk('booked', '5', { upcoming: '2026-12-10' }),
+    mk('metRecent', '3', { meetDays: ['2026-11-20'], lastMeet: '2026-11-20' }),
+    mk('metOld', '1', { meetDays: ['2026-05-01'], lastMeet: '2026-05-01' }),
+    mk('bizTwoWay', '5', { talk: { key: 'business', day: '2026-12-01' }, lastIn: { day: '2026-12-01' }, lastOut: { day: '2026-12-02' } }),
+    mk('bizDeclined', '1', { talk: { key: 'business', day: '2026-12-01' }, lastIn: { day: '2026-12-01' }, lastOut: { day: '2026-12-02' }, declined: true }),
+    mk('bizOneWay', '1', { talk: { key: 'business', day: '2026-11-01' }, lastOut: { day: '2026-12-02' } }),
+    mk('personal', '1', { talk: { key: 'personal' }, lastIn: { day: '2026-12-01' }, lastOut: { day: '2026-12-02' }, lastTouch: { day: '2026-12-02', ch: 'WhatsApp' } }),
+    mk('declinedOnly', '5', { declined: true }),
+    mk('fine5', '5'), mk('none', ''), mk('p99', '99'), mk('outside', '5', { f: { inFN: false }, upcoming: '2026-12-10' }),
+    mk('handed', '5', { handoff: true, upcoming: '2026-12-10' }),
   ];
-  const rv = T.reviewOf(rows, '2026-12-08');
-  assert.equal(rv.windowDays, 90);
+  const rv = T.reviewOf(rows, T0);
   const got = Object.fromEntries(rv.prio.map((x) => [x.r.name, x.want]));
-  assert.deepEqual(got, { a: '1', c: '3', e: '1' });
-  assert.match(rv.prio.find((x) => x.r.name === 'c').detail, /^Priority 1 → 3: last communication 2026-12-01 \(Email, from them\), 200 days ago$/);
-  assert.match(rv.prio.find((x) => x.r.name === 'e').detail, /^Priority none → 1/);
-  assert.equal(T.reviewOf(rows, '2026-12-08', { ...T.SET, reviewWindowDays: 365 }).prio.map((x) => x.r.name).sort().join(), 'a,e,g');
+  assert.deepEqual(got, { intro: '1', advisor: '1', pursuedAdvisor: '5', client: '1', lost: '3', booked: '1', metRecent: '1', metOld: '3', bizTwoWay: '1', bizDeclined: '3', bizOneWay: '3', personal: '5', none: '5' });
+  assert.equal(T.wantOf(rows.find((r) => r.name === 'declinedOnly'), T0).want, '5');
+  assert.match(rv.prio.find((x) => x.r.name === 'metOld').detail, /^Priority 1 → 3: last met May 1, nothing booked since$/);
+  assert.match(rv.prio.find((x) => x.r.name === 'none').detail, /^Priority none → 5: no conversation on record$/);
+  assert.match(rv.prio.find((x) => x.r.name === 'advisor').detail, /advisor: Listed on the Tech Transpire website/);
+  assert.deepEqual(rv.prio.map((x) => x.want), [...rv.prio.map((x) => x.want)].sort());
 });
 
 test('reviewOf: a follow-up we owe is ours only, newest first', () => {
@@ -394,7 +410,7 @@ test('reviewOf: a follow-up we owe is ours only, newest first', () => {
 });
 
 test('reviewOf: anyone handed over to B2B is never counted, whatever their role', () => {
-  const r = (name, extra) => ({ zid: name, name, priority: '5', sinceTouch: 3, lastTouch: { day: '2026-12-05', ch: 'Email' }, f: { inFN: true }, owed: { who: 'ours', why: 'w', day: '2026-12-05' }, ...extra });
+  const r = (name, extra) => ({ zid: name, name, priority: '1', sinceTouch: 3, lastTouch: { day: '2026-12-05', ch: 'Email' }, f: { inFN: true }, owed: { who: 'ours', why: 'w', day: '2026-12-05' }, ...extra });
   const rv = T.reviewOf([r('fn'), r('client', { roles: ['client'] }), r('b2b', { handoff: true })], '2026-12-08');
   assert.deepEqual(rv.prio.map((x) => x.r.name).sort(), ['client', 'fn']);
   assert.deepEqual(rv.owed.map((x) => x.r.name).sort(), ['client', 'fn']);

@@ -356,11 +356,12 @@ Their reaction: from their own messages and calls only (never our messages or ou
 - "unhappy": annoyed, declining, asking us to stop, complaining, or clearly pulling away.
 - "none": they have never written or spoken to us in the history.
 Quote the one sentence of theirs that best shows it, copied exactly from the history (at most 25 words), and give its date.
+What you talked about: "talk" is "business" when our side and they have discussed work in the history, in a message or a call (their needs or ours, a project, a deal, a referral or introduction, a partnership, hiring or a service), "personal" when there is contact but only greetings, congratulations or personal news, and "none" when there is no exchange at all. Quote the one sentence that best shows it ("talk_quote", copied exactly from the history, at most 25 words, either side) and its date ("talk_date"); for "none" leave both empty.
 What is still open. From the last 60 days of the history only, list at most three things that nothing later in the history settles:
 - "them": a question they asked us, or something they asked us for, that our side never answered or delivered, even when later messages moved on to other subjects.
 - "us": something our side said it would do for them (send a document, make an introduction, come back with an answer or a date) that the history does not show done.
 Leave out anything a later record answers, delivers or withdraws, pleasantries, and things that are theirs to do. For each, copy the sentence that shows it exactly from the history (at most 25 words) with its date. An empty list is the right answer when nothing is open.
-Reply with JSON only, and never use the double quote character inside a value: {"situation":{"who":"","stands":"","agreed":"","agreed_quote":"","agreed_date":"","wait_until":"","wait_quote":"","works":[{"what":"at most 15 words","quote":"their exact words"}],"avoid":[{"what":"at most 15 words","quote":"their exact words"}]},"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty","open":[{"who":"them|us","what":"at most 18 words: what is open, in plain words","quote":"the exact sentence","date":"YYYY-MM-DD"}]}.`;
+Reply with JSON only, and never use the double quote character inside a value: {"situation":{"who":"","stands":"","agreed":"","agreed_quote":"","agreed_date":"","wait_until":"","wait_quote":"","works":[{"what":"at most 15 words","quote":"their exact words"}],"avoid":[{"what":"at most 15 words","quote":"their exact words"}]},"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty","talk":"business|personal|none","talk_quote":"the exact sentence, else empty","talk_date":"YYYY-MM-DD, else empty","open":[{"who":"them|us","what":"at most 18 words: what is open, in plain words","quote":"the exact sentence","date":"YYYY-MM-DD"}]}.`;
 
 const LEARN_SYSTEM = `You compare a message our team was handed as a draft with the message a teammate actually sent to the same person, so that later drafts come closer to what the team sends. The sent message is the better one by definition: the teammate knows the person.
 Say what happened:
@@ -495,6 +496,9 @@ for (const p of people.values()) {
   const mine = L.rulesFor(rules, { by: s.from, ch: s.channel, cls });
   Object.assign(p, { s, hist, rev, dl, len, hh: sha(input), pnotes, expect, cls, mine });
   if (!c || !c.message || c.h !== p.hh) { work.push(p); continue; }
+  /* Dec 18, 2026: Founder Network Priority reads whether we talked business; anyone in the Founder Network and not in
+     B2B whose draft predates that read is drafted again once, the rest keep theirs */
+  if (p.core && !p.b2b && /Founder Network/.test(p.rel) && !('talk' in c)) { work.push(p); continue; }
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
@@ -552,6 +556,11 @@ async function draftOne(p) {
   let mood = ['happy', 'neutral', 'unhappy', 'none'].includes(out.mood) ? out.mood : null;
   const quoteOk = Boolean(quote) && norm(quote).length >= 6 && theirText.includes(norm(quote));
   if (mood && mood !== 'none' && !quoteOk) mood = null;
+  /* what we talked about: business or personal stands only with a sentence that is really in the history */
+  const tq = str(out.talk_quote).replace(/^["“]|["”]$/g, '').trim().slice(0, 240);
+  let talk = ['business', 'personal', 'none'].includes(out.talk) ? out.talk : null;
+  if (talk && talk !== 'none' && !(norm(tq).length >= 6 && allText.includes(norm(tq)))) talk = null;
+  const talkDate = talk && talk !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.talk_date)) ? str(out.talk_date) : '';
   /* what is still open is kept only with a sentence that is really in the history, on the side it is claimed for */
   const sideText = { them: theirText, us: norm(p.h.filter((x) => x.who === 'us' || x.who === 'call' || x.who === 'note').map((x) => scrub(x.text)).join(' \n ')) };
   const cut60 = new Date(nowMs - 60 * DAY).toISOString().slice(0, 10);
@@ -571,6 +580,7 @@ async function draftOne(p) {
   cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), open, kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: p.s.channel === 'Email' ? clean(out.subject, 120) : '', message,
     basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n,
+    talk, talk_date: talkDate,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
     words: L.targetWords(p.len.words, p.mine), words_basis: p.len.basis, b2b: p.b2b, core: p.core,
     sit: sit ? Object.assign(sit, { ball }) : { who: '', stands: '', agreed: '', agreed_quote: '', agreed_date: '', wait_until: '', wait_quote: '', works: [], avoid: [], ball },

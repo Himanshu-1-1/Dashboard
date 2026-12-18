@@ -345,6 +345,53 @@
   const meetName = (m) => `Meeting ${whenF(m.iso)}${m.title ? ', “' + m.title + '”' : ''}`;
   const markMeeting = (m, p) => runField({ kind: 'meeting_done', id: m.id, field: 'Meeting_Status', value: 'Completed', expect: m.status, label: meetName(m), fmt: FIELD_FMT.Meeting_Status, who: whoText(p), note: 'Mark it Completed only if the meeting took place. This changes the meeting in Zoho now and can be undone from here.' });
 
+  /* Set everyone on Mack's Priority list to their suggestion: one confirmation listing every person and change, then
+     one change at a time, each logged with its own Undo. A record Zoho changed since the build is skipped and named. */
+  const bulkPriority = async (items) => {
+    const rows = items.map((x) => ({ x, p: person(x.zid) })).filter((o) => o.p && o.p.priority !== o.x.want);
+    if (!rows.length) return;
+    const counts = {};
+    rows.forEach((o) => { counts[o.x.want] = (counts[o.x.want] || 0) + 1; });
+    const spec = {
+      title: `Set ${rows.length} ${rows.length === 1 ? 'Priority' : 'Priorities'} in Zoho?`,
+      record: Object.keys(counts).sort().map((k) => `${counts[k]} to Priority ${k}`).join(' · '),
+      lines: () => rows.map((o) => ({ k: o.p.name + (o.p.account ? ' · ' + o.p.account : ''), from: fmtP(o.p.priority), to: o.x.want })),
+      note: 'Each person is changed in Zoho one after another, under your name, and each change is logged with its own Undo. Anyone whose Priority changed in Zoho since this page was built is skipped and named.',
+      go: `Change ${rows.length} in Zoho`, busy: `Changing 0 of ${rows.length}…`,
+      sameText: (r) => r.summary,
+      run: async () => {
+        let ok = 0; let i = 0; const moved = []; const failed = [];
+        for (const o of rows) {
+          i += 1; spec.busy = `Changing ${i} of ${rows.length}…`; drawConfirm();
+          try {
+            const j = await call('POST', '/changes', { kind: 'contact_priority', id: o.p.zid, value: o.x.want, expect: o.p.priority, key: newKey() });
+            if (j.unchanged) learn(o.p.zid, 'Priority', j.current); else { absorb(j.change); ok += 1; }
+          } catch (err) {
+            if (err.code === 'moved' && err.has) { learn(o.p.zid, 'Priority', err.current); moved.push(o.p.name); continue; }
+            failed.push(o.p.name);
+            if (['who', 'limit', 'auth'].includes(err.code)) { failed.push(...rows.slice(i).map((q) => q.p.name)); break; }
+          }
+        }
+        refreshUI();
+        const names = (l) => l.slice(0, 8).join(', ') + (l.length > 8 ? ` and ${l.length - 8} more` : '');
+        const bits = [`${ok} changed in Zoho.`];
+        if (moved.length) bits.push(`${moved.length} skipped because Zoho changed since this page was built: ${names(moved)}.`);
+        if (failed.length) bits.push(`${failed.length} not changed: ${names(failed)}. Try them from their rows.`);
+        return { unchanged: true, summary: bits.join(' ') };
+      },
+    };
+    await confirmChange(spec);
+  };
+  const bulkBox = (slot) => {
+    let list = [];
+    try { list = JSON.parse(slot.dataset.zbulkList || '[]').filter((x) => x && /^\d+$/.test(str(x.zid)) && /^(1|3|5)$/.test(str(x.want))); } catch (err) { list = []; }
+    const b = btn('cc-chip cc-zc-bulk', '', (e) => { e.stopPropagation(); bulkPriority(list); });
+    slot.append(b);
+    slot.dataset.zcLive = '1';
+    slot.ccZc = { sync: () => { const n = list.filter((x) => { const p = person(x.zid); return p && p.priority !== x.want; }).length; b.textContent = `Set all ${n} to the suggested Priority`; slot.hidden = !n; } };
+    slot.ccZc.sync();
+  };
+
   /* ---------- the panel: one person's changes (the brief and the row dialog share it) ---------- */
   const pstate = new Map();
   const ps = (zid) => { if (!pstate.has(zid)) pstate.set(zid, { deal: null, roles: null, due: new Map(), more: false, focus: null, focusAt: 0, open: false }); return pstate.get(zid); };
@@ -663,6 +710,23 @@
       return out;
     }
     if (lead.t === 'priority') return p.priority === str(lead.to) ? [doneChip(`Priority ${lead.to} in Zoho`, zid + '|Priority')] : [fixBtn(`Set Priority ${lead.to} in Zoho`, () => setPriority(p, lead.to))];
+    /* Mack's review (Founder Network Today, Quality Assurance): the suggested Priority, and Other for 1, 3, 5 or 9 */
+    if (lead.t === 'prio2') {
+      const to = str(lead.to);
+      const key = zid + '|Priority';
+      if (p.priority === to) return [doneChip(`Priority ${to} in Zoho`, key)];
+      const out = [];
+      if (known.has(key) && known.get(key).src === 'log') out.push(doneChip(`${fmtPriority(p.priority)} in Zoho`, key));
+      const go = fixBtn(`Set Priority ${to}`, () => setPriority(p, to));
+      if (lead.why) go.title = lead.why;
+      const other = el('select', 'cc-zc-sel cc-zc-other');
+      other.setAttribute('aria-label', `Pick another Priority for ${p.name}`);
+      other.append(new Option('Other…', ''), ...['1', '3', '5', '9'].filter((v) => v !== to && v !== p.priority).map((v) => new Option(`Priority ${v}${v === '9' ? ' (out of the network)' : ''}`, v)));
+      other.addEventListener('click', (e) => e.stopPropagation());
+      other.addEventListener('change', () => { const v = other.value; other.value = ''; if (v) setPriority(p, v); });
+      out.push(go, other);
+      return out;
+    }
     if (lead.t === 'li') return p.li === lead.to ? [doneChip(`LI Connect is ${lead.to} in Zoho`, zid + '|LI_Connect')] : [fixBtn(`Set LI Connect to ${lead.to} in Zoho`, () => setLi(p, lead.to))];
     if (lead.t === 'meeting') {
       const m = meetsOf(zid).find((x) => x.id === lead.id);
@@ -785,7 +849,11 @@
       const on = one((tr.children[colOf(heads, /^Signed$/)] || {}).textContent);
       lead = { t: 'priority', to: '99', why: `Signed the referral agreement in Zoho Sign${on && on !== '—' && on !== 'Signed' ? ' on ' + on : ''}` };
       cell = tr.children[colOf(heads, /^Next step$/)];
-    } else if (tag === 'p99no') { lead = { t: 'pick', field: 'priority' }; cell = tr.children[colOf(heads, /^Next step$/)]; } else if (tag.startsWith('qa:')) { lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild; }
+    } else if (tag === 'p99no') { lead = { t: 'pick', field: 'priority' }; cell = tr.children[colOf(heads, /^Next step$/)]; } else if (tag.startsWith('qa:')) {
+      lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild;
+      /* Mack's review on Quality Assurance: the Detail cell reads "Priority 5 → 1: …", so the row offers that Priority */
+      if (tag === 'qa:c-fn-prio') { const m = /Priority \S+ → (1|3|5):\s*(.*)$/.exec(one(tr.textContent)); if (m) lead = { t: 'prio2', to: m[1], why: m[2].slice(0, 200) }; }
+    }
     if (lead && cell) rowBox((box) => cell.append(box), zid, lead);
   };
   const mountRows = () => {
@@ -796,6 +864,16 @@
       const heads = headsOf(tbl);
       rows.forEach((tr) => { try { mountRow(tr, tbl.dataset.zct, heads); } catch (err) { /* a row that cannot be read keeps its Zoho link */ } });
     });
+    /* Mack's review lists on Founder Network Today (fn-today.js marks the table and each row): the suggested Priority
+       with Other, or the role picker; the follow-up list carries the I sent it control from marks.js instead. */
+    document.querySelectorAll('table[data-zrev] > tbody > tr[data-zid]:not([data-zc])').forEach((tr) => {
+      tr.dataset.zc = '1';
+      const kind = tr.closest('table').dataset.zrev; const zid = tr.dataset.zid; const cell = tr.lastElementChild;
+      const lead = kind === 'prio' && /^(1|3|5)$/.test(tr.dataset.zwant || '') ? { t: 'prio2', to: tr.dataset.zwant, why: tr.dataset.zwhy || '' }
+        : kind === 'norole' ? { t: 'pick', field: 'roles' } : null;
+      if (lead && cell && /^\d+$/.test(zid || '')) rowBox((box) => cell.append(box), zid, lead);
+    });
+    document.querySelectorAll('[data-zbulk="prio"]:not([data-zc])').forEach((slot) => { slot.dataset.zc = '1'; bulkBox(slot); });
     /* Founder Network Today marks its own rows and Create deal buttons (fn-today.js) */
     document.querySelectorAll('li.cc-ft-item[data-zfix]:not([data-zc])').forEach((li) => {
       li.dataset.zc = '1';
