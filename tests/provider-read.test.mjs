@@ -45,8 +45,8 @@ test('only people in the two campaigns who talked with us get a read, and capabi
   assert.equal(P.wantsRead({ core: true, h: [{ who: 'them' }] }), true);
   assert.equal(P.wantsRead({ core: false, h: [{ who: 'them' }] }), false);
   const rows = [
-    { name: 'Ann Example', company: 'Example Data', account_id: '5000000000000000301', provider: { could: 'yes', offers: 'Power BI dashboards', areas: ['Data & Analytics'], skills: ['Power BI'] } },
-    { name: 'Bo Example', company: 'Example Data', account_id: '5000000000000000301', provider: { could: 'maybe', offers: 'Data migrations', areas: ['Data & Analytics', 'Cloud & DevOps'], skills: ['dbt'] } },
+    { name: 'Ann Example', title: 'Founder & CEO', company: 'Example Data', account_id: '5000000000000000301', provider: { could: 'yes', offers: 'Power BI dashboards', areas: ['Data & Analytics'], skills: ['Power BI'] } },
+    { name: 'Bo Example', title: 'Principal Consultant', company: 'Example Data', account_id: '5000000000000000301', provider: { could: 'maybe', offers: 'Data migrations', areas: ['Data & Analytics', 'Cloud & DevOps'], skills: ['dbt'] } },
     { name: 'Cy Example', company: 'Our Own Co', account_id: '5000000000000000302', provider: { could: 'yes', offers: 'x', areas: ['Legal'], skills: [] } },
     { name: 'Di Example', company: 'Other', account_id: '5000000000000000303', provider: { could: 'no', offers: '', areas: [], skills: [] } },
     { name: 'Ed Example', company: 'No Account', account_id: null, provider: { could: 'yes', offers: 'x', areas: ['Legal'], skills: [] } },
@@ -56,4 +56,23 @@ test('only people in the two campaigns who talked with us get a read, and capabi
   assert.deepEqual(items[0].areas, ['Data & Analytics', 'Cloud & DevOps']);
   assert.deepEqual(items[0].skills, ['Power BI', 'dbt']);
   assert.match(items[0].note, /Power BI dashboards \(from conversations with Ann Example\) Data migrations \(from conversations with Bo Example; not yet clear\)/);
+});
+
+test('skills go on an Account only when the person runs that firm or it is very small', () => {
+  for (const t of ['Founder', 'Co-Founder & CTO', 'Owner', 'Managing Partner', 'President', 'CEO', 'Independent Consultant', 'Partner', 'Principal'])
+    assert.equal(P.runsFirm(t, null), 'title', t);
+  for (const t of ['Vice President, Sales', 'Senior Salesforce Consultant', 'Partner Manager', 'Account Executive', '', null])
+    assert.equal(P.runsFirm(t, null), null, String(t));
+  assert.equal(P.runsFirm('Consultant', '8+'), 'small');
+  assert.equal(P.runsFirm('Consultant', '2-10'), 'small');
+  assert.equal(P.runsFirm('Consultant', '11+'), null);
+  assert.equal(P.runsFirm('Consultant', '1,200'), null);
+  assert.equal(P.runsFirm('Consultant', 'about ten'), null);
+  const rows = [
+    { name: 'Fay Example', title: 'Salesforce Consultant', company: 'Big Security Co', account_id: '5000000000000000401', provider: { could: 'yes', offers: 'Salesforce work', areas: ['ERP & CRM Platforms'], skills: ['Salesforce'] } },
+    { name: 'Gus Example', title: 'Advisor', company: 'Tiny Shop', account_id: '5000000000000000402', provider: { could: 'yes', offers: 'Ads', areas: ['Marketing & Content'], skills: ['Google Ads'] } },
+  ];
+  const items = P.capItems(rows, { ownCo: /our own co/i, sizes: new Map([['5000000000000000401', '12000+'], ['5000000000000000402', '3']]) });
+  assert.deepEqual(items.map((x) => x.account_id), ['5000000000000000402']);
+  assert.equal(items.skipped, 1);
 });

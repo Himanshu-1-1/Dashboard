@@ -623,9 +623,11 @@ writeFileSync(join(outDir, 'draft_learn.json'), JSON.stringify([learnRun, ...rul
 /* ---------- capabilities added to Zoho (backend/caps.js), only what changed since the last run ---------- */
 const capRow = prevState.find((s) => s && s.kind === 'capw') || {};
 const capSent = new Map(Object.entries(capRow.sent || {}));
-const capOut = { tried: 0, written: 0, nothing_new: 0, failed: 0, stopped: null };
+const capOut = { tried: 0, written: 0, nothing_new: 0, failed: 0, not_theirs: 0, stopped: null };
 if (BACKEND && !/^(off|0)$/i.test(str(ENV.CAPS_AUTO))) {
-  const items = P.capItems(rows, { ownCo: OWN_CO }).map((it) => ({ it, h: sha(JSON.stringify(it)) })).filter(({ it, h }) => capSent.get(it.account_id) !== h);
+  const capAll = P.capItems(rows, { ownCo: OWN_CO, sizes: new Map((dsOpt('account_sizes') || []).map((a) => [str(a.id), a.No_Of_employees])) });
+  capOut.not_theirs = capAll.skipped || 0;
+  const items = capAll.map((it) => ({ it, h: sha(JSON.stringify(it)) })).filter(({ it, h }) => capSent.get(it.account_id) !== h);
   const todo = items.slice(0, Number(ENV.CAPS_MAX || 60));
   for (let i = 0; i < todo.length && !capOut.stopped; i += 30) {
     const batch = todo.slice(i, i + 30);
@@ -642,7 +644,7 @@ if (BACKEND && !/^(off|0)$/i.test(str(ENV.CAPS_AUTO))) {
   }
   if (capOut.stopped) warn(`Capabilities to Zoho stopped: ${capOut.stopped}.`);
 }
-console.log(`Platform providers: ${rows.filter((r) => r.provider && (r.provider.could === 'yes' || r.provider.could === 'maybe')).length} people could deliver work; capabilities sent for ${capOut.tried} companies, ${capOut.written} written to Zoho, ${capOut.nothing_new} already there, ${capOut.failed} refused.`);
+console.log(`Platform providers: ${rows.filter((r) => r.provider && (r.provider.could === 'yes' || r.provider.could === 'maybe')).length} people could deliver work; capabilities sent for ${capOut.tried} companies, ${capOut.written} written to Zoho, ${capOut.nothing_new} already there, ${capOut.failed} refused; ${capOut.not_theirs} companies left alone because the person does not run them.`);
 
 const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid));
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
