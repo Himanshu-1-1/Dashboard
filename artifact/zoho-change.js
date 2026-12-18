@@ -183,8 +183,10 @@
   const fmtPlain = (v) => (v == null || v === '' ? 'Not set' : str(v));
   const fmtOwner = (v) => (v == null || v === '' ? 'Not assigned' : str(v));
   const fmtRoles = (v) => (Array.isArray(v) && v.length ? v.join(', ') : 'None');
-  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Tag: 'B2B tag' };
-  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain, Tag: (v) => (v ? 'In B2B' : 'Not in B2B') };
+  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Tag: 'B2B tag', Partner_Tier: 'Partner Tier', Capabilities: 'Capabilities' };
+  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain, Tag: (v) => (v ? 'In B2B' : 'Not in B2B'), Partner_Tier: (v) => (v == null || v === '' ? 'No tier' : str(v)),
+    /* what Claude added to an Account's capabilities (backend/caps.js): the areas, and whether the text fields hold anything */
+    Capabilities: (v) => (!v || typeof v !== 'object' ? 'Nothing' : [`Areas: ${(v.Capability_Areas || []).join(', ') || 'none'}`, v.Skills_Tools ? 'skills listed' : 'no skills', v.Capability_Notes ? 'notes' : 'no notes', `confidence: ${v.Capability_Confidence || 'not set'}`].join(' · ')) };
   const describe = (c) => {
     if (c.kind === 'deal_create') return 'Deal created: ' + str(c.new && c.new.name);
     const f = FIELD_FMT[c.field] || fmtPlain;
@@ -965,6 +967,8 @@
   function refreshUI() {
     document.body.classList.toggle('cc-zc-can', state.can);
     document.querySelectorAll('[data-zc-live]').forEach((n) => { if (n.ccZc) { try { n.ccZc.sync(); } catch (err) { /* one stale row never stops the rest */ } } });
+    /* tabs that draw their own Zoho values (Platform Providers) redraw on this */
+    try { window.dispatchEvent(new Event('cc-zc-change')); } catch (err) { /* nothing listens */ }
     queue();
   }
   let queued = false;
@@ -987,6 +991,12 @@
      stage move the backend allows (backend/zoho.js deal_stage), confirmed like every other change. */
   const setDealStage = (d) => runField({ kind: 'deal_stage', id: str(d.id), field: 'Stage', value: str(d.to || 'Work Completed'), expect: str(d.from || 'Closed'), label: 'Stage', fmt: fmtPlain,
     who: str(d.name || 'Deal') + (d.account ? ' · ' + str(d.account) : ''), note: 'This moves the deal to Work Completed in Zoho now, under your name in the dashboard’s log. Accounting then collects what is owed and settles any commission. It can be undone from here.' });
-  window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }), setDealStage, ready: () => load(false) };
+  /* Partner Tier on a company (Platform Providers, partners.js): one value on one Account, confirmed like every change. */
+  const setAccountTier = (a) => runField({ kind: 'account_tier', id: str(a.id), field: 'Partner_Tier', value: a.to || null, expect: a.from || null, label: 'Partner Tier', fmt: FIELD_FMT.Partner_Tier,
+    who: str(a.name || 'Company'), note: 'This sets the company’s Partner Tier in Zoho now, under your name in the dashboard’s log. It decides the company’s place on Platform Providers for everyone. It can be undone from here.' });
+  /* the value the page should show for a field, counting changes made since the build */
+  const valueOf = (record, field, fallback) => cur(str(record), field, fallback);
+  window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }), setDealStage, ready: () => load(false),
+    setAccountTier, valueOf, log: () => state.log.slice(), undo: (c) => undo(c), can: () => state.can, describe, tiers: () => opt('tier', ['Premium', 'Second tier', 'Pursue', 'Not a platform provider']) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

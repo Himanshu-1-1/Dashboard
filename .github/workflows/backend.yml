@@ -179,6 +179,10 @@ jobs:
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/legal/auto-keys" -H 'x-cc-job: not-the-job')
           [ "$code" = "401" ] || { echo "::error::The ops job's route did not refuse a wrong proof (HTTP $code)."; exit 1; }
           echo "The ops job's route refuses a wrong proof: HTTP $code"
+          # Capabilities Claude adds to Zoho Accounts (backend/caps.js): only the daily job's own proof is let in.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/caps/auto" -H 'content-type: application/json' -H 'x-cc-job: not-the-job' --data '{"items":[]}')
+          [ "$code" = "401" ] || { echo "::error::/caps/auto did not refuse a wrong proof (HTTP $code)."; exit 1; }
+          echo "/caps/auto refuses a wrong proof: HTTP $code"
           # What the suggested messages learn from (backend/learn.js): the job's export refuses a wrong proof, the
           # deploy check may not paste words or switch a rule, and the switches table answers.
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/learn/export" -H 'x-cc-job: not-the-job')

@@ -3,6 +3,7 @@
    from the log. No deletes and no bulk edits exist here. The Zoho connection lives in this backend only. */
 
 import { isFull } from './scope.js';
+import { CAPS_KIND, undoCaps } from './caps.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -27,6 +28,9 @@ export const FIELDS = {
      from Closed to Work Completed. Zoho's record API reads and writes stages by their display names ("Work Completed",
      checked on a real deal that day); the names behind them are kept so either spelling reads the same. */
   stageMoves: { 'Work Completed': ['Closed'] },
+  /* Partner Tier on Accounts (Hemang, Dec 18, 2026): Mack's own judgment of a platform provider, set by anyone who may
+     change Zoho; the dashboard only suggests. */
+  tier: ['Premium', 'Second tier', 'Pursue', 'Not a platform provider'],
 };
 const STAGE_CANON = { 'negotiation/review': 'Closed', closed: 'Closed', 'closed completed': 'Work Completed', 'work completed': 'Work Completed', 'settled up': 'Amount Settled', 'amount settled': 'Amount Settled' };
 const STAGE_ALIAS = { 'Work Completed': 'Closed Completed', Closed: 'Negotiation/Review', 'Amount Settled': 'Settled Up' };
@@ -60,6 +64,7 @@ const KINDS = {
     if (s < addDays(today, -366) || s > addDays(today, 731)) throw new ChangeRefused(400, 'bad', 'That date is too far from today.');
     return s;
   } },
+  account_tier: { module: 'Accounts', field: 'Partner_Tier', label: 'Partner Tier', value: (v, F) => { if (v == null || v === '') return null; if (!F.tier.includes(str(v))) throw new ChangeRefused(400, 'bad', 'That is not one of the Partner Tier values.'); return str(v); } },
   meeting_done: { module: 'Events', field: 'Meeting_Status', label: 'Meeting Status', who: true, past: true, value: () => 'Completed' },
   deal_stage: { module: 'Deals', field: 'Stage', label: 'Stage', canon: canonStage, alias: STAGE_ALIAS, value: (v, F) => {
     if (!Object.prototype.hasOwnProperty.call(F.stageMoves, str(v))) throw new ChangeRefused(400, 'bad', 'That stage cannot be set from the dashboard.');
@@ -295,6 +300,7 @@ export async function undoChange(env, now, who, body) {
   const c = await loadChange(env, id);
   if (!c || str(c.state) !== 'done') throw new ChangeRefused(404, 'gone', 'That change is not on record.');
   if (str(c.kind) === 'deal_create') throw new ChangeRefused(400, 'bad', 'A deal created from here cannot be removed from here. Close it or delete it in Zoho.');
+  if (str(c.kind) === CAPS_KIND) return undoCaps(env, now, who, c);
   if (!KINDS[str(c.kind)]) throw new ChangeRefused(400, 'bad', 'That change cannot be undone from here.');
   if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo. Make the change again instead.');
   if (c.undone_by != null) throw new ChangeRefused(409, 'bad', 'That change was already undone.');
@@ -331,7 +337,7 @@ export async function listChanges(env, now, since) {
   return (rows.results || []).map(rowOut);
 }
 
-export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env) }; };
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier }; };
 
 /* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
 export async function maybeRebuild(env, now, changed) {
