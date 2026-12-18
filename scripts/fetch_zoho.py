@@ -431,6 +431,10 @@ def review_queries(days=120):
         # Since Dec 17, 2026 the suggested messages (scripts/fn_drafts.mjs) are written for every contact with a
         # conversation on record, so this also carries who owns them and their LinkedIn profile.
         "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Additional_Email_1, Additional_Email_2, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where id is not null order by id asc", "paged": True},
+        # Company size where Zoho records it (Dec 18, 2026): what a person delivers is written to their Account only when
+        # they run it or it is very small (scripts/provider_read.mjs runsFirm), since a consultant's Account is often
+        # their employer.
+        "account_sizes": {"sql": "select No_Of_employees from Accounts where No_Of_employees is not null order by id asc", "paged": True},
         # Descriptions of meetings linked to anyone, for those drafts (fn_meeting_notes above stays Founder Network only,
         # which is what the deal review reads).
         "draft_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},

@@ -74,18 +74,40 @@ export function factsOf(h, nowMs) {
 /* Who gets a provider read: people in the two campaigns who have actually talked with us, never someone we only wrote to. */
 export const wantsRead = (p) => Boolean(p && p.core && (p.h || []).some((x) => x.who === 'them' || x.who === 'call'));
 
-/* What goes to Zoho: one item per company, from everyone there whose read says they could deliver. */
-export function capItems(rows, { ownCo }) {
-  const by = new Map();
+/* Whose firm a person's skills describe. A consultant's Zoho Account is often their day job, so what they deliver goes on
+   that Account only when they run the firm (by their title) or the firm is very small (Zoho's No. Of employees). */
+const RUNS_RE = /\b(?:co-?founder|founder|founding partner|owner|co-?owner|proprietor|principal|managing (?:partner|director|member)|sole member|ceo|chief executive|independent|freelance|self[- ]employed)\b/i;
+const PRESIDENT_RE = /(?<!vice[ -])\bpresident\b/i;
+export const SMALL_FIRM = 10;
+export function sizeOf(v) {
+  const m = /^\s*(\d[\d,]*)\s*(?:(\+)|-\s*(\d[\d,]*))?\s*$/.exec(str(v));
+  if (!m) return null;
+  const num = (x) => Number(x.replace(/,/g, ''));
+  return m[3] ? num(m[3]) : num(m[1]);
+}
+export function runsFirm(title, size) {
+  const t = str(title).trim();
+  if (RUNS_RE.test(t) || PRESIDENT_RE.test(t) || /^partner$/i.test(t)) return 'title';
+  const n = sizeOf(size);
+  if (n != null && n <= SMALL_FIRM) return 'small';
+  return null;
+}
+
+/* What goes to Zoho: one item per company, from everyone there who could deliver and runs that firm. */
+export function capItems(rows, { ownCo, sizes } = {}) {
+  const by = new Map(); const skipped = [];
   for (const r of rows) {
     const pv = r && r.provider; const id = str(r && r.account_id);
     if (!pv || !/^[0-9]{6,24}$/.test(id) || (pv.could !== 'yes' && pv.could !== 'maybe')) continue;
     if (ownCo && ownCo.test(str(r.company))) continue;
+    if (!runsFirm(r.title, sizes && sizes.get ? sizes.get(id) : null)) { skipped.push(id); continue; }
     const it = by.get(id) || { account_id: id, areas: [], skills: [], notes: [] };
     it.areas.push(...pv.areas); it.skills.push(...pv.skills);
     if (pv.offers) it.notes.push(`${pv.offers} (from conversations with ${str(r.name) || 'their team'}${pv.could === 'maybe' ? '; not yet clear' : ''})`);
     by.set(id, it);
   }
-  return [...by.values()].map((it) => ({ account_id: it.account_id, areas: [...new Set(it.areas)], skills: [...new Set(it.skills)].slice(0, 15), note: it.notes.join(' ').slice(0, 400) }))
+  const items = [...by.values()].map((it) => ({ account_id: it.account_id, areas: [...new Set(it.areas)], skills: [...new Set(it.skills)].slice(0, 15), note: it.notes.join(' ').slice(0, 400) }))
     .filter((it) => it.areas.length || it.skills.length || it.note);
+  items.skipped = [...new Set(skipped)].filter((id) => !by.has(id)).length;
+  return items;
 }
