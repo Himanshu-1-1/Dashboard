@@ -725,7 +725,7 @@
       if (p.acct && (p.c.skills.some((k) => k.firm) || (r.sk && r.sk.firm))) {
         const fb = el('button', 'cc-res-firm', 'Their firm: ' + p.acct);
         fb.type = 'button';
-        fb.title = 'Open the firm on the Partners tab';
+        fb.title = 'Open the firm on the Platform Providers tab';
         fb.addEventListener('click', () => { if (typeof window.CC_PARTNER === 'function') window.CC_PARTNER(p.acct); });
         why.append(fb);
       }

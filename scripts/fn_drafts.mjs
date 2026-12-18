@@ -51,6 +51,7 @@ import { VOICE } from '../backend/voice.mjs';
 import { isAutoMail, matchPeople, meetTitleSet, OUR_REL } from './feed_derive.mjs';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as L from './draft_learn.mjs';
+import * as P from './provider_read.mjs';
 
 const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader */
 const ENV = process.env;
@@ -361,7 +362,9 @@ What is still open. From the last 60 days of the history only, list at most thre
 - "them": a question they asked us, or something they asked us for, that our side never answered or delivered, even when later messages moved on to other subjects.
 - "us": something our side said it would do for them (send a document, make an introduction, come back with an answer or a date) that the history does not show done.
 Leave out anything a later record answers, delivers or withdraws, pleasantries, and things that are theirs to do. For each, copy the sentence that shows it exactly from the history (at most 25 words) with its date. An empty list is the right answer when nothing is open.
-Reply with JSON only, and never use the double quote character inside a value: {"situation":{"who":"","stands":"","agreed":"","agreed_quote":"","agreed_date":"","wait_until":"","wait_quote":"","works":[{"what":"at most 15 words","quote":"their exact words"}],"avoid":[{"what":"at most 15 words","quote":"their exact words"}]},"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty","talk":"business|personal|none","talk_quote":"the exact sentence, else empty","talk_date":"YYYY-MM-DD, else empty","open":[{"who":"them|us","what":"at most 18 words: what is open, in plain words","quote":"the exact sentence","date":"YYYY-MM-DD"}]}.`;
+${P.PROMPT}
+
+Reply with JSON only, and never use the double quote character inside a value: {"situation":{"who":"","stands":"","agreed":"","agreed_quote":"","agreed_date":"","wait_until":"","wait_quote":"","works":[{"what":"at most 15 words","quote":"their exact words"}],"avoid":[{"what":"at most 15 words","quote":"their exact words"}]},"kind":"reply|follow_up|reconnect","subject":"email only, else empty","message":"the message","basis":"at most 25 words: which part of the history this answers or builds on, with its date","caution":"at most 20 words: anything the sender should check before sending, else empty","mood":"happy|neutral|unhappy|none","mood_quote":"their exact words, else empty","mood_date":"YYYY-MM-DD, else empty","talk":"business|personal|none","talk_quote":"the exact sentence, else empty","talk_date":"YYYY-MM-DD, else empty","open":[{"who":"them|us","what":"at most 18 words: what is open, in plain words","quote":"the exact sentence","date":"YYYY-MM-DD"}],${P.JSON_KEYS}}.`;
 
 const LEARN_SYSTEM = `You compare a message our team was handed as a draft with the message a teammate actually sent to the same person, so that later drafts come closer to what the team sends. The sent message is the better one by definition: the teammate knows the person.
 Say what happened:
@@ -499,6 +502,9 @@ for (const p of people.values()) {
   /* Dec 18, 2026: Founder Network Priority reads whether we talked business; anyone in the Founder Network and not in
      B2B whose draft predates that read is drafted again once, the rest keep theirs */
   if (p.core && !p.b2b && /Founder Network/.test(p.rel) && !('talk' in c)) { work.push(p); continue; }
+  /* Dec 18, 2026: Platform Providers reads whether they could deliver work; anyone in the two campaigns who has talked
+     with us and whose draft predates that read is drafted again once */
+  if (P.wantsRead(p) && !('provider' in c)) { work.push(p); continue; }
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
@@ -574,13 +580,14 @@ async function draftOne(p) {
   /* the situation: the model's lines held to the record, and who wrote last read from the record */
   const st = L.standing(p.h);
   const sit = L.cleanSituation(out.situation, { theirs: theirText, all: allText, today: todayDay });
+  const provider = P.wantsRead(p) ? P.cleanProvider(out.provider, { allText, norm }) : null;
   const ball = { side: st.side, theirs: st.theirs ? { at: st.theirs.at, ch: st.theirs.ch } : null, ours: st.ours ? { at: st.ours.at, ch: st.ours.ch, by: st.ours.by, text: scrub(st.ours.text).slice(0, 180) } : null };
   const was = cache.get(p.zid);
   const prev = was && was.message ? [{ at: was.at, kind: was.kind, channel: was.channel, from: was.from, message: was.message, paired: Boolean(was.paired), rules: was.rules || [] }, ...(Array.isArray(was.prev) ? was.prev : [])].slice(0, L.SET.keepDrafts) : [];
   cache.set(p.zid, { zid: p.zid, h: p.hh, at: today.toISOString(), open, kind: ['reply', 'follow_up', 'reconnect'].includes(out.kind) ? out.kind : 'reconnect',
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: p.s.channel === 'Email' ? clean(out.subject, 120) : '', message,
     basis: clean(out.basis, 220), caution: clean(out.caution, 160), last: p.hist.last, records: p.hist.n,
-    talk, talk_date: talkDate,
+    talk, talk_date: talkDate, provider,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
     words: L.targetWords(p.len.words, p.mine), words_basis: p.len.basis, b2b: p.b2b, core: p.core,
     sit: sit ? Object.assign(sit, { ball }) : { who: '', stands: '', agreed: '', agreed_quote: '', agreed_date: '', wait_until: '', wait_quote: '', works: [], avoid: [], ball },
@@ -595,7 +602,9 @@ const rows = [...people.values()].map((p) => [p, cache.get(p.zid)]).filter(([, c
   const { h, prev, paired, notes: n0, core, open, ...r } = c;
   /* What is still open feeds Possibly missed only for the people it always covered; everyone else is judged there by
      the read for missed follow-ups, which also says whether they are worth one. */
-  return Object.assign({ kind_row: 'draft', stale: h !== p.hh }, r, p.core ? { open: open || [] } : {}, { core: p.core, notes: notesShown(c), prev_n: (prev || []).length, rules: (c.rules || []).filter((k) => liveKeys.has(k)) });
+  return Object.assign({ kind_row: 'draft', stale: h !== p.hh }, r, p.core ? { open: open || [] } : {}, { core: p.core, notes: notesShown(c), prev_n: (prev || []).length, rules: (c.rules || []).filter((k) => liveKeys.has(k)) },
+    /* Platform Providers: the provider read and the counted facts, for people in the two campaigns who talked with us */
+    P.wantsRead(p) ? { name: p.name, title: p.title, company: p.company, account_id: p.accountId || null, rel: p.rel, pf: P.factsOf(p.h, nowMs) } : {});
 });
 const pending = [...people.values()].filter((p) => { const c = cache.get(p.zid); return !c || !c.message || c.h !== p.hh; }).length;
 const others = [...people.values()].filter((p) => !p.core).length;
@@ -611,7 +620,32 @@ const learnRun = { kind_row: 'run', at: today.toISOString(), backend: learnIn.ok
   notes_people: [...cache.values()].filter((c) => c && c.zid && people.has(c.zid) && Array.isArray(c.notes) && c.notes.length).length, rules: rules.length, rules_off: rules.filter((r) => r.off).length, words: learnIn.words.length, edits: learnIn.edits.length, examples_from: corpus.length, redone };
 writeFileSync(join(outDir, 'draft_learn.json'), JSON.stringify([learnRun, ...ruleRows, ...weekRows, ...pairRows]));
 
+/* ---------- capabilities added to Zoho (backend/caps.js), only what changed since the last run ---------- */
+const capRow = prevState.find((s) => s && s.kind === 'capw') || {};
+const capSent = new Map(Object.entries(capRow.sent || {}));
+const capOut = { tried: 0, written: 0, nothing_new: 0, failed: 0, stopped: null };
+if (BACKEND && !/^(off|0)$/i.test(str(ENV.CAPS_AUTO))) {
+  const items = P.capItems(rows, { ownCo: OWN_CO }).map((it) => ({ it, h: sha(JSON.stringify(it)) })).filter(({ it, h }) => capSent.get(it.account_id) !== h);
+  const todo = items.slice(0, Number(ENV.CAPS_MAX || 60));
+  for (let i = 0; i < todo.length && !capOut.stopped; i += 30) {
+    const batch = todo.slice(i, i + 30);
+    try {
+      const res = await fetch(`${BACKEND}/caps/auto`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cc-job': jobAuthOf(dataRootFrom(privateKey)) }, body: JSON.stringify({ items: batch.map((x) => x.it) }) });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || !j.ok) { capOut.stopped = `the backend answered ${res.status}${j && j.error ? ': ' + j.error : ''}`; break; }
+      capOut.tried += batch.length; capOut.written += j.written || 0; capOut.nothing_new += j.nothing_new || 0; capOut.failed += j.failed || 0;
+      const ok = new Set((j.results || []).filter((x) => x.r === 'written' || x.r === 'nothing_new' || x.r === 'skipped').map((x) => str(x.account_id)));
+      for (const { it, h } of batch) if (ok.has(it.account_id)) capSent.set(it.account_id, h);
+      if (j.stopped) capOut.stopped = j.stopped;
+      if (j.limit) capOut.stopped = 'today’s limit for capability writes was reached';
+    } catch (err) { capOut.stopped = 'the backend could not be reached'; }
+  }
+  if (capOut.stopped) warn(`Capabilities to Zoho stopped: ${capOut.stopped}.`);
+}
+console.log(`Platform providers: ${rows.filter((r) => r.provider && (r.provider.could === 'yes' || r.provider.could === 'maybe')).length} people could deliver work; capabilities sent for ${capOut.tried} companies, ${capOut.written} written to Zoho, ${capOut.nothing_new} already there, ${capOut.failed} refused.`);
+
 const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid));
+state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
 state.push({ kind: 'learn', at: today.toISOString(), pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
 console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); drafted ${drafted}, still waiting ${pending}, failed ${failed}, model calls ${calls}.`);

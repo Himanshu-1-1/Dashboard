@@ -26,6 +26,7 @@ import { brandRoute, ownBrand } from './brand.js';
 import { LegalRefused, legalReview, canLegal } from './legal.js';
 import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
 import { isFull, personSlug } from './scope.js';
+import { saveCaps } from './caps.js';
 import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
 import { WorkRefused, listWorkTicks, setWorkTick, listDealChecks, setDealCheck, canSeeChecks, canAnswerCheck, canTick as canTickWork } from './work.js';
 import { runTimer, timerState } from './timer.js';
@@ -325,6 +326,17 @@ async function route(req, env, now, ctx, headers) {
   if (path === '/learn/export') {
     if (!(await isJob(req, env))) throw new Refuse(401, 'auth', 'Not allowed.');
     if (req.method === 'GET') return exportLearn(env, now, url.searchParams.get('days'));
+    throw new Refuse(404, 'bad', 'Not found.');
+  }
+  /* The same daily job adds to a company's capabilities in Zoho (backend/caps.js): only what is not there yet, logged
+     under its own name and undoable from the dashboard. */
+  if (path === '/caps/auto') {
+    if (!(await isJob(req, env))) throw new Refuse(401, 'auth', 'Not allowed.');
+    if (req.method === 'POST') {
+      const out = await saveCaps(env, now, await readBody(req));
+      if (out.written && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
+      return out;
+    }
     throw new Refuse(404, 'bad', 'Not found.');
   }
   const who = await identify(req, env, now);

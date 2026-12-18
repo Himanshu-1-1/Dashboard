@@ -56,3 +56,33 @@
 .cc-pt-feed { display: grid; gap: 6px; }
 .cc-pt-more { font: inherit; font-size: var(--cds-font-size-caption); background: none; border: 0; padding: 0; color: var(--color-fg); text-decoration: underline; cursor: pointer; justify-self: start; }
 .cc-pt-pre { white-space: pre-line; }
+
+/* Platform providers (Dec 18, 2026): the tier, the recommendation and the five factors behind it. Words carry every
+   state; the ok colour only repeats them. */
+.cc-pt-kindchips { margin-top: -2px; }
+.cc-pt-rec { min-width: 11rem; }
+.cc-pt-rec small { display: block; color: var(--color-fg-muted); }
+.cc-pt-score { font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+.cc-pt-score.cc-pt-ok { border: 0; }
+.cc-pt-how { min-width: 16rem; }
+.cc-pt-factors { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--cds-font-size-caption); line-height: 1.4; }
+.cc-pt-flab { color: var(--color-fg-muted); }
+.cc-pt-fword.cc-pt-ok, .cc-pt-fword.cc-pt-warn { border: 0; }
+.cc-pt-quote { display: block; margin: 2px 0 0; padding-left: 8px; border-left: 2px solid var(--color-border-line); color: var(--color-fg); font-style: italic; quotes: '“' '”'; }
+.cc-pt-tiersel { font: inherit; font-size: var(--cds-font-size-caption); padding: 3px 6px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
+.cc-pt-tiersel:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.cc-pt-tier { font-weight: var(--cds-font-weight-medium); }
+.cc-pt-t-premium { border-color: var(--color-fg); }
+.cc-pt-t-not-a-platform-provider { color: var(--color-fg-muted); }
+.cc-pt-tierrow { display: flex; align-items: center; gap: 8px; }
+.cc-pt-cand { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); max-width: 80ch; }
+.cc-pt-candhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; }
+.cc-pt-candhead .cc-pt-meta { display: inline; }
+.cc-pt-fit { margin: 0; line-height: 1.45; }
+.cc-pt-cand .cc-pt-factors { font-size: inherit; gap: 4px; }
+.cc-pt-cand .cc-pt-factors .cc-pt-meta { display: inline; }
+.cc-pt-claude { display: grid; gap: 4px; }
+.cc-pt-claude h4 { font-size: inherit; font-weight: var(--cds-font-weight-medium); margin: 6px 0 0; }
+.cc-pt-undo { margin-top: 2px; }
+.cc-pt-co .cc-pt-kinds { display: flex; margin-top: 3px; }
+.cc-pt-tiersel { width: auto; max-width: 13rem; }

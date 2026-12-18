@@ -6,7 +6,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
-import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
+import { authFor, loginEnv, seedLogins, ROOT } from './helpers/logins.mjs';
+import { jobAuthOf } from '../scripts/lock_kdf.mjs';
+import { mergeCaps, normCaps } from '../backend/caps.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEAM_AUTH = authFor('Team');
@@ -62,9 +64,10 @@ const setup = (over = {}) => {
   };
   const waits = [];
   const ctx = { waitUntil: (p) => { waits.push(p); } };
-  const call = async (method, path, { user = 'Shruti', auth, body } = {}) => {
+  const call = async (method, path, { user = 'Shruti', auth, body, job } = {}) => {
     const headers = { 'content-type': 'application/json', origin: ORIGIN };
-    if (user) { headers['x-cc-user'] = user; headers['x-cc-auth'] = auth || (user === 'Team' ? TEAM_AUTH : authFor(user)); }
+    if (job) headers['x-cc-job'] = job;
+    else if (user) { headers['x-cc-user'] = user; headers['x-cc-auth'] = auth || (user === 'Team' ? TEAM_AUTH : authFor(user)); }
     const res = await worker.fetch(new Request('https://ask.test' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), env, ctx);
     await Promise.all(waits.splice(0));
     return { status: res.status, json: await res.json() };
@@ -300,4 +303,81 @@ test('Add to B2B is refused for someone outside the Founder Network, for any oth
   assert.match(r.json.error || r.json.message || JSON.stringify(r.json), /OAUTH_SCOPE_MISMATCH/);
   assert.equal(zoho.Contacts[C1].Tag.length, 1);
   assert.equal((await call('GET', '/changes')).json.options.b2b_tag, 'May 2026 - 100 B2B');
+});
+
+test('Partner Tier is set on an Account from the list of values, logged and undone like any field', async () => {
+  const { zoho, call, log } = setup();
+  assert.equal((await call('POST', '/changes', { body: { kind: 'account_tier', id: A1, value: 'Gold', key: 'key-tier-0001' } })).status, 400);
+  const r = await call('POST', '/changes', { body: { kind: 'account_tier', id: A1, value: 'Premium', expect: null, key: 'key-tier-0002' } });
+  assert.equal(r.status, 200);
+  assert.equal(zoho.Accounts[A1].Partner_Tier, 'Premium');
+  assert.equal(log().at(-1).field, 'Partner_Tier');
+  const opts = (await call('GET', '/changes')).json.options;
+  assert.deepEqual(opts.tier, ['Premium', 'Second tier', 'Pursue', 'Not a platform provider']);
+  const u = await call('POST', '/changes/undo', { body: { id: r.json.change.id } });
+  assert.equal(u.status, 200);
+  assert.equal(zoho.Accounts[A1].Partner_Tier, null);
+  assert.equal((await call('POST', '/changes', { user: 'Devjet', body: { kind: 'account_tier', id: A1, value: 'Pursue', key: 'key-tier-0003' } })).status, 403);
+});
+
+test('Claude adds capabilities only at the bottom, never overwrites, marks its confidence only where none was set', () => {
+  const cur = normCaps({ Capability_Areas: ['Cloud & DevOps'], Skills_Tools: 'AWS, Terraform', Capability_Notes: 'Met at the expo.', Capability_Confidence: 'Confirmed' });
+  const next = mergeCaps(cur, { areas: ['Data & Analytics', 'Cloud & DevOps', 'Not an area'], skills: ['aws', 'Snowflake', 'dbt'], note: 'They run a data engineering team of eight.' }, 'Dec 18, 2026');
+  assert.deepEqual(next.Capability_Areas, ['Cloud & DevOps', 'Data & Analytics']);
+  assert.equal(next.Skills_Tools, 'AWS, Terraform\nAdded by Claude, Dec 18, 2026: Snowflake, dbt');
+  assert.equal(next.Capability_Notes, 'Met at the expo.\nClaude, Dec 18, 2026: They run a data engineering team of eight.');
+  assert.equal(next.Capability_Confidence, 'Confirmed');
+  assert.equal(mergeCaps(next, { areas: ['Data & Analytics'], skills: ['Snowflake'], note: 'They run a data engineering team of eight.' }, 'Dec 19, 2026'), null);
+  const empty = mergeCaps(normCaps({ Capability_Confidence: 'Not recorded' }), { areas: ['Legal'] }, 'Dec 18, 2026');
+  assert.equal(empty.Capability_Confidence, 'Inferred by Claude');
+  assert.equal(empty.Skills_Tools, null);
+});
+
+test('the daily job writes capabilities with its own proof only, logs them under its name, and a person can undo them', async () => {
+  const { zoho, call, log } = setup();
+  zoho.Accounts[A1] = { id: A1, Capability_Areas: ['Legal'], Skills_Tools: null, Capability_Notes: null, Capability_Confidence: null };
+  const body = { items: [{ account_id: A1, areas: ['Data & Analytics'], skills: ['Power BI'], note: 'Builds Power BI dashboards for distributors.' }] };
+  assert.equal((await call('POST', '/caps/auto', { body })).status, 401);
+  assert.equal((await call('POST', '/caps/auto', { body, job: 'wrong' })).status, 401);
+  const r = await call('POST', '/caps/auto', { body, job: jobAuthOf(ROOT) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.written, 1);
+  assert.deepEqual(zoho.Accounts[A1].Capability_Areas, ['Data & Analytics', 'Legal']);
+  assert.equal(zoho.Accounts[A1].Capability_Confidence, 'Inferred by Claude');
+  assert.match(zoho.Accounts[A1].Capability_Notes, /^Claude, .*: Builds Power BI dashboards for distributors\.$/);
+  const row = log().at(-1);
+  assert.equal(row.user, 'Claude (daily review)');
+  assert.equal(row.kind, 'acct_caps');
+  const again = await call('POST', '/caps/auto', { body, job: jobAuthOf(ROOT) });
+  assert.equal(again.json.written, 0);
+  assert.equal(again.json.nothing_new, 1);
+  const listed = (await call('GET', '/changes')).json.changes.find((c) => c.kind === 'acct_caps');
+  assert.ok(listed);
+  assert.equal((await call('POST', '/changes/undo', { user: 'Devjet', body: { id: row.id } })).status, 403);
+  const u = await call('POST', '/changes/undo', { body: { id: row.id } });
+  assert.equal(u.status, 200);
+  assert.deepEqual(zoho.Accounts[A1].Capability_Areas, ['Legal']);
+  assert.equal(zoho.Accounts[A1].Capability_Notes, null);
+  assert.equal(zoho.Accounts[A1].Capability_Confidence, null);
+});
+
+test('undo of Claude’s additions is refused once someone has edited the capabilities in Zoho', async () => {
+  const { zoho, call, log } = setup();
+  zoho.Accounts[A1] = { id: A1, Capability_Areas: [], Skills_Tools: null, Capability_Notes: null, Capability_Confidence: null };
+  await call('POST', '/caps/auto', { body: { items: [{ account_id: A1, areas: ['Legal'] }] }, job: jobAuthOf(ROOT) });
+  zoho.Accounts[A1].Skills_Tools = 'Typed by a person';
+  const u = await call('POST', '/changes/undo', { body: { id: log().at(-1).id } });
+  assert.equal(u.status, 409);
+  assert.equal(zoho.Accounts[A1].Skills_Tools, 'Typed by a person');
+});
+
+test('a refusal from Zoho over Accounts stops the run and is logged as failed', async () => {
+  const { zoho, seen, call, log } = setup();
+  zoho.Accounts[A1] = { id: A1, Capability_Areas: [] };
+  seen.refuse = 'OAUTH_SCOPE_MISMATCH';
+  const r = await call('POST', '/caps/auto', { body: { items: [{ account_id: A1, areas: ['Legal'] }, { account_id: A1, areas: ['Legal'] }] }, job: jobAuthOf(ROOT) });
+  assert.equal(r.json.written, 0);
+  assert.match(r.json.stopped, /Accounts/);
+  assert.equal(log().filter((x) => x.kind === 'acct_caps').length, 1);
+  assert.equal(log().at(-1).state, 'failed');
 });

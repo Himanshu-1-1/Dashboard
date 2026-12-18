@@ -1,4 +1,4 @@
-/* Partners (#pt; Hemang, Dec 4, 2026). One place per company: what they offer, what they told us about themselves,
+/* Platform Providers (#pt; Hemang, Dec 4, 2026, as Partners; renamed and reworked Dec 18, 2026). One place per company: what they offer, what they told us about themselves,
    and what we only inferred, so a call with a partner (theAppPlace (TAP) Innovations, say) starts from one page.
 
    Which companies (Hemang, Dec 4, 2026: every Account with data): every Zoho Account carrying a Sourcing Model or
@@ -14,6 +14,14 @@
      We inferred    - `acct_intel` rows of kind "inferred", the Capability Confidence of the Zoho fields, and the
                       Akhani LLC Capability Map entries for their people (`res_people`).
    Every source is optional: a build without it shows the rest and names what is missing.
+
+   Platform providers (Hemang, Dec 18, 2026, after Mack's call that day): the tab opens on the firms worth sending work
+   to, never all 1,200 companies. Recommended people come from the daily drafts job, which reads each person in the two
+   campaigns who has talked with us and says whether they or their firm could deliver work for our clients
+   (scripts/provider_read.mjs); the page scores them on communication, our actual relationship, depth, warmth and the
+   quality of work we expect, each with its reason (artifact/providers-rules.js). Mack's Partner Tier on the Account
+   (Premium, Second tier, Pursue, Not a platform provider) is set here by anyone who may change Zoho and decides the order.
+   What Claude added to a company's capabilities in Zoho is listed on its profile with an Undo.
 
    Public passcode-locked site only. Loads after notes-engine.js and search.js (names open the contact brief through
    window.CC_BRIEF) and before rowlinks.js. Read-only: corrections are made in Zoho. */
@@ -82,7 +90,7 @@
   const KIND = new Map(KINDS.map((k) => [k.key, k]));
 
   /* ---------- the model, rebuilt when a source changes ---------- */
-  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel'];
+  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel', 'fn_drafts', 'introductions'];
   let model = null;
   let built = null;
   const sig = () => SOURCES.map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
@@ -105,8 +113,8 @@
         jobs: blank(r.Jobs_Delivered_With_Us) ? null : Number(r.Jobs_Delivered_With_Us), verified: blank(r.Capabilities_Verified_On) ? null : r.Capabilities_Verified_On,
         capNotes: blank(r.Capability_Notes) ? null : r.Capability_Notes, conf: blank(r.Capability_Confidence) ? null : r.Capability_Confidence,
         sourcing: blank(r.Sourcing_Model) ? null : r.Sourcing_Model, avail: blank(r.Availability) ? null : r.Availability, quality: blank(r.Quality_Rating) ? null : r.Quality_Rating,
-        modified: r.Modified_Time || null,
-        people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], told: [], inferred: [],
+        modified: r.Modified_Time || null, tier: blank(r.Partner_Tier) || r.Partner_Tier === '-None-' ? null : String(r.Partner_Tier),
+        cands: [], people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], told: [], inferred: [],
       };
       a.kinds = KINDS.filter((k) => k.test(a)).map((k) => k.key);
       if (!a.kinds.length) a.kinds = ['other'];
@@ -165,6 +173,34 @@
       if (a && !a.mapRows.some((x) => x.n === p.n)) a.mapRows.push({ n: p.n, caps: list(p.caps), detail: p.detail || null, conf: p.conf || null, src: p.src || null, grp: p.grp || null, agr: Boolean(p.agr) });
     });
     rowsOf('acct_intel').forEach((r) => { const a = acc.get(String(r.aid)); if (!a) return; (r.kind === 'inferred' ? a.inferred : a.told).push(r); });
+    /* recommended people: the drafts job's provider read on everyone in the two campaigns who has talked with us */
+    const introBy = new Map();
+    rowsOf('introductions').forEach((r) => { const k = r.Introduced_By_Contact_id && String(r.Introduced_By_Contact_id); if (k) introBy.set(k, (introBy.get(k) || 0) + 1); });
+    const zRow = new Map(rowsOf('qa_contact_rows').map((z) => [String(z.id), z]));
+    rowsOf('fn_drafts').forEach((d) => {
+      if (d.kind_row !== 'draft' || !d.provider || !d.pf) return;
+      const zid = String(d.zid); const z = zRow.get(zid) || {};
+      const deals = rowsOf('deals_tagged').filter((x) => String(x.contact_id) === zid || (d.account_id && String(x.account_id) === String(d.account_id)));
+      const c = {
+        zid, name: d.name || z.name || '—', title: d.title || z.title || null, company: d.company || z.account || null, account_id: d.account_id ? String(d.account_id) : null,
+        provider: d.provider, pf: d.pf, rel: d.rel || z.rel || '', b2b: Boolean(d.b2b), priority: z.priority || null, owner: z.assigned || null,
+        signed: rowsOf('agreements').some((g) => String(g.contact_id) === zid && g.kind === 'Referral agreement' && g.state === 'Signed'),
+        intros: introBy.get(zid) || 0, clientDeal: deals.some((x) => x.kind === 'Client' && !/lost/i.test(String(x.stage || ''))),
+      };
+      let a = c.account_id && acc.get(c.account_id);
+      if (!a) {
+        /* a company not among the Accounts with a Sourcing Model or Account Type, or a person with no company in Zoho */
+        const id = c.account_id || 'p:' + zid;
+        a = acc.get(id);
+        if (!a) {
+          a = { id, name: c.account_id ? (c.company || '—') : `${c.name}${c.company ? ' (' + c.company + ')' : ''}`, nname: normCo(c.company), website: null, li: null, desc: null, industries: null, size: null,
+            types: [], priority: null, tags: [], caps: [], skills: null, certs: null, rate: null, coverage: null, jobs: null, verified: null, capNotes: null, conf: null, sourcing: null, avail: null, quality: null,
+            modified: null, tier: null, cands: [], people: [], deals: [], agreements: [], meetings: [], calls: [], notes: [], mapRows: [], told: [], inferred: [], kinds: ['other'], kind: 'other', pseudo: true, noAccount: !c.account_id };
+          acc.set(id, a);
+        }
+      }
+      a.cands.push(c);
+    });
     const all = [...acc.values()];
     all.forEach((a) => {
       a.slug = slugOf(a.name);
@@ -178,6 +214,8 @@
       a.heard = a.told.length + a.calls.length + a.notes.length;
       a.depth = a.heard * 4 + a.people.length + a.deals.length * 2 + (a.caps.length ? 2 : 0) + (a.skills ? 2 : 0) + a.mapRows.length;
       a.gaps = gapsOf(a);
+      const ct = Math.max(0, ...a.cands.map((c) => Math.max(tOf(c.pf.last_them), tOf(c.pf.last_us))));
+      if (ct > (a.last || 0)) a.last = ct;
     });
     const slugs = new Map();
     all.slice().sort((x, y) => y.depth - x.depth || x.id.localeCompare(y.id)).forEach((a) => {
@@ -196,8 +234,10 @@
     const sends = a.kind === 'supplier';
     const refers = a.kinds.includes('partner') || sends;
     if (a.kind === 'client' || a.kind === 'ours') return g;
+    if (a.noAccount) { g.push('Their company is not an Account in Zoho, so it cannot be tiered or given capabilities'); return g; }
     if (!a.caps.length && !a.skills) g.push('No capabilities recorded in Zoho');
-    if (a.conf && /inferred/i.test(a.conf)) g.push('Capabilities only inferred from a job title');
+    if (a.conf && /inferred from/i.test(a.conf)) g.push('Capabilities only inferred from a job title');
+    if (a.conf && /by claude/i.test(a.conf)) g.push('Capabilities only inferred by Claude from conversations: confirm them on the next call');
     if (refers && !a.signed) g.push('No signed referral agreement in Zoho Sign');
     if (sends && !a.rate) g.push('No rate or commercial terms');
     if (sends && !a.avail) g.push('Availability not known');
@@ -231,61 +271,136 @@
   };
 
   /* ---------- state ---------- */
-  const st = { q: '', kind: 'all', cap: null, shown: PAGE, open: null };
+  const st = { q: '', view: 'default', kind: 'all', cap: null, shown: PAGE, open: null };
   let root = null; let listBox = null; let profileBox = null; let input = null;
 
   const pill = (text, cls) => el('span', 'cc-pt-pill' + (cls ? ' ' + cls : ''), text);
-  const kindPills = (a) => { const w = el('span', 'cc-pt-kinds'); a.kinds.forEach((k) => w.append(pill(KIND.get(k) ? KIND.get(k).label : 'Other', 'cc-pt-k-' + k))); return w; };
+  const kindPills = (a) => { const w = el('span', 'cc-pt-kinds'); if (a.pseudo) return w; a.kinds.forEach((k) => w.append(pill(KIND.get(k) ? KIND.get(k).label : 'Other', 'cc-pt-k-' + k))); return w; };
+
+  /* ---------- platform providers: tier, recommendation and the factors behind it ---------- */
+  const PR = () => window.CC_PROVIDERS || null;
+  const ZC = () => window.CC_ZCHANGE || null;
+  const tierOf = (a) => { if (a.noAccount) return null; const z = ZC(); const v = z && z.valueOf ? z.valueOf(a.id, 'Partner_Tier', a.tier) : a.tier; return blank(v) || v === '-None-' ? null : String(v); };
+  /* scored at draw time: a tier set a minute ago changes the order without waiting for a rebuild */
+  const provOf = (a) => {
+    const R = PR();
+    const tier = tierOf(a);
+    const now = Date.now();
+    const cands = a.cands.map((c) => ({ c, s: R ? R.scoreOf({ ...c, tier }, now) : { score: 0, factors: null, recommended: false } })).sort((x, y) => y.s.score - x.s.score);
+    const best = cands[0] || null;
+    return { tier, cands, best, score: best ? best.s.score : 0, recommended: cands.some((x) => x.s.recommended), delivers: a.kinds.includes('supplier') };
+  };
+  const VIEWS = [['default', 'Recommended and delivers work'], ['rec', 'Recommended'], ['supplier', 'Delivers work'], ['Premium', 'Premium'], ['Second tier', 'Second tier'], ['Pursue', 'Pursue'], ['Not a platform provider', 'Not a platform provider'], ['all', 'All companies']];
+  const inView = (v, x) => {
+    const R = PR();
+    if (v === 'default') return R ? R.inDefault(x.p) : x.p.delivers;
+    if (v === 'rec') return x.p.recommended;
+    if (v === 'supplier') return x.p.delivers && x.p.tier !== 'Not a platform provider';
+    if (v === 'all') return true;
+    return x.p.tier === v;
+  };
+  const QUAL_CLS = { Strong: 'cc-pt-ok', Good: 'cc-pt-ok', Mixed: 'cc-pt-warn' };
+  /* the five factors as short lines, each word followed by its reason on hover and in the profile */
+  const factorList = (f, full) => {
+    const ul = el('ul', 'cc-pt-factors');
+    [['comm', 'Communication'], ['relationship', 'Relationship'], ['depth', 'Depth'], ['warmth', 'Warmth'], ['quality', 'Expected quality']].forEach(([k, label]) => {
+      const x = f[k]; if (!x) return;
+      const li = el('li');
+      li.append(el('span', 'cc-pt-flab', label + ': '));
+      const w = el('span', 'cc-pt-fword' + (k === 'quality' && QUAL_CLS[x.word] ? ' ' + QUAL_CLS[x.word] : ''), x.word + (k === 'quality' && x.word !== 'Not known yet' ? ' (inferred)' : ''));
+      li.append(w);
+      if (full) { if (x.why) li.append(el('small', 'cc-pt-meta', ' ' + x.why)); if (x.quote) li.append(el('q', 'cc-pt-quote', x.quote)); } else li.title = x.why || '';
+      ul.append(li);
+    });
+    return ul;
+  };
+  /* Partner Tier: a select for a login that may change Zoho, a word for everyone else */
+  const tierCell = (a, p) => {
+    const z = ZC();
+    if (a.noAccount) return el('span', 'cc-pt-muted', 'No Account in Zoho');
+    if (!z || !z.can || !z.can()) return p.tier ? pill(p.tier, 'cc-pt-tier cc-pt-t-' + slugOf(p.tier)) : el('span', 'cc-pt-muted', 'No tier');
+    const sel = el('select', 'cc-pt-tiersel');
+    sel.setAttribute('aria-label', `Partner Tier for ${a.name}`);
+    [['', 'No tier'], ...(z.tiers ? z.tiers() : PR().TIERS).map((t) => [t, t])].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if ((p.tier || '') === v) o.selected = true; sel.append(o); });
+    sel.addEventListener('change', async () => {
+      const to = sel.value || null;
+      sel.value = p.tier || '';
+      await z.setAccountTier({ id: a.id, name: a.name, from: p.tier, to });
+      draw();
+    });
+    return sel;
+  };
 
   const drawList = () => {
     const m = build();
     listBox.replaceChildren();
     if (!m.ready) { listBox.append(el('p', 'cc-pt-note', m.status === 'loading' || m.status === 'pending' ? 'Loading the companies from Zoho…' : 'The company list is not in this build yet. It comes from Zoho with the next site build.')); return; }
     const match = matcher(st.q);
-    const scored = m.all.map((a) => ({ a, s: match ? match(a) : 1 })).filter((x) => x.s > 0);
-    const counts = { all: scored.length };
-    KINDS.forEach((k) => { counts[k.key] = scored.filter((x) => x.a.kinds.includes(k.key)).length; });
+    const scored = m.all.map((a) => ({ a, s: match ? match(a) : 1, p: provOf(a) })).filter((x) => x.s > 0 && x.a.kind !== 'ours');
+    const counts = {};
+    VIEWS.forEach(([k]) => { counts[k] = scored.filter((x) => inView(k, x)).length; });
     const chips = el('div', 'cc-pt-chips');
     chips.setAttribute('role', 'group');
-    chips.setAttribute('aria-label', 'Kind of company');
-    [['all', 'All'], ...KINDS.filter((k) => k.key !== 'ours').map((k) => [k.key, k.label])].forEach(([k, label]) => {
+    chips.setAttribute('aria-label', 'Which companies');
+    VIEWS.forEach(([k, label]) => {
+      if (!counts[k] && k !== st.view && !['default', 'rec', 'supplier', 'all'].includes(k)) return;
       const b = el('button', 'cc-chip', `${label} ${intF(counts[k] || 0)}`);
       b.type = 'button';
-      b.setAttribute('aria-pressed', String(st.kind === k));
-      b.addEventListener('click', () => { st.kind = k; st.shown = PAGE; drawList(); });
+      b.setAttribute('aria-pressed', String(st.view === k));
+      b.addEventListener('click', () => { st.view = k; st.kind = 'all'; st.shown = PAGE; drawList(); });
       chips.append(b);
     });
     listBox.append(chips);
-    const rows = scored.filter((x) => st.kind === 'all' || x.a.kinds.includes(st.kind))
-      .sort((x, y) => y.s - x.s || y.a.depth - x.a.depth || x.a.name.localeCompare(y.a.name));
-    if (!rows.length) { listBox.append(el('p', 'cc-pt-note', st.q ? `No company matches “${st.q}”. Try a capability such as ERP or cybersecurity, or part of the name.` : 'No companies of this kind.')); return; }
+    if (st.view === 'all') {
+      const kc = el('div', 'cc-pt-chips cc-pt-kindchips');
+      kc.setAttribute('role', 'group'); kc.setAttribute('aria-label', 'Kind of company');
+      [['all', 'Every kind'], ...KINDS.filter((k) => k.key !== 'ours').map((k) => [k.key, k.label])].forEach(([k, label]) => {
+        const n = k === 'all' ? scored.length : scored.filter((x) => x.a.kinds.includes(k)).length;
+        const b = el('button', 'cc-chip', `${label} ${intF(n)}`);
+        b.type = 'button'; b.setAttribute('aria-pressed', String(st.kind === k));
+        b.addEventListener('click', () => { st.kind = k; st.shown = PAGE; drawList(); });
+        kc.append(b);
+      });
+      listBox.append(kc);
+    }
+    if (!PR()) listBox.append(el('p', 'cc-pt-note', 'The recommendation rules did not load, so only firms that deliver work are shown.'));
+    else if (!has('fn_drafts')) listBox.append(el('p', 'cc-pt-note', 'Claude’s read of who could deliver work is not in this build yet, so the list shows firms that deliver work and any Mack has tiered.'));
+    const R = PR();
+    const rows = scored.filter((x) => inView(st.view, x) && (st.kind === 'all' || x.a.kinds.includes(st.kind)))
+      .sort((x, y) => (match ? y.s - x.s : 0) || (R ? R.rank({ ...x.p }, { ...y.p }) : 0) || y.a.depth - x.a.depth || x.a.name.localeCompare(y.a.name));
+    if (!rows.length) { listBox.append(el('p', 'cc-pt-note', st.q ? `No company matches “${st.q}” here. Try All companies, a capability such as ERP or cybersecurity, or part of the name.` : 'No companies here yet.')); return; }
     const wrap = el('div', 'cc-pt-tblwrap');
     const t = el('table', 'cc-tbl cc-pt-tbl');
     const thead = el('thead');
     const hr = el('tr');
-    ['Company', 'Kind', 'What they offer', 'Heard from them', 'Agreement', 'Last contact'].forEach((h) => hr.append(el('th', null, h)));
+    ['Company', 'Partner Tier', 'Recommendation', 'How we stand with them', 'What they offer', 'Last contact'].forEach((h) => hr.append(el('th', null, h)));
     thead.append(hr);
     const tb = el('tbody');
-    rows.slice(0, st.shown).forEach(({ a }) => {
+    rows.slice(0, st.shown).forEach(({ a, p }) => {
       const tr = el('tr');
       const td0 = el('td', 'cc-pt-co');
       const b = el('button', 'cc-pt-name', a.name);
       b.type = 'button';
       b.addEventListener('click', () => openProfile(a.slug));
-      td0.append(b);
-      if (a.people.length) td0.append(el('small', null, `${intF(a.people.length)} ${a.people.length === 1 ? 'person' : 'people'} in Zoho`));
-      const td1 = el('td'); td1.append(kindPills(a));
-      const td2 = el('td', 'cc-pt-offer');
-      if (a.caps.length) td2.append(el('span', null, a.caps.join(' · ')));
-      if (a.skills) td2.append(el('small', null, a.skills.length > 140 ? a.skills.slice(0, 137) + '…' : a.skills));
-      if (!a.caps.length && !a.skills) td2.append(el('span', 'cc-pt-muted', 'Nothing recorded'));
-      if (a.conf) td2.append(el('small', 'cc-pt-conf', a.conf));
-      const td3 = el('td', 'cc-pt-heard');
-      const bits = [[a.told.length, 'points'], [a.calls.length, 'calls'], [a.notes.length, 'notes']].filter(([n]) => n).map(([n, w]) => `${intF(n)} ${n === 1 ? w.replace(/s$/, '') : w}`);
-      td3.textContent = bits.length ? bits.join(', ') : '—';
-      const td4 = el('td');
-      const ag = a.agreements.find((g) => g.kind === 'Referral agreement');
-      td4.append(ag ? pill(ag.state, ag.state === 'Signed' ? 'cc-pt-ok' : 'cc-pt-warn') : el('span', 'cc-pt-muted', '—'));
+      td0.append(b, kindPills(a));
+      const td1 = el('td'); td1.append(tierCell(a, p));
+      const td2 = el('td', 'cc-pt-rec');
+      if (p.best) {
+        td2.append(el('b', 'cc-pt-score' + (p.recommended ? ' cc-pt-ok' : ''), `${p.best.s.score}`), el('span', null, p.recommended ? ' Recommended' : ' Not recommended yet'));
+        const c = p.best.c;
+        const who = el('small', null, c.name + (c.title ? ', ' + c.title : ''));
+        td2.append(who);
+        td2.append(el('small', 'cc-pt-meta', p.best.s.factors.fit.word));
+      } else td2.append(el('span', 'cc-pt-muted', p.delivers ? 'Delivers work; no conversation read yet' : '—'));
+      const td3 = el('td', 'cc-pt-how');
+      if (p.best && p.best.s.factors) td3.append(factorList(p.best.s.factors, false)); else td3.append(el('span', 'cc-pt-muted', '—'));
+      const td4 = el('td', 'cc-pt-offer');
+      const off = p.best && p.best.c.provider.offers;
+      if (off) td4.append(el('span', null, off));
+      if (a.caps.length) td4.append(el('small', null, a.caps.join(' · ')));
+      else if (p.best && p.best.c.provider.areas.length) td4.append(el('small', null, p.best.c.provider.areas.join(' · ')));
+      if (!off && !a.caps.length && !a.skills && !(p.best && p.best.c.provider.areas.length)) td4.append(el('span', 'cc-pt-muted', 'Nothing recorded'));
+      if (a.conf) td4.append(el('small', 'cc-pt-conf', a.conf));
       const td5 = el('td', null, a.last ? dayF(a.last) : '—');
       tr.append(td0, td1, td2, td3, td4, td5);
       tb.append(tr);
@@ -294,7 +409,7 @@
     wrap.append(t);
     listBox.append(wrap);
     const foot = el('div', 'cc-pt-foot');
-    foot.append(el('span', 'cc-pt-note', `Showing ${intF(Math.min(st.shown, rows.length))} of ${intF(rows.length)}, most known about first.`));
+    foot.append(el('span', 'cc-pt-note', `Showing ${intF(Math.min(st.shown, rows.length))} of ${intF(rows.length)}. Tiered firms first (Premium, Second tier, Pursue), then recommended, then by score. No one has delivered work for us yet, so past delivery is not part of the score.`));
     if (rows.length > st.shown) {
       const more = el('button', 'cc-chip', 'Show more');
       more.type = 'button';
@@ -417,6 +532,60 @@
       head.append(gp);
     }
     profileBox.append(head);
+
+    /* 0. As a platform provider: the tier, who we would work with there and why, and what Claude added to Zoho */
+    const pv = provOf(a);
+    const ps0 = section('As a platform provider', 'Mack’s Partner Tier decides where they sit on this tab. The rest is worked out from our records: Claude’s read of their conversations says what they deliver and how good their work seems (an inference, with the sentence it rests on); communication, depth and warmth are counted.');
+    const tr0 = el('div', 'cc-pt-tierrow');
+    tr0.append(el('span', 'cc-pt-flab', 'Partner Tier: '), tierCell(a, pv));
+    ps0.append(tr0);
+    if (pv.cands.length) {
+      pv.cands.forEach(({ c, s: sc }) => {
+        const box = el('div', 'cc-pt-cand');
+        const h = el('p', 'cc-pt-candhead');
+        const nm = el('button', 'cc-pt-name', c.name);
+        nm.type = 'button'; nm.dataset.cid = c.zid;
+        nm.addEventListener('click', () => { if (window.CC_BRIEF) window.CC_BRIEF(c.zid); else window.open(ZOHO + 'Contacts/' + c.zid, '_blank', 'noopener'); });
+        h.append(nm, el('span', 'cc-pt-meta', ' ' + [c.title, c.priority ? 'Priority ' + c.priority : null, c.owner ? 'Owner ' + c.owner : null].filter(Boolean).join(' · ')));
+        h.append(el('b', 'cc-pt-score' + (sc.recommended ? ' cc-pt-ok' : ''), ` ${sc.score}`), el('span', null, sc.recommended ? ' Recommended' : ' Not recommended yet'));
+        box.append(h);
+        const fit = sc.factors.fit;
+        const fp = el('p', 'cc-pt-fit');
+        fp.append(el('span', 'cc-pt-flab', 'What they deliver: '), el('span', null, fit.word + (fit.why ? ': ' + fit.why : '')));
+        if (fit.quote) fp.append(el('q', 'cc-pt-quote', fit.quote));
+        box.append(fp);
+        if (c.provider.areas.length || c.provider.skills.length) box.append(el('p', 'cc-pt-meta', [c.provider.areas.join(' · '), c.provider.skills.length ? 'Named: ' + c.provider.skills.join(', ') : null].filter(Boolean).join(' · ')));
+        box.append(factorList(sc.factors, true));
+        box.append(el('p', 'cc-pt-meta', a.jobs ? `Delivered ${intF(a.jobs)} jobs with us.` : 'No delivery with us yet; that counts once they do work for us.'));
+        ps0.append(box);
+      });
+    } else ps0.append(el('p', 'cc-pt-muted', has('fn_drafts') ? 'Nobody here is in the two campaigns with a conversation Claude has read.' : 'Claude’s read of their conversations is not in this build yet.'));
+    const z = ZC();
+    const mine = z && z.log ? z.log().filter((c) => c.kind === 'acct_caps' && String(c.record) === String(a.id) && c.undo_of == null) : [];
+    if (mine.length) {
+      const cl = el('div', 'cc-pt-claude');
+      cl.append(el('h4', null, 'What Claude added to Zoho'));
+      const ul = el('ul', 'cc-pt-points');
+      mine.slice().reverse().forEach((c) => {
+        const li = el('li');
+        const nw = c.new || {}; const old = c.old || {};
+        const areas = (nw.Capability_Areas || []).filter((x) => !(old.Capability_Areas || []).includes(x));
+        const added = (cur, prev) => { const a0 = String(cur || ''); const b0 = String(prev || ''); return a0.startsWith(b0) ? a0.slice(b0.length).trim() : a0; };
+        const bits = [areas.length ? 'Areas: ' + areas.join(', ') : null, nw.Skills_Tools !== old.Skills_Tools ? added(nw.Skills_Tools, old.Skills_Tools) : null, nw.Capability_Notes !== old.Capability_Notes ? added(nw.Capability_Notes, old.Capability_Notes) : null, nw.Capability_Confidence !== old.Capability_Confidence ? 'Capability Confidence: ' + nw.Capability_Confidence : null].filter(Boolean);
+        li.append(el('span', 'cc-pt-ptext', bits.join(' · ') || 'Capabilities'));
+        li.append(el('small', 'cc-pt-meta', `${dayF(c.at)}${c.undone_by != null ? ' · undone' : ''}`));
+        if (c.undone_by == null && z.can && z.can()) {
+          const u = el('button', 'cc-chip cc-pt-undo', 'Undo');
+          u.type = 'button';
+          u.addEventListener('click', async () => { await z.undo(c); draw(); });
+          li.append(u);
+        }
+        ul.append(li);
+      });
+      cl.append(ul);
+      ps0.append(cl);
+    }
+    profileBox.append(ps0);
 
     /* 1. In their own words */
     const told = section('What they told us', 'What they say about themselves on calls, in email and on their own website, each with where and when. Read before a call.');
@@ -550,7 +719,7 @@
     root = el('div', 'cc-pt-root');
     const card = el('div', 'cc-card');
     const headc = el('div', 'cc-card-head');
-    headc.append(el('h2', null, 'Partners'), el('p', null, 'Every company we work with or might: what they offer, what they told us themselves, and what we only inferred. Search by name or by a capability such as ERP, cybersecurity or network engineer.'));
+    headc.append(el('h2', null, 'Platform Providers'), el('p', null, 'Firms we could send client work to: the ones Claude recommends from our conversations with them, and the ones that already deliver work, Mack’s tiered firms first. Search by name or by a capability such as ERP, cybersecurity or network engineer; All companies lists every company in Zoho.'));
     const box = el('div', 'cc-pt-box');
     input = el('input', 'cc-pt-input');
     input.type = 'search';
@@ -590,6 +759,7 @@
     window.addEventListener('hashchange', () => { if (fromHash()) draw(); });
     fromHash();
     dash.onData(draw);
+    window.addEventListener('cc-zc-change', () => { if (visible()) draw(); else stale = true; });
     draw();
   };
   window.CC_PARTNER = (slugOrName) => { const m = build(); const s = m.ready ? (m.bySlug.has(slugOrName) ? slugOrName : slugOf(slugOrName)) : slugOf(slugOrName); location.hash = '#pt=' + s; };
