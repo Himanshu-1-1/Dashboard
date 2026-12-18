@@ -78,6 +78,8 @@ site/providers-rules.js
 site/partners.css
 site/health.js
 site/health.css
+site/refresh.js
+site/refresh.css
 site/*.bin
 site/target.js
 site/target.css

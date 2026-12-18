@@ -81,7 +81,7 @@ html = html.replace(/<meta name="robots"[^>]*>\n?/, '');
 html = html.replace('<head>', '<head>\n<meta name="robots" content="noindex">');
 
 // Tabs the demo hides or locks never run, so their scripts and stylesheets stay out of the build.
-const LEFT_OUT = ['bbtrack', 'legal-read', 'legal', 'brand-rules', 'brand', 'users', 'activity', 'accounting', 'payroll-rules', 'payroll', 'invoices', 'cos', 'ops', 'roleday', 'gaps-rules', 'gaps'];
+const LEFT_OUT = ['bbtrack', 'legal-read', 'legal', 'brand-rules', 'brand', 'users', 'activity', 'accounting', 'payroll-rules', 'payroll', 'invoices', 'cos', 'ops', 'roleday', 'gaps-rules', 'gaps', 'refresh'];
 LEFT_OUT.forEach((name) => {
   const tag = `<script src="${name}.js"></script>`;
   if (!html.includes(tag)) fail(`site/index.html no longer loads ${name}.js; update LEFT_OUT in demo/build.mjs.`);

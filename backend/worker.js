@@ -31,6 +31,7 @@ import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct
 import { WorkRefused, listWorkTicks, setWorkTick, listDealChecks, setDealCheck, canSeeChecks, canAnswerCheck, canTick as canTickWork } from './work.js';
 import { runTimer, timerState } from './timer.js';
 import { HistoryRefused, listHistory, readDoc, saveReview, docAction, saveAuto, autoKeys } from './legal_history.js';
+import { RefreshRefused, refreshState, pressRefresh } from './refresh.js';
 import { LearnRefused, saveWords, dropWords, forgetWords, listWords, listSwitches, setSwitch, exportLearn } from './learn.js';
 
 const TZ = 'America/Chicago';
@@ -365,6 +366,12 @@ async function route(req, env, now, ctx, headers) {
       /* Round 2 (Dec 11, 2026): a person's own task list, the finance list, legal items and the finished-project checks */
       me_slug: who.team || who.deploy ? null : personSlug(who.name), can_tasks: !who.team && !who.deploy, can_fin_tick: canTickWork(who, 'fin', ''), can_see_checks: canSeeChecks(who), can_check: canAnswerCheck(who) };
   }
+  /* The Update data button (backend/refresh.js): any named login, limited ones included, starts a site build, at most
+     one every 15 minutes. */
+  if (path === '/refresh') {
+    if (req.method === 'GET') return refreshState(env, now, who);
+    if (req.method === 'POST') return pressRefresh(env, now, who);
+  }
   /* Ticks on the team's own lists and the answers to "does this project look finished?" (backend/work.js). */
   if (path === '/work/ticks') {
     if (req.method === 'GET') return listWorkTicks(env, now, who, str(url.searchParams.get('kind')));
@@ -493,6 +500,7 @@ export default {
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
       if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused || err instanceof LearnRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof RefreshRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);

@@ -23,6 +23,8 @@ ZOHO_API_DOMAIN = "https://www.zohoapis.com"
 REFRESH_REPO = "Himanshu-1-1/Dashboard"
 REFRESH_WORKFLOW = "refresh.yml"
 REFRESH_MIN_GAP = "5"
+# The Update data button (backend/refresh.js): one build a press, at most one every REFRESH_PRESS_GAP minutes.
+REFRESH_PRESS_GAP = "15"
 # How many days the activity log is kept.
 ACTIVITY_KEEP_DAYS = "90"
 # How many legal reviews a person may run a Central-time day.
