@@ -1328,6 +1328,8 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 .cc-hero-body { display: grid; grid-template-columns: repeat(3, minmax(0, 8.5rem)) minmax(0, 1fr); gap: var(--cds-gap-xl); align-items: start; }
 .cc-hero .cc-spark { border-top: 0; padding-top: 0; align-self: stretch; align-content: center; padding-left: var(--cds-gap-lg); border-left: 1px solid var(--color-border-line); }
 .cc-hero .cc-spark-chart, .cc-hero .cc-spark-chart svg { height: 108px; }
+.cc-b2-camp { display: grid; gap: var(--cds-gap-md); }
+.cc-b2-campspark .cc-spark-chart, .cc-b2-campspark .cc-spark-chart svg { height: 120px; }
 .cc-hero .cc-campstats { align-self: center; padding-left: var(--cds-gap-lg); border-left: 1px solid var(--color-border-line); }
 @media (max-width: 64rem) { .cc-hero-body { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--cds-gap-md); } .cc-hero .cc-spark, .cc-hero .cc-campstats { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--color-border-line); padding-top: var(--cds-pad-md); } }
 @media (max-width: 34rem) { .cc-hero .cc-ring-pct { font-size: 20px; } .cc-hero .cc-ring-of { font-size: 10px; } .cc-hero .cc-ring-cap { font-size: 11.5px; } }
@@ -1405,8 +1407,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
     <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
     <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-rp" data-tab="rp" aria-controls="rp"><i class="cc-dot" data-hue="rp"></i>B2B Campaign</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B Today</button>
+    <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
     <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
     <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
     <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
@@ -1455,7 +1456,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
           <div class="cc-spark-top"><span>Partnership deals still in play, by month created · select a month</span><span class="cc-spark-now"></span></div>
           <div class="cc-spark-chart dash-skeleton" data-source="campaign_monthly" data-campaign="rp"></div>
         </div>
-        <div class="cc-camp-foot"><button type="button" class="cc-go" data-go="rp">Open B2B Campaign</button></div>
+        <div class="cc-camp-foot"><button type="button" class="cc-go" data-go="today">Open B2B</button></div>
       </article>
       <article class="cc-card" id="ov-icp">
         <div class="cc-card-head"><h2><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</h2><p>Executives and accounts tagged “2026ICP”: companies that need our services.</p></div>
@@ -1545,39 +1546,17 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     </article>
   </section>
 
-  <section class="cc-page" id="rp" role="tabpanel" aria-labelledby="tab-rp" hidden>
-    <p class="cc-intro">Are partner prospects turning into signed referral agreements, and are those partners sending us work?</p>
-    <p class="cc-takeaway" id="takeaway-rp"><b data-source="funnel" data-field="value" data-where="campaign=rp&amp;step=connected" data-fmt="int" class="dash-skeleton">—</b> of <b data-source="funnel" data-field="value" data-where="campaign=rp&amp;step=total" data-fmt="int" class="dash-skeleton">—</b> prospects connected, <b data-source="backlog" data-field="value" data-where="campaign=rp&amp;item=agreements_out" data-fmt="int" class="dash-skeleton">—</b> agreements out for signature and <b data-source="backlog" data-field="value" data-where="campaign=rp&amp;item=agreements_expired" data-fmt="int" class="dash-skeleton">—</b> expired in Zoho Sign.</p>
-    <article class="cc-card cc-hero" id="hero-rp">
-      <div class="cc-hero-body">
-          <div class="cc-ringwrap" data-ring="rp" data-step="agreements" data-drill="hero-rp">
-            <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="rp" data-step="agreements"></div>
-            <span class="cc-ring-cap">Agreements sent or signed</span>
-            <span class="cc-pacenote" data-pace="rp"></span>
-          </div><div class="cc-ringwrap" data-ring="rp" data-step="met1" data-drill="hero-rp">
-            <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="rp" data-step="met1"></div>
-            <span class="cc-ring-cap">Partners met at least once</span>
-            <span class="cc-pacenote" data-pace="rp"></span>
-          </div><div class="cc-ringwrap" data-ring="rp" data-step="referred" data-drill="hero-rp">
-            <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="rp" data-step="referred"></div>
-            <span class="cc-ring-cap">Client deals referred to us</span>
-            <span class="cc-pacenote" data-pace="rp"></span>
-          </div>
-          <div class="cc-spark" data-campaign="rp">
-            <div class="cc-spark-top"><span>Partnership deals still in play, by month created · select a month</span><span class="cc-spark-now"></span></div>
-            <div class="cc-spark-chart dash-skeleton" data-source="campaign_monthly" data-campaign="rp"></div>
-          </div>
-      </div>
-    </article>
-    <article class="cc-card cc-backlog" id="backlog-rp">
-      <div class="cc-card-head"><h3>Backlog</h3><p>Where the B2B Campaign is behind, counted live from Zoho. Red means lapsed or overdue, amber means waiting on us. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
-      <ul class="cc-bl dash-skeleton" data-source="backlog" data-campaign="rp"></ul>
-    </article>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
+  <!-- Moved from the B2B Campaign tab (Hemang, Dec 20, 2026): mounted after Business from Referral Partners by the
+       script below b2b-today.js. Card ids are kept, since the drills and charts find them by id. -->
+  <div class="cc-b2-camp" id="b2-camp">
     <div class="cc-grid">
-      <article class="cc-card" id="rp-funnel">
-        <div class="cc-card-head"><h3>Funnel</h3><p>Prospects at each stage, narrowing as they move down. The red figure marks the biggest drop. Select a step for details.</p></div>
-        <div class="cc-funnelviz cc-flowfunnel dash-skeleton" data-source="funnel funnel_drops" data-campaign="rp"></div>
-        <p class="cc-insight" data-insight="funnel" data-campaign="rp"></p>
+      <article class="cc-card cc-b2-campspark" id="hero-rp">
+        <div class="cc-card-head"><h3>Partnership deals by month created</h3><p>Reseller/ Referral Partner deals still in play, by the month Zoho created them. Select a month to list its deals.</p></div>
+        <div class="cc-spark" data-campaign="rp">
+          <div class="cc-spark-top"><span>Select a month</span><span class="cc-spark-now"></span></div>
+          <div class="cc-spark-chart dash-skeleton" data-source="campaign_monthly" data-campaign="rp"></div>
+        </div>
       </article>
       <article class="cc-card" id="rp-targets">
         <div class="cc-card-head"><h3>Outcomes vs target</h3><p>Dark tick is the target, grey tick is today's pace. Select a row for details.</p></div>
@@ -1592,26 +1571,20 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <div class="cc-drill" id="drill-rp-stages" hidden></div>
         <p class="cc-insight" id="ins-rp-stages"></p>
       </article>
-      <article class="cc-card" id="rp-priority">
-        <div class="cc-card-head"><h3>Prospects by Priority</h3><p>Priority as set on each contact. Darker is a higher priority. Select a slice for details.</p></div>
-        <div class="cc-donut dash-skeleton" data-source="priority_mix" data-campaign="rp"></div>
-        <p class="cc-insight" data-insight="priority" data-campaign="rp"></p>
+      <article class="cc-card" id="rp-deals-card">
+        <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements with the next action for their stage.</p></div>
+        <p class="cc-state" hidden></p>
+        <div class="cc-scroll">
+          <table class="cc-tbl" id="rp-deals" data-source="deals_tagged" data-row-key="id">
+            <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="cc-empty" hidden>No partnership deals are open.</p>
       </article>
     </div>
-    <article class="cc-card" id="rp-deals-card">
-      <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements with the next action for their stage.</p></div>
-      <p class="cc-state" hidden></p>
-      <div class="cc-scroll">
-        <table class="cc-tbl" id="rp-deals" data-source="deals_tagged" data-row-key="id">
-          <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p class="cc-empty" hidden>No partnership deals are open.</p>
-    </article>
+  </div>
   </section>
-
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div></section>
 
   <section class="cc-page" id="ref" role="tabpanel" aria-labelledby="tab-ref" hidden><link rel="stylesheet" href="partner-view.css">
     <p class="cc-intro">Which partner sent us which client, where each referred deal stands, and whether that partner's agreement is signed.</p>
@@ -4044,7 +4017,10 @@ dash.calc('attention', {
   /* Tabs */
   const tabs = [...root.querySelectorAll('.cc-tab')];
   const pages = [...root.querySelectorAll('.cc-page')];
+  /* The B2B Campaign tab was folded into B2B (Hemang, Dec 20, 2026): an old link, saved opening tab or button to it lands there. */
+  const TAB_ALIAS = { rp: 'today' };
   const show = (id, link) => {
+    if (TAB_ALIAS[id]) id = TAB_ALIAS[id];
     if (!pages.some((p) => p.id === id)) id = 'overview';
     /* a tab hidden for this person (the Logins screen) opens their first tab instead */
     if (window.CC_TAB_OK && !window.CC_TAB_OK(id)) id = window.CC_TAB_FIRST();
@@ -5818,7 +5794,7 @@ dash.calc('attention', {
 
   /* an address can carry a value after its place (#res=network engineer, #pt=<firm>): the place is what comes before = */
   const hashPlace = location.hash.slice(1).split('=')[0];
-  const named = hashPlace ? document.getElementById(hashPlace) : null;
+  const named = hashPlace ? document.getElementById(TAB_ALIAS[hashPlace] || hashPlace) : null;
   const namedPage = named ? named.closest('.cc-page') : null;
   show(namedPage ? namedPage.id : 'overview', false);
   if (named && namedPage && named !== namedPage) requestAnimationFrame(() => named.scrollIntoView({ block: 'start' }));
@@ -7363,12 +7339,14 @@ dash.calc('attention', {
       .forEach((f) => { try { f(); } catch (err) { console.error(err); } });
   }
   /* The tabs this script draws. The others are drawn by their own files, each registered for its own tab. */
-  dash.onData(redrawAll, ['overview', 'rp', 'ref', 'icp', 'fn', 'mc', 'bb', 'deals', 'wi', 'pipeline']);
+  dash.onData(redrawAll, ['overview', 'today', 'ref', 'icp', 'fn', 'mc', 'bb', 'deals', 'wi', 'pipeline']);
 })();
 </script>
 
 <script>window.CC_MAIL_PRIVATE = true; /* B2B Today: say so when the sealed email history isn't in this build */</script>
 <script src="b2b-today.js"></script>
+<script>/* the cards moved from the B2B Campaign tab sit after Business from Referral Partners */
+(() => { const c = document.getElementById('b2-camp'), a = document.getElementById('b2-rb'); if (c && a) a.after(c); })();</script>
 <script src="qa.js"></script>
 <script src="partner-view.js"></script>
 <script src="network.js"></script>

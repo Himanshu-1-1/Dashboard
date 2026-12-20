@@ -305,7 +305,7 @@
   /* ---------- what to do ---------- */
   const START = {
     b2b: {
-      added: (c, s) => ['The scorecard on B2B Today lists this month’s additions and the ones that do not count yet, with what each is missing.', 'Open the scorecard', 'today', 'b2-score'],
+      added: (c, s) => ['The scorecard on the B2B tab lists this month’s additions and the ones that do not count yet, with what each is missing.', 'Open the scorecard', 'today', 'b2-score'],
       requested: (c, s) => [`${plural(s.ahead, 'partner', 'partners')} at Priority 3 or 5 have no connection request yet. The Priority 3 panel lists them.`, 'Open the Priority 3 panel', 'today', 'b2-p3'],
       connected: (c, s) => [`${plural(s.ahead, 'request is', 'requests are')} still pending. The 45-day check lists the ones to withdraw or send again.`, 'Open the pending requests', 'today', 'b2-p3-inactive'],
       followed: (c, s) => [`${plural(s.ahead, 'connected partner', 'connected partners')} can be written to${leakN(c, 'never') ? `, and ${intF(leakN(c, 'never'))} of the partners we work have never had a message from us` : ''}. Follow up in this order ranks who to write to first, with a message drafted for each.`, 'Open the follow-up order', 'today', 'b2-fu'],

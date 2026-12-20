@@ -394,7 +394,7 @@
     /* Each card opens exactly the people it counts (Hemang, Nov 9, 2026). An inline list rather than a jump to
        the Founders directory, because the B2B card's people are filtered out of that view and would vanish. */
     const CARDS = {
-      b2b: { rows: R.b2bRows, title: 'In the B2B campaign', note: 'Shruti tracks these on B2B Today. They are hidden from the sections below.' },
+      b2b: { rows: R.b2bRows, title: 'In the B2B campaign', note: 'Shruti tracks these on the B2B tab. They are hidden from the sections below.' },
       all: { rows: R.rows, title: 'In the network here', note: 'Everyone on this view, every Priority, longest since contact first.' },
       never: { rows: R.rows.filter((r) => !r.touch), title: 'Never contacted', note: 'No meeting, recorded call or email on record. A LinkedIn connection or a Telegram mention is a signal, not contact.' },
     };

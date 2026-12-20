@@ -170,7 +170,7 @@
 
   dash.calc('c90_meetings', {
     title: '90-day campaign meetings held',
-    description: 'Zoho Meetings with a linked contact whose start time falls inside the campaign window and has already passed, in Central time, split by the contact: Founder Network by Relationship Type, Referral Business by the May 2026 - 100 B2B tag. Meetings with contacts in neither (ICP, Medical Courier, no campaign) and meetings with no linked contact are counted separately and left out of both tracks. The Events query carries no Meeting Status, so a past meeting that was cancelled or never happened still counts here; the P1 meeting frequency section on B2B Today is the stricter source for B2B prospects.',
+    description: 'Zoho Meetings with a linked contact whose start time falls inside the campaign window and has already passed, in Central time, split by the contact: Founder Network by Relationship Type, Referral Business by the May 2026 - 100 B2B tag. Meetings with contacts in neither (ICP, Medical Courier, no campaign) and meetings with no linked contact are counted separately and left out of both tracks. The Events query carries no Meeting Status, so a past meeting that was cancelled or never happened still counts here; the P1 meeting frequency section on the B2B tab is the stricter source for B2B prospects.',
     inputs: ['meetings'],
     fn: (meetings) => {
       const today = todayCT();
@@ -552,7 +552,7 @@
     if (other.length) left.push(intF(other.length) + ' with contacts in another campaign');
     if (none.length) left.push(intF(none.length) + ' with no contact linked');
     const note = el('p', 'cc-c90-note');
-    note.append(document.createTextNode('Counted from Zoho Meetings only, between ' + fmtDate(m.from) + ' and today. The Events query carries no Meeting Status, so a past meeting that was cancelled still counts — the P1 meeting frequency section on B2B Today is the stricter source for B2B prospects, and it also sees the team’s Outlook calendars, which this does not.'));
+    note.append(document.createTextNode('Counted from Zoho Meetings only, between ' + fmtDate(m.from) + ' and today. The Events query carries no Meeting Status, so a past meeting that was cancelled still counts — the P1 meeting frequency section on the B2B tab is the stricter source for B2B prospects, and it also sees the team’s Outlook calendars, which this does not.'));
     if (left.length) {
       note.append(document.createTextNode(' Left out of both: '));
       const b = el('button', 'cc-c90-open cc-c90-inline', left.join(' and ') + '.');
@@ -712,7 +712,7 @@
   body.append(dateNote);
   const agreeNote = el('p');
   agreeNote.append(el('strong', null, 'Partner agreements are not revenue. '));
-  agreeNote.append(document.createTextNode('Deals of type Reseller/ Referral Partner and Platform Provider Agreement are left out, so signing a partner never adds to the target. Referral Partner Deals and the Closed Won panel on B2B Today track those.'));
+  agreeNote.append(document.createTextNode('Deals of type Reseller/ Referral Partner and Platform Provider Agreement are left out, so signing a partner never adds to the target. Referral Partner Deals and the Closed Won panel on the B2B tab track those.'));
   body.append(agreeNote);
   const days = el('p');
   days.append(el('strong', null, 'Working days. '));

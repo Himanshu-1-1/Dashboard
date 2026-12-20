@@ -189,7 +189,7 @@
     else {
       m.append(b(`Partner meetings ${p.meet.nextWeek ? 'next week' : 'this week'}: `), `${intF(p.meet.held)} held and ${intF(p.meet.booked)} booked of ${intF(p.meet.target)} (3 a weekday)`,
         p.meet.short ? `; ${plural(p.meet.short, 'more', 'more')} to book by Friday. ` : '; the week is covered. ');
-      if (where !== 'today') m.append(go('Who to ask', 'today', 'b2-mt3', 'Partner meetings on B2B Today'));
+      if (where !== 'today') m.append(go('Who to ask', 'today', 'b2-mt3', 'Partner meetings on the B2B tab'));
     }
     src.append(m);
     card.append(el('h3', 'cc-tg-h', 'Where more can come from'), src);
