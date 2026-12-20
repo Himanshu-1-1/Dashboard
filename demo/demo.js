@@ -35,7 +35,6 @@
     qa: 'A read-only audit of the CRM: duplicates with a merge plan, gaps by severity and a fix list to download.',
     mn: 'Each teammate’s professional network, graded for who could become a partner and why.',
     fn: 'The people your team vouches for: who to reconnect with, what is owed to whom, and who introduced whom.',
-    rp: 'The partner campaign’s funnel and backlog, each number opening the people behind it.',
     ref: 'Referral partners and the client work each one brought, with a view to share on a call with the partner.',
     icp: 'Target accounts: who to ask for a meeting, with the reason and an opening line for each.',
     wi: 'Every warm path into a target account your records support, strongest first.',
@@ -280,7 +279,7 @@
     [/message first|owe a reply|who do we owe/i, () => {
       const z = people();
       const owed = items().filter((it) => it.direction === 'ours' && it.priority !== 'watching').sort((a, b) => String(b.on).localeCompare(String(a.on)));
-      if (!owed.length) return 'Nobody is waiting on us right now. Start with the top of Follow up in this order on B2B Today.';
+      if (!owed.length) return 'Nobody is waiting on us right now. Start with the top of Follow up in this order on the B2B tab.';
       return `Start with the people who are waiting on us. Each one asked for something and nothing has gone back yet:\n${list(owed, (it) => { const p = z.get(String(it.contactId)); return `${p ? p.name : it.name || 'A partner'}${p && p.account ? ' (' + p.account + ')' : ''}: ${it.next.replace(/\s*[A-Z][a-z]+ is waiting on us\.?/, '')} Raised ${dayF(it.on)}.`; }, 4)}\nAfter those, work down Follow up in this order: replies owed come first there too, then the score.`;
     }],
     [/going quiet|cooling/i, () => {

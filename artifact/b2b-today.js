@@ -117,7 +117,7 @@
      depend on each other in a circle. */
   dash.calc('b2b_base', {
     title: 'B2B prospects, one row each, before meetings are counted',
-    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the B2B Campaign tab leaves those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), Zoho’s own meeting counter, partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
+    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the campaign counts on the Overview leave those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), Zoho’s own meeting counter, partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
     inputs: ['wi_b2b_people', 'wi_introducers', 'deals_tagged', 'referral_links', 'tasks_tagged', 'agreements', 'li_sync', 'wi_mack'],
     fn: (wi_b2b_people, wi_introducers, deals_tagged, referral_links, tasks_tagged, agreements, li_sync, wi_mack) => {
       const on = new Map();
@@ -184,7 +184,7 @@
      Zoho's counter stands in and `met_src` says so. */
   dash.calc('b2b_people', {
     title: 'B2B prospects, one row each',
-    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the B2B Campaign tab leaves those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), meetings held (met: the days a meeting was held by the same rule as the meeting cards: a team-calendar entry that was not cancelled and has passed, a recording of 5+ minutes, or Zoho Meeting Status Completed; met_zoho: Zoho’s own counter), partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
+    description: 'Every B2B campaign contact plus founder-network contacts tagged B2B (the campaign counts on the Overview leave those out), with role, company, LinkedIn status (Zoho, or Mack’s export where Zoho has not recorded it), meetings held (met: the days a meeting was held by the same rule as the meeting cards: a team-calendar entry that was not cancelled and has passed, a recording of 5+ minutes, or Zoho Meeting Status Completed; met_zoho: Zoho’s own counter), partnership deal, the client deals that name them as referrer (a lost one does not count as an introduction), signed agreement, client introductions and open tasks.',
     inputs: ['b2b_base'],
     fn: (b2b_base) => {
       const m = dash.data('mtg_people');
@@ -1411,7 +1411,7 @@
   na.append(naHead, naTiles, naList, naNote);
   const head = el('div', 'cc-b2-head');
   const t = el('div', 'cc-wi-title');
-  t.append(el('h2', null, 'B2B Today'), el('p', null, 'What the B2B referral-partner campaign needs next, who to work today, and how to do it right.'));
+  t.append(el('h2', null, 'B2B'), el('p', null, 'What the B2B referral-partner campaign needs next, who to work today, and how to do it right.'));
   const verdict = el('p', 'cc-b2-verdict');
   verdict.id = 'b2-verdict';
   head.append(t, verdict);
@@ -2209,7 +2209,7 @@
       [unverified, 'Priority 1 prospects not Connected in Zoho', 'Priority 1 means a two-way conversation after a LinkedIn connection; set LI Connect, or move them back to Priority 3.', (p) => p.priority === '1' && p.li !== 'Connected'],
       [p5Signed, 'signed partners still at P5', 'Priority isn’t kept current; set the right stage.', (p) => p.signed && p.priority === '5'],
       [liOnly, 'connected on LinkedIn but not marked in Zoho', 'Set LI Connect to Connected so Zoho and this page agree.', (p) => p.li_only],
-      [fnN, 'founder-network prospects tagged B2B', 'Counted here; the B2B Campaign tab leaves them out.', (p) => p.source === 'Founder network'],
+      [fnN, 'founder-network prospects tagged B2B', 'Counted here; the campaign counts on the Overview leave them out.', (p) => p.source === 'Founder network'],
       ...(mailOk() ? (() => {
         const mp = new Map(rows('b2b_mail_people').map((m) => [m.id, m]));
         const wrote = (p) => (mp.get(p.id) || {}).n_in > 0 && (p.priority === '5' || !p.priority) && !p.signed;

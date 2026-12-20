@@ -1704,7 +1704,7 @@
     const scopeChip = (val, label, n, hint) => { const b = btn('cc-chip', `${label} (${intF(n)})`, () => { scope = val; role = ''; try { localStorage.setItem(SCOPE_KEY, val); localStorage.setItem(ROLE_KEY, ''); } catch (e) { /* ignore */ } draw(); }, hint); b.setAttribute('aria-pressed', String(scope === val)); return b; };
     sp.append(el('span', 'cc-ft-lbl', 'Founder Network'), scopeChip('all', 'Everyone', SC.all, 'Founder Network, in the B2B campaign or not'),
       scopeChip('fn', 'Founder Network only', SC.fn, 'Not in the B2B campaign: worked from this page'),
-      scopeChip('b2b', 'Also in B2B', SC.b2b, 'Founder Network people who also carry the B2B tag: Shruti works them on B2B Today'));
+      scopeChip('b2b', 'Also in B2B', SC.b2b, 'Founder Network people who also carry the B2B tag: Shruti works them on the B2B tab'));
     /* Overview (Hemang, Dec 8, 2026: the B2B Partner Funnel's look, and it is the filter): a ring with one slice per
        person by their main role, so the slices add up to everyone; bars for every role held, which overlap; and the
        Zoho fixes. Selecting any part filters the whole page, selecting it again or Reset view clears it. */
@@ -2392,7 +2392,7 @@
         pu.append(num(x.pursued.length, () => rc, `${x.label}: ${(T.ROLES[x.key] || {}).todo || 'not yet agreed'}`, roleRows(x, x.pursued)));
       } else { ag.append(num(x.agreed.length, () => rc, `${x.label}: agreed`, roleRows(x, x.agreed))); pu.append(num(x.pursued.length, () => rc, `${x.label}: ${(T.ROLES[x.key] || {}).todo || 'not yet agreed'}`, roleRows(x, x.pursued))); }
       const rule = el('td', null, x.rule || (x.key === 'introducer' ? 'A label: someone we expect to introduce us or bring business' : 'A label: family or well-wisher'));
-      if (x.viaB2B) rule.append(el('small', null, ` Includes ${x.viaB2B} in the B2B campaign, worked on B2B Today.`));
+      if (x.viaB2B) rule.append(el('small', null, ` Includes ${x.viaB2B} in the B2B campaign, worked on the B2B tab.`));
       if (x.key === 'advisor' && !m.siteChecked) rule.append(el('small', 'cc-ft-warn', ' The website check has not run in this build yet.'));
       tr.append(lab, ag, pu, rule);
       rtb.append(tr);
@@ -2480,7 +2480,7 @@
 
     /* the B2B handoff: Founder Network people Shruti works for B2B, in Mack's bucket */
     if (m.handoff.length) {
-      const hc0 = card('ft-handoff', 'With Shruti for B2B', 'People Mack vouches for who are also in the B2B campaign. Shruti works them on B2B Today; they are here so Mack knows when to step back in. He steps in on silence within the last 120 days: our last message unanswered for 14 days, or nothing from them for 30 days after they had been talking. A missed meeting can’t be read yet, because Zoho meetings have no no-show status.');
+      const hc0 = card('ft-handoff', 'With Shruti for B2B', 'People Mack vouches for who are also in the B2B campaign. Shruti works them on the B2B tab; they are here so Mack knows when to step back in. He steps in on silence within the last 120 days: our last message unanswered for 14 days, or nothing from them for 30 days after they had been talking. A missed meeting can’t be read yet, because Zoho meetings have no no-show status.');
       const newest = (r) => [r.lastOut && r.lastOut.day, r.lastIn && r.lastIn.day].filter(Boolean).sort().pop() || '';
       const need = m.handoff.filter((r) => r.stepIn.length).sort((a, b) => newest(b).localeCompare(newest(a)));
       const dorm = m.handoff.filter((r) => r.handoffDormant);
@@ -2529,7 +2529,7 @@
     const pc = card('ft-pace', 'Pace against Mack’s scorecard', [`Aug 17 to Dec 18, 2026, counted for the whole network (the owner filter does not split targets). Expected is where an even pace would be today.`,
       'Founder Network contacts counts everyone with Founder Network in Relationship Type outside the B2B campaign and Priority 9 and 11, Do Not Contact included, so it can differ from the count in the header.'
         + (mClassic != null ? ` Meetings are counted from every source this page reads; the classic Founder Network tab counts ${intF(mClassic)}, because it reads only Zoho, the hand-checked Outlook list and the imported Fireflies list.` : ''),
-      'The referral agreement targets measure the partner model from before the roles existed, and signed partners carry the B2B tag, so they are counted on B2B Today; set the next period’s targets by role.']);
+      'The referral agreement targets measure the partner model from before the roles existed, and signed partners carry the B2B tag, so they are counted on the B2B tab; set the next period’s targets by role.']);
     const bl = el('div', 'cc-ft-bullets');
     const hd = el('div', 'cc-ft-brow cc-ft-bhead'); ['Target', 'Actual against target (tick = expected by today)', 'Still to go', 'Needed a weekday', 'Status'].forEach((x) => hd.append(el('span', null, x)));
     bl.append(hd);
@@ -2585,7 +2585,7 @@
 
     /* agreements and activation */
     const ac = card('ft-activation', 'Referral agreements and activation', ['For people pursued or agreed as referral partners. A signed agreement is where a partner starts, not where they finish: the work after signing is the first introduction.',
-      'Signed Founder Network partners carry the B2B tag and are worked on B2B Today, so this card is usually empty here; that is expected, not a gap.']);
+      'Signed Founder Network partners carry the B2B tag and are worked on the B2B tab, so this card is usually empty here; that is expected, not a gap.']);
     const two = el('div', 'cc-ft-two');
     const listBox = (title, rows, line) => {
       const b = el('div', 'cc-ft-box'); const h4 = el('h4', null, `${title} `); h4.append(clickable(el('span', null, `(${rows.length})`), () => openList(ac, title, rows.map((x) => ({ r: x.r, detail: line(x).replace(/^— /, '') }))), title)); b.append(h4);
@@ -2603,7 +2603,7 @@
     const act = signedAll.filter((r) => r.intros.length);
     const actP = el('p', 'cc-ft-sub');
     actP.append(document.createTextNode(`${m.agreementsOut.length} out for signature, ${signedAll.length} signed here (${act.length} of them have made an introduction)`));
-    if (m.b2bSigned.length) actP.append(document.createTextNode('; '), num(m.b2bSigned.length, () => ac, 'Signed Founder Network partners in the B2B campaign', m.b2bSigned.map(rowOfF)), document.createTextNode(' more signed partners are in the B2B campaign, on B2B Today (Referral Partner Deals, Closed Won)'));
+    if (m.b2bSigned.length) actP.append(document.createTextNode('; '), num(m.b2bSigned.length, () => ac, 'Signed Founder Network partners in the B2B campaign', m.b2bSigned.map(rowOfF)), document.createTextNode(' more signed partners are in the B2B campaign, on the B2B tab (Referral Partner Deals, Closed Won)'));
     actP.append(document.createTextNode('.'));
     ac.append(actP, fold('Out for signature, and signed with no introduction yet', two));
     body.append(ac);

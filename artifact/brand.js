@@ -139,7 +139,7 @@
       }
       row.append(el('span', 'cc-brd-mini-title', `${one(b.name) || 'Their company'} Sales Command Center`));
       const tabs = el('div', 'cc-brd-mini-tabs');
-      ['My day', 'B2B Today', 'Deals'].forEach((t, i) => tabs.append(el('span', i === 0 ? 'cc-brd-mini-tab cc-brd-on' : 'cc-brd-mini-tab', t)));
+      ['My day', 'B2B', 'Deals'].forEach((t, i) => tabs.append(el('span', i === 0 ? 'cc-brd-mini-tab cc-brd-on' : 'cc-brd-mini-tab', t)));
       const foot = el('div', 'cc-brd-mini-foot');
       foot.append(el('span', 'cc-brd-mini-btn', 'Ask AI'), el('span', 'cc-brd-mini-cap', mode === 'light' ? 'Light' : 'Dark'));
       box.append(bar, row, tabs, foot);
