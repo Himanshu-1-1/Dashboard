@@ -122,7 +122,34 @@
     return { signed, p99, signedTotal: signedContact.size + signedCompany.size, p99Total: contacts.filter((c) => c && c.priority === '99' && !ourTeam(c)).length };
   };
 
-  const API = { check };
+  /* Moves out of Priority 99 (Hemang, Dec 21, 2026: a signed partner should almost never leave 99, so every move is
+     counted and needs a reason). events: rows of the `p3_events` calc; contacts: `qa_contact_rows`; changes: the
+     dashboard's change log (zoho-change.js), whose entries carry the reason given. Newest first, within `days`. */
+  const LEFT_DAYS = 120;
+  const leftP99 = (events, contacts, changes, now, days) => {
+    if (!Array.isArray(events)) return null;
+    const lim = (now || Date.now()) - (days || LEFT_DAYS) * 86400000;
+    const byId = new Map((contacts || []).map((c) => [str(c && c.id), c]));
+    const why = new Map();
+    (changes || []).forEach((c) => {
+      if (!c || c.kind !== 'contact_priority' || c.undo_of != null || str(c.old) !== '99' || !c.note) return;
+      why.set(str(c.record), { note: str(c.note), by: str(c.by), at: str(c.at) });
+    });
+    const out = [];
+    events.forEach((e) => {
+      if (!e || e.field !== 'Priority' || str(e.from) !== '99' || str(e.to) === '99') return;
+      const t = Date.parse(e.at);
+      if (!Number.isFinite(t) || t < lim) return;
+      const id = str(e.contact_id);
+      const c = byId.get(id);
+      if (c && ourTeam(c)) return;
+      out.push({ zid: id, name: c ? c.name : 'Contact not in today’s data', account: c ? c.account : null, account_id: c ? c.account_id : null, to: str(e.to), at: e.at, now: c ? c.priority : null, why: why.get(id) || null, gone: !c });
+    });
+    out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return out;
+  };
+
+  const API = { check, leftP99, LEFT_DAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.CC_P99 || !window.dash) return;
@@ -204,6 +231,14 @@
       ['CRM owner', (r) => (r.kind === 'contact' ? r.assigned || 'Not assigned' : '—')],
       ['Next step', nextSigned],
     ],
+    left: [
+      ['Partner', (r) => { if (r.gone) return el('strong', null, r.name); const s = el('span'); s.append(zlink('Contacts', r.zid, r.name)); return s; }],
+      ['Company', (r) => (r.account_id ? zlink('Accounts', r.account_id, r.account || 'Company') : r.account || 'No company')],
+      ['Moved to', (r) => pr(r.to)],
+      ['When', (r) => dayF(str(r.at).slice(0, 10))],
+      ['Priority now', (r) => (r.gone ? '—' : pr(r.now))],
+      ['Why', (r) => (r.why ? `${r.why.note} (${r.why.by})` : 'Changed in Zoho directly, no reason recorded')],
+    ],
     p99: [
       ['Partner', (r) => { const s = el('span'); s.append(zlink('Contacts', r.zid, r.name)); if (!r.b2b) s.append(el('span', 'cc-p99-sub', 'Not tagged “May 2026 - 100 B2B”')); return s; }],
       ['Company', (r) => (r.account_id ? zlink('Accounts', r.account_id, r.account || 'Company') : r.account || 'No company')],
@@ -232,9 +267,10 @@
     list.hidden = !k;
     note.hidden = !k;
     if (!k) { list.replaceChildren(); return; }
-    const rows = k === 'signed' ? d.signed : d.p99;
-    const label = k === 'signed' ? 'Signed the referral agreement, not at Priority 99' : 'At Priority 99, no signed referral agreement';
+    const rows = k === 'signed' ? d.signed : k === 'left' ? d.left || [] : d.p99;
+    const label = k === 'signed' ? 'Signed the referral agreement, not at Priority 99' : k === 'left' ? `Left Priority 99 in the last ${LEFT_DAYS} days` : 'At Priority 99, no signed referral agreement';
     list.setAttribute('aria-label', label);
+    if (!rows.length && k === 'left') { list.replaceChildren(el('p', 'cc-pm-done', `Nobody has left Priority 99 in the last ${LEFT_DAYS} days.`)); return; }
     if (!rows.length) { list.replaceChildren(el('p', 'cc-pm-done', k === 'signed' ? 'Everyone who signed the referral agreement is at Priority 99.' : 'Everyone at Priority 99 has a signed referral agreement in Zoho Sign.')); return; }
     const cols = COLS[k];
     const tbl = el('table', 'cc-tbl cc-na-tbl cc-p99-tbl');
@@ -256,6 +292,7 @@
     const people = rowsOf('qa_contact_rows');
     const docs = rowsOf('sign_docs');
     const d = check(ag, people, docs);
+    if (d) { const ev = rowsOf('p3_events'); d.left = ev ? leftP99(ev, people, window.CC_ZCHANGE ? window.CC_ZCHANGE.log() : []) : null; }
     card.classList.remove('cc-na-bad', 'cc-na-good');
     stateEl.className = 'cc-b2-state';
     if (!d) {
@@ -273,18 +310,20 @@
       ['signed', 'Signed, not at Priority 99', d.signed.length, `Signed the referral agreement in Zoho Sign (${intF(d.signedTotal)} ${d.signedTotal === 1 ? 'has' : 'have'})`],
       ['p99', 'Priority 99, no signed agreement', d.p99.length, `At Priority 99 in Zoho (${intF(d.p99Total)} ${d.p99Total === 1 ? 'is' : 'are'}), no signed referral agreement`],
     ];
-    tiles.replaceChildren(...TABS.map(([k, label, n, sub]) => {
-      const b = el('button', 'cc-pm-tile cc-na-tile ' + (n ? 'cc-pm-bad' : 'cc-pm-ok'));
+    /* informational, not a target: moves out of 99 are allowed with a reason, so this tile never turns the card red */
+    if (d.left) TABS.push(['left', 'Left Priority 99', d.left.length, `Moved out of Priority 99 in the last ${LEFT_DAYS} days; ${intF(d.left.filter((r) => !r.why).length)} with no reason recorded`, true]);
+    tiles.replaceChildren(...TABS.map(([k, label, n, sub, info]) => {
+      const b = el('button', 'cc-pm-tile cc-na-tile ' + (info ? (n ? 'cc-pm-warn' : 'cc-pm-ok') : n ? 'cc-pm-bad' : 'cc-pm-ok'));
       b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-controls', 'b2-p99-list');
       const txt = el('span', 'cc-na-txt');
-      txt.append(el('span', 'cc-pm-label', label), el('span', 'cc-pm-sub', sub + '. Target 0.'));
+      txt.append(el('span', 'cc-pm-label', label), el('span', 'cc-pm-sub', sub + (info ? '.' : '. Target 0.')));
       b.append(el('span', 'cc-pm-num', intF(n)), txt, el('span', 'cc-na-chev'));
-      b.setAttribute('aria-label', `${label}: ${intF(n)}, target 0. ${tab === k ? 'Hide' : 'Show'} the list.`);
-      b.title = sub + '. Target 0. Select to show or hide the list.';
+      b.setAttribute('aria-label', `${label}: ${intF(n)}${info ? '' : ', target 0'}. ${tab === k ? 'Hide' : 'Show'} the list.`);
+      b.title = sub + (info ? '.' : '. Target 0.') + ' Select to show or hide the list.';
       b.addEventListener('click', () => show(tab === k ? null : k, d));
       return b;
     }));
-    note.textContent = 'Read from the Zoho Sign documents Zoho CRM holds: a referral agreement is known by “referral” in its name, it counts as signed once any copy is signed, and test sends from our own companies are left out. Priority is each contact’s Priority in Zoho. A company that signed with nobody on the agreement is in step when anyone Zoho holds at that company is at Priority 99. Fix it in Zoho and the row drops off at the next refresh.';
+    note.textContent = (tab === 'left' ? 'Moves out of Priority 99 come from Zoho’s Priority History. A move made from the dashboard asks for a reason, shown here; a move made in Zoho directly has none. Priority 33 is for a signed partnership that has ended on both sides; 9 is kept for rare cases such as a partner who signed expecting work we never sent. ' : '') + 'Read from the Zoho Sign documents Zoho CRM holds: a referral agreement is known by “referral” in its name, it counts as signed once any copy is signed, and test sends from our own companies are left out. Priority is each contact’s Priority in Zoho. A company that signed with nobody on the agreement is in step when anyone Zoho holds at that company is at Priority 99. Fix it in Zoho and the row drops off at the next refresh.';
     show(TABS.some(([k]) => k === tab) ? tab : null, d);
   };
 

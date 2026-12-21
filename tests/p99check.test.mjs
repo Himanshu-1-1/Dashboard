@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { check } = require('../artifact/p99check.js');
+const { check, leftP99 } = require('../artifact/p99check.js');
 
 const C = (id, over = {}) => Object.assign({ id, name: 'Person ' + id, account: 'Firm ' + id, account_id: 'a' + id, priority: '3', assigned: 'Shruti', dnc: false, staff: false, camps: ['rp'] }, over);
 const AG = (over = {}) => Object.assign({ kind: 'Referral agreement', state: 'Signed', partner: 'Someone', contact_id: null, account: '—', account_id: null, doc_id: 'd1', sent: '2026-11-01', completed: '2026-11-02' }, over);
@@ -108,4 +108,23 @@ test('nothing is reported on data that did not load', () => {
   assert.equal(check([AG({ contact_id: '1' })], null, []), null);
   const d = check([], [C('1')], null);
   assert.deepEqual([d.signed.length, d.p99.length], [0, 0]);
+});
+
+test('moves out of Priority 99 are listed newest first, with the reason given on the dashboard', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const contacts = [C('1', { priority: '33' }), C('2', { priority: '9' }), C('3', { priority: '99' }), C('4', { priority: '3', staff: true })];
+  const ev = [
+    { contact_id: '1', field: 'Priority', from: '99', to: '33', at: '2026-12-20T10:00:00Z' },
+    { contact_id: '2', field: 'Priority', from: '99', to: '9', at: '2026-12-01T10:00:00Z' },
+    { contact_id: '3', field: 'Priority', from: '1', to: '99', at: '2026-12-10T10:00:00Z' },
+    { contact_id: '4', field: 'Priority', from: '99', to: '3', at: '2026-12-11T10:00:00Z' },
+    { contact_id: '1', field: 'LI_Connect', from: '99', to: 'x', at: '2026-12-20T10:00:00Z' },
+    { contact_id: '2', field: 'Priority', from: '99', to: '9', at: '2026-01-01T10:00:00Z' },
+  ];
+  const changes = [{ kind: 'contact_priority', record: '1', old: '99', new: '33', note: 'Both sides stopped', by: 'Shruti', at: '2026-12-20T10:00:00Z', undo_of: null }];
+  const out = leftP99(ev, contacts, changes, now);
+  assert.deepEqual(out.map((r) => [r.zid, r.to]), [['1', '33'], ['2', '9']]);
+  assert.equal(out[0].why.note, 'Both sides stopped');
+  assert.equal(out[1].why, null);
+  assert.equal(leftP99(null, contacts, changes, now), null);
 });

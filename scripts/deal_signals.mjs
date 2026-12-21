@@ -92,7 +92,7 @@ if (!feed) warn('No Chief of Staff feed (cos.sealed.json), so emails, messages, 
 const people = new Map(); /* zid -> person */
 for (const z of fnRows) {
   const zid = str(z.id); if (!zid) continue;
-  if (z.DO_NOT_CONTACT === true || ['9', '11'].includes(str(z.Priority))) continue;
+  if (z.DO_NOT_CONTACT === true || ['9', '11', '33'].includes(str(z.Priority))) continue;
   people.set(zid, { zid, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name), last: str(z.Last_Name),
     company: lookupName(z.Account_Name), accountId: lookupId(z.Account_Name), title: str(z.Title), key: nameKey(z.First_Name, z.Last_Name),
     emails: [z.Email, z.Personal_Email].map((e) => str(e).toLowerCase()).filter(Boolean) });

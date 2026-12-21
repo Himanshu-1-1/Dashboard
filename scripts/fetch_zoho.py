@@ -26,12 +26,13 @@ PAGE_SIZE = 2000
 MAX_ROWS = 100_000
 RETRIES = 4
 
-# Campaign membership. Priority 9 (inactive) and 11 (do not contact) are left out of every campaign,
+# Campaign membership. Priority 9 (inactive), 11 (do not contact) and 33 (signed partnership that ended on both sides)
+# are left out of every campaign,
 # and anyone whose Relationship Type includes Founder Network counts only in the Founder Network.
 B2B_TAG = "May 2026 - 100 B2B"
 ICP_TAG = "2026ICP"
 COURIER_TAG = "2026MedicalCourier"
-ACTIVE = "(Priority is null or Priority not in ('9','11'))"
+ACTIVE = "(Priority is null or Priority not in ('9','11','33'))"
 NOT_FN = "(Relationship_Type is null or Relationship_Type not like '%Founder Network%')"
 
 QUERIES = {

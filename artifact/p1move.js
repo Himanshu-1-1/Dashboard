@@ -270,7 +270,12 @@
     const yesterday = addDays(today, -1);
     const P = window.CC_PERIOD;
     /* Yesterday, a week, a month or any range (period.js). Without that file it is yesterday alone. */
-    const asked = P && st.per.key !== 'custom' ? P.rangeOf(st.per.key, today, yesterday) : P && st.per.from && st.per.to ? { from: st.per.from, to: st.per.to } : { from: yesterday, to: yesterday };
+    /* The first preset is the last working day (Hemang, Dec 21, 2026): on a Monday it opens on Friday, not Sunday.
+       Weekend days still count in a week or a month; nothing is dropped or moved. */
+    let lastWork = yesterday;
+    while ([0, 6].includes(new Date(lastWork + 'T12:00:00Z').getUTCDay())) lastWork = addDays(lastWork, -1);
+    const asked = st.per.key === 'yesterday' ? { from: lastWork, to: lastWork }
+      : P && st.per.key !== 'custom' ? P.rangeOf(st.per.key, today, yesterday) : P && st.per.from && st.per.to ? { from: st.per.from, to: st.per.to } : { from: lastWork, to: lastWork };
     const per = P ? P.fit(asked, HISTORY_FROM, yesterday) : { ...asked, empty: false };
     st.per.from = per.from; st.per.to = per.to;
     if (!ok('mtg_people')) {
@@ -292,7 +297,7 @@
     const bar = el('div', 'cc-p1m-bar');
     if (P) {
       bar.append(P.control({
-        id: 'p1m', key: st.per.key, from: per.from, to: per.to, min: HISTORY_FROM, max: yesterday,
+        id: 'p1m', key: st.per.key, from: per.from, to: per.to, min: HISTORY_FROM, max: yesterday, first: lastWork === yesterday ? 'Yesterday' : 'Last working day',
         onPreset: (key) => { st.per.key = key; st.sel = null; render(); },
         onDates: (from, to) => { st.per = { key: P.keyOf({ from, to }, today, yesterday), from, to }; st.sel = null; render(); },
       }));

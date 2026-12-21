@@ -469,7 +469,7 @@
       const out = [];
       const ago = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 864e5));
       b2b_li_people.forEach((p) => {
-        if (p.dnc || ['9', '11'].includes(p.priority) || p.status === 'none') return;
+        if (p.dnc || ['9', '11', '33'].includes(p.priority) || p.status === 'none') return;
         const m = mtg.get(p.id) || { days: [], next: null };
         const inDay = p.last_in ? ctD(p.last_in) : null;
         const metSince = inDay && ((m.days || []).some((d) => d >= inDay) || Boolean(m.next));
@@ -553,6 +553,7 @@
     { key: '99', label: 'P99 · Signed Partners / Closed Won', short: 'P99 Signed', side: 'funnel', tone: 4 },
     { key: '9', label: 'P9 · Inactive / Disqualified', short: 'P9 Inactive', side: 'out', tone: 'warn' },
     { key: '11', label: 'P11 · Do Not Contact', short: 'P11 Do not contact', side: 'out', tone: 'bad' },
+    { key: '33', label: 'P33 · Signed, partnership ended', short: 'P33 Partnership ended', side: 'out', tone: 'warn' },
     { key: 'none', label: 'No Priority set', short: 'No Priority', side: 'funnel', tone: 'none' },
   ];
   dash.calc('b2b_priority_all', {
@@ -2485,7 +2486,7 @@
   ];
   const LI_ORDER = ['they_wrote', 'said_yes', 'talking', 'no_reply', 'pitching', 'declined', 'pleasantries', 'none'];
   const liHas = () => state(['li_dm']) === 'ok' && rows('li_dm').length > 0;
-  const liWaiting = (p) => p.reply_needed && p.last_in && !p.dnc && !['9', '11'].includes(p.priority)
+  const liWaiting = (p) => p.reply_needed && p.last_in && !p.dnc && !['9', '11', '33'].includes(p.priority)
     && (Date.now() - Date.parse(p.last_in)) / 864e5 <= LI_REPLY_DAYS;
   const LI_COLS = [
     ['Name', (p) => link('Contacts', p.id, p.name)],
@@ -2554,7 +2555,7 @@
     liSrc.hidden = false;
     liSrc.classList.toggle('cc-b2-lisrc-old', exAge != null && exAge > LI_STALE_DAYS);
     if (liPeriod === 'month') {
-      const eligible = ppl.filter((p) => !p.dnc && !['9', '11'].includes(p.priority));
+      const eligible = ppl.filter((p) => !p.dnc && !['9', '11', '33'].includes(p.priority));
       const live = eligible.filter((p) => p.in_export);
       const groups = LI_MONTH_GROUPS.map(([k, label, keep, note]) => ({ k, label, note, list: live.filter((p) => keep(p, inM)) }));
       const g = (k) => groups.find((x) => x.k === k);

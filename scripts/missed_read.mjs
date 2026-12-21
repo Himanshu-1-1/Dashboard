@@ -91,7 +91,7 @@ for (const t of touchAll(feed, match, nowMs)) {
   const z = t.zid ? byZid.get(t.zid) : null;
   if (t.zid) {
     if (!z || drafted.has(t.zid)) continue;
-    if (z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11'].includes(str(z.Priority)) || OWN_CO.test(lookupName(z.Account_Name))) continue;
+    if (z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11', '33'].includes(str(z.Priority)) || OWN_CO.test(lookupName(z.Account_Name))) continue;
   }
   const inAt = Date.parse((t.in || {}).at) || 0; const outAt = Date.parse((t.out || {}).at) || 0;
   const met = Math.max(Date.parse(t.held) || 0, Date.parse(t.call) || 0);

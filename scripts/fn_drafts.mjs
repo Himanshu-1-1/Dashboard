@@ -137,7 +137,7 @@ if (!feed) warn('No Chief of Staff feed (cos.sealed.json): drafts see only Zoho 
    As before: everyone Founder Network Today and the B2B follow-up list can show, whether or not anything is on record.
    Since Dec 17, 2026: also every other contact with a conversation on record. They are gathered here and those with
    nothing on record are dropped once the history has been read. */
-const out9 = (z) => z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11'].includes(str(z.Priority));
+const out9 = (z) => z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11', '33'].includes(str(z.Priority));
 const person = (z, core) => ({ core, b2b: tagged(z.Tag, B2B_TAG), zid: str(z.id), name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name) || str(z.Full_Name).split(' ')[0],
   company: lookupName(z.Account_Name), accountId: lookupId(z.Account_Name), title: str(z.Title), priority: str(z.Priority),
   owner: str(z.Assigned).split(' ')[0], rel: [].concat(z.Relationship_Type || []).join(', '), hasEmail: Boolean(str(z.Email) || str(z.Personal_Email)), slug: slugOf(z.LinkedIn), h: [] });

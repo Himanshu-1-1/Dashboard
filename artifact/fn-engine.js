@@ -28,7 +28,7 @@
     callActionDays: 60,
     replyDays: 120, /* a reviewed LinkedIn reply still owed this long after their message; LI_REPLY_DAYS on B2B Today */
     b2bTag: 'May 2026 - 100 B2B', /* contacts with this tag belong to the B2B campaign and are left off this tab */
-    hiddenPriorities: ['9', '11', '99'], /* left off every list; P99 signed partners still count in the scorecard */
+    hiddenPriorities: ['9', '11', '33', '99'], /* left off every list; P99 signed partners still count in the scorecard */
     outreachQuietDays: 14, /* someone emailed in the last two weeks isn't suggested again yet */ /* action items from recorded calls older than this stay on the timeline only */
     weights: { strategic: 25, opportunity: 20, relationship: 15, commitments: 15, intro: 10, recency: 10, upcoming: 5 },
     bands: { high: 55, normal: 30 },
@@ -353,7 +353,7 @@
     'Closed or nurture': 'A won deal, a signed agreement, Do Not Contact, or Priority 9 or 11',
   };
   function stageOf(f, F) {
-    if (F.won.length || F.agreements.some((a) => a.state === 'Signed') || f.dnc || ['9', '11'].includes(f.priority)) return 'Closed or nurture';
+    if (F.won.length || F.agreements.some((a) => a.state === 'Signed') || f.dnc || ['9', '11', '33'].includes(f.priority)) return 'Closed or nurture';
     if (F.openDeals.length || F.agreements.length) return 'Opportunity or referral';
     if (F.upcoming) return 'Meeting booked';
     if (F.meetingDays.length) return 'Relationship established';
@@ -537,7 +537,7 @@
     const review = new Map((reviews || []).filter((r) => r && r.zoho_id).map((r) => [str(r.zoho_id), r]));
     const leftOut = [];
     for (const f of model.founders) {
-      if (!f.zoho || !f.inFN || f.dnc || ['9', '11', '99'].includes(f.priority)) continue;
+      if (!f.zoho || !f.inFN || f.dnc || ['9', '11', '33', '99'].includes(f.priority)) continue;
       if (!keyOfName(f.name) || placeholderName(f.name)) continue;
       if (/client|referral partner|vendor/i.test(str(f.zoho.Relationship_Type).replace(/founder network/i, ''))) continue;
       const rv = review.get(str(f.zoho.id));
@@ -673,7 +673,7 @@
   /* The records behind each target, so every count is the length of a list someone can open. */
   function targetRows(model, settings = DEFAULTS) {
     const today = model.today; const start = settings.campaign.start;
-    const fn = model.founders.filter((f) => f.inFN && !['9', '11'].includes(f.priority) && !isB2BTagged(f.zoho, settings));
+    const fn = model.founders.filter((f) => f.inFN && !['9', '11', '33'].includes(f.priority) && !isB2BTagged(f.zoho, settings));
     const meetings = [];
     for (const f of fn) {
       for (const d of f.facts.meetingDays) {

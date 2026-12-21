@@ -103,7 +103,7 @@
     });
     (notes || []).filter((n) => n && n.contactId && n.direction === 'ours' && NOTE_NOW.includes(str(n.priority).toLowerCase()) && n.next).forEach((n) => {
       const z = who.get(str(n.contactId));
-      if (!z || z.dnc || z.staff || ['9', '11'].includes(str(z.priority))) return;
+      if (!z || z.dnc || z.staff || ['9', '11', '33'].includes(str(z.priority))) return;
       put({ zid: str(n.contactId), name: z.name, company: z.account || '', camp: campOf(z), owner: firstName(z.assigned), priority: str(z.priority || ''), kind: 'We owe a step',
         what: str(n.next), why: n.on ? `From the conversation note of ${dayWords(n.on)}` : 'From a conversation note', since: n.on ? Date.parse(n.on + 'T18:00:00Z') : null, urgent: str(n.priority).toLowerCase() === 'urgent' });
     });

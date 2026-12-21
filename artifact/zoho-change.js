@@ -221,6 +221,19 @@
       dl.append(dd);
     });
     parts.push(dl);
+    /* a change that needs a reason (moving a signed partner out of Priority 99): the box stays across redraws */
+    if (s.reason && !cd.final) {
+      if (!cd.reasonEl || cd.reasonFor !== s) {
+        cd.reasonFor = s;
+        cd.reasonEl = el('textarea', 'cc-zc-reason');
+        cd.reasonEl.rows = 3; cd.reasonEl.maxLength = 300;
+        cd.reasonEl.id = 'cc-zc-reason';
+        cd.reasonEl.addEventListener('input', () => { s.reasonVal = cd.reasonEl.value.trim(); const g = cdPanel.querySelector('.cc-zc-go'); if (g) g.disabled = cd.busy || s.reasonVal.length < 10; });
+      }
+      const lab = el('label', 'cc-zc-rlabel', s.reason);
+      lab.htmlFor = 'cc-zc-reason';
+      parts.push(lab, cd.reasonEl);
+    }
     if (cd.final) parts.push(el('p', 'cc-zc-cnote', cd.final));
     else if (s.note) parts.push(el('p', 'cc-zc-cnote', s.note));
     if (cd.msg) { const m = el('p', 'cc-zc-cerr', cd.msg); m.setAttribute('role', 'alert'); if (cd.link) m.append(' ', cd.link); parts.push(m); }
@@ -246,7 +259,7 @@
         drawConfirm();
       }
     });
-    go.disabled = cd.busy;
+    go.disabled = cd.busy || (!!s.reason && !cd.final && str(s.reasonVal).length < 10);
     const cancel = btn('cc-chip cc-zc-cancel', done ? 'Close' : 'Cancel', () => { if (!cd.busy) closeConfirm(cd.final ? { unchanged: true } : null); });
     cancel.disabled = cd.busy;
     if (!done) acts.append(go);
@@ -287,14 +300,20 @@
   const runField = async (f) => {
     f.key = newKey();
     const toText = () => (f.to ? f.to(f) : f.fmt(f.value));
+    /* Moving a signed partner out of Priority 99 needs a reason (Hemang, Dec 21, 2026): every such move is counted and
+       the reason is kept in the dashboard's log beside the change, never in Zoho. */
+    const outOf99 = f.kind === 'contact_priority' && str(f.expect) === '99' && str(f.value) !== '99';
     const r = await confirmChange({
       title: 'Change this in Zoho?', record: f.who,
+      reason: outOf99 ? 'Why are they leaving Priority 99? (at least 10 characters; kept in the dashboard’s log)' : null,
       lines: () => [{ k: f.label, from: f.fmt(f.expect), to: toText() }],
       note: f.note || 'This changes the record in Zoho now, under your name in the dashboard’s log. It can be undone from here.',
       sameText: () => `Zoho already says ${toText()}. Nothing was changed.`,
       run: async () => {
         try {
-          const j = await call('POST', '/changes', { kind: f.kind, id: f.id, value: f.value, expect: f.expect, key: f.key });
+          const body = { kind: f.kind, id: f.id, value: f.value, expect: f.expect, key: f.key };
+          if (outOf99) body.reason = str(cd.spec && cd.spec.reasonVal);
+          const j = await call('POST', '/changes', body);
           if (j.unchanged) { learn(f.id, f.field, j.current); refreshUI(); return { unchanged: true }; }
           absorb(j.change);
           return j;
@@ -723,7 +742,7 @@
       if (lead.why) go.title = lead.why;
       const other = el('select', 'cc-zc-sel cc-zc-other');
       other.setAttribute('aria-label', `Pick another Priority for ${p.name}`);
-      other.append(new Option('Other…', ''), ...['1', '3', '5', '9'].filter((v) => v !== to && v !== p.priority).map((v) => new Option(`Priority ${v}${v === '9' ? ' (out of the network)' : ''}`, v)));
+      other.append(new Option('Other…', ''), ...['1', '3', '5', '9', ...(p.priority === '99' ? ['33'] : [])].filter((v) => v !== to && v !== p.priority).map((v) => new Option(`Priority ${v}${v === '9' ? ' (out of the network)' : v === '33' ? ' (signed, partnership ended)' : ''}`, v)));
       other.addEventListener('click', (e) => e.stopPropagation());
       other.addEventListener('change', () => { const v = other.value; other.value = ''; if (v) setPriority(p, v); });
       out.push(go, other);
@@ -804,6 +823,9 @@
       /* Signed referral agreements and Priority 99 (p99check.js): a partner who signed the referral agreement in Zoho
          Sign is offered Priority 99; someone at Priority 99 with no signed agreement gets a Priority picker. */
       else if (colOf(heads, /^Signed$/) >= 0 && colOf(heads, /^Priority now$/) >= 0 && colOf(heads, /^Next step$/) >= 0) tag = 'p99';
+      /* LinkedIn requests pending 45+ days, or no longer pending (p3check.js): Shruti moves them to Priority 9 from
+         the row (Dec 21, 2026 Sales Engine call). */
+      else if (colOf(heads, /^Request since$/) >= 0 && colOf(heads, /^Days$/) >= 0 && colOf(heads, /^Status$/) >= 0) tag = 'pend';
       else if (colOf(heads, /^What Zoho Sign holds$/) >= 0 && colOf(heads, /^Next step$/) >= 0) tag = 'p99no';
     }
     tbl.dataset.zct = tag;
@@ -851,6 +873,10 @@
       const on = one((tr.children[colOf(heads, /^Signed$/)] || {}).textContent);
       lead = { t: 'priority', to: '99', why: `Signed the referral agreement in Zoho Sign${on && on !== '—' && on !== 'Signed' ? ' on ' + on : ''}` };
       cell = tr.children[colOf(heads, /^Next step$/)];
+    } else if (tag === 'pend') {
+      const days = one((tr.children[colOf(heads, /^Days$/)] || {}).textContent);
+      const st = one((tr.children[colOf(heads, /^Status$/)] || {}).textContent);
+      lead = { t: 'priority', to: '9', why: `${st || 'LinkedIn request'}, ${days} days` }; cell = tr.lastElementChild;
     } else if (tag === 'p99no') { lead = { t: 'pick', field: 'priority' }; cell = tr.children[colOf(heads, /^Next step$/)]; } else if (tag.startsWith('qa:')) {
       lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild;
       /* Mack's review on Quality Assurance: the Detail cell reads "Priority 5 → 1: …", so the row offers that Priority */

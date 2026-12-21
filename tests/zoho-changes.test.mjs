@@ -89,7 +89,7 @@ test('one field changes in Zoho, is logged with who and the old value, and shows
   const list = await call('GET', '/changes', { user: 'Devjet' });
   assert.equal(list.json.changes.length, 1);
   assert.equal(list.json.can_change, false);
-  assert.deepEqual(list.json.options.priority, ['1', '3', '5', '9', '11', '99']);
+  assert.deepEqual(list.json.options.priority, ['1', '3', '5', '9', '11', '33', '99']);
   assert.equal((await call('GET', '/changes')).json.can_change, true);
 });
 
@@ -122,7 +122,7 @@ test('a value outside the field’s own list never reaches Zoho', async () => {
   const { seen, call } = setup();
   for (const body of [
     { kind: 'contact_priority', id: C1, value: '2' }, { kind: 'contact_priority', id: C1, value: null }, { kind: 'contact_li', id: C1, value: 'Pending' },
-    { kind: 'contact_assigned', id: C1, value: 'Himanshu' }, { kind: 'contact_roles', id: C1, value: ['Founder Network', 'Vendor'] }, { kind: 'contact_roles', id: C1, value: 'Client' },
+    { kind: 'contact_assigned', id: C1, value: 'Himanshu' }, { kind: 'contact_roles', id: C1, value: ['Founder Network', 'Supplier'] }, { kind: 'contact_roles', id: C1, value: 'Client' },
     { kind: 'task_due', id: T1, value: '2026-02-31' }, { kind: 'task_due', id: T1, value: '2040-01-01' }, { kind: 'contact_delete', id: C1 }, { kind: 'contact_priority', id: 'abc', value: '1' },
     { kind: 'contact_priority', id: C1, value: '1', key: 'x' },
   ]) assert.equal((await call('POST', '/changes', { body })).status, 400, JSON.stringify(body));
@@ -146,15 +146,15 @@ test('a record that changed in Zoho since the page loaded is left alone, and the
 
 test('a Relationship Type value the dashboard cannot set is kept when the roles are written, and comes back on undo', async () => {
   const { zoho, call } = setup();
-  zoho.Contacts[C1].Relationship_Type = ['Founder Network', 'Vendor'];
-  const r = await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client'], expect: ['Vendor', 'Founder Network'] } });
+  zoho.Contacts[C1].Relationship_Type = ['Founder Network', 'Supplier'];
+  const r = await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client'], expect: ['Supplier', 'Founder Network'] } });
   assert.equal(r.status, 200);
-  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Client', 'Vendor']);
-  assert.deepEqual(r.json.change.old, ['Founder Network', 'Vendor']);
+  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Client', 'Supplier']);
+  assert.deepEqual(r.json.change.old, ['Founder Network', 'Supplier']);
   const same = await call('POST', '/changes', { body: { kind: 'contact_roles', id: C1, value: ['Client'] } });
   assert.equal(same.json.unchanged, true);
   assert.equal((await call('POST', '/changes/undo', { body: { id: r.json.change.id } })).status, 200);
-  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Founder Network', 'Vendor']);
+  assert.deepEqual(zoho.Contacts[C1].Relationship_Type, ['Founder Network', 'Supplier']);
 });
 
 test('roles, owner, task and meeting changes each write one field, and clearing works', async () => {
@@ -380,4 +380,26 @@ test('a refusal from Zoho over Accounts stops the run and is logged as failed', 
   assert.match(r.json.stopped, /Accounts/);
   assert.equal(log().filter((x) => x.kind === 'acct_caps').length, 1);
   assert.equal(log().at(-1).state, 'failed');
+});
+
+test('moving a signed partner out of Priority 99 needs a reason, kept beside the change and shown in the list', async () => {
+  const { zoho, seen, call } = setup();
+  zoho.Contacts[C1].Priority = '99';
+  const none = await call('POST', '/changes', { body: { kind: 'contact_priority', id: C1, value: '33', expect: '99' } });
+  assert.equal(none.status, 400);
+  assert.equal(none.json.code, 'reason');
+  assert.equal(seen.puts.length, 0);
+  const short = await call('POST', '/changes', { body: { kind: 'contact_priority', id: C1, value: '33', expect: '99', reason: 'gone' } });
+  assert.equal(short.status, 400);
+  const ok = await call('POST', '/changes', { body: { kind: 'contact_priority', id: C1, value: '33', expect: '99', reason: 'Both sides stopped working together; call me at 214 555 0100 or a@b.com' } });
+  assert.equal(ok.status, 200);
+  assert.equal(zoho.Contacts[C1].Priority, '33');
+  const list = await call('GET', '/changes');
+  const c = list.json.changes.find((x) => x.id === ok.json.change.id);
+  assert.match(c.note, /^Both sides stopped working together/);
+  assert.doesNotMatch(c.note, /555|a@b\.com/);
+  /* undoing it back to 99 needs no reason */
+  const u = await call('POST', '/changes/undo', { body: { id: ok.json.change.id } });
+  assert.equal(u.status, 200);
+  assert.equal(zoho.Contacts[C1].Priority, '99');
 });

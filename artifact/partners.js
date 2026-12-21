@@ -270,6 +270,18 @@
     };
   };
 
+  /* ---------- capabilities we must have (Mack, Dec 21, 2026) ---------- */
+  /* Mack: "write down which capabilities have to be world class for us", then pursue the partners we really need for
+     projects first. Cybersecurity and SOC 2 are needed now (a prospect asked for an MSP the same week); SAP can wait.
+     Each need is a set of searches run through the same matcher as the search box; a firm covers it when any of them
+     matches. The list is the team's to change: add a row here. */
+  const NEEDS = [
+    { key: 'msp', label: 'Managed IT services (MSP)', when: 'now', terms: ['managed services', 'managed IT', 'MSP', 'IT support', 'help desk'] },
+    { key: 'cyber', label: 'Cybersecurity and SOC 2', when: 'now', terms: ['cybersecurity', 'cyber security', 'SOC 2', 'SOC2', 'penetration testing', 'compliance audit'] },
+    { key: 'sap', label: 'SAP', when: 'later', terms: ['SAP'] },
+  ];
+  const covers = (need) => { const ms = need.terms.map((t) => matcher(t)).filter(Boolean); return (a) => ms.some((m) => m(a) > 0); };
+
   /* ---------- state ---------- */
   const st = { q: '', view: 'default', kind: 'all', cap: null, shown: PAGE, open: null };
   let root = null; let listBox = null; let profileBox = null; let input = null;
@@ -318,10 +330,10 @@
   const tierCell = (a, p) => {
     const z = ZC();
     if (a.noAccount) return el('span', 'cc-pt-muted', 'No Account in Zoho');
-    if (!z || !z.can || !z.can()) return p.tier ? pill(p.tier, 'cc-pt-tier cc-pt-t-' + slugOf(p.tier)) : el('span', 'cc-pt-muted', 'No tier');
+    if (!z || !z.can || !z.can()) return p.tier ? pill(p.tier, 'cc-pt-tier cc-pt-t-' + slugOf(p.tier)) : el('span', 'cc-pt-muted', 'No tier: in our network, not pursuing');
     const sel = el('select', 'cc-pt-tiersel');
     sel.setAttribute('aria-label', `Partner Tier for ${a.name}`);
-    [['', 'No tier'], ...(z.tiers ? z.tiers() : PR().TIERS).map((t) => [t, t])].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if ((p.tier || '') === v) o.selected = true; sel.append(o); });
+    [['', 'No tier: in our network, not pursuing'], ...(z.tiers ? z.tiers() : PR().TIERS).map((t) => [t, t])].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if ((p.tier || '') === v) o.selected = true; sel.append(o); });
     sel.addEventListener('change', async () => {
       const to = sel.value || null;
       sel.value = p.tier || '';
@@ -363,11 +375,16 @@
       });
       listBox.append(kc);
     }
+    if (!st.q.trim()) listBox.append(needsBox(m));
     if (!PR()) listBox.append(el('p', 'cc-pt-note', 'The recommendation rules did not load, so only firms that deliver work are shown.'));
     else if (!has('fn_drafts')) listBox.append(el('p', 'cc-pt-note', 'Claude’s read of who could deliver work is not in this build yet, so the list shows firms that deliver work and any Mack has tiered.'));
     const R = PR();
+    /* A search for a capability answers "who do we call first" (Mack, Dec 21, 2026): a name match leads, then the
+       tier and the recommendation decide the order, and only then how closely the text matched. */
+    const nameHit = (x) => (x.s === 4 ? 0 : 1);
     const rows = scored.filter((x) => inView(st.view, x) && (st.kind === 'all' || x.a.kinds.includes(st.kind)))
-      .sort((x, y) => (match ? y.s - x.s : 0) || (R ? R.rank({ ...x.p }, { ...y.p }) : 0) || y.a.depth - x.a.depth || x.a.name.localeCompare(y.a.name));
+      .sort((x, y) => (match ? nameHit(x) - nameHit(y) : 0) || (R ? R.rank({ ...x.p }, { ...y.p }) : 0) || (match ? y.s - x.s : 0) || y.a.depth - x.a.depth || x.a.name.localeCompare(y.a.name));
+    if (match && rows.length) listBox.append(callFirst(rows));
     if (!rows.length) { listBox.append(el('p', 'cc-pt-note', st.q ? `No company matches “${st.q}” here. Try All companies, a capability such as ERP or cybersecurity, or part of the name.` : 'No companies here yet.')); return; }
     const wrap = el('div', 'cc-pt-tblwrap');
     const t = el('table', 'cc-tbl cc-pt-tbl');
@@ -417,6 +434,50 @@
       foot.append(more);
     }
     listBox.append(foot);
+  };
+
+  /* "Call first": the top of a capability search, with the reasons, so the decision is on the screen */
+  const callFirst = (rows) => {
+    const pick = rows.filter((x) => x.p.tier !== 'Not a platform provider').slice(0, 3);
+    const box = el('section', 'cc-pt-first');
+    box.setAttribute('aria-label', 'Who to call first');
+    if (!pick.length) { box.append(el('p', 'cc-pt-note', 'Nobody here is a platform provider for this yet.')); return box; }
+    box.append(el('h3', null, `Who to call first for “${st.q.trim()}”`));
+    const ol = el('ol', 'cc-pt-firstlist');
+    pick.forEach(({ a, p }) => {
+      const li = el('li');
+      const b = el('button', 'cc-pt-name', a.name); b.type = 'button'; b.addEventListener('click', () => openProfile(a.slug));
+      li.append(b);
+      const why = [p.tier ? p.tier : 'No tier yet', p.recommended ? `recommended (${p.score})` : p.best ? `score ${p.score}` : null,
+        p.best && p.best.s.factors ? p.best.s.factors.warmth.word.toLowerCase() : null, p.delivers ? 'delivers work' : null].filter(Boolean).join(' · ');
+      li.append(el('span', 'cc-pt-meta', ' ' + why));
+      if (p.best) li.append(el('small', null, `Call ${p.best.c.name}${p.best.c.title ? ', ' + p.best.c.title : ''}.`));
+      ol.append(li);
+    });
+    box.append(ol, el('p', 'cc-pt-note', 'Order: Premium, then Second tier, then Pursue, then the rest; within a tier, recommended first, then the score from how we talk with them.'));
+    return box;
+  };
+  /* the capabilities we must have, and whether a Premium partner covers each */
+  const needsBox = (m) => {
+    const box = el('section', 'cc-pt-needs');
+    box.append(el('h3', null, 'Capabilities we must have'));
+    const ul = el('ul', 'cc-pt-needlist');
+    NEEDS.forEach((need) => {
+      const c = covers(need);
+      const firms = m.all.filter((a) => a.kind !== 'ours' && c(a)).map((a) => ({ a, p: provOf(a) })).filter((x) => x.p.tier !== 'Not a platform provider');
+      const prem = firms.filter((x) => x.p.tier === 'Premium');
+      const li = el('li', prem.length ? 'cc-pt-need-ok' : need.when === 'now' ? 'cc-pt-need-gap' : 'cc-pt-need-later');
+      li.append(el('b', null, need.label), el('span', 'cc-pt-meta', need.when === 'now' ? ' · needed now' : ' · can wait'));
+      li.append(el('span', null, prem.length ? ` Premium: ${prem.slice(0, 4).map((x) => x.a.name).join(', ')}${prem.length > 4 ? ` and ${prem.length - 4} more` : ''}.`
+        : firms.length ? ` No Premium partner yet; ${firms.length} other ${firms.length === 1 ? 'firm matches' : 'firms match'}.` : ' Nobody on record covers it.'));
+      const go = el('button', 'cc-chip', firms.length ? 'Who to call' : 'Search');
+      go.type = 'button';
+      go.addEventListener('click', () => { input.value = need.terms[0]; st.q = need.terms[0]; st.shown = PAGE; drawList(); });
+      li.append(' ', go);
+      ul.append(li);
+    });
+    box.append(ul, el('p', 'cc-pt-note', 'A need with no Premium partner is a gap to close: pursue the best match from the list, and if they are not interested, get a clear no and move to the next.'));
+    return box;
   };
 
   /* ---------- the profile ---------- */

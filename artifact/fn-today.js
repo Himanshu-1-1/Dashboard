@@ -322,11 +322,12 @@
     platform: { label: 'Platform provider', todo: 'agreement not closed', weight: 0.4, agreed: 'Their Platform Provider Agreement deal is at Closed' },
     employee: { label: 'Employee or contractor', todo: 'no MNDA yet', weight: 0.25, agreed: 'An MNDA signed in Zoho Sign' },
     introducer: { label: 'Introducer', weight: 0.25, agreed: null },
+    vendor: { label: 'Vendor', weight: 0.05, agreed: null },
     advisor: { label: 'Advisor', todo: 'not confirmed', weight: 0.1, agreed: 'Listed as an advisor on the Tech Transpire or True Lean Solutions website, or marked Private Advisor' },
     personal: { label: 'Personal', weight: 0, agreed: null },
   };
-  const ROLE_ORDER = ['client', 'b2b', 'platform', 'employee', 'introducer', 'advisor', 'personal'];
-  const RT_ROLE = { Client: 'client', 'Referral Partner': 'b2b', 'Platform Provider': 'platform', 'Employee/Contractor': 'employee', Introducer: 'introducer', Advisor: 'advisor', 'Private Advisor': 'advisor', Personal: 'personal' };
+  const ROLE_ORDER = ['client', 'b2b', 'platform', 'employee', 'introducer', 'advisor', 'vendor', 'personal'];
+  const RT_ROLE = { Client: 'client', 'Referral Partner': 'b2b', 'Platform Provider': 'platform', 'Employee/Contractor': 'employee', Introducer: 'introducer', Vendor: 'vendor', Advisor: 'advisor', 'Private Advisor': 'advisor', Personal: 'personal' };
   /* one main role per person, for the overview donut, so its slices add up to everyone: the first role held in
      ROLE_ORDER (client before partner, Mack, Dec 7, 2026), Personal only when it is the only one */
   const mainRoleOf = (r) => { const ks = (r.roles || []).map((x) => x.key); const k = ROLE_ORDER.find((x) => x !== 'personal' && ks.includes(x)) || (ks.includes('personal') ? 'personal' : null); return k || (r.needsRole ? 'none' : 'notfn'); };
@@ -521,6 +522,7 @@
     employee: 'Book the next conversation about working together',
     introducer: 'Book the next conversation and ask who they could introduce us to',
     advisor: 'Book time for their advice on what we are working on',
+    vendor: 'Check in on what we buy from them and whether it still fits',
     personal: 'Catch up: a personal conversation, no ask',
   };
   /* what the records suggest a person with no role might be: never set, only said, for the team to decide */
@@ -697,7 +699,7 @@
     for (const [net, rows] of networks) {
       for (const c of rows || []) {
         const slug = slugOf(c.url); if (!slug) continue;
-        if (['fn', 'b2b'].includes(c.crm) || c.dnc === true || ['9', '11'].includes(str(c.priority)) || c.insider || c.fit === 'X') continue;
+        if (['fn', 'b2b'].includes(c.crm) || c.dnc === true || ['9', '11', '33'].includes(str(c.priority)) || c.insider || c.fit === 'X') continue;
         let dm = c.dm; if (typeof dm === 'string') { try { dm = JSON.parse(dm); } catch (e) { dm = null; } }
         let ties = c.ties; if (typeof ties === 'string') { try { ties = JSON.parse(ties); } catch (e) { ties = []; } }
         const x = bySlug.get(slug) || { slug, url: str(c.url), name: str(c.name).split(',')[0].trim(), title: str(c.position), company: str(c.company), nets: [], zid: null, crm: c.crm || null, fit: c.fit || null, theirs: 0, ours: 0, calls: 0, recs: [], src: [], lastDay: null };
@@ -822,7 +824,7 @@
     const X = indexes(d, notesApi);
     X.signals = signalIndex(d.deal_signals);
     const sc = SCOPES.includes(scope) ? scope : 'fn';
-    const live = (f) => f.zoho && !f.dnc && !['9', '11'].includes(String(f.priority || ''));
+    const live = (f) => f.zoho && !f.dnc && !['9', '11', '33'].includes(String(f.priority || ''));
     const pool = model.all || model.founders;
     const fnOnlyAll = pool.filter((f) => live(f) && !E.isB2BTagged(f.zoho));
     const b2bAll = pool.filter((f) => live(f) && f.inFN && E.isB2BTagged(f.zoho));
@@ -1862,7 +1864,7 @@
         'No role and missing details are the same checks Quality Assurance lists under Contacts; Open on Quality Assurance shows them there with the rest of the data checks.']);
       const items = [
         ['prio', 'Priority doesn’t match where they stand', rv.prio, `Each row's button sets the suggested Priority in Zoho; Other picks 1, 3, 5 or 9 (9 takes them out of the network). The reason is in the Detail column.`],
-        ['norole', 'No role beyond Founder Network', qaRows(QA_FN.norole), 'Set their role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer or Personal.'],
+        ['norole', 'No role beyond Founder Network', qaRows(QA_FN.norole), 'Set their role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer, Vendor or Personal.'],
         ['missing', 'Missing email, phone, LinkedIn, Account or title', qaRows(QA_FN.missing), 'Add what is missing in Zoho; the Detail column names it.'],
         ['owed', 'We owe them a reply or a follow-up', rv.owed, 'Reply, or close the loop and record it.'],
       ];
@@ -2367,7 +2369,7 @@
       if (m.needsRole.length) {
         /* one bulk task, not one row per person: the same change on every record */
         const bulk = el('div', 'cc-ft-bulk');
-        bulk.append(el('b', null, 'Set a role on everyone who has none'), el('p', 'cc-ft-why', `${m.needsRole.length} people have Founder Network as their only Relationship Type value. Add one or more of Client, Referral Partner, Platform Provider, Employee/Contractor, Advisor, Private Advisor, Introducer or Personal. The list shows what the records suggest for each.`),
+        bulk.append(el('b', null, 'Set a role on everyone who has none'), el('p', 'cc-ft-why', `${m.needsRole.length} people have Founder Network as their only Relationship Type value. Add one or more of Client, Referral Partner, Platform Provider, Employee/Contractor, Advisor, Private Advisor, Introducer, Vendor or Personal. The list shows what the records suggest for each.`),
           btn('cc-chip', `List the ${m.needsRole.length}`, () => openList(fd, 'No role set: Founder Network is their only value', m.needsRole.map((r) => ({ r, detail: T.roleHint(r) })))));
         fd.append(bulk);
       }

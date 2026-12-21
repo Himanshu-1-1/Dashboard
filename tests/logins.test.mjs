@@ -247,3 +247,23 @@ test('the logins in DASH_USERS are carried over once, with what each may do, and
   assert.throws(() => run({ A: 'same-password-for-two', B: 'same-password-for-two' }), 'two people with one password are refused');
   assert.throws(() => run({ Team: 'a-password-long-enough' }));
 });
+
+test('a demo login can be renamed, which signs it out; a teammate cannot be renamed', async () => {
+  const { call, signin } = setup();
+  await call('POST', '/logins/add', { body: { name: 'Wrong Name', v: v('demo-pass-for-rename-01'), perms: [], tabs: null, roles: ['demo'] } });
+  await add(call, 'Shruti', 'shruti', ['zoho']);
+  const r = await signin({ v: v('demo-pass-for-rename-01'), epoch: 1, remember: true });
+  assert.equal(r.status, 200);
+  const id = await idOf(call, 'Wrong Name');
+  const ren = await call('POST', '/logins/rename', { body: { id, name: 'Acme Demo' } });
+  assert.equal(ren.status, 200);
+  assert.ok(ren.json.people.some((p) => p.name === 'Acme Demo'));
+  assert.ok(!ren.json.people.some((p) => p.name === 'Wrong Name' && !p.removed_at));
+  assert.equal(ren.json.rotated, false, 'a demo login never held the data key');
+  assert.match(ren.json.log[0].detail, /Renamed from Wrong Name/);
+  assert.equal((await call('POST', '/auth/session', { user: 'Wrong Name', auth: r.json.token, body: { epoch: 1 } })).status, 401, 'signed out');
+  const again = await signin({ v: v('demo-pass-for-rename-01'), epoch: 1, remember: true });
+  assert.equal(again.json.user.name, 'Acme Demo', 'same password, new name');
+  assert.equal((await call('POST', '/logins/rename', { body: { id: await idOf(call, 'Shruti'), name: 'Shruti S' } })).status, 400);
+  assert.equal((await call('POST', '/logins/rename', { body: { id, name: 'Shruti' } })).status, 409);
+});

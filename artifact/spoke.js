@@ -298,7 +298,7 @@
     if (P) {
       bar.append(P.control({
         id: 'spk', key: st.per.key, from: per.from, to: per.to, min: since || null, max: last,
-        first: home === todayCT() ? 'Today' : home === addDays(todayCT(), -1) ? 'Yesterday' : 'Latest day',
+        first: home === todayCT() ? 'Today' : 'Last working day',
         onPreset: (key) => { st.per = { key, from: per.from, to: per.to }; render(); },
         onDates: (from, to) => { setPer({ from, to }); render(); },
       }));
