@@ -114,6 +114,13 @@
   const cleanCo = (s) => String(s || '').replace(/\s*(,?\s*(inc|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|plc|pvt|private|gmbh|s\.a|pte)\.?)+$/i, '').trim();
   const zohoLink = (module, id, text, cls) => { const a = el('a', cls || 'cc-fd-zoho', text); a.href = ZOHO + module + '/' + id; a.target = '_blank'; a.rel = 'noopener'; return a; };
   const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? u : null);
+  /* Zoho holds some profiles typed without the scheme ("linkedin.com/in/…"); a browser reads those as relative
+     links, so a LinkedIn profile is accepted with or without it and the scheme is added back (Dec 21, 2026). */
+  const liUrl = (u) => {
+    const t = String(u || '').trim();
+    if (/^https?:\/\//i.test(t)) return t;
+    return /^([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[^/?#\s]+/i.test(t) ? 'https://' + t : null;
+  };
   /* The bot's memory notes are markdown with front matter. */
   const memoryText = (s) => String(s || '').replace(/^---[\s\S]*?\n---\s*/, '').trim();
   const gistOf = (s) => String(s || '').replace(/^(?:\[[A-Z0-9_-]+:[^\]]*\]\s*)+/, '').replace(/\[cid:[^\]]*\]/g, '').replace(/<?https?:\/\/[^\s>]+>?/g, '').replace(/\s+/g, ' ').trim();
@@ -431,7 +438,7 @@
       return { channel: 'Email', subject, body: body + signOff('Email'), to: b.z.email || null, basis: `${why} Email, because there’s mail with them on record${last ? `, last sent ${last}` : ''}.` };
     }
     if (connected) {
-      return { channel: 'LinkedIn message', subject: null, body: body + signOff('LinkedIn'), to: safeUrl(b.z.linkedin), basis: `${why} A LinkedIn message, because they’re connected and there’s no email with them on record.` };
+      return { channel: 'LinkedIn message', subject: null, body: body + signOff('LinkedIn'), to: liUrl(b.z.linkedin), basis: `${why} A LinkedIn message, because they’re connected and there’s no email with them on record.` };
     }
     if (b.z.email) {
       return { channel: 'Email', subject, body: body + signOff('Email'), to: b.z.email, basis: `${why} Email, because that’s the only address on the record.` };
@@ -441,7 +448,7 @@
     /* Nothing bounds a name in Zoho, and LinkedIn rejects anything over 300 on paste. */
     if (note.length > 300) note = `Hi ${first}, I’d like to connect and hear what you’re working on.`;
     if (note.length > 300) note = note.slice(0, 299).trimEnd() + '…';
-    return { channel: 'LinkedIn connection note', subject: null, body: note, to: safeUrl(b.z.linkedin), basis: `${why} A connection note of 300 characters at most, because there’s no email and no connection on record.` };
+    return { channel: 'LinkedIn connection note', subject: null, body: note, to: liUrl(b.z.linkedin), basis: `${why} A connection note of 300 characters at most, because there’s no email and no connection on record.` };
   };
 
   /* ---------- the search bar ---------- */
@@ -665,7 +672,7 @@
     const gaps = [];
     if (!(z.raw_email || z.email)) gaps.push('email');
     if (!(z.raw_phone || z.phone)) gaps.push('phone');
-    if (!safeUrl(z.linkedin)) gaps.push('LinkedIn');
+    if (!liUrl(z.linkedin)) gaps.push('LinkedIn');
     if (!z.assigned) gaps.push('CRM owner');
     if (!z.priority) gaps.push('Priority');
     if (gaps.length) out.push({ t: `Missing in Zoho: ${gaps.join(', ')}.`, tone: 'warn', fix: true });
@@ -697,7 +704,7 @@
     head.append(sub);
     const acts = el('div', 'cc-fd-acts');
     acts.append(zohoLink('Contacts', z.id, 'Open in Zoho ↗', 'cc-fd-go'));
-    if (safeUrl(z.linkedin)) { const a = el('a', 'cc-fd-go', 'LinkedIn ↗'); a.href = z.linkedin; a.target = '_blank'; a.rel = 'noopener'; acts.append(a); }
+    if (liUrl(z.linkedin)) { const a = el('a', 'cc-fd-go', 'LinkedIn ↗'); a.href = liUrl(z.linkedin); a.target = '_blank'; a.rel = 'noopener'; acts.append(a); }
     else acts.append(el('span', 'cc-fd-go cc-fd-nogo', 'No LinkedIn in Zoho'));
     acts.append(btn('cc-fd-go cc-fd-close', 'Close', () => dlg.close()));
     head.append(acts);
@@ -722,9 +729,9 @@
     const tel = z.raw_phone || z.phone;
     if (tel) { const a = el('a', 'cc-fd-mail', tel); a.href = 'tel:' + String(tel).replace(/[^+\d]/g, ''); kv(facts, 'Phone', a); }
     else kv(facts, 'Phone', el('span', 'cc-fd-miss', 'Not in Zoho'));
-    if (safeUrl(z.linkedin)) {
+    if (liUrl(z.linkedin)) {
       const a = el('a', 'cc-fd-mail', z.li_slug ? 'linkedin.com/in/' + z.li_slug : 'Profile');
-      a.href = z.linkedin; a.target = '_blank'; a.rel = 'noopener';
+      a.href = liUrl(z.linkedin); a.target = '_blank'; a.rel = 'noopener';
       kv(facts, 'LinkedIn', a);
     } else kv(facts, 'LinkedIn', el('span', 'cc-fd-miss', 'Not in Zoho'));
     if (z.rel) kv(facts, 'Relationship', z.rel);
@@ -808,8 +815,8 @@
         a.href = href();
         a.addEventListener('mousedown', () => { a.href = href(); });
         row.append(a);
-      } else if (ai.channel === 'LinkedIn' && safeUrl(z.linkedin)) {
-        const a = el('a', 'cc-fd-go', 'Open LinkedIn ↗'); a.href = safeUrl(z.linkedin); a.target = '_blank'; a.rel = 'noopener'; row.append(a);
+      } else if (ai.channel === 'LinkedIn' && liUrl(z.linkedin)) {
+        const a = el('a', 'cc-fd-go', 'Open LinkedIn ↗'); a.href = liUrl(z.linkedin); a.target = '_blank'; a.rel = 'noopener'; row.append(a);
       }
       row.append(el('span', 'cc-fd-dim', 'Nothing is sent from here: copy it into the app you write from.'));
       const sentSlot = el('span', 'cc-fd-sentslot'); sentSlot.dataset.sentZid = String(b.id); row.append(sentSlot);
