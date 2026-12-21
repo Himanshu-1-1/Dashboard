@@ -111,3 +111,4 @@
 .cc-usr-pill.cc-usr-role { font-weight: 600; }
 .cc-usr-warn { color: var(--color-warn); }
 .cc-usr-note-warn { border-left-color: var(--color-warn); }
+.cc-usr-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }

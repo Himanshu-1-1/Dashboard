@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS changes (
   undone_by INTEGER
 );
 CREATE INDEX IF NOT EXISTS changes_at ON changes (at);
+-- why a signed partner left Priority 99 (Hemang, Dec 21, 2026); one row per change that needed it
+CREATE TABLE IF NOT EXISTS change_notes (
+  change_id INTEGER PRIMARY KEY,
+  note TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS changes_user_day ON changes (user, day);
 CREATE INDEX IF NOT EXISTS changes_record ON changes (record, at);
 -- kv: the current Zoho access token (an hour's life) and when a site rebuild was last asked for.

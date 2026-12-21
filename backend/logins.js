@@ -364,6 +364,22 @@ export async function changeLogin(env, now, who, action, body) {
       log(env, nowIso, who.name, 'update', u.name, describe(perms, tabs, roles) + (less ? '; less data than before, so the data key moves on' : '')),
     ]);
     rotated = less;
+  } else if (action === 'rename') {
+    /* A demo login can be renamed (Hemang, Dec 21, 2026: a demo login was saved under the wrong name and there was no
+       way to fix it). Only a demo login: a teammate's name keys their task list, their opening tab and the change log,
+       so a teammate is removed and added again instead. Signs the demo login out, so its next visit shows the new name. */
+    const u = await activeUser(env, b.id);
+    if (!isDemoRole(u.roles)) throw new LoginRefused(400, 'bad', 'Only a demo login can be renamed. For a teammate, remove the login and add it again.');
+    const name = cleanName(b.name);
+    if (!NAME_RE.test(name)) throw new LoginRefused(400, 'bad', 'Use letters for the name (40 characters at most).');
+    if (RESERVED.has(name.toLowerCase())) throw new LoginRefused(400, 'bad', `${name} is a name the dashboard keeps for itself. Choose another.`);
+    if (name === str(u.name)) throw new LoginRefused(400, 'bad', 'That is already its name.');
+    if (name.toLowerCase() !== str(u.name).toLowerCase() && await env.DB.prepare('SELECT id FROM users WHERE name_key = ?1 AND removed_at IS NULL').bind(name.toLowerCase()).first()) throw new LoginRefused(409, 'taken', `${name} already has a login.`);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET name = ?1, name_key = ?2 WHERE id = ?3').bind(name, name.toLowerCase(), Number(u.id)),
+      revokeAll(env, u.id, nowIso, ''),
+      log(env, nowIso, who.name, 'rename', name, `Renamed from ${str(u.name)}`),
+    ]);
   } else if (action === 'password') {
     const u = await activeUser(env, b.id);
     if (!VERIFIER_RE.test(str(b.v))) throw new LoginRefused(400, 'bad', 'The password was not readable.');

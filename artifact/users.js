@@ -43,7 +43,7 @@
     boxbyte: 'Box Byte’s leads (their outreach records and the Zoho contacts that are Box Byte’s, with no email or phone)',
   };
   const NEEDS_ALL = ['zoho', 'activity'];
-  const ACTION_WORD = { brand: 'Logo and colors', add: 'Added', update: 'Changed', password: 'New password', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
+  const ACTION_WORD = { brand: 'Logo and colors', add: 'Added', update: 'Changed', password: 'New password', rename: 'Renamed', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, text, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -450,6 +450,24 @@
     const line = scopeLine(f);
     const brand = brandBlock(f, p);
     f.onChange = () => { line.update(); if (brand) brand.update(); };
+    /* a demo login can be renamed (Dec 21, 2026: one was saved under the wrong name); a teammate cannot, since their
+       name keys their task list, opening tab and the change log */
+    const wasDemo = Boolean(demoRoleKey() && (p.roles || []).includes(demoRoleKey()));
+    if (wasDemo) {
+      const rn = el('div', 'cc-usr-rename');
+      const lab = el('label', 'cc-usr-text', 'Name of this demo login');
+      const inp = el('input', 'cc-usr-in');
+      inp.type = 'text'; inp.maxLength = 40; inp.value = f.newName != null ? f.newName : p.name; inp.id = 'cc-usr-rename-' + p.id;
+      lab.htmlFor = inp.id;
+      inp.addEventListener('input', () => { f.newName = inp.value; });
+      const go = btn('cc-go', 'Rename', async () => {
+        const n = (f.newName != null ? f.newName : p.name).replace(/\s+/g, ' ').trim();
+        if (!n || n === p.name) { S.formErr = 'Type the new name first.'; draw(); return; }
+        await change('rename', { id: p.id, name: n }, () => { S.note = { text: `Renamed ${p.name} to ${n}. The demo login is signed out, so its next visit shows the new name; the password stays the same.`, tone: 'ok' }; });
+      });
+      rn.append(lab, inp, go);
+      box.append(rn);
+    }
     box.append(el('h4', null, `What ${p.name} can do and see`), roleBoxes(f), permBoxes(f), tabBoxes(f), line.box);
     if (brand) box.append(brand.node);
     box.append(errLine());

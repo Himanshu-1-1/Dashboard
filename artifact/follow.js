@@ -257,18 +257,24 @@
     const inMet = (p) => st.met === 'all' || p.met === Number(st.met);
     const ranked = F.rank(scoped.filter((p) => inMet(p) && inMsg(p)), now);
 
+    /* Four dropdowns, not five rows of chips (Shruti, Dec 21, 2026: too many filters). Each option's count is what
+       choosing it will show given the other choices, as the chips did. */
+    const pick = (label, value, opts, onPick) => {
+      const w = el('label', 'cc-fu-pick');
+      w.append(el('span', 'cc-fu-picklab', label));
+      const sel = el('select', 'cc-fu-sel');
+      opts.forEach(([v, lab, n]) => { const o = new Option(n == null ? lab : `${lab} (${intF(n)})`, v); o.selected = v === value; sel.append(o); });
+      sel.addEventListener('change', () => onPick(sel.value));
+      w.append(sel);
+      return w;
+    };
+    const nondefault = st.pri !== '1' || st.owner || st.met !== 'all' || st.msg !== 'all';
     chips.replaceChildren(
-      ...PRI.map(([k, lab]) => chip(lab, st.pri === k, () => { st.pri = k; save(PRI_KEY, k); st.all = false; render(); }, b.people.filter((p) => (k === 'all' ? true : p.priority === k)).length)),
-      el('span', 'cc-fu-sep'),
-      chip('Everyone', !st.owner, () => { st.owner = ''; render(); }, base.length),
-      ...owners.map((o) => chip(o, st.owner === o, () => { st.owner = o; render(); }, base.filter((p) => p.owner === o).length)),
-      ...(base.some((p) => !p.owner) ? [chip('Not assigned', st.owner === '-', () => { st.owner = '-'; render(); }, base.filter((p) => !p.owner).length)] : []),
-      el('span', 'cc-fu-sep'),
-      chip('Any meetings', st.met === 'all', () => { st.met = 'all'; st.all = false; render(); }),
-      ...MET.map((lab, i) => chip(lab, st.met === String(i), () => { st.met = String(i); st.all = false; render(); }, scoped.filter((p) => p.met === i && inMsg(p)).length)),
-      el('span', 'cc-fu-sep'),
-      /* each row of chips counts what the other row's choice leaves, so a count is what selecting it will show */
-      ...MSG.map(([k, lab]) => chip(lab, st.msg === k, () => { st.msg = k; st.all = false; render(); }, k === 'all' ? undefined : scoped.filter((p) => inMet(p) && (k === 'never' ? !wrote(p) : wrote(p))).length)),
+      pick('Priority', st.pri, PRI.map(([k, lab]) => [k, lab, b.people.filter((p) => (k === 'all' ? true : p.priority === k)).length]), (v) => { st.pri = v; save(PRI_KEY, v); st.all = false; render(); }),
+      pick('CRM owner', st.owner, [['', 'Everyone', base.length], ...owners.map((o) => [o, o, base.filter((p) => p.owner === o).length]), ...(base.some((p) => !p.owner) ? [['-', 'Not assigned', base.filter((p) => !p.owner).length]] : [])], (v) => { st.owner = v; render(); }),
+      pick('Meetings', st.met, [['all', 'Any meetings'], ...MET.map((lab, i) => [String(i), lab, scoped.filter((p) => p.met === i && inMsg(p)).length])], (v) => { st.met = v; st.all = false; render(); }),
+      pick('Messages', st.msg, MSG.map(([k, lab]) => [k, lab, k === 'all' ? undefined : scoped.filter((p) => inMet(p) && (k === 'never' ? !wrote(p) : wrote(p))).length]), (v) => { st.msg = v; st.all = false; render(); }),
+      ...(nondefault ? [btn('cc-chip cc-fu-reset', 'Reset filters', () => { st.pri = '1'; save(PRI_KEY, '1'); st.owner = ''; st.met = 'all'; st.msg = 'all'; st.all = false; render(); })] : []),
     );
 
     const g = (band) => ranked.filter((r) => r.band === band);

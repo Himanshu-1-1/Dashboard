@@ -108,7 +108,7 @@
     for (const s of S.values()) {
       const z = s.z;
       if (s.zid && !z) continue; /* a Contact that is not in this build */
-      if (z && (z.dnc || ['9', '11'].includes(str(z.priority)) || OWN_CO.test(str(z.account)))) continue;
+      if (z && (z.dnc || ['9', '11', '33'].includes(str(z.priority)) || OWN_CO.test(str(z.account)))) continue;
       const rd = reads.get(s.key) || null;
       /* someone who is not a Zoho Contact shows only when Claude judged them worth a follow-up, or, before any read,
          when the bot itself labels them a partner, prospect, client or advisor (or ties them to a Lead) */
@@ -157,7 +157,7 @@
     /* introduced to us, and nobody has written or met */
     for (const r of inp.intros || []) {
       const zid = str(r.id); const z = byZ.get(zid);
-      if (!z || z.dnc || ['9', '11'].includes(str(z.priority)) || OWN_CO.test(str(z.account))) continue;
+      if (!z || z.dnc || ['9', '11', '33'].includes(str(z.priority)) || OWN_CO.test(str(z.account))) continue;
       const s = S.get('z:' + zid);
       if (s && (s.out || s.held || s.next)) continue;
       const who = str(r.Introduced_By_Contact);

@@ -348,7 +348,7 @@
       head = ['FOUNDER NETWORK (people a core teammate vouches for; the selection shown on the tab)', 'One line per person. Fields: name | company | title | Priority | CRM owner | roles | last contact | warmth (60+ warm, 40 to 59 cooling) | next step.'];
     } else {
       const notes = latestNote();
-      const ppl = rowsOf('qa_contact_rows').filter((p) => /founder network/i.test(str(p.rel)) && !p.dnc && !['9', '11'].includes(str(p.priority)));
+      const ppl = rowsOf('qa_contact_rows').filter((p) => /founder network/i.test(str(p.rel)) && !p.dnc && !['9', '11', '33'].includes(str(p.priority)));
       if (!ppl.length) return null;
       const pr = (p) => ({ 1: 0, 99: 1, 3: 2 }[str(p.priority)] ?? 3);
       lines = ppl.slice().sort((a, b) => pr(a) - pr(b) || str(a.name).localeCompare(str(b.name))).map((p) => { const n = notes.get(str(p.id)); return '- ' + [p.name, p.account || 'no company', clip(p.title, 50) || 'no title', p.priority ? 'P' + p.priority : 'no Priority', 'owner ' + (str(p.assigned).split(' ')[0] || 'not assigned'), 'Relationship Type: ' + p.rel, (p.camps || []).includes('rp') ? 'also in the B2B campaign' : '', n ? `last note ${n.on}${n.next ? ': next ' + clip(n.next, 110) : ''}` : ''].filter(Boolean).join(' | '); });

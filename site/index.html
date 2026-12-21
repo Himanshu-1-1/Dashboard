@@ -2705,7 +2705,7 @@ dash.loader('boxbyte_contacts', {
 
 const CC_RULES = {
   tags: { rp: 'May 2026 - 100 B2B', icp: '2026ICP', mc: '2026MedicalCourier' },
-  excluded: (p) => p === '9' || p === '11',
+  excluded: (p) => p === '9' || p === '11' || p === '33',
   hasTag: (list, tag) => String(list || '').split(', ').includes(tag),
   isFN: (rel) => String(rel || '').includes('Founder Network'),
   dealKind: (type) => {

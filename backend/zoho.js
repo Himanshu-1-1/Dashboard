@@ -17,10 +17,10 @@ export class ChangeRefused extends Error {
 
 /* The values each field may take. Zoho's API stores any text it is sent in a picklist, so these lists are the guard. */
 export const FIELDS = {
-  priority: ['1', '3', '5', '9', '11', '99'],
+  priority: ['1', '3', '5', '9', '11', '33', '99'],
   li: ['Requested', 'Connected', 'Email Required'],
   assigned: ['Mack', 'Shruti', 'Hemang'],
-  roles: ['Founder Network', 'Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Advisor', 'Private Advisor', 'Introducer', 'Personal'],
+  roles: ['Founder Network', 'Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Advisor', 'Private Advisor', 'Introducer', 'Vendor', 'Personal'],
   dealTypes: ['Fixed Bid', 'Time & Material', 'SaaS', 'Placement Fee', 'Platform Solutions', 'Reseller/ Referral Partner', 'Platform Provider Agreement'],
   branding: ['Tech Transpire', 'True Lean Solutions'],
   dealStage: 'Identify',
@@ -211,7 +211,7 @@ export async function replay(env, who, key) {
 }
 
 /* ---------- one field on one record ---------- */
-async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
+async function setField(env, now, who, kind, id, value, expect, key, undoOf, reason) {
   const spec = KINDS[kind];
   const F = fieldsFor(env);
   const asked = norm(spec, spec.value(value, F, now), env);
@@ -225,7 +225,15 @@ async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
   if (spec.from) spec.from(want, cur, F);
   if (spec.check) spec.check(rec, want);
   if (same(cur, want)) return { ok: true, unchanged: true, current: cur };
+  /* Moving a signed partner out of Priority 99 needs a reason, kept beside the change in change_notes (Hemang, Dec 21, 2026). */
+  let note = null;
+  if (kind === 'contact_priority' && undoOf == null && str(cur) === '99' && str(want) !== '99') {
+    note = str(reason).replace(/\S+@\S+\.\S+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
+    if (note.length < 10) throw new ChangeRefused(400, 'reason', 'Say why they are leaving Priority 99 (at least 10 characters). Nothing was changed.');
+    note = note.slice(0, 300);
+  }
   const logId = await begin(env, now, who, kind, spec, id, about, cur, want, key, undoOf);
+  if (note) await env.DB.prepare('INSERT INTO change_notes (change_id, note) VALUES (?1, ?2)').bind(logId, note).run();
   let r;
   try { r = await putField(env, now, spec, id, want); } catch (err) {
     await finish(env, logId, 'pending', 'no answer from Zoho');
@@ -237,7 +245,7 @@ async function setField(env, now, who, kind, id, value, expect, key, undoOf) {
     throw new ChangeRefused(502, 'zoho', `Zoho refused the change: ${zohoWhy(row)}. Nothing was changed.`);
   }
   await finish(env, logId, 'done', null);
-  return { ok: true, change: rowOut(await loadChange(env, logId)) };
+  return { ok: true, change: { ...rowOut(await loadChange(env, logId)), ...(note ? { note } : {}) } };
 }
 
 /* ---------- a new deal ---------- */
@@ -290,7 +298,7 @@ export async function makeChange(env, now, who, body) {
   if (kind === 'deal_create') return createDeal(env, now, who, body.value, key);
   const id = str(body.id);
   if (!ZID_RE.test(id)) throw new ChangeRefused(400, 'bad', 'The change is not tied to a record.');
-  return setField(env, now, who, kind, id, body.value, Object.prototype.hasOwnProperty.call(body, 'expect') ? body.expect : undefined, key, null);
+  return setField(env, now, who, kind, id, body.value, Object.prototype.hasOwnProperty.call(body, 'expect') ? body.expect : undefined, key, null, body.reason);
 }
 
 export async function undoChange(env, now, who, body) {
@@ -334,7 +342,14 @@ export async function listChanges(env, now, since) {
   const from = Number.isFinite(t) && new Date(t).toISOString() > floor ? new Date(t).toISOString() : floor;
   /* Box Byte's changes (backend/boxbyte.js) have their own list, GET /bb/state, and their own undo. */
   const rows = await env.DB.prepare(`SELECT ${COLS} FROM changes WHERE state = 'done' AND kind NOT LIKE 'bb\\_%' ESCAPE '\\' AND at >= ?1 ORDER BY id ASC LIMIT 2000`).bind(from).all();
-  return (rows.results || []).map(rowOut);
+  const out = (rows.results || []).map(rowOut);
+  const ids = out.filter((c) => c.kind === 'contact_priority').map((c) => c.id);
+  if (ids.length) {
+    const notes = await env.DB.prepare(`SELECT change_id, note FROM change_notes WHERE change_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    const by = new Map((notes.results || []).map((n) => [Number(n.change_id), str(n.note)]));
+    for (const c of out) if (by.has(c.id)) c.note = by.get(c.id);
+  }
+  return out;
 }
 
 export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier }; };

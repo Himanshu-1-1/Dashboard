@@ -23,3 +23,10 @@
 /* Collapsible (Dec 17, 2026): the button sits at the end of the title row. */
 .cc-fu-collapse { margin-left: auto; }
 .cc-fu-rest[hidden] { display: none; }
+/* four dropdowns in place of the chip rows (Dec 21, 2026) */
+.cc-fu-chips { gap: 10px 14px; }
+.cc-fu-pick { display: inline-flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--color-fg-muted); }
+.cc-fu-picklab { font-weight: 600; }
+.cc-fu-sel { font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 4px 6px; min-width: 9em; }
+.cc-fu-sel:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.cc-fu-reset { align-self: flex-end; }

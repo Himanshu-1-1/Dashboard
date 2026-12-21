@@ -370,6 +370,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
   --ft-r-employee: color-mix(in oklab, var(--ft-indigo) 50%, var(--color-panel));
   --ft-r-introducer: color-mix(in oklab, var(--ft-teal) 50%, var(--color-panel));
   --ft-r-advisor: color-mix(in oklab, var(--ft-violet) 50%, var(--color-panel));
+  --ft-r-vendor: color-mix(in oklab, var(--ft-indigo, var(--color-fg)) 30%, var(--color-panel));
   --ft-r-personal: color-mix(in oklab, var(--color-fg) 38%, var(--color-panel));
   --ft-r-none: var(--color-warn); --ft-r-prio: color-mix(in oklab, var(--color-warn) 60%, var(--color-bad));
   --ft-r-notfn: color-mix(in oklab, var(--color-fg) 22%, var(--color-panel));
