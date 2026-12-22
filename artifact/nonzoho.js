@@ -393,7 +393,10 @@
     }
     toggle.hidden = false;
     const gone = rows.filter(dismissed);
-    const people = rows.filter((r) => r.reason !== 'company_page' && !dismissed(r));
+    /* Linked by the page itself: the LinkedIn profile is already on a Zoho contact (Hemang, Dec 22, 2026: "if the same
+       LinkedIn is present, why is it shown to me?"). They leave the list and the counts, and sit in a fold. */
+    const known = rows.filter((r) => !dismissed(r) && r.reason !== 'company_page' && zohoByProfile(r));
+    const people = rows.filter((r) => r.reason !== 'company_page' && !dismissed(r) && !zohoByProfile(r));
     const pages = rows.filter((r) => r.reason === 'company_page' && !dismissed(r));
     const owed = people.filter((r) => r.category !== 'teammate' && needsReply(r)).length;
     const asOf = rows.map((r) => r.as_of).filter(Boolean).sort().pop();
@@ -429,6 +432,14 @@
       const d = el('details', 'cc-nz-pages');
       d.append(el('summary', null, `Company pages (${intF(pages.length)}): usually not a lead`));
       const w = el('div', 'cc-nz-wrap'); w.append(table(pages.sort(byNewestIn))); d.append(w);
+      parts.push(d);
+    }
+    if (known.length) {
+      const d = el('details', 'cc-nz-pages');
+      d.append(el('summary', null, `Already in Zoho by LinkedIn profile (${intF(known.length)})`));
+      const ul = el('ul', 'cc-mk-list');
+      known.forEach((r) => { const c = zohoByProfile(r); const li = el('li'); const a = el('a', null, c.name); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(el('b', null, r.name), document.createTextNode(' is '), a, el('span', 'cc-nz-dim', nameOdd(c, r) ? ` in Zoho. The bot sent no LinkedIn profile for them and matched by name, which reads differently in Zoho: correct the name to “${r.name}” and they stop coming back.` : ' in Zoho.')); ul.append(li); });
+      d.append(el('p', 'cc-nz-dim', 'Their LinkedIn profile, from Mack’s or Shruti’s export, is already on a Zoho contact, so they are left off the list above and its counts.'), ul);
       parts.push(d);
     }
     if (gone.length) {
