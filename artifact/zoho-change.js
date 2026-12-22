@@ -109,7 +109,7 @@
     for (const [k, e] of known) if (e.src === 'log') known.delete(k);
     const floor = floorAt();
     state.log.forEach((c) => {
-      if (c.kind === 'deal_create' || c.kind === 'contact_create' || !(Date.parse(c.at) >= floor)) return;
+      if (c.kind === 'deal_create' || c.kind === 'contact_create' || c.kind === 'contact_link' || !(Date.parse(c.at) >= floor)) return;
       const k = c.record + '|' + c.field; const old = known.get(k);
       if (!old || old.src === 'log' || Date.parse(old.at) <= Date.parse(c.at)) known.set(k, { v: c.new, by: c.by, at: c.at, id: c.id, src: 'log' });
     });
@@ -190,6 +190,7 @@
   const describe = (c) => {
     if (c.kind === 'deal_create') return 'Deal created: ' + str(c.new && c.new.name);
     if (c.kind === 'contact_create') return 'Contact added: ' + [str(c.new && c.new.first), str(c.new && c.new.last)].join(' ').trim();
+    if (c.kind === 'contact_link') return (c.undo_of != null ? 'Undo: ' : '') + 'Linked a LinkedIn person to ' + str(c.about || 'a contact') + ' (' + Object.keys((c.undo_of != null ? c.old : c.new) || {}).join(', ') + ')';
     const f = FIELD_FMT[c.field] || fmtPlain;
     return `${c.undo_of != null ? 'Undone: ' : ''}${FIELD_NAME[c.field] || c.field} ${f(c.old)} → ${f(c.new)}`;
   };
@@ -1026,6 +1027,7 @@
   window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }), setDealStage, ready: () => load(false),
     /* a new Contact for someone the team talks with who is not in Zoho (nonzoho.js; Hemang, Dec 22, 2026) */
     createContact: async (value, key) => { const j = await call('POST', '/changes', { kind: 'contact_create', value, key }); absorb(j.change); return j; },
+    linkContact: async (id, value, key) => { const j = await call('POST', '/changes', { kind: 'contact_link', id, value, key }); absorb(j.change); return j; },
     options: () => state.options, newKey,
     setAccountTier, valueOf, log: () => state.log.slice(), undo: (c) => undo(c), can: () => state.can, describe, tiers: () => opt('tier', ['Premium', 'Second tier', 'Pursue', 'Not a platform provider']) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

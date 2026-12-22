@@ -14,6 +14,8 @@
      missed_skip     ref "<kind>:<who>:<what>" (Hemang, Dec 10, 2026): a teammate says one Possibly missed flag is not
                      needed. It hides that one flag for everyone for good: that question, that meeting or that
                      promise, never the person, so anything else they say or ask is flagged afresh.
+     nz_dismiss      ref "<the bot's 16-hex key>" (Hemang, Dec 22, 2026): leave this person off People we talk with
+                     who are not in Zoho for everyone; their messages still count as follow-ups. Restorable.
 
    Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
    or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
@@ -31,6 +33,7 @@ const KINDS = {
   noacct_dismiss: { re: new RegExp(`^(${ZID})$`) },
   sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true },
   missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/ },
+  nz_dismiss: { re: /^[0-9a-f]{16}$/ },
 };
 export const CHANNELS = ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'];
 export const SENT_BACK = KINDS.sent.back;

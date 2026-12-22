@@ -509,8 +509,10 @@
      counted toward the goals and marked not in Zoho. Rows the bot calls personal or teammate, and company pages, are
      listed on the card below but never counted. Only each message's time, direction and inbox are here; the words
      load when someone opens the conversation (nonzoho.js). For a row the bot added when it asked the team to add the
-     person (not_in_zoho_when_seen), the times are when it asked, so the day can be later than the message. */
-  const nzCounts = (r) => r && (r.category === 'work' || r.category === 'unknown') && r.reason !== 'company_page';
+     person (not_in_zoho_when_seen), the times are when it asked, not when anyone wrote: checked against Mack's and
+     Shruti's Dec 21, 2026 exports, Mack's 45 such rows read Dec 2 or 3 while the real last messages were Nov 10 to 30,
+     and Shruti's 4 read Dec 18 while theirs were 2017 to 2022. So those rows never count (Hemang, Dec 22, 2026). */
+  const nzCounts = (r) => r && (r.category === 'work' || r.category === 'unknown') && r.reason !== 'company_page' && r.reason !== 'not_in_zoho_when_seen';
   const NZ_INBOX = { mack: 'Mack’s inbox', shruti: 'Shruti’s inbox' };
   const nzCache = { rows: null, by: new Map(), list: [] };
   const nzDays = () => {

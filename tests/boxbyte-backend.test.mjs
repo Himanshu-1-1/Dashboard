@@ -259,3 +259,38 @@ test('a contact not in Zoho is added from the dashboard: B2B tag, Priority and o
   assert.equal(u.status, 400);
   assert.ok(!seen.puts.length, 'nothing existing was edited');
 });
+
+test('a LinkedIn person is linked to an existing contact: only empty fields are written, and undo empties them again', async () => {
+  const { zoho, seen, call, log } = setup();
+  zoho.Contacts['5100000000000000777'] = { id: '5100000000000000777', First_Name: 'Cy', Last_Name: 'Linked', LinkedIn: null, Email: 'cy@work.example', Phone: '214 555 0100' };
+  const go = (body, user = 'Mack') => call('POST', '/changes', { user, body });
+  const r = await go({ kind: 'contact_link', id: '5100000000000000777', key: 'link-key-0001', value: { linkedin: 'linkedin.com/in/cy-linked', email: 'cy@home.example', phone: '+1 214 555 0199' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.wrote.sort(), ['Additional_Email_1', 'LinkedIn', 'Mobile']);
+  const c = zoho.Contacts['5100000000000000777'];
+  assert.equal(c.LinkedIn, 'https://www.linkedin.com/in/cy-linked/');
+  assert.equal(c.Email, 'cy@work.example', 'the email already there is kept');
+  assert.equal(c.Additional_Email_1, 'cy@home.example');
+  assert.equal(c.Phone, '214 555 0100');
+  assert.equal(c.Mobile, '+1 214 555 0199');
+  /* a contact that holds a different profile is refused, and nothing is written */
+  const puts = seen.puts.length;
+  const d = await go({ kind: 'contact_link', id: '5100000000000000777', key: 'link-key-0002', value: { linkedin: 'linkedin.com/in/someone-else' } });
+  assert.equal(d.status, 409); assert.equal(d.json.code, 'linkedin_differs');
+  /* a profile already on another contact is refused, naming it */
+  zoho.Contacts['5100000000000000778'] = { id: '5100000000000000778', First_Name: 'Di', Last_Name: 'Empty', LinkedIn: null };
+  const t = await go({ kind: 'contact_link', id: '5100000000000000778', key: 'link-key-0003', value: { linkedin: 'linkedin.com/in/bo-sample' } });
+  assert.equal(t.status, 409); assert.equal(t.json.record, OTHER);
+  /* nothing to write */
+  const n = await go({ kind: 'contact_link', id: '5100000000000000777', key: 'link-key-0004', value: { linkedin: 'linkedin.com/in/cy-linked', email: 'cy@work.example' } });
+  assert.equal(n.status, 409); assert.equal(n.json.code, 'nothing');
+  assert.equal(seen.puts.length, puts);
+  /* a look-only login may not link */
+  assert.equal((await go({ kind: 'contact_link', id: '5100000000000000778', key: 'link-key-0005', value: { email: 'di@x.example' } }, 'Devjet')).status, 403);
+  /* undo empties exactly what it wrote */
+  const u = await call('POST', '/changes/undo', { user: 'Mack', body: { id: r.json.change.id } });
+  assert.equal(u.status, 200, JSON.stringify(u.json));
+  assert.equal(c.LinkedIn, null); assert.equal(c.Additional_Email_1, null); assert.equal(c.Mobile, null);
+  assert.equal(c.Email, 'cy@work.example'); assert.equal(c.Phone, '214 555 0100');
+  assert.ok(log().some((x) => x.kind === 'contact_link' && x.undo_of != null));
+});
