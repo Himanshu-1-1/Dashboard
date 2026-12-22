@@ -109,7 +109,7 @@
     for (const [k, e] of known) if (e.src === 'log') known.delete(k);
     const floor = floorAt();
     state.log.forEach((c) => {
-      if (c.kind === 'deal_create' || !(Date.parse(c.at) >= floor)) return;
+      if (c.kind === 'deal_create' || c.kind === 'contact_create' || !(Date.parse(c.at) >= floor)) return;
       const k = c.record + '|' + c.field; const old = known.get(k);
       if (!old || old.src === 'log' || Date.parse(old.at) <= Date.parse(c.at)) known.set(k, { v: c.new, by: c.by, at: c.at, id: c.id, src: 'log' });
     });
@@ -189,6 +189,7 @@
     Capabilities: (v) => (!v || typeof v !== 'object' ? 'Nothing' : [`Areas: ${(v.Capability_Areas || []).join(', ') || 'none'}`, v.Skills_Tools ? 'skills listed' : 'no skills', v.Capability_Notes ? 'notes' : 'no notes', `confidence: ${v.Capability_Confidence || 'not set'}`].join(' · ')) };
   const describe = (c) => {
     if (c.kind === 'deal_create') return 'Deal created: ' + str(c.new && c.new.name);
+    if (c.kind === 'contact_create') return 'Contact added: ' + [str(c.new && c.new.first), str(c.new && c.new.last)].join(' ').trim();
     const f = FIELD_FMT[c.field] || fmtPlain;
     return `${c.undo_of != null ? 'Undone: ' : ''}${FIELD_NAME[c.field] || c.field} ${f(c.old)} → ${f(c.new)}`;
   };
@@ -196,7 +197,7 @@
     const e = known.get(key);
     if (!e || e.id == null) return null;
     const c = state.log.find((x) => x.id === e.id);
-    return c && c.undo_of == null && c.undone_by == null && c.kind !== 'deal_create' ? c : null;
+    return c && c.undo_of == null && c.undone_by == null && c.kind !== 'deal_create' && c.kind !== 'contact_create' ? c : null;
   };
 
   /* ---------- the confirmation: nothing is written before the person presses the button in it ---------- */
@@ -285,7 +286,7 @@
   const showToast = (text, change, extra) => {
     toast.replaceChildren(el('span', null, text));
     if (extra) toast.append(extra);
-    if (change && change.kind !== 'deal_create' && change.undo_of == null) toast.append(btn('cc-zc-tundo', 'Undo', () => { toast.hidden = true; undo(change); }));
+    if (change && change.kind !== 'deal_create' && change.kind !== 'contact_create' && change.undo_of == null) toast.append(btn('cc-zc-tundo', 'Undo', () => { toast.hidden = true; undo(change); }));
     toast.append(btn('cc-zc-tclose', 'Dismiss', () => { toast.hidden = true; }));
     /* a modal dialog covers the page, so the line goes inside the one that is open */
     const host = pd.open ? pd : document.querySelector('dialog[open]:not(.cc-zc-confirm)') || document.body;
@@ -1023,6 +1024,9 @@
   /* the value the page should show for a field, counting changes made since the build */
   const valueOf = (record, field, fallback) => cur(str(record), field, fallback);
   window.CC_ZCHANGE = { open: openPerson, reload: () => load(true), state: () => ({ loaded: state.loaded, can: state.can, changes: state.log.length }), setDealStage, ready: () => load(false),
+    /* a new Contact for someone the team talks with who is not in Zoho (nonzoho.js; Hemang, Dec 22, 2026) */
+    createContact: async (value, key) => { const j = await call('POST', '/changes', { kind: 'contact_create', value, key }); absorb(j.change); return j; },
+    options: () => state.options, newKey,
     setAccountTier, valueOf, log: () => state.log.slice(), undo: (c) => undo(c), can: () => state.can, describe, tiers: () => opt('tier', ['Premium', 'Second tier', 'Pursue', 'Not a platform provider']) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
