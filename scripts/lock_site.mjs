@@ -40,6 +40,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { deriveAll, rowsOf } from './feed_derive.mjs';
 import { bbMeetings } from './bb_meet.mjs';
+import { splitNonZoho } from './nonzoho.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 import { demoProfile, profileIsSafe } from './demo_profile.mjs';
 import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
@@ -188,6 +189,17 @@ if (sealedFiles.length) {
     } catch (err) {
       console.log(`::warning::Box Byte's meetings could not be worked out (${err.message}); the site goes out without them.`);
     }
+  }
+  /* People the team talks with on LinkedIn who are not in Zoho (the bot's non_zoho_people; Hemang, Dec 22, 2026):
+     the list goes in the core data as non_zoho, the words of the messages as the lazy part non_zoho_msgs. */
+  if (sealed.non_zoho_people) {
+    const nz = splitNonZoho(sealed.non_zoho_people);
+    delete sealed.non_zoho_people;
+    if (nz) {
+      sealed.non_zoho = nz.rows;
+      if (Object.keys(nz.msgs).length) lazy.non_zoho_msgs = gzipSync(Buffer.from(JSON.stringify(nz.msgs), 'utf8'), { level: 9 });
+      console.log(`People not in Zoho: ${nz.rows.length} rows, ${Object.keys(nz.msgs).length} with messages${nz.dropped ? `, ${nz.dropped} left out (no key or name, or a repeat)` : ''}.`);
+    } else console.log('::warning::non_zoho_people is not in the shape the dashboard reads; the site goes out without it.');
   }
   if (buildSources.length && !sealed.build_sources) sealed.build_sources = buildSources;
   for (const id of PAY_DS) if (Array.isArray(sealed[id])) { payData[id] = sealed[id]; delete sealed[id]; }

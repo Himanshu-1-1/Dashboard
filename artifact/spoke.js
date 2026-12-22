@@ -221,7 +221,7 @@
   const head = el('div', 'cc-spk-head');
   const title = el('h2', null, 'Who we spoke with recently');
   title.id = 'b2-spk-title';
-  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: every B2B partner Mack, Shruti or anyone on the team sent something to each day, against the goal of 10 on each day the sheet tracks. Pick a day, a week, a month or any range; the arrows step back and forward.'));
+  head.append(title, el('p', 'cc-b2-insight', 'The team’s follow-up log, read from the Chief of Staff bot’s conversation notes in Zoho instead of typed into the 90-day sheet: every B2B partner Mack, Shruti or anyone on the team sent something to each day, and anyone they talk with on LinkedIn who is not in Zoho yet, against the goal of 10 on each day the sheet tracks. Pick a day, a week, a month or any range; the arrows step back and forward.'));
   const bar = el('div', 'cc-spk-bar');
   const owners = el('div', 'cc-pm-owners');
   const stats = el('div', 'cc-spk-stats');
@@ -502,6 +502,59 @@
     return by;
   };
   /* ---------- email ---------- */
+  /* ---------- people not in Zoho ---------- */
+  /* Hemang, Dec 22, 2026: the Chief of Staff bot lists everyone Mack or Shruti talks with on LinkedIn who has no Zoho
+     Contact or Lead (dataset non_zoho, from its non_zoho_people). A message our side sent one of them is a follow-up on
+     the Central-time day it went, and their first reply after our first message is a new two-way conversation, both
+     counted toward the goals and marked not in Zoho. Rows the bot calls personal or teammate, and company pages, are
+     listed on the card below but never counted. Only each message's time, direction and inbox are here; the words
+     load when someone opens the conversation (nonzoho.js). For a row the bot added when it asked the team to add the
+     person (not_in_zoho_when_seen), the times are when it asked, so the day can be later than the message. */
+  const nzCounts = (r) => r && (r.category === 'work' || r.category === 'unknown') && r.reason !== 'company_page';
+  const NZ_INBOX = { mack: 'Mack’s inbox', shruti: 'Shruti’s inbox' };
+  const nzCache = { rows: null, by: new Map(), list: [] };
+  const nzDays = () => {
+    const rows = dataOf('non_zoho') || [];
+    if (nzCache.rows === rows) return nzCache.by;
+    const by = new Map();
+    const list = [];
+    rows.forEach((r) => {
+      if (!nzCounts(r) || !Array.isArray(r.m)) return;
+      const msgs = r.m.map(([at, dir, acct]) => ({ t: Date.parse(at), dir, acct })).filter((x) => Number.isFinite(x.t) && x.t <= Date.now()).sort((a, b) => a.t - b.t);
+      list.push({ r, msgs });
+      msgs.forEach((x) => {
+        const on = ctDay(x.t);
+        const k = on + '|' + r.key;
+        if (!by.has(k)) by.set(k, { on, r, msgs: [] });
+        by.get(k).msgs.push(x);
+      });
+    });
+    nzCache.rows = rows; nzCache.by = by; nzCache.list = list;
+    return by;
+  };
+  const nzAccts = (msgs) => [...new Set(msgs.map((x) => NZ_INBOX[x.acct]).filter(Boolean))];
+  const nzLine = (e) => {
+    const ours = e.msgs.filter((x) => x.dir === 'out');
+    const where = nzAccts(ours).join(' and ');
+    return `Messaged them on LinkedIn${where ? ' from ' + where : ''}${ours.length > 1 ? ' (' + intF(ours.length) + ' messages)' : ''}`;
+  };
+  const nzBlock = (e) => {
+    const box = el('div', 'cc-spk-fu-note');
+    const approx = e.r.reason === 'not_in_zoho_when_seen';
+    box.append(el('p', 'cc-spk-fu-meta', ['LinkedIn', dayLabel(e.on), 'Not in Zoho', e.r.company || 'Company unknown'].join(' · ')));
+    const ol = el('ol', 'cc-spk-msgs');
+    e.msgs.forEach((x) => {
+      const li = el('li', 'cc-spk-msg' + (x.dir === 'out' ? ' cc-spk-msg-ours' : ''));
+      li.append(el('span', 'cc-spk-msg-who', x.dir === 'out' ? 'Our side' : e.r.name), el('span', 'cc-spk-msg-when', timeFmt.format(new Date(x.t)) + ' CT' + (approx ? ' (when the bot saw it)' : '')),
+        el('span', 'cc-spk-msg-text', NZ_INBOX[x.acct] || 'Inbox unknown'));
+      ol.append(li);
+    });
+    box.append(ol);
+    const foot = el('p', 'cc-spk-fu-src', (e.r.detail || 'The Chief of Staff bot found no Zoho record for them.') + ' ');
+    if (window.CC_NZ && typeof window.CC_NZ.open === 'function') foot.append(btn('cc-spk-name', 'Open the conversation', () => window.CC_NZ.open(e.r.key)));
+    box.append(foot);
+    return box;
+  };
   /* Hemang, Dec 17, 2026 (Dec 16 Sales Engine call: two follow-ups on the team's sheet that day were emails, and this
      section read none): an email our side sent a B2B partner is a follow-up on the Central-time day it went, once
      per person per day like every other channel. Dataset `mail_days` is worked out at the build from the team
@@ -643,22 +696,25 @@
       /* The team's own words when the sheet has the entry, the note's sentence otherwise, else our WhatsApp message. */
       const noted = it.notes.some((n) => n.out);
       const line = it.line ? it.line : it.sheet.length ? it.sheet.map((r) => r.entry).filter((v, k, a) => a.indexOf(v) === k).join('; ')
-        : (noted || !wa.length ? it.notes.map((n) => n.line).find(Boolean) : null) || waLine(it) || it.notes.map((n) => n.line).find(Boolean);
+        : (noted || !wa.length ? it.notes.map((n) => n.line).find(Boolean) : null) || waLine(it) || it.notes.map((n) => n.line).find(Boolean)
+          || (it.nz && it.nz.length && !(it.mail || []).length && !(it.marked || []).length ? nzLine(it.nz[0]) : null);
       if (line) sm.append(document.createTextNode(' — ' + shortLine(line)));
       if (it.tail) sm.append(el('span', 'cc-spk-first', ' (' + it.tail + ')'));
       if (wa.length) sm.append(el('span', 'cc-spk-first', noted || it.sheet.length ? ' (also on WhatsApp)' : ' (WhatsApp)'));
       const marked = it.marked || [];
       const mails = it.mail || [];
+      const nzs = it.nz || [];
+      if (nzs.length && (noted || it.sheet.length || wa.length)) sm.append(el('span', 'cc-spk-first', ' (also on LinkedIn)'));
       const onlyMail = mails.length && !noted && !it.sheet.length && !wa.length;
       if (onlyMail && !line) sm.append(document.createTextNode(' — ' + mailLine(mails[0])));
       if (mails.length) sm.append(el('span', 'cc-spk-first', onlyMail ? ' (email)' : ' (also by email)'));
       const onlyMarked = marked.length && !noted && !it.sheet.length && !wa.length && !mails.length;
       if (onlyMarked && !line) sm.append(document.createTextNode(' — ' + markedLine(marked[0])));
       if (marked.length) sm.append(el('span', 'cc-spk-first', onlyMarked ? ' (marked sent, no note yet)' : ' (also marked sent)'));
-      if (!it.notes.length && !wa.length && !marked.length && !mails.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
+      if (!it.notes.length && !wa.length && !marked.length && !mails.length && !nzs.length && !nearNotes(it).length) sm.append(el('span', 'cc-spk-first', ' (no screenshot)'));
       if (it.notes.some((n) => n.priority === 'urgent')) sm.append(document.createTextNode(' '), el('span', 'cc-spk-pri cc-spk-pri-urgent', 'Urgent'));
       /* A call with them the same day is the latest conversation, so its Fireflies summary leads (Hemang, Dec 2, 2026). */
-      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...mails.map(mailBlock), ...marked.map(markedBlock), ...(!it.notes.length && (it.sheet.length || (!wa.length && !marked.length && !mails.length)) ? [noShot(it)] : []));
+      d.append(sm, ...ffFor(it.on, it.contactId).map(ffBlock), ...it.notes.map(noteDetail), ...wa.map(waBlock), ...mails.map(mailBlock), ...marked.map(markedBlock), ...nzs.map(nzBlock), ...(!it.notes.length && (it.sheet.length || (!wa.length && !marked.length && !mails.length && !nzs.length)) ? [noShot(it)] : []));
       li.append(d);
       return li;
     };
@@ -673,10 +729,10 @@
   };
   /* One item per person per day: our side's notes, that person's other notes the same day, and the sheet's entries
      for them. An item exists where a note says our side sent something or the sheet lists the person. */
-  const itemsOf = (all, sheet, wa, sent, mail) => {
+  const itemsOf = (all, sheet, wa, sent, mail, nz) => {
     const items = new Map();
     const add = (on, key, base) => {
-      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], marked: [], mail: [], fu: null });
+      if (!items.has(key)) items.set(key, { key, on, name: base.name, contactId: base.contactId || null, z: base.z || null, mod: base.mod || null, owner: base.owner, notes: [], sheet: [], wa: [], marked: [], mail: [], nz: [], fu: null });
       return items.get(key);
     };
     all.forEach((n) => { if (n.out && isSheetDay(n.on)) add(n.on, n.on + '|' + personKey(n), n).notes.push(n); });
@@ -701,6 +757,12 @@
       if (!z || !isSheetDay(m.on)) return;
       add(m.on, m.on + '|id:' + zid, { name: z.name, contactId: zid, z, owner: z.assigned || 'Not assigned' }).mail.push(m);
     });
+    /* A LinkedIn message our side sent someone not in Zoho (dataset non_zoho; Hemang, Dec 22, 2026). Keyed by name,
+       so it joins a new contact the bot has proposed for approval under the same name instead of counting twice. */
+    if (nz) nz.forEach((e) => {
+      if (!isSheetDay(e.on) || !e.msgs.some((x) => x.dir === 'out')) return;
+      add(e.on, e.on + '|name:' + String(e.r.name).toLowerCase(), { name: e.r.name, contactId: null, z: null, owner: 'Not in Zoho' }).nz.push(e);
+    });
     if (sheet) sheet.entries.forEach((r) => {
       const on = String(r.date).slice(0, 10);
       if (!isSheetDay(on)) return;
@@ -713,6 +775,7 @@
       const o = it.notes.find((n) => n.out); it.fu = o ? o.fu : 'followup';
       /* Counted, but said plainly: every note behind the entry is still waiting in the bot's approval queue. */
       if (it.notes.length && it.notes.every((n) => n.pending)) it.tail = it.notes.some((n) => n.fresh) ? 'not in Zoho yet, awaiting approval' : 'awaiting approval';
+      else if (it.nz.length && !it.z) it.tail = 'not in Zoho';
     });
     return items;
   };
@@ -957,6 +1020,29 @@
         line: theirs || (t.note.story || '').replace(DATE_OPEN, '').split(/(?<=[.!?])\s+/)[0] || null,
         tail: tail.join('; ') || null,
         notes: all.filter((n) => n.contactId === id && n.on === t.note.on),
+      });
+    });
+    /* Someone not in Zoho (Hemang, Dec 22, 2026): the first day they wrote on LinkedIn after our side's first message.
+       A conversation the bot cut to its newest 50 messages began before what it kept, so it is not counted here. */
+    nzDays();
+    nzCache.list.forEach(({ r, msgs }) => {
+      if (r.capped) return;
+      const first = msgs.find((x) => x.dir === 'out');
+      const reply = first && msgs.find((x) => x.dir === 'in' && x.t > first.t);
+      if (!reply) return;
+      const on = ctDay(reply.t);
+      if (sh && on <= sh.through) return;
+      let day = on;
+      while (!isSheetDay(day)) day = addDays(day, 1);
+      const tail = ['not in Zoho'];
+      if (day !== on) tail.push('replied ' + dayLabel(on));
+      const ourOn = ctDay(first.t);
+      if (ourOn !== on) tail.push('we first wrote ' + shortDay(ourOn));
+      if (r.reason === 'not_in_zoho_when_seen') tail.push('times are when the bot saw it');
+      out.push({
+        key: 'twn|' + r.key, on: day, repliedOn: on, ourOn, name: r.name, contactId: null, z: null, owner: 'Not in Zoho', sheet: [], fu: null,
+        line: `Wrote back on LinkedIn${NZ_INBOX[reply.acct] ? ' (' + NZ_INBOX[reply.acct] + ')' : ''}`, tail: tail.join('; '), notes: [],
+        nz: [{ on, r, msgs: msgs.filter((x) => ctDay(x.t) === on) }],
       });
     });
     return out.sort((x, y) => String(y.on).localeCompare(String(x.on)) || String(x.name).localeCompare(String(y.name)));
@@ -1217,8 +1303,8 @@
     /* B2B partners only (Mack, Dec 6, 2026 Founder Network call: "उसके फॉलो-अप्स में सिर्फ B2B दिखाने हैं"). A sheet entry
        counts whatever the person's tags, because the sheet's column is Follow up B2B; everyone else our side wrote to
        that day is listed under the notes not counted, with the reason. */
-    const itemsAll = itemsOf(all, sheet, waDays(), window.CC_SENT ? window.CC_SENT.all() : null, mailDays());
-    const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || segsOf(it).includes('b2b')));
+    const itemsAll = itemsOf(all, sheet, waDays(), window.CC_SENT ? window.CC_SENT.all() : null, mailDays(), nzDays());
+    const items = new Map([...itemsAll].filter(([, it]) => it.sheet.length || it.nz.length || segsOf(it).includes('b2b')));
     const notB2B = new Set([...itemsAll.keys()].filter((k) => !items.has(k)));
     const rows = [...items.values()].filter((it) => it.on >= p.from && it.on <= p.to).sort(byItem);
     /* Not counted: notes about someone our side sent nothing to that day and the sheet does not list. */
@@ -1354,7 +1440,7 @@
     sheetUpto = sheet ? sheet.through : null;
     const marks = window.CC_SENT ? window.CC_SENT.all() : null;
     const pick = (it) => ({ day: it.on, id: it.contactId || null, name: it.name, owner: it.owner || (it.z && it.z.assigned) || null });
-    const followed = [...itemsOf(all, sheet, waDays(), marks, mailDays()).values()].filter((it) => it.sheet.length || segsOf(it).includes('b2b')).map(pick);
+    const followed = [...itemsOf(all, sheet, waDays(), marks, mailDays(), nzDays()).values()].filter((it) => it.sheet.length || it.nz.length || segsOf(it).includes('b2b')).map(pick);
     const notesTo = [...all.map((n) => n.on), ...(marks || []).filter((m) => isSheetDay(m.day)).map((m) => m.day)].reduce((m, on) => (on && on <= lastDay() && (!m || on > m) ? on : m), null);
     const coveredTo = sheetUpto && (!notesTo || sheetUpto > notesTo) ? (sheetUpto > lastDay() ? lastDay() : sheetUpto) : notesTo;
     const twoSh = twoSheet();

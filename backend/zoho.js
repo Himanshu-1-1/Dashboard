@@ -4,6 +4,7 @@
 
 import { isFull } from './scope.js';
 import { CAPS_KIND, undoCaps } from './caps.js';
+import { createContact, NEW_PRIORITY } from './newcontact.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -90,7 +91,7 @@ KINDS.contact_b2b = {
   },
 };
 const DEAL = { module: 'Deals', field: 'create', label: 'New deal' };
-export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create'];
+export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create', 'contact_create'];
 
 const norm = (spec, v, env) => {
   if (spec.tag) return Array.isArray(v) ? tagNames(v).includes(b2bTagOf(env || {})) : v === true;
@@ -296,6 +297,7 @@ export async function makeChange(env, now, who, body) {
   const again = await replay(env, who, key);
   if (again) return again;
   if (kind === 'deal_create') return createDeal(env, now, who, body.value, key);
+  if (kind === 'contact_create') return createContact(env, now, who, body.value, key, fieldsFor(env));
   const id = str(body.id);
   if (!ZID_RE.test(id)) throw new ChangeRefused(400, 'bad', 'The change is not tied to a record.');
   return setField(env, now, who, kind, id, body.value, Object.prototype.hasOwnProperty.call(body, 'expect') ? body.expect : undefined, key, null, body.reason);
@@ -308,6 +310,7 @@ export async function undoChange(env, now, who, body) {
   const c = await loadChange(env, id);
   if (!c || str(c.state) !== 'done') throw new ChangeRefused(404, 'gone', 'That change is not on record.');
   if (str(c.kind) === 'deal_create') throw new ChangeRefused(400, 'bad', 'A deal created from here cannot be removed from here. Close it or delete it in Zoho.');
+  if (str(c.kind) === 'contact_create') throw new ChangeRefused(400, 'bad', 'A contact created from here cannot be removed from here. Delete it in Zoho if it was a mistake.');
   if (str(c.kind) === CAPS_KIND) return undoCaps(env, now, who, c);
   if (!KINDS[str(c.kind)]) throw new ChangeRefused(400, 'bad', 'That change cannot be undone from here.');
   if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo. Make the change again instead.');
@@ -352,7 +355,7 @@ export async function listChanges(env, now, since) {
   return out;
 }
 
-export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier }; };
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier, new_priority: NEW_PRIORITY }; };
 
 /* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
 export async function maybeRebuild(env, now, changed) {

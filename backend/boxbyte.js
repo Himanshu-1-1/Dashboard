@@ -75,7 +75,7 @@ async function guard(env, now, who) {
   if (Number((n && n.n) || 0) >= perDay(env)) throw new ChangeRefused(429, 'limit', 'You have reached today’s limit for changes from the dashboard.');
 }
 
-async function search(env, now, module, query) {
+export async function search(env, now, module, query) {
   const r = await zoho(env, now, 'GET', `/${module}/search?${query}`);
   if (r.status === 204) return [];
   if (r.status !== 200 || !r.body || !Array.isArray(r.body.data)) throw new ChangeRefused(502, 'zoho', 'Zoho did not answer the search. Nothing was changed.');
@@ -83,7 +83,7 @@ async function search(env, now, module, query) {
 }
 /* A contact already in Zoho with this LinkedIn profile, or with this full name and no profile (or the same one).
    A namesake with a different profile is another person. */
-async function findContact(env, now, first, last, slug, exceptId) {
+export async function findContact(env, now, first, last, slug, exceptId) {
   const fields = encodeURIComponent(FIELDS);
   const hits = [];
   if (slug && slug.length >= 2) {
@@ -97,11 +97,11 @@ async function findContact(env, now, first, last, slug, exceptId) {
   return hits.find((r) => str(r.id) !== str(exceptId)) || null;
 }
 /* The company's Account, found by its exact name or created. Returns { id, name, created }. */
-async function accountFor(env, now, who, company) {
+export async function accountFor(env, now, who, company, why) {
   const rows = await search(env, now, 'Accounts', `criteria=${encodeURIComponent(`(Account_Name:equals:${crit(company)})`)}&fields=Account_Name&per_page=10`);
   const hit = rows.find((r) => str(r.Account_Name).trim().toLowerCase() === company.toLowerCase()) || rows[0];
   if (hit && ZID_RE.test(str(hit.id))) return { id: str(hit.id), name: str(hit.Account_Name) || company, created: false };
-  const r = await zoho(env, now, 'POST', '/Accounts', { data: [{ Account_Name: company, Description: `Created from the dashboard by ${who.name} for a Box Byte lead on ${dayF(ctDay(now))}.` }] });
+  const r = await zoho(env, now, 'POST', '/Accounts', { data: [{ Account_Name: company, Description: `Created from the dashboard by ${who.name} ${why || 'for a Box Byte lead'} on ${dayF(ctDay(now))}.` }] });
   const row = zohoRow(r); const id = row && row.details ? str(row.details.id) : '';
   if (!row || str(row.code) !== 'SUCCESS' || !ZID_RE.test(id)) throw new ChangeRefused(502, 'zoho', `Zoho refused the new company: ${zohoWhy(row)}. Nothing was created.`);
   return { id, name: company, created: true };

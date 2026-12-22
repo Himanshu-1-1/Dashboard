@@ -365,7 +365,7 @@
   const placeF = (v) => [v.city, v.region, v.country].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'Not known';
   const FIELD = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status' };
   const valF = (v) => (v == null || v === '' ? 'empty' : Array.isArray(v) ? (v.length ? v.join(', ') : 'empty') : typeof v === 'object' ? str(v.name || v.Deal_Name || 'set') : str(v));
-  const changeF = (c) => (c.kind === 'deal_create' ? 'Deal created: ' + valF(c.new) : `${c.undo_of != null ? 'Undo: ' : ''}${FIELD[c.field] || c.field}: ${valF(c.old)} → ${valF(c.new)}`);
+  const changeF = (c) => (c.kind === 'deal_create' ? 'Deal created: ' + valF(c.new) : c.kind === 'contact_create' ? 'Contact added: ' + [c.new && c.new.first, c.new && c.new.last].filter(Boolean).join(' ') : `${c.undo_of != null ? 'Undo: ' : ''}${FIELD[c.field] || c.field}: ${valF(c.old)} → ${valF(c.new)}`);
   const HOW = { hand: 'Edited the suggested message by hand', claude: 'Had Claude revise the suggested message', discard: 'Discarded the edited message' };
 
   function draw() {

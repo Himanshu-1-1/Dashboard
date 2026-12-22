@@ -765,7 +765,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], cal_inperson: [], mail_days: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [] };
+  const DS_DEFAULTS = { coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], cal_inperson: [], mail_days: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -1546,7 +1546,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     </article>
   </section>
 
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="nonzoho.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
   <!-- Moved from the B2B Campaign tab (Hemang, Dec 20, 2026): mounted after Business from Referral Partners by the
        script below b2b-today.js. Card ids are kept, since the drills and charts find them by id. -->
   <div class="cc-b2-camp" id="b2-camp">
@@ -7363,6 +7363,7 @@ dash.calc('attention', {
 <script src="invoices.js"></script>
 <script src="period.js"></script>
 <script src="spoke.js"></script>
+<script src="nonzoho.js"></script>
 <script src="p3check.js"></script>
 <script src="p3quiet.js"></script>
 <script src="p99check.js"></script>

@@ -51,6 +51,8 @@ const setup = () => {
       seen.searches.push(mod + ' ' + u.search);
       const word = u.searchParams.get('word'); const criteria = u.searchParams.get('criteria');
       let rows = Object.values(zoho[mod]);
+      const email = u.searchParams.get('email');
+      if (email) rows = rows.filter((r) => String(r.Email || '').toLowerCase() === email.toLowerCase());
       if (word) rows = rows.filter((r) => slug(r.LinkedIn) === word.toLowerCase() || Object.values(r).some((v) => typeof v === 'string' && v.toLowerCase().includes(word.toLowerCase())));
       if (criteria) {
         const eq = [...criteria.matchAll(/\((\w+):equals:((?:\\.|[^)\\])*)\)/g)].map((m) => [m[1], m[2].replace(/\\(.)/g, '$1')]);
@@ -215,4 +217,45 @@ test('Box Byte’s changes stay out of the general change list', async () => {
   assert.equal(all.json.changes.length, 0);
   const bb = await call('GET', '/bb/state', { user: 'Mack' });
   assert.equal(bb.json.changes.length, 1);
+});
+
+test('a contact not in Zoho is added from the dashboard: B2B tag, Priority and owner only as sent, duplicates refused', async () => {
+  const { zoho, seen, call, log } = setup();
+  const opts = await call('GET', '/changes', { user: 'Mack' });
+  assert.deepEqual(opts.json.options.new_priority, ['1', '3', '5', '9']);
+  const r = await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0001', value: { first: 'Dee', last: 'Fresh', company: 'Fresh Co', linkedin: 'linkedin.com/in/dee-fresh', email: 'dee@fresh.example', b2b: true, priority: '5', owner: 'Shruti', inbox: ['mack'] } } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const rec = zoho.Contacts[r.json.record];
+  assert.equal(rec.First_Name, 'Dee');
+  assert.equal(rec.LinkedIn, 'https://www.linkedin.com/in/dee-fresh/');
+  assert.equal(rec.Email, 'dee@fresh.example');
+  assert.deepEqual(rec.Tag, [{ name: 'May 2026 - 100 B2B' }]);
+  assert.equal(rec.Priority, '5');
+  assert.equal(rec.Assigned, 'Shruti');
+  assert.match(rec.Description, /Mack’s inbox/);
+  assert.ok(Object.values(zoho.Accounts).some((a) => a.Account_Name === 'Fresh Co'), 'the company was created');
+  assert.equal(log().filter((c) => c.kind === 'contact_create' && c.state === 'done').length, 1);
+  /* the same request again changes nothing */
+  const again = await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0001', value: { first: 'Dee', last: 'Fresh' } } });
+  assert.equal(again.json.record || again.json.change.record, r.json.record);
+  /* someone already in Zoho, by LinkedIn or by email */
+  const byLi = await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0002', value: { first: 'Bob', last: 'Other', linkedin: 'https://www.linkedin.com/in/bo-sample/' } } });
+  assert.equal(byLi.status, 409);
+  assert.equal(byLi.json.record, OTHER);
+  const byMail = await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0003', value: { first: 'Zed', last: 'Mail', email: 'DEE@fresh.example' } } });
+  assert.equal(byMail.status, 409);
+  /* name only: nothing else set */
+  const bare = await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0004', value: { first: 'Plain', last: 'Person', b2b: false, priority: '', owner: '' } } });
+  assert.equal(bare.status, 200, JSON.stringify(bare.json));
+  const b = zoho.Contacts[bare.json.record];
+  assert.equal(b.Tag, undefined); assert.equal(b.Priority, undefined); assert.equal(b.Assigned, undefined); assert.equal(b.Account_Name, undefined);
+  /* refused: Priority 99, an unknown owner, and a login that may not change Zoho */
+  assert.equal((await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0005', value: { first: 'A', last: 'B', priority: '99' } } })).status, 400);
+  assert.equal((await call('POST', '/changes', { user: 'Mack', body: { kind: 'contact_create', key: 'nz-key-0006', value: { first: 'A', last: 'B', owner: 'Nobody' } } })).status, 400);
+  assert.equal((await call('POST', '/changes', { user: 'Devjet', body: { kind: 'contact_create', key: 'nz-key-0007', value: { first: 'A', last: 'B' } } })).status, 403);
+  /* cannot be undone from here */
+  /* the first change in this test's log is the first contact created */
+  const u = await call('POST', '/changes/undo', { user: 'Mack', body: { id: 1 } });
+  assert.equal(u.status, 400);
+  assert.ok(!seen.puts.length, 'nothing existing was edited');
 });

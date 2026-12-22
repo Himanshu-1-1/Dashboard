@@ -1,0 +1,51 @@
+/* People we talk with who are not in Zoho (nonzoho.js; Hemang, Dec 22, 2026). Page tokens only. */
+.cc-nz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cc-nz-head h2 { margin: 0; }
+.cc-nz-toggle[hidden] { display: none; }
+.cc-nz-more:empty { display: none; }
+.cc-nz-more { display: grid; gap: 10px; margin-top: 10px; }
+.cc-nz-filters, .cc-nz-chips { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.cc-nz-sel { display: inline-flex; gap: 6px; align-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cc-nz-sel select { font: inherit; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 3px 6px; }
+.cc-nz-wrap { overflow-x: auto; }
+.cc-nz-table { width: 100%; }
+.cc-nz-table td { vertical-align: top; }
+.cc-nz-who { min-width: 12rem; }
+.cc-nz-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--color-fg); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-nz-name:hover { text-decoration-color: var(--color-fg); }
+.cc-nz-name:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-nz-reply { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--color-bad); color: var(--color-bad); white-space: nowrap; }
+.cc-nz-tag { display: block; font-size: 12px; color: var(--color-fg-muted); margin-top: 2px; }
+.cc-nz-why { max-width: 22rem; font-size: 13px; color: var(--color-fg-muted); }
+.cc-nz-act { white-space: normal; min-width: 9rem; font-size: 13px; }
+.cc-nz-dim { color: var(--color-fg-muted); font-size: 13px; }
+.cc-nz-pages > summary { cursor: pointer; font-size: 13px; color: var(--color-fg-muted); padding: 4px 0; }
+.cc-nz-note { font-size: 12px; color: var(--color-fg-muted); margin: 0; }
+
+.cc-nz-dlg { width: min(760px, 94vw); max-height: 88vh; border: 1px solid var(--color-border-line); border-radius: 12px; background: var(--color-panel); color: var(--color-fg); padding: 0; }
+.cc-nz-dlg::backdrop { background: rgba(0, 0, 0, 0.35); }
+.cc-nz-pane { padding: 18px 20px 20px; display: grid; gap: 12px; }
+.cc-nz-dhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.cc-nz-dhead h2 { margin: 0; font-size: 18px; }
+.cc-nz-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cc-nz-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
+.cc-nz-facts dt { color: var(--color-fg-muted); }
+.cc-nz-facts dd { margin: 0; overflow-wrap: anywhere; }
+.cc-nz-sub { margin: 4px 0 0; font-size: 14px; }
+.cc-nz-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cc-nz-msg { max-width: 78%; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--color-border-line); background: var(--color-bg); }
+.cc-nz-theirs { justify-self: start; border-bottom-left-radius: 4px; }
+.cc-nz-ours { justify-self: end; border-bottom-right-radius: 4px; background: color-mix(in srgb, var(--color-fg) 8%, var(--color-panel)); }
+.cc-nz-mmeta { margin: 0 0 4px; font-size: 11px; color: var(--color-fg-muted); }
+.cc-nz-msubj { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.cc-nz-mtext { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cc-nz-form { display: grid; gap: 10px; }
+.cc-nz-field { display: grid; grid-template-columns: 9rem 1fr; gap: 10px; align-items: center; font-size: 13px; }
+.cc-nz-field > span { color: var(--color-fg-muted); }
+.cc-nz-in { font: inherit; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.cc-nz-check { font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.cc-nz-msg-err { margin: 0; font-size: 13px; color: var(--color-bad); }
+.cc-nz-msg-err[hidden] { display: none; }
+.cc-nz-done { display: grid; gap: 6px; font-size: 14px; }
+@media (max-width: 560px) { .cc-nz-field { grid-template-columns: 1fr; gap: 4px; } .cc-nz-msg { max-width: 92%; } }
