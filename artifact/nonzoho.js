@@ -37,11 +37,41 @@
   const CATS = ['work', 'unknown', 'personal', 'teammate'];
   const CAT_LABEL = { work: 'Work', unknown: 'Unknown', personal: 'Personal', teammate: 'Teammate' };
   const dataOf = (id) => { const d = window.dash.data(id); return d && d.status === 'ok' ? d.data || [] : null; };
-  const needsReply = (r) => { const i = Date.parse(r.last_in); const o = Date.parse(r.last_out); return Number.isFinite(i) && (!Number.isFinite(o) || i > o); };
+  const needsReply = (r) => { if (r.reason === 'not_in_zoho_when_seen') return false; const i = Date.parse(r.last_in); const o = Date.parse(r.last_out); return Number.isFinite(i) && (!Number.isFinite(o) || i > o); };
   const inboxOf = (r) => (r.accounts && r.accounts.length ? r.accounts.map((a) => INBOX[a] || a).join(' and ') : 'unknown');
   const num = (v) => (v == null ? 'unknown' : intF(v));
 
-  const st = { open: false, reason: 'all', cat: 'nohide', inbox: 'all', reply: false, added: new Map() };
+  /* The LinkedIn profile: the bot's, else the one connection in Mack's or Shruti's export with exactly this name
+     (Hemang, Dec 22, 2026: show the LinkedIn the bot saw; 35 of its rows carry none). */
+  const nkey = (v) => str(v).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(.*$|,.*$/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let connIdx = null; let connSrc = null;
+  const connIndex = () => {
+    const m = dataOf('mack_network'); const sh = dataOf('shruti_network');
+    if (connIdx && connSrc === m + '|' + sh) return connIdx;
+    const by = new Map();
+    [[m, 'Mack'], [sh, 'Shruti']].forEach(([rows, who]) => (rows || []).forEach((c) => {
+      if (!c || !/linkedin\.com\/in\//i.test(str(c.url))) return;
+      const k = nkey(c.name || [c.first, c.last].filter(Boolean).join(' '));
+      if (!k || k.split(' ').length < 2) return;
+      const urls = by.get(k) || new Map(); urls.set(str(c.url).replace(/\/?$/, '/'), who); by.set(k, urls);
+    }));
+    connIdx = by; connSrc = m + '|' + sh; return by;
+  };
+  const profileOf = (r) => {
+    if (r.profile_url && /\/in\//.test(r.profile_url)) return { url: r.profile_url, src: 'bot' };
+    if (r.reason === 'company_page') return null;
+    const hit = connIndex().get(nkey(r.name));
+    if (!hit || hit.size !== 1) return null;
+    const [[url, who]] = [...hit];
+    return { url, src: who };
+  };
+  /* Dismiss (Hemang, Dec 22, 2026): a shared mark (backend/marks.js kind nz_dismiss) that leaves the person off this
+     list for everyone, with who and when, and Restore under the list. Their messages still count as follow-ups. */
+  const MK = () => window.CC_MARKS;
+  const dismissed = (r) => { const m = MK(); return Boolean(m && m.get('nz_dismiss', r.key)); };
+  const canDismiss = () => { const m = MK(); return Boolean(m && m.can()); };
+  const dismiss = async (r, b) => { b.disabled = true; try { await MK().set('nz_dismiss', r.key); } catch (err) { b.disabled = false; b.textContent = 'Could not dismiss'; } };
+  const st = { open: false, reason: 'all', cat: 'nohide', inbox: 'all', reply: false, added: new Map(), linked: new Map(), goneOpen: false };
 
   /* ---------- skeleton ---------- */
   const card = el('section', 'cc-card cc-nz');
@@ -69,12 +99,19 @@
   const factsOf = (r) => {
     const dl = el('dl', 'cc-nz-facts');
     const add = (k, v) => { dl.append(el('dt', null, k), el('dd', null, v == null || v === '' ? 'unknown' : v)); };
+    const p = profileOf(r);
+    dl.append(el('dt', null, 'LinkedIn'));
+    const dd = el('dd');
+    if (p) { const a = el('a', null, p.url.replace(/^https?:\/\/(www\.)?/, '')); a.href = p.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; dd.append(a); if (p.src !== 'bot') dd.append(el('span', 'cc-nz-dim', ` (the bot sent none; this is the only connection named ${r.name} in ${p.src}’s LinkedIn export)`)); }
+    else dd.append(el('span', 'cc-nz-dim', r.reason === 'company_page' ? 'A company page' : 'The bot sent no profile and no single connection has this name'));
+    dl.append(dd);
     add('Company', r.company);
     add('Inbox', inboxOf(r));
     add('Category', CAT_LABEL[r.category] || 'unknown');
     add('Relationship', r.relationship);
-    add('Last from them', r.last_in ? whenLong(r.last_in) : 'none on record');
-    add('Last from us', r.last_out ? whenLong(r.last_out) : 'none on record');
+    const sw = r.reason === 'not_in_zoho_when_seen' ? ' (when the bot saw it, not when they wrote)' : '';
+    add('Last from them', r.last_in ? whenLong(r.last_in) + sw : 'none on record');
+    add('Last from us', r.last_out ? whenLong(r.last_out) + sw : 'none on record');
     add('Messages', r.n_total == null ? 'unknown' : `${intF(r.n_total)} (${num(r.n_in)} from them, ${num(r.n_out)} from us)`);
     add('Email', r.emails && r.emails.length ? r.emails.join(', ') : r.email_domain ? 'at ' + r.email_domain : null);
     add('Phone', r.phones && r.phones.length ? r.phones.join(', ') : null);
@@ -87,7 +124,8 @@
     const h = el('h2', null, r.name); h.id = 'cc-nz-dtitle';
     const top = el('header', 'cc-nz-dhead');
     const acts = el('div', 'cc-nz-acts');
-    if (r.profile_url) { const a = el('a', 'cc-chip', 'Open on LinkedIn'); a.href = r.profile_url; a.target = '_blank'; a.rel = 'noopener noreferrer'; acts.append(a); }
+    const pr = profileOf(r);
+    if (pr) { const a = el('a', 'cc-chip', 'Open on LinkedIn'); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; acts.append(a); }
     acts.append(btn('cc-chip', 'Close', () => dlg.close()));
     top.append(h, acts);
     const convo = el('div', 'cc-nz-convo');
@@ -130,7 +168,7 @@
     const inp = (v, max) => { const i = el('input', 'cc-nz-in'); i.type = 'text'; i.value = v || ''; i.maxLength = max; return i; };
     const first = inp(nm.first, 60); const last = inp(nm.last, 80);
     const company = inp(r.company, 120);
-    const li = inp(r.profile_url && /\/in\//.test(r.profile_url) ? r.profile_url : '', 300);
+    const li = inp((profileOf(r) || {}).url || '', 300);
     const email = inp(r.emails && r.emails[0], 254);
     const b2b = el('input'); b2b.type = 'checkbox'; b2b.checked = true;
     const b2bLab = el('label', 'cc-nz-check'); b2bLab.append(b2b, document.createTextNode(` Add the B2B tag (${str(opts.b2b_tag) || 'May 2026 - 100 B2B'})`));
@@ -176,23 +214,123 @@
     first.focus();
   };
 
+  /* ---------- Link to an existing contact (Hemang, Dec 22, 2026) ----------
+     Pick the Zoho contact this person already is; the backend writes their LinkedIn profile so the bot matches them
+     on its next run, and their email and phone only into fields that are empty. Nothing is overwritten. */
+  const canLink = () => { const z = zc(); return Boolean(z && typeof z.can === 'function' && z.can() && typeof z.linkContact === 'function'); };
+  const openLink = (key) => {
+    const r = rowOf(key);
+    if (!r || !canLink()) return;
+    const z = zc();
+    const contacts = dataOf('qa_contact_rows') || [];
+    const p = profileOf(r);
+    const email = (r.emails && r.emails[0]) || '';
+    const phone = (r.phones && r.phones[0]) || '';
+    const h = el('h2', null, `Link ${r.name} to a contact in Zoho`); h.id = 'cc-nz-dtitle';
+    const box = el('div', 'cc-nz-form');
+    const q = el('input', 'cc-nz-in'); q.type = 'search'; q.placeholder = 'Search Zoho contacts by name, company or email'; q.setAttribute('aria-label', 'Search Zoho contacts');
+    const list = el('ul', 'cc-nz-picks'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Zoho contacts');
+    const plan = el('div', 'cc-nz-plan');
+    const msg = el('p', 'cc-nz-msg-err'); msg.setAttribute('role', 'alert'); msg.hidden = true;
+    const go = el('button', 'cc-go cc-nz-go', 'Link in Zoho'); go.type = 'button'; go.disabled = true;
+    const cancel = btn('cc-chip', 'Cancel', () => dlg.close());
+    let picked = null; let key2 = z.newKey();
+    const cand = new Set((r.candidates || []).map(str));
+    const fold = (v) => nkey(v);
+    const score = (c, t) => {
+      if (cand.has(str(c.id))) return 0;
+      if (!t) return -1;
+      const n = fold(c.name);
+      if (n === t) return 1; if (n.startsWith(t)) return 2; if (n.split(' ').some((w) => w.startsWith(t))) return 3;
+      if (fold(c.account).includes(t)) return 4; if (str(c.email).toLowerCase().includes(t) || str(c.email2).toLowerCase().includes(t)) return 5;
+      return -1;
+    };
+    const planOf = (c) => {
+      const lines = [];
+      if (p) {
+        if (!c.linkedin) lines.push(['LinkedIn', p.url.replace(/^https?:\/\/(www\.)?/, ''), 'written (the field is empty)']);
+        else if (str(c.li_slug).toLowerCase() === (p.url.match(/\/in\/([^/?#]+)/i) || [])[1]?.toLowerCase()) lines.push(['LinkedIn', 'already this profile', 'nothing to write']);
+        else lines.push(['LinkedIn', p.url.replace(/^https?:\/\/(www\.)?/, ''), 'Zoho held a different profile when the page was built; it is checked again when you link, and nothing is overwritten']);
+      } else lines.push(['LinkedIn', 'none to write', 'the bot sent no profile, so it can only match them by name']);
+      if (email) lines.push(['Email', email, [c.email, c.email2].some((e) => str(e).toLowerCase() === email.toLowerCase()) ? 'already on the contact' : 'written into the first empty email field, if there is one']);
+      if (phone) lines.push(['Phone', phone, c.raw_phone ? 'written to Mobile if it is empty' : 'written to Phone']);
+      return lines;
+    };
+    const choose = (c) => {
+      picked = c;
+      [...list.children].forEach((li) => li.setAttribute('aria-selected', String(li.dataset.id === str(c.id))));
+      const t = el('table', 'cc-table cc-nz-plantbl');
+      planOf(c).forEach(([k, v, w]) => { const tr = el('tr'); tr.append(el('th', null, k), el('td', null, v), el('td', 'cc-nz-dim', w)); t.append(tr); });
+      const a = el('a', null, 'Open ' + c.name + ' in Zoho'); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      plan.replaceChildren(el('p', null, `Writes onto ${c.name}${c.account ? ' (' + c.account + ')' : ''}:`), t, a);
+      go.disabled = !(p || email || phone);
+    };
+    const draw = () => {
+      const t = fold(q.value);
+      const hits = contacts.map((c) => [score(c, t), c]).filter(([n]) => n >= 0).sort((a, b) => a[0] - b[0] || str(a[1].name).localeCompare(str(b[1].name))).slice(0, 8);
+      list.replaceChildren(...hits.map(([n, c]) => {
+        const li = el('li', 'cc-nz-pick'); li.dataset.id = str(c.id); li.setAttribute('role', 'option'); li.tabIndex = 0;
+        li.append(el('b', null, c.name), el('span', 'cc-nz-dim', [c.title, c.account].filter(Boolean).join(', ') + (n === 0 ? ' · the bot’s close match' : '')));
+        li.addEventListener('click', () => choose(c));
+        li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(c); } });
+        return li;
+      }));
+      if (!hits.length) list.append(el('li', 'cc-nz-dim', t ? 'No Zoho contact matches that.' : 'Type a name to search.'));
+    };
+    q.value = (r.candidates && r.candidates.length) ? '' : r.name.replace(/\s*\(.*$/, '');
+    q.addEventListener('input', draw);
+    go.addEventListener('click', async () => {
+      if (!picked || go.disabled) return;
+      go.disabled = true; go.textContent = 'Linking…'; msg.hidden = true;
+      try {
+        const j = await z.linkContact(str(picked.id), { linkedin: p ? p.url : '', email, phone }, key2);
+        st.linked.set(key, { id: str(picked.id), name: picked.name });
+        const done = el('div', 'cc-nz-done');
+        const a = el('a', null, 'Open ' + picked.name + ' in Zoho'); a.href = ZOHO + 'Contacts/' + picked.id; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        const wrote = (j.wrote || []).map((f) => ({ LinkedIn: 'LinkedIn profile', Email: 'email', Additional_Email_1: 'Additional Email 1', Additional_Email_2: 'Additional Email 2', Phone: 'phone', Mobile: 'mobile' }[f] || f));
+        done.append(el('p', null, `Linked to ${picked.name}: wrote the ${wrote.join(', ')}.${(j.skipped || []).length ? ' Left out: ' + j.skipped.join(', ') + '.' : ''} The bot matches them on its next run, and they leave this list on the next feed update. Undo is in the toast and in the contact's Change in Zoho panel.`), a);
+        box.replaceWith(done);
+        render();
+      } catch (err) {
+        if (err && err.code !== 'net') key2 = z.newKey();
+        msg.textContent = (err && err.message) || 'The link could not be made.';
+        if (err && err.record) { const a = el('a', null, 'Open that record in Zoho'); a.href = ZOHO + 'Contacts/' + err.record; a.target = '_blank'; a.rel = 'noopener noreferrer'; msg.append(' ', a); }
+        msg.hidden = false; go.disabled = false; go.textContent = 'Link in Zoho';
+      }
+    });
+    const acts = el('div', 'cc-nz-acts'); acts.append(go, cancel);
+    box.append(el('p', 'cc-nz-dim', 'Pick the contact they already are. Their LinkedIn profile goes onto that contact so the bot matches them, and their email and phone only into empty fields. Nothing in Zoho is overwritten.'), q, list, plan, msg, acts);
+    const top = el('header', 'cc-nz-dhead'); top.append(h);
+    pane.replaceChildren(top, box);
+    showDlg();
+    draw();
+    const first = (r.candidates || []).map((id) => contacts.find((c) => str(c.id) === str(id))).find(Boolean);
+    if (first) choose(first);
+    q.focus();
+  };
+
   /* ---------- the list ---------- */
   const zName = (id) => { const rows = dataOf('qa_contact_rows') || []; const z = rows.find((x) => str(x.id) === str(id)); return z ? z.name + (z.account ? ' (' + z.account + ')' : '') : 'Zoho record ' + id; };
-  const actionCell = (r) => {
+  const actionCell = (r) => { const td = actionCell0(r); if (canDismiss() && !st.added.get(r.key) && !st.linked.get(r.key)) { const b = btn('cc-chip cc-nz-dismiss', 'Dismiss', () => dismiss(r, b)); b.title = 'Leave this person off the list for everyone. It can be undone under the list.'; td.append(document.createTextNode(' '), b); } return td; };
+  const actionCell0 = (r) => {
     const td = el('td', 'cc-nz-act');
     const done = st.added.get(r.key);
+    const lk = st.linked.get(r.key);
+    if (lk) { const a = el('a', null, 'Linked to ' + lk.name); a.href = ZOHO + 'Contacts/' + lk.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a); return td; }
     if (done) { const a = el('a', null, 'Added to Zoho'); a.href = ZOHO + 'Contacts/' + str(done.id); a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a); return td; }
     if (r.reason === 'ambiguous_same_name' || r.reason === 'name_differs') {
       if (r.candidates && r.candidates.length) {
         td.append(el('span', 'cc-nz-dim', 'Pick the right one: '));
         r.candidates.forEach((id, i) => { const a = el('a', null, zName(id)); a.href = ZOHO + 'Contacts/' + id; a.target = '_blank'; a.rel = 'noopener noreferrer'; if (i) td.append(document.createTextNode(', ')); td.append(a); });
       } else td.append(el('span', 'cc-nz-dim', 'No close match named'));
+      if (canLink()) td.append(document.createTextNode(' '), btn('cc-chip cc-nz-add', 'Link to one of them', () => openLink(r.key)));
       if (canAdd()) td.append(document.createTextNode(' '), btn('cc-chip cc-nz-add', 'None of these: add to Zoho', () => openAdd(r.key)));
       return td;
     }
     if (r.reason === 'company_page') { td.append(el('span', 'cc-nz-dim', 'A company, not a person')); return td; }
     if (canAdd()) td.append(btn('cc-chip cc-nz-add', 'Add to Zoho', () => openAdd(r.key)));
-    else td.append(el('span', 'cc-nz-dim', 'Your login cannot add to Zoho'));
+    if (canLink()) td.append(document.createTextNode(' '), btn('cc-chip cc-nz-add', 'Link to existing contact', () => openLink(r.key)));
+    if (!canAdd() && !canLink()) td.append(el('span', 'cc-nz-dim', 'Your login cannot change Zoho'));
     return td;
   };
   const table = (rows) => {
@@ -206,13 +344,13 @@
       const who = el('td', 'cc-nz-who');
       const b = btn('cc-nz-name', r.name, () => openConversation(r.key));
       b.title = 'Open the conversation with ' + r.name;
-      if (r.profile_url && /\/in\//.test(r.profile_url)) b.dataset.liUrl = r.profile_url;
+      { const p = profileOf(r); if (p) b.dataset.liUrl = p.url; }
       who.append(b);
       if (needsReply(r)) who.append(el('span', 'cc-nz-reply', 'Needs a reply'));
       const rel = r.relationship && r.relationship !== 'unknown' && r.relationship.toLowerCase() !== str(r.category).toLowerCase() ? r.relationship : null;
       const tags = [CAT_LABEL[r.category] || 'Unknown', rel].filter(Boolean).join(' · ');
       who.append(el('span', 'cc-nz-tag', tags));
-      row.append(who, el('td', null, r.company || 'unknown'), el('td', null, inboxOf(r)), el('td', null, r.last_in ? when(r.last_in) : 'none'), el('td', null, r.last_out ? when(r.last_out) : 'none'),
+      row.append(who, el('td', null, r.company || 'unknown'), el('td', null, inboxOf(r)), el('td', null, r.last_in ? (r.reason === 'not_in_zoho_when_seen' ? 'Bot saw ' : '') + when(r.last_in) : 'none'), el('td', null, r.last_out ? (r.reason === 'not_in_zoho_when_seen' ? 'Bot saw ' : '') + when(r.last_out) : 'none'),
         el('td', 'cc-num', num(r.n_total)), el('td', 'cc-nz-why', r.detail || REASON[r.reason]), actionCell(r));
       tb.append(row);
     });
@@ -235,11 +373,12 @@
       toggle.hidden = true; more.replaceChildren(); return;
     }
     toggle.hidden = false;
-    const people = rows.filter((r) => r.reason !== 'company_page');
-    const pages = rows.filter((r) => r.reason === 'company_page');
+    const gone = rows.filter(dismissed);
+    const people = rows.filter((r) => r.reason !== 'company_page' && !dismissed(r));
+    const pages = rows.filter((r) => r.reason === 'company_page' && !dismissed(r));
     const owed = people.filter((r) => r.category !== 'teammate' && needsReply(r)).length;
     const asOf = rows.map((r) => r.as_of).filter(Boolean).sort().pop();
-    sub.textContent = `${intF(people.length)} people Mack or Shruti talk with on LinkedIn have no Zoho record, ${intF(owed)} of them waiting on a reply from us${pages.length ? `, plus ${intF(pages.length)} company ${pages.length === 1 ? 'page' : 'pages'}` : ''}. Messages we send them count as follow-ups above, and their first reply as a new two-way conversation, unless the bot calls them personal or a teammate.${asOf ? ' From the bot, ' + whenLong(asOf) + '.' : ''}`;
+    sub.textContent = `${intF(people.length)} people Mack or Shruti talk with on LinkedIn have no Zoho record, ${intF(owed)} of them waiting on a reply from us${pages.length ? `, plus ${intF(pages.length)} company ${pages.length === 1 ? 'page' : 'pages'}` : ''}. Messages we send them count as follow-ups above, and their first reply as a new two-way conversation, unless the bot calls them personal or a teammate or recorded only when it saw them.${asOf ? ' From the bot, ' + whenLong(asOf) + '.' : ''}`;
     toggle.textContent = st.open ? 'Hide the list' : 'Show the list';
     toggle.setAttribute('aria-expanded', st.open ? 'true' : 'false');
     if (!st.open) { more.replaceChildren(); return; }
@@ -273,7 +412,22 @@
       const w = el('div', 'cc-nz-wrap'); w.append(table(pages.sort(byNewestIn))); d.append(w);
       parts.push(d);
     }
-    parts.push(el('p', 'cc-nz-note', 'From the Chief of Staff bot’s LinkedIn runs on Mack’s and Shruti’s inboxes. Pick the right record means Zoho holds a close match the bot would not choose; open it to check. Once someone is in Zoho, the bot files their messages as notes on its next run and they leave this list.'));
+    if (gone.length) {
+      const d = el('details', 'cc-nz-pages');
+      d.open = st.goneOpen; d.addEventListener('toggle', () => { st.goneOpen = d.open; });
+      d.append(el('summary', null, `Dismissed (${intF(gone.length)})`));
+      const ul = el('ul', 'cc-mk-list');
+      gone.sort((a, b) => str(a.name).localeCompare(str(b.name))).forEach((r) => {
+        const m = MK().get('nz_dismiss', r.key);
+        const li = el('li');
+        li.append(el('b', null, r.name), el('span', 'cc-nz-dim', ` dismissed by ${str(m.by)}${m.at ? ', ' + when(m.at) : ''}`));
+        if (canDismiss()) { const b = btn('cc-chip', 'Restore', async () => { b.disabled = true; try { await MK().clear('nz_dismiss', r.key); } catch (err) { b.disabled = false; } }); li.append(' ', b); }
+        ul.append(li);
+      });
+      d.append(el('p', 'cc-nz-dim', 'Left off this list for everyone. Messages we send them still count as follow-ups.'), ul);
+      parts.push(d);
+    }
+    parts.push(el('p', 'cc-nz-note', 'Bot asked to add them: the dates on these rows are when the bot saw them, not when anyone wrote, so they are never flagged as needing a reply and never counted. From the Chief of Staff bot’s LinkedIn runs on Mack’s and Shruti’s inboxes. Pick the right record means Zoho holds a close match the bot would not choose; open it to check. Once someone is in Zoho, the bot files their messages as notes on its next run and they leave this list.'));
     more.replaceChildren(...parts);
   };
 
@@ -289,6 +443,7 @@
   const start = () => {
     window.dash.onData(draw, 'today');
     window.addEventListener('cc-zc-change', () => { if (card.isConnected) render(); });
+    document.addEventListener('cc-marks', () => { if (card.isConnected) render(); });
     let tries = 0;
     const t = setInterval(() => { tries += 1; if (mount() || tries > 40) { clearInterval(t); if (card.isConnected) render(); } }, 250);
   };

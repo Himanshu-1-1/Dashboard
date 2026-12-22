@@ -4,7 +4,7 @@
 
 import { isFull } from './scope.js';
 import { CAPS_KIND, undoCaps } from './caps.js';
-import { createContact, NEW_PRIORITY } from './newcontact.js';
+import { createContact, linkContact, undoLink, NEW_PRIORITY } from './newcontact.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const ZID_RE = /^[0-9]{6,24}$/;
@@ -91,7 +91,7 @@ KINDS.contact_b2b = {
   },
 };
 const DEAL = { module: 'Deals', field: 'create', label: 'New deal' };
-export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create', 'contact_create'];
+export const CHANGE_KINDS = [...Object.keys(KINDS), 'deal_create', 'contact_create', 'contact_link'];
 
 const norm = (spec, v, env) => {
   if (spec.tag) return Array.isArray(v) ? tagNames(v).includes(b2bTagOf(env || {})) : v === true;
@@ -298,6 +298,7 @@ export async function makeChange(env, now, who, body) {
   if (again) return again;
   if (kind === 'deal_create') return createDeal(env, now, who, body.value, key);
   if (kind === 'contact_create') return createContact(env, now, who, body.value, key, fieldsFor(env));
+  if (kind === 'contact_link') return linkContact(env, now, who, str(body.id), body.value, key);
   const id = str(body.id);
   if (!ZID_RE.test(id)) throw new ChangeRefused(400, 'bad', 'The change is not tied to a record.');
   return setField(env, now, who, kind, id, body.value, Object.prototype.hasOwnProperty.call(body, 'expect') ? body.expect : undefined, key, null, body.reason);
@@ -312,6 +313,7 @@ export async function undoChange(env, now, who, body) {
   if (str(c.kind) === 'deal_create') throw new ChangeRefused(400, 'bad', 'A deal created from here cannot be removed from here. Close it or delete it in Zoho.');
   if (str(c.kind) === 'contact_create') throw new ChangeRefused(400, 'bad', 'A contact created from here cannot be removed from here. Delete it in Zoho if it was a mistake.');
   if (str(c.kind) === CAPS_KIND) return undoCaps(env, now, who, c);
+  if (str(c.kind) === 'contact_link') return undoLink(env, now, who, c);
   if (!KINDS[str(c.kind)]) throw new ChangeRefused(400, 'bad', 'That change cannot be undone from here.');
   if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo. Make the change again instead.');
   if (c.undone_by != null) throw new ChangeRefused(409, 'bad', 'That change was already undone.');

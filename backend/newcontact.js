@@ -11,7 +11,7 @@
    - Nothing is deleted and a created contact cannot be removed from here, like a deal made from here.
    - Logged in `changes` before the call to Zoho and closed after it. */
 
-import { ChangeRefused, zoho, zohoRow, zohoWhy, rowOut, begin, finish, loadChange, ctDay, text, B2B_TAG } from './zoho.js';
+import { ChangeRefused, zoho, zohoRow, zohoWhy, rowOut, begin, finish, loadChange, ctDay, text, B2B_TAG, readRecord } from './zoho.js';
 import { findContact, accountFor, linkedinOf, search } from './boxbyte.js';
 
 const str = (v) => (v == null ? '' : String(v));
@@ -78,3 +78,96 @@ export async function createContact(env, now, who, value, key, F) {
   await finish(env, logId, 'done', null, newId);
   return { ok: true, change: rowOut(await loadChange(env, logId)), record: newId, account: account ? { id: account.id, name: account.name, created: account.created } : null };
 }
+
+/* ---------- link a LinkedIn person to a contact already in Zoho ----------
+   Hemang, Dec 22, 2026: the Not in Zoho list also offers Link to existing contact. His answer: write their LinkedIn
+   profile so the bot matches them on its next run, and their email and phone only into fields that are empty;
+   never overwrite anything. Change kind contact_link, one record, logged, and undone by emptying again exactly the
+   fields it filled, only while Zoho still holds what it wrote.
+   - A contact that already holds a different LinkedIn profile is refused: linking could not make the bot match.
+   - A LinkedIn profile already on another contact is refused, naming that record.
+   - Email goes to the first empty one of Email, Additional Email 1, Additional Email 2, and only when the address is
+     on none of the contact's email fields. Phone goes to Phone, else Mobile, when both are not already that number. */
+const LINK_FIELDS = ['First_Name', 'Last_Name', 'LinkedIn', 'Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Phone', 'Mobile'];
+const EMAIL_SLOTS = ['Email', 'Additional_Email_1', 'Additional_Email_2'];
+const PHONE_RE = /^\+?[0-9][0-9 ().-]{5,23}$/;
+const digits = (v) => str(v).replace(/\D/g, '');
+const blank = (v) => v == null || str(v).trim() === '';
+const LINK_SPEC = { module: 'Contacts', field: 'link', label: 'The link' };
+
+export async function linkContact(env, now, who, id, value, key) {
+  if (!ZID_RE.test(id)) throw new ChangeRefused(400, 'bad', 'Pick the contact to link them to.');
+  const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const li = linkedinOf(v.linkedin, false);
+  const email = str(v.email).trim();
+  if (email && (email.length > 254 || !EMAIL_RE.test(email))) throw new ChangeRefused(400, 'bad', 'That email address is not readable.');
+  const phone = str(v.phone).trim();
+  if (phone && !PHONE_RE.test(phone)) throw new ChangeRefused(400, 'bad', 'That phone number is not readable.');
+  if (!li && !email && !phone) throw new ChangeRefused(400, 'bad', 'There is no LinkedIn profile, email or phone to write onto the contact.');
+
+  const rec = await readRecord(env, now, { module: 'Contacts', field: 'LinkedIn' }, id, LINK_FIELDS);
+  const nm = [str(rec.First_Name), str(rec.Last_Name)].filter(Boolean).join(' ') || 'That contact';
+  const data = {}; const old = {}; const skipped = [];
+  if (li) {
+    const cur = blank(rec.LinkedIn) ? null : (() => { try { return linkedinOf(rec.LinkedIn, false); } catch (err) { return { slug: '?' }; } })();
+    if (cur && cur.slug !== li.slug) throw new ChangeRefused(409, 'linkedin_differs', `${nm} already has a different LinkedIn profile in Zoho, so linking would not let the bot match them. Nothing was changed. Check which profile is right in Zoho.`, { current: str(rec.LinkedIn) });
+    if (!cur) {
+      const other = await findContact(env, now, null, null, li.slug, id);
+      if (other) throw new ChangeRefused(409, 'exists', `That LinkedIn profile is already on another contact in Zoho, ${[str(other.First_Name), str(other.Last_Name)].filter(Boolean).join(' ')}. Nothing was changed.`, { record: str(other.id) });
+      data.LinkedIn = li.url; old.LinkedIn = null;
+    }
+  }
+  if (email) {
+    const have = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2'].some((f) => str(rec[f]).trim().toLowerCase() === email.toLowerCase());
+    const slot = have ? null : EMAIL_SLOTS.find((f) => blank(rec[f]));
+    if (slot) { data[slot] = email; old[slot] = null; } else if (!have) skipped.push('email (no empty email field)');
+  }
+  if (phone) {
+    const have = ['Phone', 'Mobile'].some((f) => digits(rec[f]) && digits(rec[f]) === digits(phone));
+    const slot = have ? null : ['Phone', 'Mobile'].find((f) => blank(rec[f]));
+    if (slot) { data[slot] = phone; old[slot] = null; } else if (!have) skipped.push('phone (no empty phone field)');
+  }
+  if (!Object.keys(data).length) throw new ChangeRefused(409, 'nothing', `${nm} already holds this LinkedIn profile, email and phone, or has no empty field for them. Nothing was changed.`, { record: id });
+
+  const logId = await begin(env, now, who, 'contact_link', LINK_SPEC, id, nm, old, data, key, null);
+  let r;
+  try { r = await zoho(env, now, 'PUT', `/Contacts/${id}`, { data: [{ id, ...data }], trigger: [] }); } catch (err) {
+    await finish(env, logId, 'pending', 'no answer from Zoho');
+    throw err;
+  }
+  const row = zohoRow(r);
+  if (!row || str(row.code) !== 'SUCCESS') {
+    await finish(env, logId, 'failed', zohoWhy(row).slice(0, 120));
+    throw new ChangeRefused(502, 'zoho', `Zoho refused the link: ${zohoWhy(row)}. Nothing was changed.`);
+  }
+  await finish(env, logId, 'done', null, id);
+  return { ok: true, change: rowOut(await loadChange(env, logId)), record: id, name: nm, wrote: Object.keys(data), skipped };
+}
+
+export async function undoLink(env, now, who, c) {
+  if (c.undo_of != null) throw new ChangeRefused(400, 'bad', 'That entry is itself an undo.');
+  if (c.undone_by != null) throw new ChangeRefused(409, 'bad', 'That change was already undone.');
+  const made = JSON.parse(c.new) || {};
+  const id = str(c.record);
+  const rec = await readRecord(env, now, { module: 'Contacts', field: 'LinkedIn' }, id, LINK_FIELDS);
+  const moved = Object.keys(made).filter((f) => (f === 'LinkedIn' ? (slugOfSafe(rec[f]) !== slugOfSafe(made[f])) : str(rec[f]).trim().toLowerCase() !== str(made[f]).trim().toLowerCase()));
+  if (moved.length) throw new ChangeRefused(409, 'moved', 'The contact has changed in Zoho since it was linked, so this cannot be undone from here. Edit it in Zoho.');
+  const back = Object.fromEntries(Object.keys(made).map((f) => [f, null]));
+  const logId = await begin(env, now, who, 'contact_link', LINK_SPEC, id, c.about == null ? null : str(c.about), made, back, null, Number(c.id));
+  let r;
+  try { r = await zoho(env, now, 'PUT', `/Contacts/${id}`, { data: [{ id, ...back }], trigger: [] }); } catch (err) {
+    await finish(env, logId, 'pending', 'no answer from Zoho');
+    throw err;
+  }
+  const row = zohoRow(r);
+  if (!row || str(row.code) !== 'SUCCESS') {
+    await finish(env, logId, 'failed', zohoWhy(row).slice(0, 120));
+    throw new ChangeRefused(502, 'zoho', `Zoho refused the undo: ${zohoWhy(row)}. Nothing was changed.`);
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE changes SET state = 'done' WHERE id = ?1").bind(logId),
+    env.DB.prepare('UPDATE changes SET undone_by = ?2 WHERE id = ?1').bind(Number(c.id), logId),
+  ]);
+  return { ok: true, change: rowOut(await loadChange(env, logId)), undid: Number(c.id) };
+}
+const slugOfSafe = (v) => { try { const s = linkedinOf(v, false); return s ? s.slug : ''; } catch (err) { return str(v); } };
