@@ -1,7 +1,7 @@
 /* What a suggested message may not contain (scripts/draft_check.mjs). Made-up messages only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amountsNamed, daysNamed, doubts, fixRequest, moneyLine, problems, tellSender, timesNamed } from '../scripts/draft_check.mjs';
+import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, moneyLine, problems, tellSender, timesNamed } from '../scripts/draft_check.mjs';
 import { EXAMPLES, LINKS } from '../backend/voice.mjs';
 
 const EMAIL = (body, sign = 'Best Regards,\nMack') => `Hi Jordan,\n\n${body}\n\n${sign}`;
@@ -85,6 +85,12 @@ test('the sender is I: their name is in the sign-off, never in the message', () 
 test('a check line that doubts the message sends it back; one that names what only the sender can settle does not', () => {
   for (const t of ['Confirm the Slack channel is not already set up.', 'The code review was his to deliver. Reword that line if it is wrong.', 'The demo has passed, so confirm the wording still fits.', 'The records do not show whether the call happened.', 'He may have answered elsewhere; drop it if so.']) { assert.ok(doubts(t), t); assert.deepEqual(kinds({ message: EMAIL(FINE), check: t }), ['doubt'], t); }
   assert.ok(doubts('Attach the outline. Confirm the date is still right.'), 'a file to attach does not excuse a doubt beside it');
+  for (const t of ['Send this only once the name of the site is settled.', 'Drop it if her note was answered elsewhere.', 'She goes by Jo in one message, so change to Jo if you prefer.', 'If he already has the outline, take the promise out.']) assert.ok(doubts(t), t);
+  /* a remark that asks nothing of the sender is no reason to write again; it is left out of what they read */
+  for (const t of ['The records hold only the booking and no earlier conversation.', 'The agreement is fully signed and nothing is owed, so this is an acknowledgment.']) { assert.equal(checkKind(t), 'talk', t); assert.equal(checkLine(t), ''); assert.deepEqual(kinds({ message: EMAIL(FINE), check: t }), []); }
+  assert.equal(checkLine('Attach the outline. The records hold only the booking.'), 'Attach the outline.');
+  assert.equal(checkLine('He asked what the second phase costs; nothing on record answers that.'), 'He asked what the second phase costs; nothing on record answers that.');
+  assert.equal(checkLine(''), ''); assert.equal(checkKind(''), 'empty');
   for (const t of ['', 'She also asked what the second phase would cost; nothing on record answers that.', 'Attach the revised outline.', 'Make sure the signed outline is attached.', 'He asked whether the channel is set up; the records do not say.', 'Paste the demo link: it is not in the records.', 'Your call whether to offer a new copy of the agreement.']) { assert.equal(doubts(t), false, t); assert.deepEqual(kinds({ message: EMAIL(FINE), check: t }), [], t); }
   assert.match(fixRequest(problems({ channel: 'Email', from: 'Mack', subject: 'Order of the two warehouses', known: true, met: true, records: '', message: EMAIL(FINE), check: 'Confirm the date.' }), { message: 'x' }), /Take whatever it doubts out of the message/);
 });

@@ -847,7 +847,7 @@ async function draftOne(p) {
   const prev = was && was.message ? [{ at: was.at, kind: was.kind, channel: was.channel, from: was.from, message: was.message, paired: Boolean(was.paired), rules: was.rules || [], v: was.v || '' }, ...(Array.isArray(was.prev) ? was.prev : [])].slice(0, L.SET.keepDrafts) : [];
   cache.set(p.zid, { zid: p.zid, h: p.hh, v: PROMPT_V, at: today.toISOString(), open, kind,
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: d.subject, message: d.message, thread: d.inThread,
-    basis: lineOf(out.basis, 260), caution: [C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), d.check].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
+    basis: lineOf(out.basis, 260), caution: [C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), C.checkLine(d.check)].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
     talk, talk_date: talkDate, provider,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
     words: wordsFor(p), words_basis: p.len.basis, b2b: p.b2b, core: p.core,

@@ -67,16 +67,28 @@ export function moneyLine(message) {
 
 /* ---------- the check line ----------
    It is for what only the sender can settle: a question of theirs that nothing on record answers, a file to attach, a
-   choice the message leaves open. A line that doubts the message itself means the message says too much. */
-const DOUBT = /\b(?:confirm|verify|double[- ]?check|make sure|be sure|check (?:that|whether|if|the)|reword|adjust (?:it|this|the)|change (?:it )?to|still (?:fits?|holds?|stands?|applies)|not sure|unsure|unclear|uncertain|may (?:be|have|not)|might (?:be|have|not)|could be (?:wrong|out of date)|left (?:it|this|that) out|(?:is|was|are|were) not (?:shown|on record|in the records?)|(?:records?|history|notes?) (?:do|does|did) not (?:say|show))\b/i;
-const ASKED = /\b(?:(?:he|she|they) (?:also )?(?:asked|asks|wants? to know)|nothing on record answers|your (?:call|choice)|you decide|choose)\b/i;
-const HARD_DOUBT = /\b(?:confirm|verify|double[- ]?check|make sure|reword)\b/i;
-const HANDS_OVER = /\b(?:attach(?:ed|ment)?|paste|add the (?:link|file|document))\b/i;
-/* A sentence that names a file to attach is set aside first, so it neither counts as a doubt nor excuses one beside it. */
-export const doubts = (check) => {
-  const rest = str(check).split(/(?<=[.;!?])\s+/).filter((s) => s.trim() && !HANDS_OVER.test(s)).join(' ');
-  return HARD_DOUBT.test(rest) || (DOUBT.test(rest) && !ASKED.test(rest));
-};
+   choice the message leaves open. A line that doubts the message itself means the message says too much, so it goes back;
+   a remark that asks nothing of the sender is left out (Dec 23, 2026: of forty drafts 36 carried a line, 29 of them
+   doubts the sender had no way to settle and most of the rest remarks). */
+const HANDS_OVER = /\b(?:attach(?:ed|ment|ing)?|paste|add the (?:link|file|document))\b/i;
+const UNANSWERED = /\b(?:(?:he|she|they)(?: also)? (?:asked|asks|wants?|wanted) (?:to know|whether|what|when|how|who|which|if|for|about)|(?:his|her|their) question|no answer|nothing on record (?:answers|says)|(?:not|never) answered|unanswered)\b/i;
+const CHOICE = /\b(?:your (?:call|choice)|(?:for you|yours|you) to (?:decide|choose)|you (?:decide|choose)|decide whether|choose (?:between|whether|which))\b/i;
+const HARD_DOUBT = /\b(?:confirm|verify|double[- ]?check|make sure|be sure|reword)\b/i;
+const DOUBT = /\b(?:check (?:that|whether|if|the|with)|adjust (?:it|this|the)|change (?:it )?to|drop (?:it|this|that|the)|(?:only send|send (?:this|it) (?:only|once))|still (?:fits?|holds?|stands?|applies|pending)|already (?:has|have|had|happened|answered|sent|went|gone)|not sure|unsure|unclear|uncertain|may (?:be|have|not)|might (?:be|have|not)|could be (?:wrong|out of date)|left (?:it|this|that) out|(?:is|was|are|were) not (?:shown|visible|on record|in the records?)|(?:records?|history|notes?|facts?) (?:do|does|did) not (?:say|show))\b/i;
+const sentences = (v) => str(v).split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+/* 'empty', 'fine', 'doubt', or 'talk' for a remark that asks nothing. A sentence that hands a file over is set aside
+   first, so it neither counts as a doubt nor excuses one beside it. */
+export function checkKind(check) {
+  const all = sentences(check); if (!all.length) return 'empty';
+  const rest = all.filter((x) => !HANDS_OVER.test(x)).join(' ');
+  if (!rest) return 'fine';
+  if (HARD_DOUBT.test(rest)) return 'doubt';
+  if (UNANSWERED.test(rest) || CHOICE.test(rest)) return 'fine';
+  return DOUBT.test(rest) ? 'doubt' : 'talk';
+}
+export const doubts = (check) => checkKind(check) === 'doubt';
+/* What the sender is shown of it: the sentences that ask something of them. */
+export const checkLine = (check) => sentences(check).filter((x) => HANDS_OVER.test(x) || UNANSWERED.test(x) || CHOICE.test(x) || HARD_DOUBT.test(x) || DOUBT.test(x)).join(' ');
 
 /* ---------- wording ---------- */
 /* Telling them how little they may write back. */
