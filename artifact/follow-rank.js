@@ -304,10 +304,14 @@
               { ours, theirs } = the newest message either way
      Returns { open, done, rest }: `done` what a message of ours settled today; `rest` what waits because we wrote in the
      last day, or because they asked us to wait. */
-  const DAY_FMT = { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' };
-  const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', DAY_FMT);
+  /* one formatter each, kept: building a new one for every date was most of what a redraw of the queue cost */
+  const DAY_F = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const NICE_F = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const NICE_YEAR_F = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  const fmt = (f, d) => (Number.isFinite(d.getTime()) ? f.format(d) : 'Invalid Date');
+  const ctDay = (t) => fmt(DAY_F, new Date(t));
   const dayOf = (e) => e.day || ctDay(e.t);
-  const niceDay = (e, now) => { const d = dayOf(e); return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', Object.assign({ timeZone: 'UTC', month: 'short', day: 'numeric' }, d.slice(0, 4) === ctDay(now).slice(0, 4) ? {} : { year: 'numeric' })); };
+  const niceDay = (e, now) => { const d = dayOf(e); return fmt(d.slice(0, 4) === ctDay(now).slice(0, 4) ? NICE_F : NICE_YEAR_F, new Date(d + 'T12:00:00Z')); };
   const ON = { Email: 'by email', LinkedIn: 'on LinkedIn', WhatsApp: 'on WhatsApp', Telegram: 'on Telegram', Text: 'by text', Call: 'by phone', 'In person': 'in person' };
   const onCh = (ch) => ON[ch] || 'in a chat';
   const THEIRS = { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Telegram: 'Telegram message', Text: 'text' };
@@ -366,16 +370,19 @@
     for (const w of who.values()) {
       const r = w.reply; const m = r && r.msg; if (!m) continue;
       const o = (w.sides && w.sides.ours) || null;
+      const waits = w.reach && w.reach.wait;
+      const settled = r.why === 'answered' && o && (now - m.t) / D <= SET.laterDays && dayOf(o) === today;
+      if (!(waits ? r.state !== 'none' : r.state === 'owed' || settled)) continue;
       const words = saidIn(m); const said = words ? ': ' + words : '';
       const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
         action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
         why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)),
         done: 'Your reply is sent, or no reply is needed', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
-      if (w.reach && w.reach.wait) { if (r.state !== 'none') rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
+      if (waits) { rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
       /* someone who declined is answered only when their message asks for something */
       const hold = w.reaction && w.reaction.hold;
       if (r.state === 'owed') { if (!hold || !/^Declined/.test(w.reaction.label) || m.need === true) open.push(hold ? Object.assign(row, { why_now: `${row.why_now} They sounded unhappy or declined, so read it before you answer.` }) : row); }
-      else if (r.why === 'answered' && o && dayOf(o) === today && (now - m.t) / D <= SET.laterDays) done.push(Object.assign(row, { wa: via(o) }));
+      else done.push(Object.assign(row, { wa: via(o) }));
     }
     /* meetings they agreed to lately, then the follow-up order's own score, so the same names do not stand first for weeks */
     const agreed = (a) => (a.li && a.type === 'Meeting ask' && (a.late || 0) <= SET.askedDays ? 0 : 1);
