@@ -22,6 +22,8 @@ const TAIL = [
   /^\s*(?:microsoft teams|join the meeting now|join (?:zoom|teams) meeting|meeting id:)/i, /^\s*(?:get outlook for|sent from my|sent via)\b/i,
   /^\s*(?:\[(?:image|cid|inline image)[^\]]*\]|<image[^>]*>)\s*$/i,
 ];
+/* A mail that is nothing but a meeting's join block: a call link pasted into a reply, with no words of its own. */
+export const joinOnly = (text) => /^\s*(?:_{8,}|microsoft teams meeting\b|join (?:zoom|teams|the) meeting\b)/i.test(bodyOf(text));
 export const cutTail = (text) => {
   const lines = str(text).split('\n');
   const i = lines.findIndex((l, n) => n > 0 && TAIL.some((re) => re.test(l)));

@@ -413,6 +413,8 @@ test('our answer on WhatsApp is an answer, an accepted invitation asks for nothi
     wa('2026-12-21T15:00:00Z', '1@s.whatsapp.net', 'k1', 'u1', 'Wes, the loading plan is in the folder we set up.'),
     wa('2026-12-17T15:00:00Z', '2@g.us', 'k2', 'p3030', 'The crane slot moved to Tuesday.'),
     wa('2026-12-18T15:00:00Z', '2@g.us', 'k2', 'p3031', 'Noted, I will tell the drivers about Tuesday.'),
+    mail('2026-12-20T09:00:00Z', 'p3031', 'u1', 'Harbor drivers', 'Which day should the drivers hear about the crane?'),
+    mail('2026-12-20T10:00:00Z', 'u1', 'p3031', 'Re: Harbor drivers', '________________________________________________________________________________\nMicrosoft Teams meeting\nJoin the meeting now\nMeeting ID: 123 456'),
     { ...mail('2026-12-22T15:00:00Z', 'p3030', 'u1', 'Accepted: Harbor walk', 'Wes Okafor has accepted this invitation.\n\nHarbor walk\nWhen\nTue Dec 29'), p: [['p3030', 'from'], ['u1', 'to']] },
   ] });
   const r = await run('2026-12-23T16:00:00Z');
@@ -425,5 +427,9 @@ test('our answer on WhatsApp is an answer, an accepted invitation asks for nothi
   assert.ok(!/An answer: their message/.test(w), 'nothing of theirs waits for an answer');
   const ida1 = request('Ida'); const history = ida1.slice(ida1.indexOf('<history'), ida1.indexOf('</history>'));
   assert.ok(/I will tell the drivers about Tuesday/.test(history));
+  /* a reply of ours that is nothing but a call link is an answer, with no words of ours in it */
+  assert.match(ida1, /Our side wrote last, on December 20, 2026 \(Email, Mack\)/);
+  assert.match(history, /Subject: Re: Harbor drivers\n\(A link to a call, with nothing written\.\)/);
+  assert.ok(!/Microsoft Teams|Meeting ID/.test(history));
   assert.ok(!/loading plan/.test(history), 'what passed between us and one of them is not in the other’s history');
 });

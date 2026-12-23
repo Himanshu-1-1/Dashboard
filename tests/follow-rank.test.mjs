@@ -131,8 +131,8 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   assert.equal(r.reach.wait, true);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
-  for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look']) assert.equal(F.saysLater(t), true, t);
-  for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas', 'Can they email it I will take a look at the lease']) assert.equal(F.saysLater(t), false, t);
+  for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look', 'We haven’t had a chance, our designer was out. Will update you soon', 'Not yet. I plan to do it over the holidays', 'I will send you the lease tomorrow']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas', 'Can they email it I will take a look at the lease', 'Will you be at the event', 'The agency will send the lease to our office']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['I wanted to circle back on the proposal', 'We launched in January 2020', 'Can we connect next week?', 'I am free after the holidays, let me know a time']) assert.equal(F.saysLater(t), false, t);
 });
 
@@ -334,6 +334,8 @@ test('days since contact reads the newest of ours, theirs and a meeting', () => 
 
 test('closers: thanks, emoji, a bare file and ok are acknowledgments; a question never is', () => {
   for (const t of ['Thank you Mack!', '👍', '[media not included in the export]', 'Okay', 'Got it.', 'sure thank you', '', 'Great, let me know of any further information needed.']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Reaching in 20 mins', 'I’m on my way', 'Running a little late', 'Joining now']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Running late, can we start at 3?', 'Reaching out to see whether you handle payroll systems for clinics', 'Running late on the invoice, please send it again']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Can you please review when you get a chance?', 'Tuesday works, what time?', 'We are mid-rollout and it is messy, happy to talk next week']) assert.equal(F.isAck(t), false, t);
   const idx = F.waIndex([{ zid: '1', msgs: [{ at: '2026-11-27T13:00:00Z', side: 'theirs', t: 'Thanks!' }] }]);
   assert.equal(idx.theirs.get('1')[0].ack, true);

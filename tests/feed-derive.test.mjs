@@ -377,8 +377,9 @@ test('mailDays: a worded email from our side to at most three outside people, by
     sys('n4', 'Intro call', '________________________________________________ Join on your computer'),
     sys('n5', 'Reminder: Your appointment at 3 PM', 'See you then.'),
     sys('n6', 'Re: In person meeting with Acme', 'Thank you for hosting us today.'),
+    sys('n7', 'RE: Pricing', '________________________________________________\nMicrosoft Teams meeting\nJoin the meeting now'),
   ] };
-  assert.deepEqual(mailDays(auto, matchPeople({ people }, contacts), NOW), [{ zid: '100', day: '2026-12-08', n: 1, by: 'Shruti' }]);
+  assert.deepEqual(mailDays(auto, matchPeople({ people }, contacts), NOW), [{ zid: '100', day: '2026-12-08', n: 2, by: 'Shruti' }], 'a call link pasted into a reply is a person writing too');
   /* a shared mailbox the bot knows only by its address reads by its short name, never the address */
   const shared = [...people, { id: 'box', name: 'info@ourfirm.example', rel: 'internal' }];
   const one = mailDays({ people: shared, items: [mail('s1', 8, '15:00', 'box', ['a1'], 'A note from the shared mailbox.')] }, matchPeople({ people: shared }, contacts), NOW);

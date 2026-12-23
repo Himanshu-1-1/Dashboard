@@ -227,12 +227,15 @@
   const piecesOf = (t) => t.split(/(?<=[.!…])\s+|\s*\n+\s*/).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x));
   /* Every sentence is a courtesy and none asks for anything. One that says something of its own ("Thanks for connecting.
      I run a staffing firm in Dallas.") is a message to answer. */
+  /* "Reaching in 20 mins", "running a little late": said for that hour, and nobody answers it days later. */
+  const ON_MY_WAY_RE = /^(?:(?:i(?:['’]m| am)|we(?:['’]re| are)) )?(?:reaching|on (?:my|our|the) way|almost (?:there|here)|running (?:[\w ]{1,16} )?late|parking|just parked|joining(?: now| in)?|be there in)\b/i;
   function isAck(text) {
     const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
     if (!t) return true;
     if (/\?/.test(t)) return false;
     if (!/[\p{L}\p{N}]/u.test(t)) return true;
     if (REQUEST_RE.test(t)) return false;
+    if (ON_MY_WAY_RE.test(t) && t.split(/\s+/).length <= 8) return true;
     let kind = 0;
     for (const p of piecesOf(saidOf(t))) {
       const n = p.split(/\s+/).length;
@@ -248,7 +251,7 @@
   const DEFER_RE = /\b(?:(?:i|we)(?:['’]ll| will| can)|let(?:['’]s| us| me)|please|you can|feel free to|happy to|(?:great|good|nice|better) to) (?:[\w'’]+ ){0,3}?(?:circle back|touch base|reach out|check (?:back )?in|follow up|reconnect|regroup|connect|catch up|talk|speak|meet|revisit|pick (?:this|it|things) (?:back )?up)\b[^.!\n]{0,40}\b(?:after|once i|when i(?:['’]m| am| get)|next (?:month|quarter|year)|in (?:a few|a couple|20\d\d|january|february|march|april|q[1-4])|early (?:january|february|next|in)|(?:mid|late)[- ](?:january|february|march)|(?:the )?new year)\b/i;
   /* The next move is theirs, with no day named: "I'll have to let you know", "let me check with my partner and get back to
      you", "I will be checking your portal". Short, and asking for nothing of ours. */
-  const PROMISE_RE = /\b(?:(?:i|we)(?:['’]ll| will| shall) (?:(?:have|need) to )?(?:let you know|(?:get|come|circle) back (?:to|with) you|get back (?:soon|shortly|once)|be in touch|revert|follow up with you|reach (?:back )?out to you|keep you posted|(?:be )?(?:check|review|go|look)(?:ing)? (?:it|this|that|these|them|the|your|at|into|over|through|out|with|and)|(?:take|have|give it) a look)|let me (?:check|review|think|confirm|discuss (?:it|this|with)|talk to|speak (?:to|with)|look (?:at|into|over|through)|get back|run (?:it|this) by|see (?:if|what|when|how)))\b/i;
+  const PROMISE_RE = /(?:\b(?:i|we)(?:['’]ll| will| shall)|(?:^|[.!,;\n]\s*)will) (?:(?:have|need) to )?(?:let you know|(?:get|come|circle) back (?:to|with) you|get back (?:soon|shortly|once)|be in touch|revert|follow up with you|reach (?:back )?out to you|keep you posted|(?:update|ping|call|text|message|email|inform) you|(?:send|share|forward) (?:you|it|this|that|the|them|over)|(?:be )?(?:check|review|go|look)(?:ing)? (?:it|this|that|these|them|the|your|at|into|over|through|out|with|and)|(?:take|have|give it) a look)|\blet me (?:check|review|think|confirm|discuss (?:it|this|with)|talk to|speak (?:to|with)|look (?:at|into|over|through)|get back|run (?:it|this) by|see (?:if|what|when|how))\b|^\s*not yet\b/i;
   /* a question typed without its mark: "Can they email it, I will take a look" */
   const ASKS_RE = /(?:^|[.!\n]\s*)(?:can|could|would|will|do|does|did|is|are|when|what|where|how|who|which|why)\s+(?:you|they|we|i|he|she|it|there|the|your|this|that)\b/i;
   const WANTS_RE = /\b(?:(?:i|we) (?:need|want|require|(?:would|['’]d) (?:like|love|want)|are waiting|am waiting)|waiting (?:for|on) you|asap|urgent(?:ly)?|by (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|eod|end of day))\b/i;

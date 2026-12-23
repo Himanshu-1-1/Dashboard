@@ -82,6 +82,7 @@ import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
+import { joinOnly } from './mail_words.mjs';
 import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
 import { groupName, tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { addDays, MERGE_MS, scrub } from './meeting_brief_rules.mjs';
@@ -280,15 +281,16 @@ for (const it of (feed && feed.items) || []) {
   /* a notice a system sent is not a message, and the facts carry the meeting; an email of ours with a meeting's join block
      under it is one, so it is judged by its own words */
   if (it.src === 'm365_mail' && (it.auto || (fromUs && isAutoMail(it.title, body, meetTitles)))) continue;
+  const link = it.src === 'm365_mail' && joinOnly(body); /* it answered them, and it is no sample of anybody's writing */
   const inGroup = it.src === 'whatsapp' ? groupName(it, feed.chat_names) : '';
-  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', (inGroup ? `[group "${inGroup}"] ` : '') + body].filter(Boolean).join('\n').trim();
+  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', (inGroup ? `[group "${inGroup}"] ` : '') + (link ? '(A link to a call, with nothing written.)' : body)].filter(Boolean).join('\n').trim();
   for (const z of theirs) {
     const who = sender ? (fromUs ? 'us' : (zOf(sender[0]) === z ? 'them' : 'other')) : 'other';
     /* one copy of an email reaches the feed from every team mailbox it went to */
     const k = it.src === 'm365_mail' ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
     if (seenMsg.has(k)) continue;
     seenMsg.add(k);
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body, exact: it.src !== 'linkedin' });
+    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}) });
   }
 }
 /* The bot's conversation notes, read by the page's own engine: a note of exact messages gives one record per message

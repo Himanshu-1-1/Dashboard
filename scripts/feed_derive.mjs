@@ -202,7 +202,9 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY; const fresh = (opts.freshDays ?? 45) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
-  const first = (pid) => (pid === NOBODY ? '' : str((person.get(pid) || {}).name).split(' ')[0]); /* a LinkedIn chat whose account is not known names nobody */
+  /* a teammate's first name; a shared mailbox by its short name, never its address; nobody for a LinkedIn chat whose
+     account is not known */
+  const first = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return pid === NOBODY ? '' : isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0]; };
   const meetTitles = meetTitleSet(feed);
   const team = [...person.values()].filter((p) => OUR_REL.has(p.rel)).map((p) => str(p.name));
   const S = new Map();
@@ -431,8 +433,11 @@ const mailTitle = (t) => str(t).replace(CAL_REPLY, '').replace(/\s+/g, ' ').trim
    which must not learn a teammate's voice from a booking service. */
 export const meetTitleSet = (feed) => new Set(((feed && feed.meetings) || []).map((m) => mailTitle(m.title)).filter(Boolean));
 /* The same without the words: a file our side sent with nothing written is still something we sent them. */
+/* A reply or a forward is a person's own, even when all it carries is a call link pasted under the thread. */
+const PERSON_TITLE = /^\s*(?:re|fwd?)\s*:/i;
 export function isNoticeMail(title, text, meetTitles) {
   const body = str(text).trim(); const t = str(title);
+  if (PERSON_TITLE.test(t)) return false;
   return INVITE_RE.test(body) || AUTO_TEXT.test(body) || AUTO_TITLE.test(t) || Boolean(t && meetTitles && meetTitles.has(mailTitle(t)));
 }
 export const isAutoMail = (title, text, meetTitles) => !str(text).trim() || isNoticeMail(title, text, meetTitles);
