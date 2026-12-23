@@ -217,8 +217,28 @@
   /* ---------- Link to an existing contact (Hemang, Dec 22, 2026) ----------
      Pick the Zoho contact this person already is; the backend writes their LinkedIn profile so the bot matches them
      on its next run, and their email and phone only into fields that are empty. Nothing is overwritten. */
-  /* The contact's Zoho name is not the person's name (a booking wrote "- Mentoring Session" into the last name, say). */
-  const nameOdd = (c, r) => { const a = nkey(c.name); const b = nkey(r.name); return Boolean(a && b && a !== b); };
+  /* The person's name without what LinkedIn lets people add to it: emoji, a nickname in quotes or brackets, a middle
+     initial, letters after the name, a tagline. It is what Zoho should hold and the only name a correction proposes. */
+  const DEGREE = /^(phd|md|mba|emba|jr|sr|ii|iii|iv|esq|cpa|pmp|rn|dds|jd)$/i;
+  const HONOR = /^(dr|mr|mrs|ms|prof)$/i;
+  const realName = (v) => {
+    const raw = str(v).replace(/["“”][^"“”]*["“”]|\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/(^|\s)['‘][^'’]+['’](?=\s|$)/g, ' ').split(/[,|]|\s[-–—]\s/)[0];
+    const words = raw.replace(/[^\p{L}\p{M}'’.\- ]/gu, ' ').split(/\s+/).filter((w) => /\p{L}/u.test(w));
+    const mixed = /\p{Ll}/u.test(raw);
+    const bare = (w) => w.replace(/\./g, '');
+    while (words.length > 2 && (DEGREE.test(bare(words[words.length - 1])) || (mixed && /^\p{Lu}{2,}$/u.test(bare(words[words.length - 1]))))) words.pop();
+    while (words.length > 2 && HONOR.test(bare(words[0]))) words.shift();
+    return words.filter((w, i) => i === 0 || i === words.length - 1 || !/^\p{Lu}$/u.test(bare(w))).join(' ');
+  };
+  /* Why the bot did not match them by name. 'zoho': the contact's name is not the person's (a booking wrote "- Mentoring
+     Session" into the last name, say), so it is the one to correct. 'linkedin': Zoho has the name right and LinkedIn adds
+     to it or cuts it to an initial, so there is nothing to correct (Dec 23, 2026). */
+  const nameGap = (c, r) => {
+    const z = nkey(c.name); const full = nkey(r.name);
+    if (!z || !full || z === full) return '';
+    const want = nkey(realName(r.name));
+    return z === want || !/ [a-z ]*[a-z]{2}$/.test(want) ? 'linkedin' : 'zoho';
+  };
   /* Someone the bot listed whose LinkedIn profile Zoho already holds: they are in Zoho, under a name the bot could not
      match (Hemang hit it on Dec 22, 2026: a booking had written the meeting's title into the last name). */
   const zohoByProfile = (r) => {
@@ -276,7 +296,7 @@
       plan.replaceChildren(el('p', null, `Writes onto ${c.name}${c.account ? ' (' + c.account + ')' : ''}:`), t, a);
       const todo = planOf(c).filter(([, , w]) => !/^(nothing to write|already on the contact)/.test(w));
       go.disabled = !todo.length;
-      if (!todo.length) plan.append(el('p', 'cc-nz-dim', `${c.name} already holds everything there is to write, so there is nothing to link.${nameOdd(c, r) ? ` The bot did not match them because Zoho's name reads “${c.name}”: correct the name in Zoho to “${r.name}” and the bot matches them on its next run.` : ''}`));
+      if (!todo.length) plan.append(el('p', 'cc-nz-dim', `${c.name} already holds everything there is to write, so there is nothing to link.${nameGap(c, r) === 'zoho' ? ` The bot did not match them because Zoho's name reads “${c.name}”: correct the name in Zoho to “${realName(r.name)}” and the bot matches them on its next run.` : ''}`));
     };
     const draw = () => {
       const t = fold(q.value);
@@ -332,7 +352,7 @@
     const inZ = !lk && !done ? zohoByProfile(r) : null;
     if (inZ) {
       const a = el('a', null, 'In Zoho as ' + inZ.name); a.href = ZOHO + 'Contacts/' + inZ.id; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      td.append(a, el('span', 'cc-nz-dim', nameOdd(inZ, r) ? ` (the same LinkedIn profile, but Zoho's name reads differently: correct it in Zoho to “${r.name}” so the bot matches them)` : ' (same LinkedIn profile; the bot will match them on its next run)'));
+      td.append(a, el('span', 'cc-nz-dim', nameGap(inZ, r) === 'zoho' ? ` (the same LinkedIn profile, but Zoho's name reads differently: correct it in Zoho to “${realName(r.name)}” so the bot matches them)` : ' (the same LinkedIn profile)'));
       return td;
     }
     if (lk) { const a = el('a', null, 'Linked to ' + lk.name); a.href = ZOHO + 'Contacts/' + lk.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a); return td; }
@@ -438,7 +458,7 @@
       const d = el('details', 'cc-nz-pages');
       d.append(el('summary', null, `Already in Zoho by LinkedIn profile (${intF(known.length)})`));
       const ul = el('ul', 'cc-mk-list');
-      known.forEach((r) => { const c = zohoByProfile(r); const li = el('li'); const a = el('a', null, c.name); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(el('b', null, r.name), document.createTextNode(' is '), a, el('span', 'cc-nz-dim', nameOdd(c, r) ? ` in Zoho. The bot looks people up by name, and Zoho has it differently: correct the name there to “${r.name}” and they stop coming back.` : ' in Zoho.')); ul.append(li); });
+      known.forEach((r) => { const c = zohoByProfile(r); const li = el('li'); const a = el('a', null, c.name); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(el('b', null, r.name), document.createTextNode(' is '), a, el('span', 'cc-nz-dim', { zoho: ` in Zoho. The bot looks people up by name, and Zoho has it differently: correct the name there to “${realName(r.name)}” and they stop coming back.`, linkedin: ' in Zoho, and Zoho has the name right: nothing to correct. LinkedIn shows it differently, so the bot misses them by name.' }[nameGap(c, r)] || ' in Zoho.')); ul.append(li); });
       d.append(el('p', 'cc-nz-dim', 'Their LinkedIn profile, from Mack’s or Shruti’s export, is already on a Zoho contact, so they are left off the list above and its counts.'), ul);
       parts.push(d);
     }
