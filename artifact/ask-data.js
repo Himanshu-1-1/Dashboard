@@ -55,7 +55,7 @@
   /* Words from a record, without an address, a phone number, a join link or a passcode. Other links stay as they are; a
      date written 2026-11-20 is not a phone number. */
   const tidy = (v) => str(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
-    ? (JOIN_RE.test(s) ? '[meeting link]' : s.replace(EMAIL_RE, '[email]'))
+    ? (JOIN_RE.test(s) ? '[meeting link]' : s.replace(EMAIL_RE, '[email]').replace(/(?<!\d)\(?\d{3}\)?[-.]\d{3}[-.]\d{4}(?!\d)/g, '[number]'))
     : showDay(s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(/\b(pass ?code|password|pin|meeting id)\b(\s*(?:is|:|=)\s*)\S+(?: \d{1,4}\b)*/gi, '$1$2[removed]')
       .replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, hideDay).replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '[number]' : m))))).join('')
     .replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();

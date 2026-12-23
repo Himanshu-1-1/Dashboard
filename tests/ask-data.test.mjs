@@ -149,6 +149,7 @@ test('an address, a phone number, a join link and a passcode never leave the pag
   assert.equal(tidy('It is teams.live.com/meet/943?p=ab or meeting.zoho.com/meeting/public/x now'), 'It is [meeting link] or [meeting link] now', 'a join link without https goes too');
   assert.equal(tidy('See https://www.google.example/url?q=https://meet.google.com%2Fabc-defg&x=1 and https://safe.example/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup'), 'See [meeting link] and [meeting link]', 'and one wrapped inside another link');
   assert.equal(tidy('Read https://ours.example/zoom-guide first'), 'Read https://ours.example/zoom-guide first');
+  assert.equal(tidy('https://ours.example/call?tel=214-555-0188&id=2026-12-20'), 'https://ours.example/call?tel=[number]&id=2026-12-20');
   assert.equal(tidy('Meeting ID: 234 567 890 12 3 Passcode: aB3xY9 See you on the 4th'), 'Meeting ID: [removed] Passcode: [removed] See you on the 4th');
 });
 
