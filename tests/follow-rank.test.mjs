@@ -201,6 +201,15 @@ test('a Reply row stands for a message that waits on us now, whatever the source
   assert.equal(q.done.length, 0);
 });
 
+test('replies stand in the order they came, to the hour, and a message of ours from the same day says so', () => {
+  const mk = (id, msg, ours) => person(id, Object.assign(sides(ours, msg), { name: 'Person ' + (9 - Number(id)), reply: F.waitingOn({ theirs: [msg], ours: [ours] }, NOW) }));
+  const q = live([], [mk('1', wrote(5, 16, 'Email', 'Which plan fits us?'), sent(5, 9, 'Email', 'Mack')), mk('2', wrote(5, 11, 'Email', 'Can you join on Friday?'), sent(1, 9, 'Email', 'Mack')), mk('3', wrote(4, 23, 'Email', 'Who signs for you?'), sent(1, 9, 'Email', 'Mack'))]);
+  assert.deepEqual(q.open.map((a) => a.id), ['3', '2', '1']);
+  assert.equal(new Set(q.open.slice(1).map((a) => a.late)).size, 1, 'the last two have waited as many whole days');
+  assert.match(q.open[2].why_now, /We last wrote earlier that day by email \(Mack\)\.$/);
+  assert.match(q.open[1].why_now, /We last wrote Dec 1 by email \(Mack\)\.$/);
+});
+
 test('a reply sent today moves to Done today with who and where; one sent before today is simply gone', () => {
   const theirs = [wrote(7, 15, 'Email', 'Could you send the pricing?')];
   const mk = (o) => person('1', Object.assign(sides(o, theirs[0]), { reply: F.waitingOn({ theirs, ours: [o] }, NOW) }));

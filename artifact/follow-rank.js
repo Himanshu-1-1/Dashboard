@@ -278,8 +278,8 @@
      not on record. */
   const saidIn = (m, n) => (m && m.text ? `“${cutTo(m.text, n || 140)}”` : m && m.note ? cutTo(m.note, n || 140) : '');
   const byLine = (o) => `${onCh(o.ch)}${o.by ? ` (${o.by})` : ''}`;
-  /* "We last wrote Dec 20 on LinkedIn (Shruti)." */
-  const lastLine = (w, now) => { const o = w.sides && w.sides.ours; return o ? `We last wrote ${niceDay(o, now)} ${byLine(o)}.` : 'Nothing from us on any channel on record.'; };
+  /* "We last wrote Dec 20 on LinkedIn (Shruti)." Beside a message of theirs from that same day: "earlier that day". */
+  const lastLine = (w, now, m) => { const o = w.sides && w.sides.ours; return o ? `We last wrote ${m && dayOf(o) === dayOf(m) ? 'earlier that day' : niceDay(o, now)} ${byLine(o)}.` : 'Nothing from us on any channel on record.'; };
   const ASKS = ['Meeting ask', 'First introduction'];
   const CLOSE = 'Close in Zoho';
   function liveQueue(base, who, now) {
@@ -330,7 +330,7 @@
       const words = saidIn(m); const said = words ? ': ' + words : '';
       const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
         action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
-        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now)}`, late: Math.max(0, Math.floor((now - m.t) / D)),
+        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)),
         done: 'Your reply is sent, or no reply is needed', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
       if (w.reach && w.reach.wait) { if (r.state !== 'none') rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
       /* someone who declined is answered only when their message asks for something */
@@ -340,7 +340,8 @@
     }
     /* meetings they already agreed to, then the follow-up order's own score, so the same names do not stand first for weeks */
     const agreed = (a) => (a.li && a.type === 'Meeting ask' ? 0 : 1);
-    const by = (a, b) => a.order - b.order || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || str(a.name).localeCompare(str(b.name));
+    const since = (a) => (a.in_at ? ms(a.in_at) : 9e15); /* two that have waited as many days: the earlier message first */
+    const by = (a, b) => a.order - b.order || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || since(a) - since(b) || str(a.name).localeCompare(str(b.name));
     return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by) };
   }
 
