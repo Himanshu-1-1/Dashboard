@@ -334,9 +334,10 @@
       });
       if (b.li) { put(ours, b.li.last_out, 'LinkedIn'); put(theirs, b.li.last_in, 'LinkedIn', b.li.reviewed ? { need: b.li.reply_needed, upto: F.ms(b.li.as_of), note: b.li.note } : {}); }
       marked.forEach((m) => put(ours, m.exact ? m.t : m.day, m.channel));
-      w = F.waitingOn({ theirs, ours, settled, booked: { next: F.ms(b.next), invited: tc ? F.ms(tc.inv) : NaN } }, Date.now());
+      w = F.waitingOn({ theirs, ours, settled, booked: { next: F.ms(b.next), invited: tc ? F.ms(tc.inv) : NaN },
+        closed: F.closedIndex && window.CC_MARKS ? F.closedIndex(window.CC_MARKS.list('missed_skip')).get(b.id) || [] : [] }, Date.now());
     }
-    return w && w.state === 'owed' ? { ch: CH_WORD[w.msg.ch] || 'message', at: new Date(w.msg.t).toISOString() } : null;
+    return w && w.state === 'owed' ? { ch: CH_WORD[w.msg.ch] || 'message', at: new Date(w.msg.t).toISOString(), skip: F.closedRef ? F.closedRef(b.id, w.msg) : null } : null;
   };
 
   /* The one next step, first match wins — the same order the B2B Today plan uses, widened to contacts outside B2B. */
@@ -805,6 +806,8 @@
     const step = stepFor(b);
     const next = el('section', 'cc-fd-next cc-fd-' + step.tone);
     next.append(el('span', 'cc-fd-lab', 'Action items'), el('p', 'cc-fd-steptext', step.text));
+    /* "No answer needed" (marks.js) mounts here: the same mark Today's queue uses */
+    if (b.reply && b.reply.skip && /^Reply to their /.test(step.text)) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = b.reply.skip; next.append(na); }
     if (b.note && b.note.next && step.text === clip(b.note.next, 130) && b.note.on) {
       const age = Math.round((dayMs(todayCT()) - dayMs(b.note.on)) / 864e5);
       if (age > 14) next.append(el('p', 'cc-fd-stale', `Written from the conversation of ${dayF(b.note.on)}, ${intF(age)} days ago. Check it still stands before acting on it.`));

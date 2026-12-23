@@ -60,7 +60,9 @@
 .cc-b2-done h4 { margin: 0 0 6px; font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
 .cc-b2-done ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .cc-b2-done label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-.cc-b2-done label span { text-decoration: line-through; color: var(--color-fg-muted); overflow-wrap: anywhere; }
+/* only the finished item is struck through, never who settled it or its Undo */
+.cc-b2-done label > span:last-child { text-decoration: line-through; color: var(--color-fg-muted); overflow-wrap: anywhere; }
+.cc-b2-done label > .cc-pill { flex: none; color: var(--color-fg-muted); }
 .cc-b2-donenote { margin: 8px 0 0; font-size: 11px; color: var(--color-fg-muted); }
 .cc-b2-ev { display: flex; flex-wrap: wrap; gap: 4px; }
 .cc-b2-ev span { font-size: 11px; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }

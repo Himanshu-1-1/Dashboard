@@ -154,6 +154,8 @@
         /* the same message is already flagged as a reply with no answer */
         const pp = people.get(s.key);
         if (kind === 'ask' && pp && pp.flags.some((f) => f.kind === 'reply') && s.in && o.quote && norm(s.in.text).includes(norm(o.quote))) continue;
+        /* or a teammate has said that message needs no answer, here or in Today's queue */
+        if (kind === 'ask' && o.date && skipped(`reply:${s.key}:${str(o.date)}`)) continue;
         const t = Date.parse(str(o.date) + 'T18:00:00Z');
         add(s, { key: `${kind}:${s.key}:${o.k}`, kind, t: Number.isFinite(t) ? t : rd.at, text: `${cut(o.what, 150)}${o.quote ? ' “' + cut(o.quote, 170) + '”' : ''}${o.date ? ' (' + nice(o.date, now) + ')' : ''}`, claude: true });
       }

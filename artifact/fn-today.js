@@ -232,6 +232,8 @@
       drafts: new Map((d.fn_drafts || []).filter((r) => r.kind_row === 'draft' && r.zid).map((r) => [str(r.zid), r])),
       /* messages a teammate marked as sent on a channel nothing here reads (marks.js; the view passes them in) */
       sent: by(d.sent_marks, (r) => r.zid),
+      /* and messages of theirs a teammate said need no answer (marks.js, follow-rank.js `closedIndex`) */
+      closed: FR() && FR().closedIndex ? FR().closedIndex(d.closed_marks) : new Map(),
     };
   }
   const OWN_CO = /tech ?transpire|true ?lean/i;
@@ -477,11 +479,15 @@
     const waitDay = dr && dr.sit && /^\d{4}-\d{2}-\d{2}$/.test(str(dr.sit.wait_until)) ? str(dr.sit.wait_until) : '';
     const wroteSince = Boolean(newestMsg && newestMsg.dir === 'in' && dr && (newestMsg.at ? Date.parse(newestMsg.at) > Date.parse(dr.at) : newestMsg.day > str(dr.at).slice(0, 10)));
     const waiting = waitDay && waitDay > today && !wroteSince ? { until: Date.parse(waitDay + 'T06:00:00Z'), ch: 'wait', day: waitDay } : null;
+    /* A teammate said it needs no answer: that message and what came before it, never what they write next. An export's row
+       holds the plain UTC date, which can be the day after the one the mark names. */
+    const shut = (zid && X.closed && X.closed.get(zid)) || [];
+    const noAnswer = (day, at) => { const clock = /T/.test(str(at)); return shut.some((c) => (clock ? c.day > day || (c.day === day && !(Date.parse(at) > c.t)) : daysBetween(c.day, day) <= 1 && !(Number.isFinite(c.t) && day > ctDay(new Date(c.t))))); };
     let owed = null;
-    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
+    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !noAnswer(newestMsg.day, newestMsg.at) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
     if (!owed && noteItem) owed = { who: noteItem.direction === 'ours' ? 'ours' : 'theirs', why: 'Conversation note: ' + str(noteItem.next), note: noteItem, day: noteItem.on };
-    const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done') || null;
+    const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done' && !(a.due && noAnswer(str(a.due), null))) || null;
 
     const pr = str(f.priority);
     const cadence = SET.cadence[pr] || SET.cadence[''];
@@ -574,9 +580,9 @@
     /* commitments: something we owe, oldest first */
     if (r.owed && r.owed.who === 'ours' && !r.owed.note) {
       const n = daysBetween(r.owed.day, today);
-      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src] });
+      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src], skip: r.zid ? `reply:z:${r.zid}:${r.owed.day}` : null });
     } else if (r.liOwed) {
-      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'] });
+      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'], skip: r.zid && r.liOwed.due ? `reply:z:${r.zid}:${r.liOwed.due}` : null });
     }
     /* The notes engine names its priorities in lower case (urgent, soon). This test compared them capitalized until
        Dec 10, 2026, so a step a note says we owe never reached the queue. */
@@ -1170,6 +1176,8 @@
   const sec = document.getElementById('fn');
   if (!T || !E || !sec || typeof dash === 'undefined') return;
   const NOTES = () => window.CC_NOTES || null;
+  /* messages a teammate said need no answer (marks.js) */
+  const closedMarks = () => (window.CC_MARKS && typeof window.CC_MARKS.list === 'function' ? window.CC_MARKS.list('missed_skip') : []);
   const str = (v) => (v == null ? '' : String(v)); /* the rules' helper is not in this scope; the possible-deals row needs it */
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
@@ -1632,6 +1640,7 @@
       const sg = btn('cc-ft-sug', KIND_LABEL[ai.kind] || 'Suggested message', () => { if (!st.rowsOpen.has(key)) ex.click(); const t = more.querySelector('.cc-ft-ai textarea'); if (t) t.focus(); }, `${ai.channel} from ${ai.from}, drafted from their history`);
       right.append(sg);
     }
+    if (a.skip) { const na = el('span', 'cc-ft-noans'); na.dataset.noreply = a.skip; right.append(na); } /* marks.js mounts "No answer needed" */
     right.append(ex);
     li.append(cb, n, main, right);
     return li;
@@ -1685,7 +1694,7 @@
       const today = E.ctDay(new Date());
       const key = [base, feedObj, window.CC_SENT ? window.CC_SENT.rev() : 0, today, NOTES()];
       if (dayMemo.key && dayMemo.key.every((x, i) => x === key[i])) return dayMemo.model;
-      const model = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: window.CC_SENT ? window.CC_SENT.all() : [] }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner: '', role: '', scope: 'fn' });
+      const model = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: window.CC_SENT ? window.CC_SENT.all() : [], closed_marks: closedMarks() }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner: '', role: '', scope: 'fn' });
       dayMemo = { key, model };
       return model;
     },
@@ -1701,7 +1710,7 @@
     const today = E.ctDay(new Date());
     loadFeed();
     const sentMarks = window.CC_SENT ? window.CC_SENT.all() : [];
-    const m = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: sentMarks }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner, role, scope });
+    const m = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: sentMarks, closed_marks: closedMarks() }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner, role, scope });
     publishReview(m.review, m.feed.loaded);
     window.CC_FN_MODEL = m; /* Ask Claude (ask.js) reads the people and next moves from here */
     introducedBy = new Map();

@@ -105,6 +105,14 @@ test('Claude’s read: open questions and things we said, for campaign people to
   assert.deepEqual(kinds(people, 'z:2'), ['ask', 'said']);
 });
 
+test('a message put away with “No answer needed” takes the question read from it along, and no other', () => {
+  const drafts = [{ zid: '2', at: dAgo(1), open: [{ who: 'them', what: 'Asked for the agreement in Word', quote: 'can you send it as a Word file', date: '2026-12-01', k: 'abc123' }, { who: 'them', what: 'Asked about pricing', quote: 'what does it cost', date: '2026-11-28', k: 'def456' }] }];
+  const t = [touch('z:2', { in: { at: dAgo(12), ch: 'Email', text: 'x' }, out: { at: dAgo(20), ch: 'Email', by: 'Shruti' } })];
+  assert.deepEqual(kinds(run({ touch: t, drafts }), 'z:2').filter((k) => k === 'ask').length, 2);
+  const people = run({ touch: t, drafts, skipped: (k) => k === 'reply:z:2:2026-12-01' });
+  assert.deepEqual(people.find((p) => p.key === 'z:2').flags.filter((f) => f.kind === 'ask').map((f) => f.key), ['ask:z:2:def456']);
+});
+
 test('someone not in Zoho shows only when judged worth it; before a read, only by the bot’s own label', () => {
   const t = [
     touch('p:10', { name: 'Ravi K', org: 'Northquay', rel: 'partner', in: { at: dAgo(2), ch: 'Email', text: 'Shall we extend the pilot?' } }),

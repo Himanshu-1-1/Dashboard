@@ -260,6 +260,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-main > .cc-ft-why, .cc-ft-more { grid-column: 1 / -1; }
 .cc-ft-more { display: grid; gap: 6px; padding: 8px 0 2px; border-top: 1px dashed color-mix(in oklab, var(--ft-tone) 30%, var(--ft-line)); margin-top: 4px; }
 .cc-ft-more[hidden] { display: none; }
+.cc-ft-noans:empty { display: none; }
 .cc-ft-right { display: flex; align-items: center; gap: 8px; }
 .cc-ft-score { min-width: 26px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ft-tone); background: color-mix(in oklab, var(--ft-tone) 14%, var(--color-panel)); }
 .cc-ft-exp { all: unset; cursor: pointer; font-size: 12px; line-height: 1.5; color: var(--ft-tone); padding: 2px 9px; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--ft-tone) 40%, transparent); }

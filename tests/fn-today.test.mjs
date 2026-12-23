@@ -530,6 +530,25 @@ test('"I will reach out in January", an accepted invitation, an automatic reply 
   assert.equal(wa({ ours_n: 5, theirs_n: 4, other_n: 3 }).size, 1);
 });
 
+test('a message a teammate says needs no answer is not owed; what they write after the mark is', () => {
+  const closed = (at) => ({ closed: new Map([['1', [{ day: '2026-12-04', t: Date.parse(at), by: 'Mack' }]]]) });
+  const ask = [mailIt('1', '2026-12-04T19:00:00Z', 'pat')];
+  assert.equal(T.readFounder(founder(), feedX(ask), E, TODAY).owed.who, 'ours');
+  assert.equal(T.readFounder(founder(), feedX(ask, closed('2026-12-04T22:00:00Z')), E, TODAY).owed, null);
+  assert.equal(T.readFounder(founder(), feedX([...ask, mailIt('2', '2026-12-04T23:00:00Z', 'pat')], closed('2026-12-04T22:00:00Z')), E, TODAY).owed.who, 'ours', 'written an hour after the mark');
+  /* an export's row holds the UTC day of the same evening message, the day after the one the mark names */
+  const x = (over) => X(Object.assign({ twoway: new Map([['pat-doe', [{ slug: 'pat-doe', last_in: '2026-12-05', last_out: '2026-12-01' }]]]) }, over));
+  const f = founder({ linkedin: 'https://www.linkedin.com/in/pat-doe' });
+  assert.equal(T.readFounder(f, x(), E, TODAY).owed.who, 'ours');
+  assert.equal(T.readFounder(f, x(closed('2026-12-05T18:00:00Z')), E, TODAY).owed, null);
+  /* the reviewed LinkedIn reply goes with it */
+  const li = founder({ actions: [{ kind: 'reply', status: 'Overdue', due: '2026-12-04', owner: 'Mack', text: 'They wrote' }] });
+  assert.ok(T.readFounder(li, X(), E, TODAY).liOwed);
+  assert.equal(T.readFounder(li, X(closed('2026-12-05T18:00:00Z')), E, TODAY).liOwed, null);
+  /* `indexes` reads the marks as they are kept */
+  assert.equal(T.indexes({ closed_marks: [{ ref: 'reply:z:100001:2026-12-04', at: '2026-12-04T22:00:00Z', by: 'Mack' }] }, null).closed.get('100001')[0].day, '2026-12-04');
+});
+
 test('a message a teammate marked as sent is a touch from our side and answers a reply owed', () => {
   const dg = new Map([['1', { last: { m365_mail: { at: '2026-12-03T15:00:00Z', dir: 'inbound' } } }]]);
   const owed = T.readFounder(founder(), X({ digest: dg }), E, TODAY);

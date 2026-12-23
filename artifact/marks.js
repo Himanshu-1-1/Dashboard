@@ -24,6 +24,9 @@
 
    Sent on a channel nothing reads: see the section below (`window.CC_SENT`, the "I sent it" button).
 
+   A message that needs no answer: the "No answer needed" button in any slot a list leaves for it (`data-noreply` = the
+   mark's own name, follow-rank.js `closedRef`), the same mark Possibly missed keeps for "Not needed".
+
    Who: everyone signed in sees the marks and what they do; only a named login that may change Zoho can set or clear
    one. Nothing here changes Zoho. When marks arrive or change, `dash.recalc()` works the derived values out again.
    A backend that does not answer leaves the page working on the notes rule alone. Undo: drop this file and its
@@ -269,7 +272,10 @@
   /* the words for a mark already made: which mark's box is open, what is typed in it, what went wrong */
   const wpick = { key: null, text: '', err: '' };
   const WORDS_MAX = 4000;
-  const refresh = () => { document.querySelectorAll('.cc-sent[data-zid]').forEach((box) => fill(box)); };
+  const refresh = () => {
+    document.querySelectorAll('.cc-sent[data-zid]').forEach((box) => fill(box));
+    document.querySelectorAll('.cc-noans[data-ref]').forEach((box) => fillNo(box));
+  };
   const saveWords = async (zid, day, text) => {
     const j = await call('POST', '/sent/words', { zid: str(zid), day: str(day), text });
     const w = j.words || {};
@@ -400,9 +406,31 @@
     fill(box);
     return box;
   };
+  /* ---------- a message that needs no answer ---------- */
+  /* Hemang, Dec 23, 2026 ("This list never got updated"): a tick on Today's queue lasts the day and one browser, so a
+     message nobody needs to answer came back every morning. This says so once, for everyone; what they write next shows
+     again, and Undo puts the message back. */
+  const NOANS_RE = /^reply:z:\d{6,24}:\d{4}-\d\d-\d\d$/;
+  function fillNo(box) {
+    const ref = box.dataset.ref; const m = get('missed_skip', ref);
+    box.replaceChildren();
+    if (m) {
+      box.append(el('span', 'cc-sent-done', `No answer needed${m.by ? ' · by ' + m.by : ''}`));
+      if (state.can) box.append(' ', actBtn('Undo', 'Put this message back on the lists, for everyone.', () => clear('missed_skip', ref)));
+    } else if (state.can) box.append(actBtn('No answer needed', 'Take this message off every list, for everyone. The next thing they write shows again.', () => set('missed_skip', ref)));
+  }
   /* Under every suggested message (Founder Network Today, the B2B follow-up list) and wherever a file leaves a slot
      for it (`data-sent-zid`: the contact brief, My day). */
   const mountSent = () => {
+    document.querySelectorAll('[data-noreply]:not([data-noans])').forEach((slot) => {
+      slot.dataset.noans = '1';
+      if (!NOANS_RE.test(slot.dataset.noreply || '')) return;
+      const box = el('span', 'cc-noans');
+      box.dataset.ref = slot.dataset.noreply;
+      box.addEventListener('click', (e) => e.stopPropagation());
+      fillNo(box);
+      slot.append(box);
+    });
     document.querySelectorAll('textarea.cc-ft-ta[data-zid]:not([data-sent]), textarea.cc-fu-ta[data-zid]:not([data-sent])').forEach((ta) => {
       ta.dataset.sent = '1';
       if (!/^\d{6,24}$/.test(ta.dataset.zid || '') || !ta.parentElement) return;

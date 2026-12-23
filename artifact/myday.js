@@ -90,6 +90,7 @@
       put({
         zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), kind: 'Reply owed',
         what: on ? `Reply on ${on}` : 'Reply to their message', why: (r.reach ? r.reach.why : '') + (words ? ': ' + words : ''), since: m ? m.t : Number.isFinite(r.lastTheirs) ? r.lastTheirs : null, draft: r.draft || null,
+        skip: m && root && root.CC_FOLLOW && root.CC_FOLLOW.closedRef ? root.CC_FOLLOW.closedRef(r.id, m) : null,
       });
     });
     ((fn && fn.commits) || []).filter((a) => a && a.r && a.r.zid && a.type !== 'Prepare').forEach((a) => {
@@ -99,7 +100,7 @@
       const stepIn = a.type === 'Step in';
       put({
         zid: str(a.r.zid), name: a.r.name, company: a.r.company || '', camp: 'fn', owner: stepIn ? STEP_IN_OWNER : firstName(a.owner || a.r.owner), priority: str(a.r.priority || ''), kind: a.type,
-        what: a.text, why: a.why || '', since: Number.isFinite(a.age) ? t0 - a.age * DAY : null, next: a.next || '',
+        what: a.text, why: a.why || '', since: Number.isFinite(a.age) ? t0 - a.age * DAY : null, next: a.next || '', skip: a.skip || null,
       }, stepIn ? 'stepin:' + str(a.r.zid) : null);
     });
     /* a message already listed from the follow-up order is not said twice */
@@ -366,6 +367,7 @@
     const slot = el('span', 'cc-md-sent');
     slot.dataset.sentZid = r.zid;
     td.append(mb, slot);
+    if (r.kind === 'Reply owed' && r.skip) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = r.skip; td.append(na); }
     return td;
   };
   const table = (label, heads, rows, cells, keyOf) => {

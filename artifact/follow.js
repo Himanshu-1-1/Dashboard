@@ -138,6 +138,8 @@
     const drafts = new Map((drR || []).filter((x) => x.kind_row === 'draft' && x.zid).map((x) => [str(x.zid), x]));
     const run = (drR || []).find((x) => x.kind_row === 'run') || null;
     const V = window.CC_MEET_VOID; /* a meeting that did not take place answers nothing (marks.js) */
+    /* messages a teammate said need no answer (marks.js); `SENT.rev()` above follows every kind of mark */
+    const closed = F.closedIndex(window.CC_MARKS ? window.CC_MARKS.list('missed_skip') : []);
     const all = [];
     for (const p of ppl) {
       if (p.dnc) continue;
@@ -200,7 +202,7 @@
       all.push({
         id, name: p.name, account: p.account, title: p.title, priority: str(p.priority), owner: str(m.assigned || q.assigned || '').split(' ')[0] || '',
         met: Math.min(4, Number(m.n || 0)), meetings: Number(m.n || 0),
-        sides, talk: { theirs, ours, settled, booked },
+        sides, talk: { theirs, ours, settled, booked, closed: closed.get(id) || [] },
         lastOurs: sides.ours ? sides.ours.t : null, oursLabel: sides.ours ? sides.ours.label : '',
         lastTheirs: sides.theirs ? sides.theirs.t : null, theirsLabel: sides.theirs ? sides.theirs.label + (nothing ? ', nothing asked' : '') : '',
         lastMeeting: m.last || null, nextMeeting: m.next || null,
@@ -280,6 +282,7 @@
       const mb = btn('cc-chip cc-days-btn', r.draft ? (r.draft.kind === 'reply' ? 'Reply' : 'Message') : 'Not drafted', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
       mb.setAttribute('aria-expanded', String(open));
       msg.append(mb);
+      if (r.reach.owed && r.reply && r.reply.msg) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = F.closedRef(r.id, r.reply.msg); msg.append(na); }
       const why = el('small', null, r.band === 'Resting' && r.reach.until && !r.reach.wait ? `Rests until ${stampFmt.format(new Date(r.reach.until))} CT` : r.reach.why);
       /* a reply owed shows what they asked and when, which is not always the last thing they wrote */
       const ask = r.reach.owed ? r.reply.msg : null;

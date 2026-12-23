@@ -1893,6 +1893,7 @@
     pair('Done when', a.done);
     pair('Record it', a.record);
     if (isMsg(a) || a.type === 'Meeting ask' || a.type === 'First introduction') { const slot = el('span'); slot.dataset.sentZid = a.id; pair('Sent it already?', slot); }
+    if (a.skip) { const slot = el('span'); slot.dataset.noreply = a.skip; pair('Nothing to answer?', slot); }
     pair('Then', a.sop === 3 ? 'If they want to talk, ask for a first meeting (SOP 4).' : a.sop === 4 ? 'When they book, log the meeting the same day (SOP 7).' : a.sop === 5 ? 'Once signed, ask for the first introduction (SOP 6).' : 'Keep the partner informed as the deal moves (SOP 6).');
     nextBody.append(left, dl);
   };
@@ -2276,9 +2277,10 @@
         const who = el('td'); who.append(link('Contacts', a.id, a.name)); if (a.account) who.append(el('small', null, a.account));
         const what = el('td', null, a.action);
         if (a.more && a.more.length) what.append(el('small', null, `+${intF(a.more.length)} more open for them`));
+        if (a.skip) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = a.skip; what.append(na); }
         tr.append(tick, el('td', null, String(i + 1)), el('td', isCleanup(a) ? 'cc-b2-closecell' : null, typeLabel(a)), who, el('td', null, prOf.get(a.id) ? 'P' + prOf.get(a.id) : 'Not set'), el('td', null, assignedOf(a.id)), what);
         const why = el('td', a.late ? 'cc-b2-late' : null, a.why_now);
-        if (a.ticked_before) why.append(el('small', 'cc-b2-reflag', isMsg(a) ? `Ticked on ${dayF(a.ticked_before)}, but no answer from us is on record. If one went out, mark it with I sent it.` : `Ticked on ${dayF(a.ticked_before)}, but Zoho still shows it open. Close or update it in Zoho.`));
+        if (a.ticked_before) why.append(el('small', 'cc-b2-reflag', isMsg(a) ? `Ticked on ${dayF(a.ticked_before)}, but no answer from us is on record. If one went out, mark it with I sent it; if it needs none, say so with No answer needed.` : `Ticked on ${dayF(a.ticked_before)}, but Zoho still shows it open. Close or update it in Zoho.`));
         tr.append(why);
         const s = el('td'); s.append(sopBtn(a.sop)); tr.append(s);
         tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, label')) return; picked = i; drawQueue(); nextCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
@@ -2304,11 +2306,13 @@
         const lab = el('label');
         const txt = el('span');
         txt.append(document.createTextNode(`${typeLabel(a)}: `), link('Contacts', a.id, a.name), document.createTextNode(`. ${a.action}`));
-        lab.append(a.wa ? el('span', 'cc-pill', `${a.wa.via || 'WhatsApp'}, ${a.wa.day}${a.wa.by ? ' by ' + a.wa.by : ''}`) : box(a, true), txt);
+        const na = a.shut ? el('span') : null;
+        if (na) na.dataset.noreply = a.skip; /* who said it needs no answer, and Undo */
+        lab.append(na || (a.wa ? el('span', 'cc-pill', `${a.wa.via || 'WhatsApp'}, ${a.wa.day}${a.wa.by ? ' by ' + a.wa.by : ''}`) : box(a, true)), txt);
         li.append(lab);
         ul.append(li);
       });
-      sec.append(ul, el('p', 'cc-b2-donenote', 'A row with a channel and a day was settled by a message that went out. A ticked row is saved in this browser only and doesn’t change Zoho: close or update the task in Zoho too, or the item comes back tomorrow.'));
+      sec.append(ul, el('p', 'cc-b2-donenote', 'A row with a channel and a day was settled by a message that went out; one that needs no answer stays off for everyone, until they write again. A ticked row is saved in this browser only and doesn’t change Zoho: close or update the task in Zoho too, or the item comes back tomorrow.'));
       queueBody.append(sec);
     }
     const restList = split.rest.filter(inView);

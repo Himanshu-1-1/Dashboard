@@ -48,6 +48,8 @@
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
 
   const agoF = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
+  /* by the calendar, Central time: a message from last evening came yesterday, not "today" */
+  const daysAgo = (e, now) => Math.max(0, Math.round((Date.parse(ctDay(now) + 'T12:00:00Z') - Date.parse(dayOf(e) + 'T12:00:00Z')) / D));
   /* The day they asked us to wait for, when it has not come and they have not written since it was read. The day
      starts at 6:00 UTC, midnight Central in winter, so it never opens late in the evening before. */
   function waitOf(p, now) {
@@ -72,6 +74,7 @@
      waitingOn({ theirs, ours, settled, booked }, now):
        theirs   every message of theirs on record        ours     every message of ours
        settled  { t, day } moments we met or spoke       booked   { next, invited }: a meeting ahead, and when it was arranged
+       closed   { day, t, by } a teammate said a message of that day needs no answer (closedIndex, below)
      Returns { state: 'owed' | 'later' | 'none', msg, why }: `msg` is their newest message that asks for something. */
   const dayStart = (d) => Date.parse(str(d) + 'T06:00:00Z'); /* midnight Central in winter */
   const startOf = (e) => (e.day ? dayStart(e.day) : e.t);
@@ -122,6 +125,8 @@
        before their message, not after it, unless a note shows the order or a teammate marked it sent. */
     const before = (o) => asked && o.day && !o.after && !o.mark && sameCh(o, m) && (m.day ? o.day === m.day : onDay(m.t, o.day));
     if ((x.ours || []).some((o) => o && Number.isFinite(o.t) && endOf(o) >= startOf(m) && !before(o))) return none('answered');
+    const shut = (x.closed || []).find((c) => covers(c, m));
+    if (shut) return Object.assign(none('no answer needed'), { shut });
     if ((x.settled || []).some((w) => w && Number.isFinite(w.t) && startOf(w) > startOf(m) && w.t <= now)) return none('met or spoke since');
     const b = x.booked || {};
     if (b.next > now && b.invited >= m.t) return none('a meeting was arranged after it');
@@ -130,6 +135,25 @@
     if (age > (asked ? SET.askedDays : SET.replyDays)) return none('too long ago');
     return { state: 'owed', msg: m, why: '' };
   }
+
+  /* ---------- "No answer needed" ----------
+     A teammate says a message needs no answer: it leaves every list, for everyone, and stays off. It is the mark Possibly
+     missed already keeps for its reply flag (marks.js `missed_skip`; Hemang, Dec 10, 2026: "for that particular question or
+     follow up never raise it again but anything else that the same contact said should be flagged"), so it names the
+     person and the day of the message. It covers that message and what came before it, never one written after the mark
+     was made. */
+  const CLOSED_RE = /^reply:z:(\d{6,24}):(\d{4}-\d\d-\d\d)$/;
+  const closedRef = (id, m) => `reply:z:${str(id)}:${dayOf(m)}`;
+  function closedIndex(marks) {
+    const out = new Map();
+    for (const k of marks || []) {
+      const x = CLOSED_RE.exec(str(k && k.ref)); if (!x) continue;
+      if (!out.has(x[1])) out.set(x[1], []);
+      out.get(x[1]).push({ day: x[2], t: ms(k.at), by: str(k.by) });
+    }
+    return out;
+  }
+  const covers = (c, m) => Boolean(c && m) && (dayOf(m) < c.day || (dayOf(m) === c.day && (Boolean(m.day) || !Number.isFinite(c.t) || m.t <= c.t)));
 
   /* ---------- when we last reached out ---------- */
   function reachOf(p, now) {
@@ -147,7 +171,7 @@
        owed, unless they have written since the draft was made. */
     const wait = waitOf(p, now);
     if (wait) return { v: 0, owed: false, resting: true, wait: true, daysSince, until: wait.until, why: `They asked us to come back ${wait.words}` };
-    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(Math.max(0, Math.floor((now - (p.reply ? p.reply.msg.t : theirs)) / D)))}, we have not answered` };
+    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(daysAgo(p.reply ? p.reply.msg : { t: theirs }, now))}, we have not answered` };
     if (p.reply && p.reply.state === 'later') return { v: 0, owed: false, resting: true, wait: true, daysSince, until: p.reply.msg.t + SET.laterDays * D, why: 'They said they would come back to it: give it a week' };
     if (resting) return { v: 0, owed: false, resting: true, daysSince, until: ours + SET.pauseHours * H, why: 'We wrote in the last day; give it a day' };
     const v = sinceOurs == null ? 1 : Math.min(1, sinceOurs / SET.cadenceDays);
@@ -302,8 +326,9 @@
        base   the items of b2b_queue (or b2b_actions) and b2b_li_queue
        who    Map of contact id to that person's row (scoreOne), for every B2B partner who may be contacted, with `sides`
               { ours, theirs } = the newest message either way
-     Returns { open, done, rest }: `done` what a message of ours settled today; `rest` what waits because we wrote in the
-     last day, or because they asked us to wait. */
+     Returns { open, done, rest }: `done` what a message of ours settled today, or a teammate said today needs no answer
+     (`shut`); `rest` what waits because we wrote in the last day, or because they asked us to wait. A message row carries
+     `skip`, the mark that says it needs no answer. */
   /* one formatter each, kept: building a new one for every date was most of what a redraw of the queue cost */
   const DAY_F = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
   const NICE_F = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -372,17 +397,18 @@
       const o = (w.sides && w.sides.ours) || null;
       const waits = w.reach && w.reach.wait;
       const settled = r.why === 'answered' && o && (now - m.t) / D <= SET.laterDays && dayOf(o) === today;
-      if (!(waits ? r.state !== 'none' : r.state === 'owed' || settled)) continue;
+      const shut = r.shut && Number.isFinite(r.shut.t) && ctDay(r.shut.t) === today;
+      if (!(waits ? r.state !== 'none' : r.state === 'owed' || settled || shut)) continue;
       const words = saidIn(m); const said = words ? ': ' + words : '';
       const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
         action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
-        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)),
-        done: 'Your reply is sent, or no reply is needed', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
+        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)), skip: closedRef(w.id, shut ? { day: r.shut.day } : m),
+        done: 'Your reply is sent, or you said it needs none', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
       if (waits) { rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
       /* someone who declined is answered only when their message asks for something */
       const hold = w.reaction && w.reaction.hold;
       if (r.state === 'owed') { if (!hold || !/^Declined/.test(w.reaction.label) || m.need === true) open.push(hold ? Object.assign(row, { why_now: `${row.why_now} They sounded unhappy or declined, so read it before you answer.` }) : row); }
-      else done.push(Object.assign(row, { wa: via(o) }));
+      else done.push(Object.assign(row, shut ? { shut: true } : { wa: via(o) }));
     }
     /* meetings they agreed to lately, then the follow-up order's own score, so the same names do not stand first for weeks */
     const agreed = (a) => (a.li && a.type === 'Meeting ask' && (a.late || 0) <= SET.askedDays ? 0 : 1);
@@ -394,7 +420,7 @@
     return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by).filter((a) => !seen.has(str(a.id)) && seen.add(str(a.id))) };
   }
 
-  const api = { SET, isAck, saysLater, toOther, verdictOf, waitingOn, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { SET, isAck, saysLater, toOther, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

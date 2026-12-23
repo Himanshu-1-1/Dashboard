@@ -227,6 +227,40 @@ test('the same message from two sources is read once, from the one with a clock'
   assert.equal(state({ theirs: [{ t: at(1, 9) - 20 * 864e5, ch: 'Chat', text: 'Any news on this?', v: 'no' }, Object.assign(day(6), { ch: 'Chat', text: 'Any news on this?' })] }), 'owed');
 });
 
+/* "No answer needed" (marks.js, the mark Possibly missed keeps for its reply flag) */
+const noAnswer = (d, h, o) => Object.assign({ kind: 'missed_skip', ref: `reply:z:100001:2026-12-${String(d).padStart(2, '0')}`, by: 'Shruti', at: new Date(at(d, h)).toISOString() }, o);
+
+test('a message a teammate says needs no answer waits on nobody, and the next one they write does', () => {
+  const closed = F.closedIndex([noAnswer(6, 20), { kind: 'missed_skip', ref: 'reply:p:01ABC:2026-12-06', at: '' }, { ref: 'met:z:100001:2026-12-06' }, { ref: 'reply:z:100001:soon' }, null]).get('100001');
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].by, 'Shruti');
+  const m = wrote(6, 15, 'LinkedIn', 'Always happy to talk about pricing');
+  assert.equal(state({ theirs: [m] }), 'owed');
+  assert.equal(state({ theirs: [m], closed }), 'no answer needed');
+  assert.equal(F.closedRef('100001', m), 'reply:z:100001:2026-12-06');
+  /* what came before it goes with it; a source that knows only that day is the same message */
+  assert.equal(state({ theirs: [wrote(5, 9, 'Email', 'Which plan fits us?')], closed }), 'no answer needed');
+  assert.equal(state({ theirs: [Object.assign(day(6), { ch: 'Chat', text: 'Which plan fits us?' })], closed }), 'no answer needed');
+  /* written after the mark, the same evening or the next day */
+  assert.equal(state({ theirs: [m, wrote(6, 22, 'LinkedIn', 'Which plan fits us?')], closed }), 'owed');
+  assert.equal(state({ theirs: [m, wrote(7, 9, 'Email', 'Which plan fits us?')], closed }), 'owed');
+  /* "I will come back to it" can be put away too, and an answer of ours still reads as an answer */
+  assert.equal(state({ theirs: [wrote(6, 15, 'Email', 'Let me check and get back to you')], closed }), 'no answer needed');
+  assert.equal(state({ theirs: [m], ours: [sent(6, 16)], closed }), 'answered');
+});
+
+test('the queue lists what was put away today under Done, with the mark to undo it, and nothing older', () => {
+  const m = wrote(5, 15, 'LinkedIn', 'Always happy to talk about pricing');
+  const mk = (marks) => person('100001', Object.assign(sides(null, m), { reply: F.waitingOn({ theirs: [m], closed: F.closedIndex(marks).get('100001') }, NOW) }));
+  const open = live([], [mk([])]);
+  assert.equal(open.open[0].skip, 'reply:z:100001:2026-12-05', 'the row carries the mark that would put it away');
+  const today = live([], [mk([noAnswer(5, 20, { at: new Date(NOW - 3600e3).toISOString() })])]);
+  assert.equal(today.open.length, 0);
+  assert.deepEqual(today.done.map((a) => [a.id, a.shut, a.skip, a.wa]), [['100001', true, 'reply:z:100001:2026-12-05', undefined]]);
+  const before = live([], [mk([noAnswer(5, 20)])]);
+  assert.deepEqual([before.open.length, before.done.length, before.rest.length], [0, 0, 0]);
+});
+
 test('a review that read the conversation outranks one of ours known only by the day', () => {
   const review = { t: at(4, 16), ch: 'LinkedIn', need: true, upto: at(7, 0), note: 'Open to a call; not answered' };
   const words = { t: at(4, 16) + 5e3, ch: 'LinkedIn', text: 'Happy to compare notes on a call' };
