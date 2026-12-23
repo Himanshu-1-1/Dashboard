@@ -241,6 +241,7 @@ for (const batch of batches) {
     + '\n' + body;
   let out;
   try { out = await ask(EXTRACT, user, 12000); streak = 0; } catch (err) {
+    if (err.fatal) break; /* the rest stay unreviewed and wait for the next run */
     failed += 1; streak += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`);
     /* the same request rejected three times running is a problem with every request, not with these records */
     if (streak >= 3 && !reviewed) fail('three reviews in a row failed before any succeeded; stopping the run.');
@@ -291,11 +292,11 @@ for (const [zid, list] of byPerson) {
   let merged = groupCache.get(zid) && groupCache.get(zid).h === h ? groupCache.get(zid).out : null;
   if (!merged) {
     if (list.length === 1 && !pd.some(isOpen)) merged = [{ need: list[0].need, evidence: [list[0].id], covered_by: null, why: pd.length ? 'Only closed deals on record.' : 'No deal on them or their company.', confidence: list[0].conf }];
-    else if (claude.tally.calls < MAX_CALLS) {
+    else if (claude.tally.calls < MAX_CALLS && !claude.stopped) {
       try {
         const out = await ask(CONSOLIDATE, `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}\n\n${JSON.stringify(input, null, 1)}`, 8000);
         merged = Array.isArray(out.needs) ? out.needs : [];
-      } catch (err) { failed += 1; warn(`consolidating ${zid} failed: ${err.message}`); }
+      } catch (err) { if (!err.fatal) { failed += 1; warn(`consolidating ${zid} failed: ${err.message}`); } }
     }
     if (merged) groupCache.set(zid, { kind: 'person', zid, h, out: merged });
   }
@@ -328,4 +329,5 @@ const state = [...[...cache.values()].filter((c) => inWindow(c.at)), ...[...grou
 writeFileSync(join(outDir, 'deal_signals_state.json'), JSON.stringify(state.length ? state : [{ kind: 'empty', at: today.toISOString() }]));
 console.log(`Deal signals: ${units.length} records in the last ${DAYS} days for ${people.size} people; reviewed ${reviewed}, still waiting ${pending}, failed ${failed}. ${claude.line()}. `
   + `${rows.length} needs (${run.open} with no open deal), ${unmatched.length} unmatched.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !reviewed) process.exit(1);

@@ -691,7 +691,10 @@ async function compareOne(x) {
         user: `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}.\n${st}Teammate: ${sent.by || draft.from}. Channel: ${sent.ch || draft.channel}.\n\nThe draft (${day(draft.at)}):\n${scrub(dText)}\n\nWhat was ${sent.src === 'edit' ? 'saved on the dashboard as the version to send' : 'sent'} (${day(new Date(sent.t).toISOString())}):\n${scrub(sText)}` });
       said = str(out.outcome); modelTags = (Array.isArray(out.tags) ? out.tags : []).map(str).filter((t) => L.MODEL_TAGS.includes(t)).slice(0, 4);
       note = lineOf(out.note, 220); why = lineOf(out.why, 180);
-    } catch (err) { failed += 1; warn(`a comparison for ${p.zid} failed: ${err.message}`); return; }
+    } catch (err) {
+      if (err.fatal) { learnWaiting += 1; return; } /* not marked either: it is compared on the next run */
+      failed += 1; warn(`a comparison for ${p.zid} failed: ${err.message}`); return;
+    }
   }
   const outcome = L.outcomeOf(sim, said);
   const tags = outcome === 'as_is' || outcome === 'different' ? [] : [...new Set([...mech.tags, ...(sameCh ? modelTags : L.acrossChannels(modelTags))])];
@@ -823,6 +826,7 @@ async function draftOne(p) {
       for (const f of left) checks.left[f.k] = (checks.left[f.k] || 0) + 1;
     }
   } catch (err) {
+    if (err.fatal) return; /* still waiting: the next run writes it */
     failed += 1; streak += 1; warn(`draft for ${p.zid} failed: ${err.message}`);
     if (streak >= 3 && !drafted) fail('three drafts in a row failed before any succeeded; stopping the run.');
     return;
@@ -873,7 +877,7 @@ async function draftOne(p) {
   for (const x of p.h) if (x.today && x.who === 'us' && !x.mark) seen.set(sentKey(p.zid, x.body || x.text), nowMs);
   drafted += 1;
 }
-await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await draftOne(queue.shift()); }));
+await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await draftOne(queue.shift()); }));
 
 /* ---------- what is published ---------- */
 const notesShown = (c) => (allOff || learnIn.off.has('p:' + c.zid) ? [] : L.addNote(c.notes, null, nowMs).map((n) => ({ at: n.at, text: n.text })));
@@ -938,4 +942,5 @@ console.log(`Drafts: ${people.size} people (${people.size - others} in the two c
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !drafted && work.length) process.exit(1);

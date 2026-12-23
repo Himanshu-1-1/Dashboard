@@ -85,9 +85,11 @@ const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = me
 
 /* ---------- the stand-ins ---------- */
 let asked = []; let exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
+let credit = Infinity; /* how many requests the account can still pay for */
 const GOOD = (first, from, email) => (email ? `Hi ${first},\n\nThank you for telling us what matters most to you here. It gives our side a clear place to begin, and it is good to know how your team works today.\n\nLooking forward to hearing how things move along on your side.\n\nBest Regards,\n${from}` : `${first}, thank you for telling us how things work on your side. What would make the biggest difference for your team this winter?`);
 const api = http.createServer((req, res) => {
   let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
+    if (asked.length >= credit) { asked.push({ turnedDown: true, first: '', user: '' }); res.statusCode = 400; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' } })); return; }
     const j = JSON.parse(b); const user = j.messages[0].content; const system = Array.isArray(j.system) ? j.system[0].text : j.system;
     const learn = /handed as a draft/.test(system); const fix = /<your_last_version>/.test(user); const subj = /^You write the subject line/.test(system);
     const first = (/Address them as ([^.\n]+)\./.exec(user) || [])[1] || 'there'; const from = (/, from (\w+) to /.exec(user) || [])[1] || 'Mack'; const email = /Channel: Email/.test(user);
@@ -392,6 +394,32 @@ test('after a change of instructions the first run writes a few, and the next on
     assert.deepEqual(mineOf(busy).filter(today).map((d) => d.zid), ['3003'], 'whoever wrote last is written first');
     assert.deepEqual(mineOf(busy).filter((d) => d.stale).map((d) => d.zid), ['3010']);
   } finally { delete process.env.FN_DRAFTS_FIRST_RUN; }
+});
+
+test('credit that runs out partway: what was written goes out, and the next run writes the rest', async () => {
+  const mineOf = (r) => r.drafts.filter((d) => d.kind_row === 'draft').map((d) => d.zid).sort(); const headOf = (r) => r.drafts.find((d) => d.kind_row === 'run');
+  process.env.FN_DRAFTS_PARALLEL = '2';
+  try {
+    writeInputs(); credit = 5;
+    const cut = await run('2026-12-23T16:00:00Z');
+    assert.equal(cut.code, 0, cut.log);
+    const h = headOf(cut);
+    assert.ok(h.drafted >= 2 && h.drafted < 10, cut.log);
+    assert.equal(mineOf(cut).length, h.drafted); assert.equal(h.pending, 10 - h.drafted);
+    assert.equal(h.failed, 0, 'a person not reached is waiting, not failed');
+    assert.equal(h.spend.stopped, 'credit');
+    assert.ok(asked.filter((a) => a.turnedDown).length <= 2, 'nothing is sent once the account has said no, beyond what was already on its way');
+    assert.match(cut.log, /::error::Stopped early: the Claude account ran out of credit/);
+    credit = Infinity; writeInputs({ state: cut.state });
+    const rest = await run('2026-12-23T17:00:00Z');
+    assert.deepEqual([headOf(rest).drafted, headOf(rest).pending], [10 - h.drafted, 0], rest.log);
+    assert.equal(mineOf(rest).length, 10); assert.equal('stopped' in headOf(rest).spend, false);
+    /* nothing at all was answered: the run fails and what is published stands */
+    credit = 0; writeInputs(); rmSync(join(dir, 'out'), { recursive: true, force: true });
+    const none = await run('2026-12-23T18:00:00Z');
+    assert.equal(none.code, 1); assert.deepEqual(none.drafts, []);
+    assert.match(none.log, /::error::Anthropic API 400/);
+  } finally { credit = Infinity; delete process.env.FN_DRAFTS_PARALLEL; }
 });
 
 test('however the bot files who sent what, the writer is told the same story (Dec 23, 2026)', async () => {

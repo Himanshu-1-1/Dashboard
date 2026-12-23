@@ -169,6 +169,7 @@ async function readOne(p) {
   const user = `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. ${p.zid ? `In our CRM${p.rel ? ' as ' + p.rel : ''}${p.b2b ? ', a B2B referral partner prospect not worked yet' : ''}.` : `Not in our CRM; our assistant labels them ${p.bot || 'unknown'}.`}\n\nRecords, newest first:\n${p.hist}`;
   let out;
   try { out = await ask(SYSTEM, user); streak = 0; } catch (err) {
+    if (err.fatal) return; /* still waiting: the next run reads them */
     failed += 1; streak += 1; warn(`read for ${p.key} failed: ${err.message}`);
     if (streak >= 3 && !read) fail('three reads in a row failed before any succeeded; stopping the run.');
     return;
@@ -187,11 +188,12 @@ async function readOne(p) {
 }
 const PARALLEL = Math.max(1, Number(ENV.MISSED_READ_PARALLEL || 6));
 const queue = work.slice(0, MAX_CALLS);
-await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await readOne(queue.shift()); }));
+await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await readOne(queue.shift()); }));
 
 const rows = [...cand.values()].map((p) => cache.get(p.key)).filter(Boolean).map(({ h, ...c }) => Object.assign({ kind_row: 'read', stale: h !== (cand.get(c.key) || {}).hh }, c));
 const pending = [...cand.values()].filter((p) => p.hist && (!cache.get(p.key) || cache.get(p.key).h !== p.hh)).length;
 const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: cand.size, read, pending, failed, calls: claude.tally.calls, spend: claude.row(), feed: true, relevant: rows.filter((r) => r.relevant).length };
 writeOut([run, ...rows], [...cache.values()].filter((c) => cand.has(c.key)));
 console.log(`Missed follow-ups read: ${cand.size} people outside the drafts job; read ${read}, still waiting ${pending}, failed ${failed}; ${run.relevant} judged worth a follow-up. ${claude.line()}.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !read && work.length) process.exit(1);

@@ -475,10 +475,10 @@ const srcOf = (p, brief) => {
 };
 async function one(p) {
   const c = p.cached;
-  if (p.needResearch && !webOff && claude.tally.calls < MAX_CALLS) {
+  if (p.needResearch && !webOff && !claude.stopped && claude.tally.calls < MAX_CALLS) {
     try { const r = await research(p, p.subject); p.research = { ...r, key: p.subjectKey, at: now.toISOString() }; researched += 1; } catch (err) {
       if (err.status === 400 && /web.?search/i.test(str(err.detail))) { webOff = true; warn('Web search is not enabled for this API key, so briefs are written without company research. An admin can turn it on in the Claude Console.'); }
-      else warn(`company research for ${p.zid} failed: ${err.message}`);
+      else if (!err.fatal) warn(`company research for ${p.zid} failed: ${err.message}`);
     }
   }
   const rt = researchText(p.research);
@@ -486,7 +486,7 @@ async function one(p) {
   const sameRecords = c.row && c.hh === p.hh;
   const newMeeting = p.next && (!c.row || targetKey(p.next) !== str(c.target));
   if (sameRecords && !newMeeting) { kept += 1; return; }
-  if (claude.tally.calls >= MAX_CALLS) { pending += 1; return; }
+  if (claude.stopped || claude.tally.calls >= MAX_CALLS) { pending += 1; return; }
   const booked = p.next ? zDesc.find((e) => e.zid === p.zid && Math.abs(e.t - p.next.t) <= 15 * 60000) : null;
   const meeting = p.next ? `Meeting: ${meetingLine(p.next)}.${booked ? '\nWhat the meeting entry says: ' + scrub(booked.text).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 6000) : ''}` : `No meeting is booked next. The last one was ${longDay(p.last.day)}. Write the brief for the next conversation with them, whenever it happens.`;
   p.user = `Today is ${longDay(WIN.today)} (Central time).\nTeammate leading the meeting: ${p.by}. Voice for the spoken lines: ${VOICE[p.by] || VOICE.Mack}\n`
@@ -498,6 +498,7 @@ async function one(p) {
     + `\nRecords, newest first (${p.recs.length}${p.base.left ? ', ' + p.base.left + ' older ones left out for length' : ''}):\n${p.recs.length ? p.recs.map((r) => `[${r.id} · ${r.day} · ${r.ch} · ${WHO[r.who](r)}]\n${r.text}`).join('\n\n') : '(nothing on record beyond the facts above)'}`;
   let brief;
   try { brief = await writeBrief(p); streak = 0; } catch (err) {
+    if (err.fatal) { pending += 1; return; }
     failed += 1; streak += 1; warn(`brief for ${p.zid} failed: ${err.message}`);
     if (streak >= 3 && !written) fail('three briefs in a row failed before any succeeded; stopping the run.');
     return;
@@ -552,4 +553,5 @@ writeFileSync(join(outDir, 'meet_briefs.json'), JSON.stringify([run, ...rows]));
 writeFileSync(join(outDir, 'meet_briefs_state.json'), JSON.stringify([{ kind: 'pub', h: pub, at: now.toISOString() }, ...state]));
 if (ENV.GITHUB_OUTPUT) appendFileSync(ENV.GITHUB_OUTPUT, `changed=${pub !== prevPub}\n`);
 console.log(`Meeting briefs: ${run.people} people with a meeting ${WIN.from} to ${WIN.to}; wrote ${written}, kept ${kept}, new bookings with nothing on record ${thin}, waiting for a later run ${pending}, failed ${failed}; ${rows.length} published. ${claude.line()}; ${researched} company lookups, ${searches} searches${webOff ? ', web search off' : ''}. Not contacts: ${leads}; left out (our team or Do Not Contact): ${skipped}.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !written && work.length && !kept) process.exit(1);

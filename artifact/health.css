@@ -42,4 +42,5 @@ body.cc-locked .cc-health { display: none; }
 .cc-health-zoho .cc-health-pill-behind { border-color: var(--color-bad); background: var(--color-bad); }
 .cc-health-pill-unknown, .cc-health-pill-info { color: var(--color-fg-muted); }
 .cc-health-table small { color: var(--color-fg-muted); }
+.cc-health-table small.cc-health-why { display: block; white-space: normal; min-width: 11rem; margin-top: 3px; }
 .cc-health-foot { margin: 12px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }

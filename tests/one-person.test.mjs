@@ -81,7 +81,7 @@ test('two records of one person become one, with everything either took part in'
   assert.deepEqual([r.feed.commitments[0].who, r.feed.partner_notes[0].pid, r.feed.meetings[0].p], ['p2', 'p2', ['p2', 'us']]);
   assert.deepEqual([...r.gone], [['900', { to: '100', by: 'email' }]]);
   assert.deepEqual([...r.moved], [['p1', 'p2']]);
-  assert.deepEqual(r.joined, { relinked: 1, by: { email: 1 }, copies: 1, contacts: 1 });
+  assert.deepEqual(r.joined, { relinked: 1, by: { email: 1 }, copies: 1, tied: 0 });
   assert.match(onePersonLine(r.joined), /^One record per person: 1 people were tied to a contact that is gone .* \(1 by their address\); 1 second records joined/);
   /* what the lists say afterwards: her question of Dec 10 is the newest thing on her record */
   const row = touchAll(r.feed, matchPeople(r.feed, CONTACTS), Date.parse('2026-12-11T12:00:00Z')).find((x) => x.key === 'z:100');

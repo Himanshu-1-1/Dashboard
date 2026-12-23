@@ -95,6 +95,37 @@ test('busy is retried, a key problem ends the run, and a model with no effort fi
   assert.equal(bad.calls.length, 1, 'a request that is wrong is not sent again');
 });
 
+test('credit that runs out partway keeps the run going to its end: nothing more is asked, and the row says why', async () => {
+  const out = err('invalid_request_error', 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.', 400);
+  const stops = [];
+  const { claude, calls } = setup((b, n) => (n <= 2 ? answer('{"a":1}') : out), { onFatal: (m) => stops.push(m) });
+  await claude.json({ system: 's', user: 'u' }); await claude.json({ system: 's', user: 'u' });
+  assert.equal(claude.stopped, null); assert.equal('stopped' in claude.row(), false);
+  await assert.rejects(claude.json({ system: 's', user: 'u' }), (e) => e.fatal === true);
+  assert.deepEqual(stops, [], 'there is work to keep, so the run is not ended from here');
+  assert.equal(claude.stopped, 'credit'); assert.equal(claude.row().stopped, 'credit');
+  await assert.rejects(claude.json({ system: 's', user: 'u' }), (e) => e.fatal === true && e.message === 'the Claude account ran out of credit');
+  assert.equal(calls.length, 3, 'a call after that is never sent');
+  assert.equal(claude.tally.calls, 3);
+  assert.match(claude.stopLine(), /^::error::Stopped early: the Claude account ran out of credit\. What was done before that is kept/);
+  /* a run with nothing answered yet has nothing to keep: the job ends it, as with a refused key */
+  const first = setup([out], { onFatal: (m) => stops.push(m) });
+  await assert.rejects(first.claude.json({ system: 's', user: 'u' }), (e) => e.fatal === true);
+  assert.equal(stops.length, 1); assert.match(stops[0], /credit balance/);
+  /* a refusal overtakes an answer that is still on its way: that answer is kept, and the run goes to its end */
+  const race = setup((b) => (b.messages[0].content === 'paid' ? new Response(new ReadableStream({ async start(c) { await new Promise((r) => { setTimeout(r, 40); }); c.enqueue(new TextEncoder().encode(JSON.stringify(answer('{"a":2}').json))); c.close(); } }), { status: 200, headers: { 'content-type': 'application/json' } }) : out), { onFatal: (m) => stops.push(m) });
+  const [kept, lost] = await Promise.allSettled([race.claude.json({ system: 's', user: 'paid' }), race.claude.json({ system: 's', user: 'not paid' })]);
+  assert.deepEqual(kept.value, { a: 2 }); assert.equal(lost.reason.fatal, true);
+  assert.equal(stops.length, 1); assert.equal(race.claude.stopped, 'credit');
+  const both = setup([out], { onFatal: (m) => stops.push(m) });
+  await Promise.allSettled([both.claude.json({ system: 's', user: 'u' }), both.claude.json({ system: 's', user: 'u' })]);
+  assert.equal(stops.length, 2, 'with every request on its way refused, the last one ends the run, once');
+  const limit = setup([answer('{"a":1}'), err('invalid_request_error', 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.', 400)]);
+  await limit.claude.json({ system: 's', user: 'u' });
+  await assert.rejects(limit.claude.json({ system: 's', user: 'u' }), (e) => e.fatal === true);
+  assert.equal(limit.claude.stopped, 'limit'); assert.equal(limit.calls.length, 2, 'and it is not retried');
+});
+
 test('a long answer is streamed and put back together; a stream that breaks off is asked for again', async () => {
   const ev = (o) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
   const whole = ev({ type: 'message_start', message: { model: 'claude-opus-5-6', usage: { input_tokens: 700, cache_read_input_tokens: 20, output_tokens: 1 } } }) + ev({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'hm' } }) + ev({ type: 'ping' })

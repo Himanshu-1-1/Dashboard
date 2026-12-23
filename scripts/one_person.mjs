@@ -75,7 +75,7 @@ function together(a, b) {
 /* The feed with one record per Zoho Contact, tied to a contact that exists. `gone` is what `survivors` found, for the lists
    kept outside the feed (`repoint`). */
 export function onePerson(feed, contacts, opts = {}) {
-  const none = { feed, gone: new Map(), joined: { relinked: 0, by: {}, copies: 0, contacts: 0 } };
+  const none = { feed, gone: new Map(), joined: { relinked: 0, by: {}, copies: 0, tied: 0 } };
   if (!feed || !Array.isArray(feed.people)) return none;
   const gone = survivors({ contacts, feed, pairs: opts.pairs, named: opts.named });
   const own = new Set((contacts || []).map((c) => str(c.id)));
@@ -96,12 +96,13 @@ export function onePerson(feed, contacts, opts = {}) {
     if (!groups.has(m.zid)) groups.set(m.zid, []);
     groups.get(m.zid).push(p);
   }
-  const moved = new Map(); const now = new Map();
+  const moved = new Map(); const now = new Map(); let tied = 0;
   for (const [zid, list] of groups) {
     if (list.length < 2 && str(list[0].zoho_id) === zid) continue;
     /* the record the bot itself tied to this contact stands, then one with a name, then the first */
     const rank = (p) => (straight.has(p.id) ? 0 : 2) + (isEmail(p.name) ? 1 : 0);
     const [first, ...rest] = [...list].sort((a, b) => rank(a) - rank(b));
+    if (!list.some((p) => str(p.zoho_id) === zid)) tied += 1;
     /* `was`: the ids it was known by, for whoever knows someone by the bot's id (scripts/ops_team.json) */
     const was = [...(first.was || []), ...rest.flatMap((p) => [p.id, ...(p.was || [])])];
     now.set(first.id, { ...rest.reduce((a, b) => together(a, b), first), zoho_id: zid, ...(was.length ? { was } : {}) });
@@ -127,11 +128,11 @@ export function onePerson(feed, contacts, opts = {}) {
   }) : rows);
   return {
     feed: { ...feed, people, items: move(feed.items, 'from'), commitments: move(feed.commitments, 'owner', 'who'), partner_notes: move(feed.partner_notes, 'pid'), meetings: move(feed.meetings) },
-    gone, moved, joined: { relinked, by, copies: moved.size, contacts: now.size },
+    gone, moved, joined: { relinked, by, copies: moved.size, tied },
   };
 }
 const BY = { merge: 'a merge we know of', email: 'their address', phone: 'their phone', name: 'their full name' };
-export const onePersonLine = (j) => `One record per person: ${j.relinked} people were tied to a contact that is gone from Zoho and now stand on the one that was kept${j.relinked ? ` (${Object.entries(j.by).map(([k, n]) => `${n} by ${BY[k]}`).join(', ')})` : ''}; ${j.copies} second records joined to the first.`;
+export const onePersonLine = (j) => `One record per person: ${j.relinked} people were tied to a contact that is gone from Zoho and now stand on the one that was kept${j.relinked ? ` (${Object.entries(j.by).map(([k, n]) => `${n} by ${BY[k]}`).join(', ')})` : ''}; ${j.copies} second records joined to the first; ${j.tied} people the bot had not tied to any contact are on theirs, by the address they used.`;
 
 /* ---------- lists kept by contact id outside the feed ---------- */
 const newest = (r) => Math.max(0, ...Object.entries((r && r.last) || {}).filter(([k]) => k !== 'zoho_activity').map(([, x]) => Date.parse(x && x.at) || 0));

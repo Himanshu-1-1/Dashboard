@@ -294,6 +294,38 @@ test('who wrote what is put in one shape before anything is counted, and the fee
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('someone whose contact was merged away in Zoho stands on the one that was kept, in every list and in the history (Dec 23, 2026)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lockmerge-'));
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
+  const rows = (list) => ({ status: 'success', data: { data: list, info: { count: list.length, more_records: false } } });
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify({ datasets: { qa_contacts: rows([{ id: '100', Full_Name: 'Ana Reyes', Email: 'ana@tidemark.example', Tag: ['May 2026 - 100 B2B'] }]) } }) + ';');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const mail = (id, n, p, title, text) => ({ id, src: 'm365_mail', at: day(n), title, text, p });
+  /* the bot holds her twice: under her name on the contact that is gone, and under the address a booking used */
+  const feed = { people: [{ id: 'me', name: 'Mack', rel: 'self' }, { id: 'a1', name: 'Ana Reyes', rel: 'partner', zoho_id: '900' }, { id: 'a2', name: 'ana@tidemark.example', rel: 'unknown', ids: [['email', 'ana@tidemark.example']] }], meetings: [], commitments: [], items: [
+    mail('3', 1, [['a2', 'sender'], ['me', 'to']], 'Yard walk', 'Is Friday still on?'),
+    mail('2', 5, [['me', 'sender'], ['a1', 'to']], 'Yard walk', 'Friday suits us, Ana.'),
+    mail('1', 6, [['a1', 'sender'], ['me', 'to']], 'Yard walk', 'Could you walk the yard with us on Friday?'),
+  ] };
+  sealTo(join(dir, 'cos.sealed.json'), { datasets: { cos_digest: [{ pid: 'a1', zoho_id: '900', n: 2, open: 0, last: { m365_mail: { at: day(5) } }, line: 'We confirmed Friday.' }] }, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
+  sealTo(join(dir, 'ffsum-1.sealed.json'), { datasets: { ff_summaries: [{ key: 'f1|900', zid: '900', ff: 'f1', at: day(9), title: 'Intro', summary: 'They run a yard.' }] } });
+  const run = await runLock(dir, {});
+  assert.equal(run.status, 0, run.stderr);
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const bundle = await openData(dataKeyFor(ROOT, 1), l);
+  const d = bundle.__SEALED__.datasets;
+  assert.deepEqual(d.cos_digest.map((r) => [r.pid, r.zoho_id]), [['a1', '100']]);
+  assert.deepEqual(d.ff_summaries.map((r) => [r.key, r.zid]), [['f1|100', '100']]);
+  assert.deepEqual(d.touch_all.map((r) => [r.zid, r.in.at, r.out.at]), [['100', feed.items[0].at, feed.items[1].at]], 'one person, with what was said on both records');
+  const whole = await openFile(dataKeyFor(ROOT, 1), dir, bundle.__LAZY__.cos_feed);
+  assert.deepEqual(whole.people.filter((p) => p.zoho_id).map((p) => [p.id, p.name, p.zoho_id, p.was]), [['a1', 'Ana Reyes', '100', ['a2']]]);
+  assert.deepEqual(whole.items.map((i) => i.p[0][0]), ['a1', 'me', 'a1']);
+  assert.match(run.stdout, /One record per person: 1 people were tied to a contact that is gone/);
+  assert.match(run.stdout, /Lists kept by contact: 2 rows named a contact that is gone/);
+  assert.doesNotMatch(run.stdout, /Ana|tidemark/, 'the log is public');
+  rmSync(dir, { recursive: true, force: true });
+});
+
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
    them out of the whole data and gives each person a part of their own, under a key only their login is handed,
    listed under a name made from that key. */
