@@ -118,6 +118,10 @@ if (sealedFiles.length) {
   const sealed = {};
   const lazy = {};
   const appendParts = {};
+  /* What waits for approval in the bot came as a snapshot taken by hand until the feed carried it itself (Dec 23,
+     2026). Where both are in the build the feed's own list stands, whichever file is opened first. */
+  const FEED_WINS = new Set(['cos_pending']);
+  const fromFeed = new Set();
   for (const f of sealedFiles) {
     try {
       const box = JSON.parse(readFileSync(join(dir, f), 'utf8'));
@@ -136,6 +140,8 @@ if (sealedFiles.length) {
           (appendParts[name] = appendParts[name] || []).push({ at: String(opened.sealed_at || ''), rows });
           continue;
         }
+        if (FEED_WINS.has(name) && f === 'cos.sealed.json') { fromFeed.add(name); sealed[name] = rows; continue; }
+        if (fromFeed.has(name)) { console.log(`${name} in ${f} left out: the feed carries its own.`); continue; }
         if (sealed[name]) fail(`dataset ${name} appears in more than one sealed file`);
         sealed[name] = rows;
       }

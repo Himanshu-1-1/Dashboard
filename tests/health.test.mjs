@@ -98,6 +98,15 @@ test('notes: the newest approved note dates the source; the approval snapshot is
   assert.equal(by(s, 'feed').state, 'ok');
 });
 
+test('notes awaiting approval: when the feed carries the queue it is as fresh as the feed, whatever the old snapshot says', () => {
+  const s = run({
+    contact_notes: [{ Created_Time: iso(10) }, { Created_Time: iso(100), Pending: true }],
+    build_sources: [{ file: 'pending.sealed.json', sealed_at: iso(144), datasets: ['cos_pending'] }, { file: 'cos.sealed.json', sealed_at: iso(3), datasets: ['cos_digest', 'cos_pending'] }],
+  });
+  assert.equal(by(s, 'pending').state, 'ok');
+  assert.match(by(s, 'pending').label, /\(1\)$/);
+});
+
 test('the feed is behind after 26 hours without a push from the laptop', () => {
   const s = run({ build_sources: [{ file: 'cos.sealed.json', sealed_at: iso(30) }] });
   assert.equal(by(s, 'feed').state, 'behind');

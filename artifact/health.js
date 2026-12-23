@@ -81,9 +81,10 @@
         'Follow-up counts, action items, the contact brief', 'The bot files a note after its approval in Telegram'));
       const pend = notes.filter((r) => r.Pending);
       if (pend.length) {
-        const s = timed('pending', `Notes awaiting approval (${pend.length})`, sealedAt('pending.sealed.json') || newest(pend, (r) => r.Created_Time), LIMITS.pendingH, now,
-          'Counted as follow-ups, marked awaiting approval', 'A one-time snapshot of the bot’s approval queue; it is not refreshed until someone retakes it');
-        out.push(s);
+        /* since Dec 23, 2026 the feed can carry the queue itself; before that it was a snapshot taken by hand */
+        const live = build.some((b) => b && b.file === 'cos.sealed.json' && Array.isArray(b.datasets) && b.datasets.includes('cos_pending'));
+        out.push(timed('pending', `Notes awaiting approval (${pend.length})`, live ? sealedAt('cos.sealed.json') : sealedAt('pending.sealed.json') || newest(pend, (r) => r.Created_Time), live ? LIMITS.feedH : LIMITS.pendingH, now,
+          'Counted as follow-ups, marked awaiting approval', live ? 'The bot’s own approval queue, sent hourly with the feed' : 'A one-time snapshot of the bot’s approval queue; it is not refreshed until someone retakes it'));
       }
     }
     if (has('wa_threads')) out.push(timed('wa', 'WhatsApp notes', newest(rows('wa_threads'), (r) => r.last), LIMITS.waH, now, 'Follow up in this order, WhatsApp follow-ups', 'The bot writes a day note per chat, every 2 hours'));

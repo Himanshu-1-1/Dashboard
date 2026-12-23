@@ -36,6 +36,13 @@
 //     records in the bot, such as a WhatsApp number it never tied to the person: { "<from id>": "<to id>" }).
 //   - feed.chat_names: WhatsApp chat names by the item's ck, from the bot's wa_chats table, for jobs that need to say
 //     which group a message came from. Items keep their chat field as before.
+//
+// Dec 22, 2026 (Hemang, D-74 in the bot's docs/DECISIONS.md): non_zoho_people, a sealed dataset of people the team talks
+// to who have no Zoho record, for the dashboard bot's builder. See buildNonZoho below for the exact fields. Off until
+// "publish_non_zoho": true; point "non_zoho_json" at the LinkedIn export importer's file to add counts and messages.
+// Dec 23, 2026 (Hemang): cos_pending, what still waits for approval in the bot (conversation notes, and new contacts
+// from the LinkedIn inbox), so the dashboard counts it as it stands and not from a snapshot taken by hand. Off until
+// "publish_pending": true. The team's own names moved to "team_names" in the config, so this file names nobody.
 // Node 24 standard library only (node:sqlite).
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes, constants } from 'node:crypto';
@@ -78,6 +85,8 @@ const PUBLISH_FF = config.publish_b2b_ff === true;
      "publish_coverage": true   -> a new dataset b2b_coverage: { source, account, through } per source. */
 const PUBLISH_PLACE = config.publish_cal_place === true;
 const PUBLISH_COVERAGE = config.publish_coverage === true;
+/* Dec 23, 2026 (Hemang): "publish_pending": true -> cos_pending, see buildPending below. */
+const PUBLISH_PENDING = config.publish_pending === true;
 const PUSH = flag('--push');
 const DRY = flag('--dry-run');
 const IMMUTABLE = flag('--immutable');
@@ -907,18 +916,300 @@ function build(db) {
   const covBad = checkCoverageRows(coverage);
   if (covBad) die(covBad);
 
+  const nz = buildNonZoho(all);
+  const nzBad = checkNonZohoRows(nz.rows);
+  if (nzBad) die(nzBad);
+
+  /* A side list, as the inbox is: when it cannot be built the feed still goes out without it, and the log says why. */
+  let pend;
+  try {
+    pend = buildPending(all("SELECT id, payload_json, created_at FROM approvals WHERE action = 'zoho_create' AND state = 'pending' ORDER BY created_at"));
+    const pendBad = checkPendingRows(pend.rows);
+    if (pendBad) throw new Error(pendBad);
+  } catch (err) { pend = { rows: null, note: `not built: ${String((err && err.message) || err).split('\n')[0]}` }; }
+
   const bySource = {};
   items.forEach((it) => { bySource[it.src] = (bySource[it.src] || 0) + 1; });
   return {
     b2bCoverage: coverage,
+    nonZoho: nz.rows,
+    pending: pend.rows,
     feed: { v: 1, built_at: new Date().toISOString(), people: personList, items, commitments, partner_notes: partnerNotes, meetings, chat_names: chatNames, stats: { items: items.length, by_source: bySource, people: personList.length, dropped_personal: dropped } },
     digest,
     b2bCal: cal.rows,
     b2bMail: mail.rows,
     b2bMailWeeks: mail.weeks,
     b2bFf: ff.rows,
-    stats: { kept: items.length, dropped, people: personList.length, digest: digest.length, bySource, cal: cal.note, mail: mail.note, ff: ff.note },
+    stats: { kept: items.length, dropped, people: personList.length, digest: digest.length, bySource, cal: cal.note, mail: mail.note, ff: ff.note, nz: nz.note, pend: pend.note },
   };
+}
+
+/* ---------- cos_pending: what waits for approval in the bot (Hemang, Dec 4, 2026: count them, marked pending) ----------
+   Work the team already did that Zoho does not hold yet. Rows are shaped like Zoho Notes rows, so every view that reads
+   conversation notes takes them:
+     - a conversation note the bot has written: its own words, with the contact it is about (Parent_Id);
+     - a new contact from the LinkedIn inbox job: the last message in its Description as a one-message note, with no
+       Parent_Id and Pending_New, because the person has no Zoho record and is shown by name only.
+   Links, addresses and numbers are taken out. Anything in another shape is left out and counted in the log. */
+const PN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PN_FIELDS = new Set(['id', 'Note_Title', 'Note_Content', 'Parent_Id', 'Created_Time', 'Pending', 'Pending_New']);
+/* The dashboard jobs' rule for phone numbers (scripts/scrub_rules.mjs in the repo), copied because this script runs alone
+   on the laptop: nine digits or more, whichever hyphen is between them; a date's digits and an amount's are facts and stay. */
+const PN_FACT = /(?<!\d)(?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-.](?:0?[1-9]|[12]\d|3[01])[-.](?:19|20)\d\d)(?!\d)|(?<![\d.])\d{1,9}\.\d\d(?![\d.])/g;
+const pnScrub = (s) => String(s || '').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]/g, '')
+  .replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]').replace(/\S+@\S+\.\S+/g, '[email]')
+  .replace(PN_FACT, (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d))))
+  .replace(/\+?\(?\d[\d\s().\-\u2010-\u2015\u2212]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '[number]' : m))
+  .replace(/[\uE000-\uE009]/g, (c) => String(c.charCodeAt(0) - 0xE000));
+const pnLine = (s) => clean(s).replace(/\s+/g, ' ').trim();
+/* one line, scrubbed; a name typed with a mark nobody sees is the name without it */
+const pnWords = (s) => pnLine(pnScrub(pnLine(s)));
+
+function buildPending(rows) {
+  const out = []; const left = {};
+  const skip = (why) => { left[why] = (left[why] || 0) + 1; };
+  for (const r of rows) {
+    const p = jparse(r.payload_json, null); const d = (p && (p.data || p.fields)) || {};
+    if (Number.isNaN(Date.parse(r.created_at))) { skip('no time'); continue; }
+    const base = { id: `pending:${r.id}`, Created_Time: r.created_at, Pending: true };
+    if (p && p.module === 'Notes') {
+      const who = d.Parent_Id && typeof d.Parent_Id === 'object' ? d.Parent_Id.id : d.Parent_Id; const title = pnWords(d.Note_Title);
+      if (!/^Conversation note:/.test(title) || !/^\d{6,25}$/.test(String(who || ''))) { skip('not a conversation note'); continue; }
+      out.push({ ...base, Note_Title: title, Note_Content: pnScrub(clean(d.Note_Content)), Parent_Id: { id: String(who), name: title.replace(/^Conversation note:\s*/, '') }, Pending_New: false });
+      continue;
+    }
+    if (!p || p.module !== 'Contacts') { skip('neither a note nor a contact'); continue; }
+    const m = /^In (.{1,40}?)'s LinkedIn messages\.\s*Last message\s+(\d{1,2}:\d{2}\s?[AP]M|[A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?)\s*:\s*(.*)$/.exec(pnLine(d.Description));
+    const said = m && /^([^:]{1,60}):\s+(.+)$/.exec(m[3]); const first = pnWords(d.First_Name); const name = pnWords(`${first} ${pnWords(d.Last_Name)}`);
+    const text = said ? pnWords(said[2]).slice(0, 600).trim() : '';
+    if (!text || !name) { skip('no message in the inbox shape'); continue; }
+    /* a time alone means the Central-time day the bot read it; a day without a year is the latest one not after that */
+    const seen = CT_DAY.format(new Date(r.created_at)); let day = seen; let when = ` ${m[2].replace(/\s*([AP]M)$/, ' $1')}`;
+    if (!/^\d/.test(m[2])) {
+      const [, mon, dd, yy] = /^([A-Z][a-z]{2})\s+(\d{1,2})(?:,\s*(\d{4}))?$/.exec(m[2]); const mm = PN_MONTHS.indexOf(mon) + 1;
+      const on = (y) => `${y}-${String(mm).padStart(2, '0')}-${dd.padStart(2, '0')}`;
+      day = on(yy || seen.slice(0, 4)); if (!yy && day > seen) day = on(Number(seen.slice(0, 4)) - 1);
+      if (!mm || Number.isNaN(Date.parse(day)) || new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) !== day) { skip('date not readable'); continue; }
+      when = '';
+    }
+    const onDay = `${PN_MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}`; const sender = pnWords(said[1]); const low = sender.toLowerCase();
+    const by = low === 'you' ? m[1] : [name, first, first.split(' ')[0]].some((x) => x && x.toLowerCase() === low) ? name : sender;
+    out.push({ ...base, Note_Title: `Conversation note: ${name}`, Note_Content: `${onDay}, ${day.slice(0, 4)}: Exact messages:\n${by} (${onDay}${when ? ',' + when : ''}): "${text}"\nLogged from ${m[1]}'s LinkedIn messages.`, Parent_Id: null, Pending_New: true });
+  }
+  return { rows: out, note: `${out.length} waiting for approval (${out.filter((r) => r.Pending_New).length} new contacts; left out: ${Object.entries(left).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'})` };
+}
+
+function checkPendingRows(rows) {
+  for (const r of rows) {
+    for (const f of Object.keys(r)) if (!PN_FIELDS.has(f)) return `cos_pending: unexpected field ${f}`;
+    if (!/^pending:\S+$/.test(r.id) || Number.isNaN(Date.parse(r.Created_Time)) || r.Pending !== true || r.Pending_New !== (r.Parent_Id === null)) return 'cos_pending: a row without its flags';
+    if ([r.Note_Title, r.Note_Content].some((x) => pnScrub(x) !== x)) return 'cos_pending: a row still holds a link, an address or a number';
+    if (r.Pending_New && !/^[A-Z][a-z]{2} \d{1,2}, \d{4}: Exact messages:\n.+? \([A-Z][a-z]{2} \d{1,2}(?:, \d{1,2}:\d{2} [AP]M)?\): ".+"\nLogged from .+'s LinkedIn messages\.$/.test(r.Note_Content)) return 'cos_pending: a new contact in another shape';
+  }
+  return '';
+}
+
+/* ---------- non_zoho_people: people the team talks to who have no Zoho record (Hemang, Dec 22, 2026) ----------
+   For the dashboard bot's builder, so it can work them. Hemang's choices (Dec 22, 2026, D-39 amended): per person,
+   name and company; channel and date of the last message each way; how many messages each way; what the bot thinks
+   the relationship is; the email domain AND the full email addresses; phone numbers; and the messages themselves
+   (subject and text, HTML stripped, the newest NZ_MAX_MSGS per person). Personal and family contacts and teammates are
+   included and labeled in `category` (teammate, personal, work or unknown). Still never included, whatever the
+   source: Hemang himself as the counterpart, and Hemang and Mack's private chat (D-66) on any channel. Published
+   only when cos_feed.config.json has "publish_non_zoho": true; a dry run always builds it and prints counts and three
+   masked samples.
+
+   Sources today (LinkedIn only; other channels plug in as more `add()` calls with their own channel name):
+     1. the LinkedIn inbox job's "add them?" questions in the bot (approvals keyed linkedin-dm:add:*) that are still
+        pending or expired, for people the export file does not already cover. Done ones are now in Zoho; rejected ones
+        the team chose to leave out. Each carries which way the last message went and its first 300 characters; its
+        time is when the bot asked, which can be a few hours after the message.
+     (v: 2, Dec 22, 2026: each row also says why it has no Zoho match: profile_url, unmatched_reason, unmatched_detail,
+     zoho_candidates; Hemang wanted the dashboard to show it.)
+     2. optional: the JSON the LinkedIn export importer writes (config "non_zoho_json", or --non-zoho-json <path>):
+          { "v": 1, "generated_at": ISO, "people": [ { "name", "profile_url"?, "account": "mack"|"shruti",
+            "company"?, "emails"?: [..], "email_domain"?, "phones"?: [..], "last_in"?: ISO, "last_out"?: ISO,
+            "n_in"?: int, "n_out"?: int, "last_message"?: ISO, "count"?: int, "unmatched_reason"?: code, "unmatched_detail"?: str, "zoho_candidates"?: [ids],
+            "messages"?: [ { "at": ISO, "dir": "in"|"out", "subject"?: str, "text": str } ] } ] }
+        n_in/n_out/last_in/last_out win; a file with only count/last_message still gives a total.
+   Anyone who is a live Zoho Contact or Lead (by name, or by LinkedIn slug through zoho_linkedin_links) is left out, teammates excepted:
+   the Zoho sections already carry them. People seen in both inboxes are one row. */
+const NZ_MAX_MSGS = 50;
+const NZ_TEXT_MAX = 4000;
+const NZ_FIELDS = new Set(['key', 'name', 'company', 'category', 'channels', 'accounts', 'last_in', 'last_in_channel', 'last_out', 'last_out_channel', 'n_in', 'n_out', 'n_total', 'relationship', 'email_domain', 'emails', 'phones', 'messages', 'messages_capped', 'profile_url', 'unmatched_reason', 'unmatched_detail', 'zoho_candidates', 'as_of']);
+const NZ_MSG_FIELDS = new Set(['at', 'dir', 'channel', 'account', 'subject', 'text']);
+const NZ_JSON = opt('--non-zoho-json', config.non_zoho_json || '');
+const PUBLISH_NZ = config.publish_non_zoho === true;
+const nzNameKey = (s) => String(s || '').split(',')[0].replace(/\([^)]*\)/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  .split(' ').filter((w) => !NAME_SUFFIXES.has(w)).join(' ');
+const nzSlug = (u) => { const m = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(String(u || '')); return m ? decodeURIComponent(m[1]).toLowerCase() : ''; };
+const nzEmail = (v) => { const s = String(v || '').trim().toLowerCase(); return /^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(s) ? s : ''; };
+const nzDomain = (v) => { const s = String(v || '').trim().toLowerCase(); const at = s.lastIndexOf('@'); const d = at >= 0 ? s.slice(at + 1) : s; return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) ? d : ''; };
+const nzPhone = (v) => { const s = String(v || '').replace(/[^\d+]/g, ''); return /^\+?\d{7,15}$/.test(s) ? s : ''; };
+const nzText = (v) => clean(String(v || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"))
+  .replace(/[ \t]+/g, ' ').slice(0, NZ_TEXT_MAX);
+/* Hemang as the counterpart, under any of his names. Never a row (D-66 and Hemang, Dec 22, 2026). */
+const NZ_HEMANG = /^hemang\b|\bdwivedi$/;
+
+function buildNonZoho(all) {
+  const asOf = isoSec(new Date().toISOString());
+  /* Who is in Zoho: live Contacts and Leads by name, and LinkedIn slugs Zoho holds. */
+  const zohoNames = new Set();
+  for (const r of all("SELECT data_json FROM crm_records WHERE module IN ('Contacts','Leads') AND deleted = 0")) {
+    const d = jparse(r.data_json, {});
+    const k = nzNameKey(d.Full_Name || [d.First_Name, d.Last_Name].filter(Boolean).join(' '));
+    if (k) zohoNames.add(k);
+  }
+  const zohoSlugs = new Set(all('SELECT slug FROM zoho_linkedin_links WHERE slug IS NOT NULL').map((r) => String(r.slug).toLowerCase()));
+  /* Teammates: users, bot colleagues and the team's own names. Labeled, not left out (Hemang, Dec 22, 2026). */
+  const named = (Array.isArray(config.team_names) ? config.team_names : []).map(nzNameKey).filter(Boolean);
+  if (!named.length) log('cos_feed.config.json has no "team_names": teammates are known only by the bot\'s own lists');
+  const team = new Set(named); const firsts = new Set(named.map((n) => n.split(' ')[0]));
+  for (const u of all('SELECT name FROM users')) team.add(nzNameKey(u.name));
+  const bc = all("SELECT value_json FROM settings WHERE key = 'bot_colleagues'")[0];
+  for (const c of jparse(bc && bc.value_json, []) || []) if (c && c.name) team.add(nzNameKey(c.name));
+  const isTeam = (k) => team.has(k) || (team.has(k.split(' ')[0]) && firsts.has(k.split(' ')[0]));
+  /* What the bot thinks of a person with this name, when exactly one person row has it; and their email and phone. */
+  const byName = new Map();
+  for (const p of all('SELECT p.id, p.display_name, p.relationship, o.name AS org FROM people p LEFT JOIN organizations o ON o.id = p.org_id WHERE p.zoho_contact_id IS NULL AND p.zoho_lead_id IS NULL')) {
+    const k = nzNameKey(p.display_name); if (!k) continue;
+    byName.set(k, byName.has(k) ? null : p);
+  }
+  const ids = new Map();
+  for (const r of all("SELECT person_id, kind, value FROM identities WHERE kind IN ('email', 'phone')")) {
+    if (!ids.has(r.person_id)) ids.set(r.person_id, { emails: [], phones: [] });
+    const v = r.kind === 'email' ? nzEmail(r.value) : nzPhone(r.value);
+    const list = ids.get(r.person_id)[r.kind === 'email' ? 'emails' : 'phones'];
+    if (v && !list.includes(v)) list.push(v);
+  }
+
+  const rows = new Map();
+  const nameIdx = new Map();
+  const skipped = { in_zoho: 0, hemang: 0, no_name: 0 };
+  const later = (a, b) => (!a ? b : !b ? a : a > b ? a : b);
+  function add(src, onlyIfNew = false) {
+    const k = nzNameKey(src.name);
+    if (!k || !k.includes(' ')) { skipped.no_name += 1; return; }
+    if (NZ_HEMANG.test(k)) { skipped.hemang += 1; return; }
+    const slug = nzSlug(src.profile_url);
+    /* Teammates are labeled rows even when Zoho holds a record for them (Hemang, Dec 22, 2026). */
+    if (!isTeam(k) && (zohoNames.has(k) || (slug && zohoSlugs.has(slug)))) { skipped.in_zoho += 1; return; }
+    const p = byName.get(k);
+    if (p && p.relationship === 'self') { skipped.hemang += 1; return; }
+    /* One row per person across both inboxes: by profile slug when known, else by name. */
+    const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+    const bySlug = slug ? hash(`in:${slug}`) : '';
+    const byNm = hash(`name:${k}`);
+    const id = bySlug && rows.has(bySlug) ? bySlug : nameIdx.has(k) ? nameIdx.get(k) : bySlug || byNm;
+    if (onlyIfNew && rows.has(id)) {
+      const e = rows.get(id);
+      if (src.account && !e.accounts.includes(src.account)) e.accounts.push(src.account);
+      if (!e.unmatched_reason && src.unmatched_reason) { e.unmatched_reason = src.unmatched_reason; e.unmatched_detail = src.unmatched_detail; }
+      return;
+    }
+    const r = rows.get(id) || { key: id, name: clean(String(src.name).split(',')[0]).replace(/\s+/g, ' ').slice(0, 80), company: '', category: 'unknown', channels: [], accounts: [], last_in: null, last_in_channel: null, last_out: null, last_out_channel: null, n_in: null, n_out: null, n_total: null, relationship: 'unknown', email_domain: '', emails: [], phones: [], messages: [], messages_capped: false, profile_url: '', unmatched_reason: '', unmatched_detail: '', zoho_candidates: [], as_of: asOf };
+    if (!r.channels.includes(src.channel)) r.channels.push(src.channel);
+    /* Why Zoho had no match: the importer's own reason wins; the bot's question is the fallback. */
+    if (!r.profile_url && slug) r.profile_url = `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
+    const code = /^[a-z][a-z0-9_]{0,39}$/.test(String(src.unmatched_reason || '')) ? src.unmatched_reason : '';
+    if (code && (!r.unmatched_reason || r.unmatched_reason === 'not_in_zoho_when_seen')) { r.unmatched_reason = code; r.unmatched_detail = clean(src.unmatched_detail || '').replace(/\s+/g, ' ').slice(0, 400); }
+    for (const z of Array.isArray(src.zoho_candidates) ? src.zoho_candidates : []) { const id = String(z).trim(); if (/^\d{6,25}$/.test(id) && !r.zoho_candidates.includes(id)) r.zoho_candidates.push(id); }
+    if (src.account && !r.accounts.includes(src.account)) r.accounts.push(src.account);
+    if (!r.company && src.company) r.company = clean(src.company).replace(/\s+/g, ' ').slice(0, 80);
+    if (!r.company && p && p.org) r.company = clean(p.org).slice(0, 80);
+    const li = isoSec(src.last_in), lo = isoSec(src.last_out);
+    if (li && li !== r.last_in && later(r.last_in, li) === li) { r.last_in = li; r.last_in_channel = src.channel; }
+    if (lo && lo !== r.last_out && later(r.last_out, lo) === lo) { r.last_out = lo; r.last_out_channel = src.channel; }
+    if (Number.isInteger(src.n_in)) r.n_in = (r.n_in || 0) + src.n_in;
+    if (Number.isInteger(src.n_out)) r.n_out = (r.n_out || 0) + src.n_out;
+    const tot = Number.isInteger(src.n_in) || Number.isInteger(src.n_out) ? (src.n_in || 0) + (src.n_out || 0) : Number.isInteger(src.count) ? src.count : null;
+    if (tot != null) r.n_total = (r.n_total || 0) + tot;
+    if (p && p.relationship && r.relationship === 'unknown') r.relationship = p.relationship;
+    r.category = isTeam(k) ? 'teammate' : r.relationship === 'personal' ? 'personal' : r.relationship === 'unknown' ? (r.category === 'unknown' ? 'unknown' : r.category) : 'work';
+    if (r.category === 'unknown' && src.channel === 'linkedin') r.category = 'work';
+    const known = p ? ids.get(p.id) || { emails: [], phones: [] } : { emails: [], phones: [] };
+    for (const e of [...(Array.isArray(src.emails) ? src.emails : []), ...known.emails].map(nzEmail).filter(Boolean)) if (!r.emails.includes(e)) r.emails.push(e);
+    for (const ph of [...(Array.isArray(src.phones) ? src.phones : []), ...known.phones].map(nzPhone).filter(Boolean)) if (!r.phones.includes(ph)) r.phones.push(ph);
+    r.email_domain = r.email_domain || nzDomain(src.email_domain) || (r.emails[0] ? nzDomain(r.emails[0]) : '');
+    for (const m of Array.isArray(src.messages) ? src.messages : []) {
+      const at = isoSec(m && m.at); const text = nzText(m && m.text);
+      if (!at || !text) continue;
+      const dir = m.dir === 'out' ? 'out' : 'in';
+      if (r.messages.some((x) => x.at === at && x.text === text)) continue;
+      r.messages.push({ at, dir, channel: src.channel, account: src.account || '', subject: nzText(m.subject).slice(0, 200), text });
+    }
+    rows.set(id, r);
+    if (!nameIdx.has(k)) nameIdx.set(k, id);
+  }
+
+  /* 1. The export importer's file, when there is one. */
+  let fromFile = 0;
+  if (NZ_JSON) {
+    const path = resolve(NZ_JSON);
+    if (!existsSync(path)) log(`non_zoho_people: ${path} not found; built from the bot's questions only`);
+    else {
+      const j = jparse(readFileSync(path, 'utf8'), null);
+      for (const p of (j && Array.isArray(j.people) ? j.people : [])) {
+        if (!p || typeof p.name !== 'string') continue;
+        add({
+          channel: 'linkedin', name: p.name, profile_url: p.profile_url, account: p.account, company: p.company,
+          email_domain: p.email_domain, emails: p.emails, phones: p.phones, messages: p.messages,
+          unmatched_reason: p.unmatched_reason, unmatched_detail: p.unmatched_detail, zoho_candidates: p.zoho_candidates,
+          last_in: p.last_in ?? (Number.isInteger(p.n_in) ? null : p.last_message), last_out: p.last_out ?? null,
+          n_in: Number.isInteger(p.n_in) ? p.n_in : undefined, n_out: Number.isInteger(p.n_out) ? p.n_out : undefined, count: p.count,
+        });
+        fromFile += 1;
+      }
+    }
+  }
+  /* 2. The inbox job's open "add them?" questions. */
+  let fromAsk = 0;
+  for (const a of all("SELECT payload_json, created_at, state FROM approvals WHERE idempotency_key LIKE 'linkedin-dm:add:%' AND state IN ('pending', 'expired')")) {
+    const d = (jparse(a.payload_json, {}) || {}).data || {};
+    const name = [d.First_Name, d.Last_Name].filter(Boolean).join(' ');
+    const desc = String(d.Description || '');
+    const acct = /^In (\w+)/.exec(desc);
+    const account = acct ? (/^mack/i.test(acct[1]) ? 'mack' : /^shruti/i.test(acct[1]) ? 'shruti' : acct[1].toLowerCase()) : '';
+    const snip = /Last message [^:]*?(?:\d{1,2}:\d{2} [AP]M)?:\s*(.*)$/s.exec(desc);
+    const text0 = snip ? snip[1] : '';
+    const out = /^You:\s*/.test(text0);
+    const at = a.created_at;
+    const state = a.state === 'expired' ? 'expired' : 'pending';
+    add({ channel: 'linkedin', name, profile_url: d.LinkedIn, account, last_in: out ? null : at, last_out: out ? at : null,
+      messages: text0 ? [{ at, dir: out ? 'out' : 'in', text: text0.replace(/^You:\s*/, '') }] : [],
+      unmatched_reason: 'not_in_zoho_when_seen', unmatched_detail: `The LinkedIn bot found no Zoho Contact or Lead for this person and asked the team to add them (card ${state})` }, true);
+    fromAsk += 1;
+  }
+
+  const list = [...rows.values()].map((r) => {
+    const msgs = r.messages.sort((a, b) => b.at.localeCompare(a.at));
+    return { ...r, messages: msgs.slice(0, NZ_MAX_MSGS), messages_capped: msgs.length > NZ_MAX_MSGS };
+  }).sort((a, b) => String(later(b.last_in, b.last_out)).localeCompare(String(later(a.last_in, a.last_out))));
+  return { rows: list, note: `${list.length} people (${fromAsk} from open "add them?" questions, ${fromFile} from the export file; left out: ${Object.entries(skipped).map(([k, v]) => `${k} ${v}`).join(', ')})` };
+}
+
+/* Only whitelisted fields leave; Hemang never appears as a row; times are second-precision UTC. */
+function checkNonZohoRows(rows) {
+  for (const r of rows) {
+    for (const f of Object.keys(r)) if (!NZ_FIELDS.has(f)) return `non_zoho_people: unexpected field ${f}`;
+    if (NZ_HEMANG.test(nzNameKey(r.name))) return 'non_zoho_people: a row for Hemang';
+    if (!['teammate', 'personal', 'work', 'unknown'].includes(r.category)) return `non_zoho_people: bad category ${r.category}`;
+    for (const f of ['last_in', 'last_out', 'as_of']) if (r[f] != null && !ISO_SEC.test(r[f])) return `non_zoho_people: ${f} is not second-precision UTC`;
+    for (const f of ['n_in', 'n_out', 'n_total']) if (r[f] != null && !(Number.isInteger(r[f]) && r[f] >= 0)) return `non_zoho_people: ${f} is not a count`;
+    if (r.profile_url && !/^https:\/\/www\.linkedin\.com\/in\/[^/?#\s]+$/.test(r.profile_url)) return 'non_zoho_people: profile_url is not a LinkedIn profile link';
+    if (r.unmatched_reason && !/^[a-z][a-z0-9_]{0,39}$/.test(r.unmatched_reason)) return 'non_zoho_people: bad unmatched_reason';
+    if (typeof r.unmatched_detail !== 'string' || r.unmatched_detail.length > 400) return 'non_zoho_people: bad unmatched_detail';
+    if (!Array.isArray(r.zoho_candidates) || r.zoho_candidates.some((z) => !/^\d{6,25}$/.test(z))) return 'non_zoho_people: bad zoho_candidates';
+    if (!Array.isArray(r.messages) || r.messages.length > NZ_MAX_MSGS) return 'non_zoho_people: messages over the cap';
+    for (const m of r.messages) {
+      for (const f of Object.keys(m)) if (!NZ_MSG_FIELDS.has(f)) return `non_zoho_people: unexpected message field ${f}`;
+      if (!ISO_SEC.test(m.at)) return 'non_zoho_people: message time is not second-precision UTC';
+      if (/<[a-z][^>]*>/i.test(m.text)) return 'non_zoho_people: message text still carries HTML';
+    }
+  }
+  return '';
 }
 
 /* ---------- inbox: finance and e-signature mail (Hemang, Dec 11, 2026) ----------
@@ -1063,8 +1354,10 @@ const mailForHash = built.b2bMail.map(({ as_of, ...rest }) => rest);
 const hash = createHash('sha256').update(JSON.stringify({ ...built.feed, built_at: null })).update(JSON.stringify(built.digest))
   .update(JSON.stringify(calForHash)).update(JSON.stringify(mailForHash)).update(JSON.stringify(built.b2bMailWeeks))
   .update(JSON.stringify(PUBLISH_FF ? built.b2bFf.map(({ as_of, ...rest }) => rest) : []))
-  .update(JSON.stringify(PUBLISH_COVERAGE ? built.b2bCoverage : [])).digest('hex');
-log(`built in ${Date.now() - t0} ms: ${built.stats.kept} items (${Object.entries(built.stats.bySource).map(([k, v]) => `${k} ${v}`).join(', ')}), ${built.stats.people} people, ${built.stats.digest} linked to Zoho, ${built.stats.dropped} left out as personal; feed ${(lazy.length / 1048576).toFixed(1)} MB gzipped; b2b_cal ${built.stats.cal}; b2b_mail ${built.stats.mail}; b2b_ff ${built.stats.ff}${ALIASES.size ? `; ${ALIASES.size} person alias${ALIASES.size === 1 ? '' : 'es'} applied` : ''}${inbox ? `; inbox ${inbox.note}` : ''}`);
+  .update(JSON.stringify(PUBLISH_COVERAGE ? built.b2bCoverage : []))
+  .update(JSON.stringify(PUBLISH_NZ ? built.nonZoho.map(({ as_of, ...rest }) => rest) : []))
+  .update(JSON.stringify(PUBLISH_PENDING ? built.pending : [])).digest('hex');
+log(`built in ${Date.now() - t0} ms: ${built.stats.kept} items (${Object.entries(built.stats.bySource).map(([k, v]) => `${k} ${v}`).join(', ')}), ${built.stats.people} people, ${built.stats.digest} linked to Zoho, ${built.stats.dropped} left out as personal; feed ${(lazy.length / 1048576).toFixed(1)} MB gzipped; b2b_cal ${built.stats.cal}; b2b_mail ${built.stats.mail}; b2b_ff ${built.stats.ff}${ALIASES.size ? `; ${ALIASES.size} person alias${ALIASES.size === 1 ? '' : 'es'} applied` : ''}${inbox ? `; inbox ${inbox.note}` : ''}; non_zoho_people ${built.stats.nz}${PUBLISH_NZ ? '' : ' (not published: publish_non_zoho is off)'}; cos_pending ${built.stats.pend}${PUBLISH_PENDING ? '' : ' (not published: publish_pending is off)'}`);
 const state = existsSync(STATE_PATH) ? jparse(readFileSync(STATE_PATH, 'utf8'), {}) : {};
 const saveState = (patch) => { Object.assign(state, patch); writeFileSync(STATE_PATH, JSON.stringify(state)); };
 const sealedPath = join(OUT_DIR, 'cos.sealed.json');
@@ -1074,6 +1367,8 @@ const sealedText = seal({
     cos_digest: built.digest, b2b_cal: built.b2bCal, b2b_mail: built.b2bMail, b2b_mail_weeks: built.b2bMailWeeks,
     ...(PUBLISH_FF ? { b2b_ff: built.b2bFf } : {}),
     ...(PUBLISH_COVERAGE ? { b2b_coverage: built.b2bCoverage } : {}),
+    ...(PUBLISH_NZ ? { non_zoho_people: { v: 2, max_messages: NZ_MAX_MSGS, rows: built.nonZoho } } : {}),
+    ...(PUBLISH_PENDING && built.pending ? { cos_pending: built.pending } : {}),
   },
   lazy: { cos_feed: lazy.toString('base64') },
 });
@@ -1092,6 +1387,15 @@ if (DRY) {
   writeFileSync(join(OUT_DIR, 'b2b_mail_weeks.json'), JSON.stringify(built.b2bMailWeeks));
   writeFileSync(join(OUT_DIR, 'b2b_ff.json'), JSON.stringify(built.b2bFf));
   writeFileSync(join(OUT_DIR, 'b2b_coverage.json'), JSON.stringify(built.b2bCoverage));
+  writeFileSync(join(OUT_DIR, 'non_zoho_people.json'), JSON.stringify(built.nonZoho));
+  writeFileSync(join(OUT_DIR, 'cos_pending.json'), JSON.stringify(built.pending));
+  {
+    const mask = (n) => String(n).split(' ').map((w) => (w ? w[0] + '*'.repeat(Math.max(0, w.length - 1)) : w)).join(' ');
+    const c = (f) => built.nonZoho.filter((r) => Array.isArray(r[f]) ? r[f].length : r[f] != null && r[f] !== '').length;
+    const cats = {}; built.nonZoho.forEach((r) => { cats[r.category] = (cats[r.category] || 0) + 1; });
+    log(`non_zoho_people dry run: ${built.nonZoho.length} rows ${JSON.stringify(cats)}; with counts ${c('n_total')}, last inbound ${c('last_in')}, last outbound ${c('last_out')}, company ${c('company')}, emails ${c('emails')}, phones ${c('phones')}, messages ${c('messages')} (${built.nonZoho.reduce((s, r) => s + r.messages.length, 0)} total), relationship known ${built.nonZoho.filter((r) => r.relationship !== 'unknown').length}`);
+    for (const r of built.nonZoho.slice(0, 3)) log(`  sample: ${JSON.stringify({ ...r, key: '…', name: mask(r.name), company: r.company ? mask(r.company) : '', emails: r.emails.map(() => '***@***'), email_domain: r.email_domain ? '***' : '', phones: r.phones.map(() => '***'), profile_url: r.profile_url ? 'https://www.linkedin.com/in/***' : '', unmatched_detail: r.unmatched_detail.replace(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g, '*** ***'), messages: r.messages.map((m) => ({ ...m, subject: m.subject ? '***' : '', text: `[${m.text.length} chars]` })) })}`);
+  }
   writeFileSync(join(OUT_DIR, 'ff.js'), ffText);
   if (inbox) writeFileSync(join(OUT_DIR, 'inbox.json'), JSON.stringify(inbox.rows));
   log('dry run: wrote out/cos.sealed.json, out/inbox.sealed.json, out/cos_feed.json.gz, the dataset files, out/inbox.json and out/ff.js; nothing pushed');

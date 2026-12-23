@@ -236,6 +236,28 @@ test('a feed that is not in date order is left in one file', async () => {
   assert.ok(!entry.parts && /^cos_feed\.[0-9a-f]{16}\.bin$/.test(entry.file));
 });
 
+test('what waits for approval: the feed’s own list stands over the snapshot taken by hand (Dec 23, 2026)', async () => {
+  const build = async (files) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lockpend-'));
+    writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = {"datasets":{"x":[1]}};');
+    writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+    for (const [name, datasets] of Object.entries(files)) sealTo(join(dir, name), { sealed_at: '2026-12-23T12:36:00Z', datasets });
+    const run = await runLock(dir, {});
+    if (run.status) return { run };
+    const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+    return { run, d: (await openData(dataKeyFor(ROOT, 1), l)).__SEALED__.datasets };
+  };
+  const both = await build({ 'cos.sealed.json': { y: [2], cos_pending: [{ id: 'live' }] }, 'pending.sealed.json': { cos_pending: [{ id: 'old' }] } });
+  assert.equal(both.run.status, 0, both.run.stderr);
+  assert.deepEqual(both.d.cos_pending, [{ id: 'live' }]);
+  /* an emptied queue is an answer too, and a file opened before the feed's gives way as well */
+  assert.deepEqual((await build({ 'cos.sealed.json': { cos_pending: [] }, 'pending.sealed.json': { cos_pending: [{ id: 'old' }] } })).d.cos_pending, []);
+  assert.deepEqual((await build({ 'approvals.sealed.json': { cos_pending: [{ id: 'old' }] }, 'cos.sealed.json': { cos_pending: [{ id: 'live' }] } })).d.cos_pending, [{ id: 'live' }]);
+  assert.deepEqual((await build({ 'cos.sealed.json': { y: [2] }, 'pending.sealed.json': { cos_pending: [{ id: 'old' }] } })).d.cos_pending, [{ id: 'old' }], 'the snapshot still counts while the feed carries none');
+  /* any other list in two files is still refused */
+  assert.notEqual((await build({ 'cos.sealed.json': { y: [2] }, 'pending.sealed.json': { y: [3] } })).run.status, 0);
+});
+
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
    them out of the whole data and gives each person a part of their own, under a key only their login is handed,
    listed under a name made from that key. */
