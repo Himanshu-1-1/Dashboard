@@ -147,6 +147,8 @@ test('an address, a phone number, a join link and a passcode never leave the pag
   assert.equal(tidy('Between 2026 - 2027 we paid $12,500 on 2026-11-20.'), 'Between 2026 - 2027 we paid $12,500 on 2026-11-20.');
   assert.match(t, /plindqvist at northfen\.example|Patrice Lindqvist/);
   assert.equal(tidy('It is teams.live.com/meet/943?p=ab or meeting.zoho.com/meeting/public/x now'), 'It is [meeting link] or [meeting link] now', 'a join link without https goes too');
+  assert.equal(tidy('See https://www.google.example/url?q=https://meet.google.com%2Fabc-defg&x=1 and https://safe.example/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup'), 'See [meeting link] and [meeting link]', 'and one wrapped inside another link');
+  assert.equal(tidy('Read https://ours.example/zoom-guide first'), 'Read https://ours.example/zoom-guide first');
   assert.equal(tidy('Meeting ID: 234 567 890 12 3 Passcode: aB3xY9 See you on the 4th'), 'Meeting ID: [removed] Passcode: [removed] See you on the 4th');
 });
 

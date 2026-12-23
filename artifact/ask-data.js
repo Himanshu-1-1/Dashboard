@@ -47,7 +47,7 @@
   const first = (v) => one(v).split(' ')[0] || '';
   const cut = (v, n) => { const t = str(v).trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
   const JOIN_HOST = '(?:teams\\.(?:microsoft|live)\\.com|[\\w.-]*zoom\\.us|meet\\.google\\.com|[\\w.-]*webex\\.com|[\\w.-]*gotomeeting\\.com|meeting\\.zoho\\.(?:com|in)|join\\.zoho(?:meeting)?\\.(?:com|in)|aka\\.ms/jointeamsmeeting)';
-  const JOIN_RE = new RegExp('^https?://' + JOIN_HOST, 'i');
+  const JOIN_RE = new RegExp('(?:/|=|%2F|%3A)' + JOIN_HOST, 'i'); /* the link itself, or a link that carries one inside it */
   const JOIN_BARE = new RegExp('\\b' + JOIN_HOST + '/[^\\s<>"\')\\]]+', 'gi'); /* the same, written without https:// */
   const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
   const hideDay = (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d)));
