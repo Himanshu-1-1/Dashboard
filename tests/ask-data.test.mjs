@@ -169,7 +169,7 @@ test('blank: the screen and the lists lose addresses and numbers, and keep every
   assert.equal(blank(screen), screen);
   assert.equal(blank('Same phone | (214) 555-0188 | 214.555.0188 | 214 555 0188 | 2145550188 | +91 98765 00000'), 'Same phone | [number] | [number] | [number] | [number] | [number]');
   assert.equal(blank('Shared email | pat@northfen.example | Join https://teams.microsoft.com/l/meetup-join/19%3a | Passcode: aB3xY9 now'), 'Shared email | [email] | Join [meeting link] | Passcode: [removed] now');
-  assert.equal(blank('1-214-555-0188 | +1-(214) 555-0188 | wa.me/12145550188 | 98765 00000 | 214\u2011555\u20110188 | (214)555-0188 | +1\u00a0(214)\u00a0555-0188'), '[number] | [number] | wa.me/[number] | [number] | [number] | [number] | [number]');
+  assert.equal(blank('1-214-555-0188 | +1-(214) 555-0188 | wa.me/12145550188 | 98765 00000 | 214\u2011555\u20110188 | (214)555-0188 | +1\u00a0(214)\u00a0555-0188 | 214) 555-0188'), '[number] | [number] | wa.me/[number] | [number] | [number] | [number] | [number] | [number]');
   assert.equal(blank('Week of Dec 7-13 | 2026-12-20 14 22 | 12-20-2026 10 | $5,200 - $82,500 | 1,234.555 678 9012 | 10-12 14-16'), 'Week of Dec 7-13 | 2026-12-20 14 22 | 12-20-2026 10 | $5,200 - $82,500 | 1,234.555 678 9012 | 10-12 14-16', 'dates, ranges and amounts stay');
   assert.equal(blank('[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z'), '[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z', 'a record id and a time stay');
 });

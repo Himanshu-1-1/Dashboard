@@ -71,7 +71,7 @@
     .replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   /* The same for what is on the screen and for the dashboard's own lists, where a row of figures (56 16 11 4 93) must stay
      as it is: only what is written the way a phone number is counts as one, and the lines are left alone. */
-  const PHONE_RE = /\+\d[\d ().-]{7,}\d|(?<![\d$]|\d[.,])(?:\+?\d{1,3}[ .-]{0,2})?(?:\(\d{3}\)[ .-]{0,2}|\d{3}[ .-])\d{3}[ .-]\d{4}(?!\d)|(?<![\d$]|\d[.,])(?:91[ .-])?[6-9]\d{4}[ .-]\d{5}(?!\d)/g;
+  const PHONE_RE = /\+\d[\d ().-]{7,}\d|(?<![\d$]|\d[.,])(?:\+?\d{1,3}[ .-]{0,2})?(?:\(?\d{3}\)[ .-]{0,2}|\d{3}[ .-])\d{3}[ .-]\d{4}(?!\d)|(?<![\d$]|\d[.,])(?:91[ .-])?[6-9]\d{4}[ .-]\d{5}(?!\d)/g;
   const blank = (v) => seen(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
     ? (JOIN_RE.test(s) ? '[meeting link]' : inLink(s))
     : showDay(s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(SECRET_RE, '$1$2[removed]').replace(/(\bwa\.me\/)\+?\d{7,}/gi, '$1[number]')
