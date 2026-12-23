@@ -46,7 +46,9 @@
   const plural = (n, a, b) => `${intF(n)} ${n === 1 ? a : b || a + 's'}`;
   const first = (v) => one(v).split(' ')[0] || '';
   const cut = (v, n) => { const t = str(v).trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
-  const JOIN_RE = /^https?:\/\/(?:teams\.(?:microsoft|live)\.com\/|[\w.-]*zoom\.us\/|meet\.google\.com\/|[\w.-]*webex\.com\/|[\w.-]*gotomeeting\.com\/)/i;
+  const JOIN_HOST = '(?:teams\\.(?:microsoft|live)\\.com|[\\w.-]*zoom\\.us|meet\\.google\\.com|[\\w.-]*webex\\.com|[\\w.-]*gotomeeting\\.com|meeting\\.zoho\\.(?:com|in)|join\\.zoho(?:meeting)?\\.(?:com|in)|aka\\.ms/jointeamsmeeting)';
+  const JOIN_RE = new RegExp('^https?://' + JOIN_HOST, 'i');
+  const JOIN_BARE = new RegExp('\\b' + JOIN_HOST + '/[^\\s<>"\')\\]]+', 'gi'); /* the same, written without https:// */
   const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
   const hideDay = (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d)));
   const showDay = (t) => t.replace(/[\uE000-\uE009]/g, (c) => String(c.charCodeAt(0) - 0xE000));
@@ -54,10 +56,20 @@
      date written 2026-11-20 is not a phone number. */
   const tidy = (v) => str(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
     ? (JOIN_RE.test(s) ? '[meeting link]' : s.replace(EMAIL_RE, '[email]'))
-    : showDay(s.replace(EMAIL_RE, '[email]').replace(/\b(pass ?code|password|pin|meeting id)\b(\s*(?:is|:|=)\s*)\S+(?: \d{2,4})*/gi, '$1$2[removed]')
+    : showDay(s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(/\b(pass ?code|password|pin|meeting id)\b(\s*(?:is|:|=)\s*)\S+(?: \d{2,4})*/gi, '$1$2[removed]')
       .replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, hideDay).replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '[number]' : m))))).join('')
     .replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const line = (v, n) => cut(one(tidy(v)), n || 400);
+  /* A sender's name as it may be shown. Some are on record only as an address or a phone number: one of our own mailboxes
+     reads by its short name ("info@"), anything else goes unnamed. */
+  const nameSaid = (v) => {
+    const t = one(v); const m = /^([\w.+-]+)@([\w.-]*)$/.exec(t);
+    if (m) return !m[2] || /(?:^|\.)(?:techtranspire|trueleansolutions)\.com$/i.test(m[2]) ? m[1] + '@' : '';
+    const q = one(tidy(t).replace(/\[(?:number|email)\]/g, ''));
+    return /\p{L}/u.test(q) ? q : '';
+  };
+  /* The last look at everything a lookup hands over: no address and no international number leaves, wherever it was. */
+  const seal = (t) => str(t).replace(EMAIL_RE, '[email]').replace(/\+\d[\d\s().-]{7,}\d/g, '[number]');
   const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ').split(',')[0].replace(/[^a-z0-9]+/g, ' ').trim();
   const words = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const co = (v) => words(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -155,7 +167,7 @@
       const ties = new Map(rows('feed_ties').map((t) => [str(t.p), str(t.z)]));
       for (const p of s.feed.people) {
         if (str(p.rel) === 'personal') continue;
-        if (/^(self|internal)$/.test(str(p.rel))) { ours.set(p.id, /@/.test(str(p.name)) ? str(p.name).split('@')[0] + '@' : first(p.name)); continue; }
+        if (/^(self|internal)$/.test(str(p.rel))) { ours.set(p.id, /@/.test(str(p.name)) ? str(p.name).split('@')[0] + '@' : first(nameSaid(p.name)) || 'a teammate'); continue; }
         const c = byId.get(str(p.zoho_id || ties.get(str(p.id)) || ''));
         if (c && c.kind === 'contact') { c.pids.push(p.id); ofPid.set(p.id, c); continue; }
         const m = /^([^@\s]+)@([\w.-]+)$/.exec(str(p.name));
@@ -289,7 +301,7 @@
       for (const m of meetingsOf(s, p)) if (m.t <= now() && m.state.startsWith('held') && !callDays.has(m.day)) out.push({ id: '', t: m.t, exact: true, ch: 'Meeting', side: 'call', title: m.title, text: 'Held; no recording is on record.', more: 0, with: [] });
       return out.filter((e) => Number.isFinite(e.t)).sort((a, b) => b.t - a.t);
     }
-    const whoWords = (p, e) => (e.side === 'us' ? `from our side${e.by && !/^our side$/i.test(e.by) ? ` (${e.by})` : ''}` : e.side === 'them' ? `from ${p ? 'them' : e.by || 'them'}` : e.side === 'note' ? 'written up by our bot' : e.side === 'call' ? (e.with && e.with.length ? `with ${e.with.slice(0, 6).join(', ')}` : '') : `from ${e.by || 'someone else'}`);
+    const whoWords = (p, e, by = nameSaid(e.by)) => (e.side === 'us' ? `from our side${by && !/^our side$/i.test(by) ? ` (${by})` : ''}` : e.side === 'them' ? `from ${p ? 'them' : by || 'them'}` : e.side === 'note' ? 'written up by our bot' : e.side === 'call' ? (e.with && e.with.length ? `with ${e.with.slice(0, 6).join(', ')}` : '') : `from ${by || 'someone else'}`);
     const entryLine = (p, e, n) => {
       const text = tidy(e.text) || (e.ch === 'Email' && !e.notice ? '(no words kept: an attachment, an image or an answer to an invite)' : ''); const short = cut(text, e.notice ? 160 : n);
       const more = e.more > 0 ? ` (whole transcript, ${intF(e.more)} characters: read_item ${e.id})` : text.length > n && e.id ? ` (${intF(text.length)} characters in full: read_item ${e.id})` : '';
@@ -331,7 +343,7 @@
       const by = new Map();
       const of = (id) => { let x = by.get(id); if (!x) { x = { in: null, out: null, met: 0, n: 0, next: 0 }; by.set(id, x); } return x; };
       const t1 = now();
-      const put = (id, k, t, ch, who) => { if (!id || !Number.isFinite(t) || t > t1 + DAY) return; const x = of(id); if (!x[k] || t > x[k].t) x[k] = { t, ch, by: who || '' }; };
+      const put = (id, k, t, ch, who) => { if (!id || !Number.isFinite(t) || t > t1 + DAY) return; const x = of(id); if (!x[k] || t > x[k].t) x[k] = { t, ch, by: nameSaid(who) }; };
       const days = new Map(); /* every day we seem to have met them; the newest that took place stands */
       const met = (id, t, src) => { if (!id || !Number.isFinite(t)) return; const x = of(id); if (t > t1) { if (!x.next || t < x.next) x.next = t; return; } if (!days.has(id)) days.set(id, []); days.get(id).push([t, src || {}]); };
       for (const it of s.feed.items) {
@@ -543,7 +555,7 @@
         }
         const lines = found.slice(0, n).map(({ e, alt, parts }) => {
           const said = tidy(alt ? passage(alt, (e.side === 'call' ? parts : [e.text || e.title]).join('\n'), 320) : cut(e.text, 560));
-          const people = e.side === 'call' ? (e.with && e.with.length ? 'with ' + e.with.slice(0, 6).join(', ') : '') : e.side === 'note' ? (e.about ? 'about ' + e.about : '') : `${e.side === 'us' ? `our side${e.by && !/^our side$/i.test(e.by) ? ` (${e.by})` : ''}` : e.by || 'unknown sender'}${e.to && e.to.length ? ' to ' + e.to.slice(0, 4).join(', ') + (e.to.length > 4 ? ` and ${e.to.length - 4} more` : '') : e.about && e.about !== e.by ? ' to ' + e.about : ''}`;
+          const people = e.side === 'call' ? (e.with && e.with.length ? 'with ' + e.with.slice(0, 6).join(', ') : '') : e.side === 'note' ? (e.about ? 'about ' + e.about : '') : `${e.side === 'us' ? `our side${nameSaid(e.by) && !/^our side$/i.test(nameSaid(e.by)) ? ` (${nameSaid(e.by)})` : ''}` : nameSaid(e.by) || 'unknown sender'}${e.to && e.to.length ? ' to ' + e.to.slice(0, 4).join(', ') + (e.to.length > 4 ? ` and ${e.to.length - 4} more` : '') : e.about && e.about !== e.by ? ' to ' + e.about : ''}`;
           return `- ${e.id ? `[${e.id}] ` : ''}${e.exact ? stamp(e.t) : dayOf(e.t)} | ${e.ch}${e.ch === 'Telegram' ? ' (our team’s own chat: internal)' : e.notice ? ' (a booking or calendar notice, sent automatically)' : ''}${e.chat ? ` in “${e.chat}”` : ''}${people ? ' | ' + people : ''}${e.title ? ' | ' + e.title : ''}: ${said}${alt && e.next && has(alt, [e.next]) ? ` Next step noted: ${line(e.next, 300)}` : ''}`;
         });
         return { text: fit(`${plural(found.length, 'item matches', 'items match')} ${label}${found.length > n ? `; the newest ${n} are below` : ', newest first'}. ${partial(s)}`.trim(), lines, 'Lower the limit, or narrow by person, source or days.'), what: `Searched ${label} (${intF(found.length)})` };
@@ -901,13 +913,13 @@
       const q = input && typeof input === 'object' ? input : {};
       const f = tools[name];
       if (!f) return { text: `There is no lookup called “${name}”.`, error: true, what: 'Something that cannot be looked up' };
-      try { const r = await f(q); return { ...r, text: cut(r.text, SET.result + 1500) }; } catch (err) { return { text: `That lookup failed on the page (${str(err && err.message).slice(0, 160)}). Try another way, or answer from what you have and say what you could not check.`, error: true, what: 'A lookup that failed' }; }
+      try { const r = await f(q); return { ...r, text: seal(cut(r.text, SET.result + 1500)) }; } catch (err) { return { text: `That lookup failed on the page (${str(err && err.message).slice(0, 160)}). Try another way, or answer from what you have and say what you could not check.`, error: true, what: 'A lookup that failed' }; }
     }
     /* The record a question about one person starts from. */
     async function record(id, max) {
       const s = await state(); const p = s.reg.byId.get(str(id)); if (!p) return null;
       const r = recordOf(s, p, max || SET.pack);
-      return { name: p.name, first: first((p.z && p.z.first) || p.name), text: r.text, count: r.count, items: r.items, shown: r.shown };
+      return { name: p.name, first: first((p.z && p.z.first) || p.name), text: seal(r.text), count: r.count, items: r.items, shown: r.shown };
     }
     /* The Zoho Contacts a question names in full, so their records can go with it. Read from the contact list alone, so a
        question about nobody does not wait for the bot's history. Two Contacts of one name are left for Claude to ask about. */

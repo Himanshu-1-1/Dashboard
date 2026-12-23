@@ -146,6 +146,20 @@ test('an address, a phone number, a join link and a passcode never leave the pag
   assert.ok(t.includes('2027-01-15') && t.includes('https://ours.example/plan') && t.includes('[meeting link]') && t.includes('[number]') && t.includes('[email]'));
   assert.equal(tidy('Between 2026 - 2027 we paid $12,500 on 2026-11-20.'), 'Between 2026 - 2027 we paid $12,500 on 2026-11-20.');
   assert.match(t, /plindqvist at northfen\.example|Patrice Lindqvist/);
+  assert.equal(tidy('It is teams.live.com/meet/943?p=ab or meeting.zoho.com/meeting/public/x now'), 'It is [meeting link] or [meeting link] now', 'a join link without https goes too');
+});
+
+test('a sender on record only under a phone number or an address is never named by it', async () => {
+  const thread = { zid: DEE, thread: 'th1', one: true, last_ours: '2026-12-21T10:00:00Z', last_ours_by: '+91 98765 00000', last_theirs: '2026-12-20T10:00:00Z',
+    msgs: [{ at: '2026-12-21T10:00:00Z', exact: true, side: 'ours', by: '+91 98765 00000', t: 'We can start in January.' }, { at: '2026-12-20T10:00:00Z', exact: true, side: 'theirs', by: 'Dorothea Quillby', t: 'When could you start?' }] };
+  const touch = [{ key: 'z:' + PAT, zid: PAT, in: null, out: { at: '2026-12-22T19:00:00Z', ch: 'Email', by: 'someone.private@mail.example' }, promises: [] }];
+  const d = make({ data: { wa_threads: [thread], touch_all: touch, mail_days: [{ zid: OLD, day: '2026-12-19', by: 'info@techtranspire.com' }] } });
+  const dee = (await d.record(DEE)).text; const pat = (await d.record(PAT)).text; const old = (await d.record(OLD)).text;
+  assert.match(dee, /WhatsApp, from our side: We can start in January\./); assert.match(dee, /Last message from us: 2026-12-21 by WhatsApp\./);
+  assert.match(pat, /Last message from us: 2026-12-22 by Email\./);
+  assert.match(old, /Last message from us: 2026-12-19 by Email \(info@\)/, 'our own mailbox by its short name');
+  for (const bad of ['98765', 'someone.private', 'techtranspire']) assert.ok(!(dee + pat + old).includes(bad), bad);
+  assert.ok(!(await d.run('find_people', {})).text.includes('98765'));
 });
 
 test('people: filters, who has gone quiet, names two people share, and nobody', async () => {
