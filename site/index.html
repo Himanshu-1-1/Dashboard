@@ -517,7 +517,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     window.CC_PERMS = new Set(user && Array.isArray(user.perms) ? user.perms : []);
     /* Sales, Accounting, Legal (the Logins screen): My day draws a section for each role the person holds */
     window.CC_ROLES = new Set(user && Array.isArray(user.roles) && user.roles.length ? user.roles : ['sales']);
-    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage), roles: [...window.CC_ROLES], scope: scopeSig(user) } : null;
+    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage), owner: Boolean(user.owner), roles: [...window.CC_ROLES], scope: scopeSig(user) } : null;
     applyTabs(current ? current.tabs : null);
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) { lockBtn.textContent = user ? `${team ? 'Team passcode' : user.name} · Sign out` : 'Sign out'; lockBtn.title = user ? `Signed in as ${team ? 'the team (shared passcode)' : user.name}. Sign out of this device.` : 'Sign out of this device'; }
@@ -557,7 +557,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const before = JSON.stringify(current);
     const tabs = Array.isArray(u.tabs) ? u.tabs : null;
     window.CC_ROLES = new Set(Array.isArray(u.roles) && u.roles.length ? u.roles : ['sales']);
-    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage), roles: [...window.CC_ROLES], scope: scopeSig(u) };
+    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage), owner: Boolean(u.owner), roles: [...window.CC_ROLES], scope: scopeSig(u) };
     window.CC_PERMS = new Set(current.perms);
     const { kept, ...rest } = saved;
     session.set({ ...rest, user: u }, kept);
@@ -926,7 +926,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   </div>
 </div>
 <style>
-.cc { display: grid; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); color: var(--color-fg); }
+.cc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); color: var(--color-fg); }
 .cc * { box-sizing: border-box; }
 .cc h1, .cc h2, .cc h3 { margin: 0; text-wrap: balance; }
 .cc p { margin: 0; }
@@ -936,14 +936,18 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 .cc-takeaway b, .cc-insight b { font-weight: var(--cds-font-weight-medium); }
 .cc-meta { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 
-.cc-tabs { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); border-bottom: 1px solid var(--color-border-line); }
-.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) var(--cds-pad-md); font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.cc-tabs { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 0; border-bottom: 1px solid var(--color-border-line); clip-path: inset(-6px -6px -6px 0); }
+.cc-tabgroup { display: flex; flex-wrap: wrap; align-items: baseline; }
+.cc-tabgroup-h { flex: none; padding-right: 6px; font-size: var(--cds-font-size-caption); font-weight: 600; color: var(--color-fg); }
+.cc-tabgroup + .cc-tabgroup { position: relative; }
+.cc-tabgroup + .cc-tabgroup::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 1px; background: var(--color-border-line); }
+.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) 9px; font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .cc-tab:hover { color: var(--color-fg); }
 .cc-tab[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 .cc-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .cc-tab:focus-visible, .cc-go:focus-visible, .cc-chip:focus-visible, .cc-sort:focus-visible, .cc-search:focus-visible, .cc-hit:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 
-.cc-page { display: grid; gap: var(--cds-gap-md); }
+.cc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-intro { color: var(--color-fg-muted); max-width: 74ch; line-height: 1.5; }
 .cc-grid { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .cc-grid-3 { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
@@ -1374,7 +1378,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 .cc-gate-card button:disabled { opacity: .6; cursor: progress; }
 .cc-gate-msg { min-height: 1.2em; color: var(--color-bad) !important; }
 .cc-head { position: relative; }
-.cc-lockbtn { position: absolute; top: 4px; right: 0; width: auto; font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
+.cc-lockbtn { position: absolute; top: 12px; right: 0; width: auto; font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
 .cc-lockbtn:hover { color: var(--color-fg); }
 .cc-lockbtn:disabled { opacity: .6; cursor: progress; }
 @media (max-width: 640px) { .cc-lockbtn { position: static; justify-self: start; } }
@@ -1384,9 +1388,11 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <header class="cc-head">
     <h1>Campaign Command Center</h1>
     <button type="button" class="cc-lockbtn" id="cc-lock" hidden title="Sign out of this device">Sign out</button>
-    <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Rebuilt hourly from Zoho. Dates are Central time. Targets come from the 2026 campaign tracking sheets; the pace line assumes the campaigns run Aug 17 to Dec 18, 2026.</p>
+    <button type="button" class="cc-menubtn" id="cc-menubtn" aria-expanded="false" aria-controls="cc-tabs"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg><span>Menu</span></button>
+    <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Dates are Central time. Campaign targets run through Jan 31, 2027.</p>
   </header>
 
+  <link rel="stylesheet" href="nav.css">
   <link rel="stylesheet" href="search.css">
   <link rel="stylesheet" href="meetbrief.css">
   <link rel="stylesheet" href="ask.css">
@@ -1401,26 +1407,36 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <link rel="stylesheet" href="bbtrack.css">
   <div class="cc-find" id="cc-find"></div>
 
-  <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
-    <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref"><i class="cc-dot" data-hue="rp"></i>Referrals</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-icp" data-tab="icp" aria-controls="icp"><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
+  <!-- The tabs under four headings (Hemang, Dec 24, 2026: 19 in two rows with nothing to group them). Every tab is one
+       click away, as before; on a phone the same list opens from Menu (nav.js, nav.css). -->
+  <nav class="cc-tabs" id="cc-tabs" aria-label="Tabs">
+    <div class="cc-tabgroup" role="tablist" aria-label="Work" data-group="work"><span class="cc-tabgroup-h" aria-hidden="true">Work</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="Campaigns" data-group="camp"><span class="cc-tabgroup-h" aria-hidden="true">Campaigns</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref"><i class="cc-dot" data-hue="rp"></i>Referrals</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-icp" data-tab="icp" aria-controls="icp"><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="People" data-group="people"><span class="cc-tabgroup-h" aria-hidden="true">People</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="Business" data-group="biz"><span class="cc-tabgroup-h" aria-hidden="true">Business</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
+    </div>
   </nav>
 
   <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><link rel="stylesheet" href="ops.css"><div class="cc-md-root" id="md-root"></div></section>
@@ -4036,7 +4052,7 @@ dash.calc('attention', {
     t.addEventListener('click', () => show(t.dataset.tab, true));
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const shown = tabs.filter((x) => !x.hidden);
+      const shown = tabs.filter((x) => !x.hidden && !x.hasAttribute('data-away'));
       const at = shown.indexOf(t);
       if (at < 0 || !shown.length) return;
       const next = shown[(at + (e.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
@@ -7397,6 +7413,7 @@ dash.calc('attention', {
 <script src="brand.js"></script>
 <script src="users.js"></script>
 <script src="health.js"></script>
+<script src="nav.js"></script>
 <script src="bbtrack.js"></script>
 </main>
 </body>

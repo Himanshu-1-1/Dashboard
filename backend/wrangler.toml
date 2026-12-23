@@ -11,6 +11,10 @@ ASK_PER_DAY = "100"
 # Ask Claude and Legal review together, costed at each model's own price (backend/models.js holds the prices).
 ASK_MONTHLY_CAP_USD = "50"
 ASK_ORIGINS = "https://himanshu-1-1.github.io"
+# The logins that may change their own settings on the Logins screen, and anyone's (Hemang, Dec 24, 2026). Everyone else
+# who manages logins can change only other people's, and never give what they do not have themselves. First names as on
+# the Logins screen; kept here so nobody can be added from the page.
+LOGIN_OWNERS = "Hemang,Mack,Himanshu"
 # Who may change Zoho, use legal review, read the activity log or manage logins is kept with each login (backend/logins.js)
 # and changed on the dashboard's Logins screen. The shared passcode, while it is open, can only look.
 CHANGE_PER_DAY = "300"

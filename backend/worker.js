@@ -31,7 +31,7 @@ import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { brandRoute, ownBrand } from './brand.js';
 import { LEGAL, LegalRefused, legalReview, canLegal } from './legal.js';
-import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
+import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob, isOwner, canChooseTabs } from './logins.js';
 import { isFull, personSlug } from './scope.js';
 import { saveCaps } from './caps.js';
 import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
@@ -402,7 +402,7 @@ async function route(req, env, now, ctx, headers) {
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, pay: Boolean(who.pay), manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), can_bb: canBB(who) && zohoReady(env), prefs: await readPrefs(env, who),
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, pay: Boolean(who.pay), manage: who.perms.has('manage'), owner: !who.team && !who.deploy && isOwner(env, who.name), can_tabs: canChooseTabs(env, who), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), can_bb: canBB(who) && zohoReady(env), prefs: await readPrefs(env, who),
       /* Round 2 (Dec 11, 2026): a person's own task list, the finance list, legal items and the finished-project checks */
       me_slug: who.team || who.deploy ? null : personSlug(who.name), can_tasks: !who.team && !who.deploy, can_fin_tick: canTickWork(who, 'fin', ''), can_see_checks: canSeeChecks(who), can_check: canAnswerCheck(who) };
   }

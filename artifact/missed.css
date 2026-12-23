@@ -1,9 +1,9 @@
 /* Possibly missed (missed.js): the same card in My day, B2B Today and Founder Network Today. */
-.cc-ms { display: grid; gap: 10px; }
+.cc-ms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .cc-ms h2 { margin: 0; }
 .cc-ms-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .cc-ms .cc-b2-insight, .cc-ms-sub { margin: 0; max-width: 100ch; }
-.cc-ms-more { display: grid; gap: 10px; }
+.cc-ms-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .cc-ms-more[hidden], .cc-ms-toggle[hidden] { display: none; }
 .cc-ms-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-ms-tbl { width: 100%; }

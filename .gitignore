@@ -80,6 +80,8 @@ site/partners.js
 site/providers-rules.js
 site/partners.css
 site/health.js
+site/nav.js
+site/nav.css
 site/health.css
 site/*.bin
 site/target.js

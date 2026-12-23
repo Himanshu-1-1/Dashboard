@@ -27,8 +27,8 @@ const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
 export const TEAM = 'Team';
 export const DEPLOY = 'Deploy check';
-export const PERMS = ['zoho', 'legal', 'activity', 'manage'];
-export const PERM_LABEL = { zoho: 'Changes Zoho', legal: 'Legal review', activity: 'Activity log', manage: 'Manages logins' };
+export const PERMS = ['zoho', 'legal', 'activity', 'manage', 'views'];
+export const PERM_LABEL = { zoho: 'Changes Zoho', legal: 'Legal review', activity: 'Activity log', manage: 'Manages logins', views: 'Can change which tabs they see' };
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 const TAB_RE = /^[a-z][a-z0-9]{1,15}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,64}$/;
@@ -45,6 +45,22 @@ const KEEP_CLOSED_DAYS = 90;
 export class LoginRefused extends Error {
   constructor(status, code, message, extra) { super(message); this.status = status; this.code = code; this.extra = extra; }
 }
+
+/* Whose settings are whose (Hemang, Dec 24, 2026: "Only me, Himanshu and Mack should be able to change settings for
+   ourselves. Even if we give someone access, they should have a different checkbox"). The three are named in the
+   backend's own configuration (LOGIN_OWNERS), never on the Logins screen, so nobody can be made one from the page.
+   - One of the three changes any login, their own included.
+   - Anyone else who manages logins changes other people's only: never their own, never one of the three's, never a
+     login that can do or see more than theirs (a new password for it would let them sign in as that person), and they
+     can never give what they do not have themselves.
+   - "Can change which tabs they see" lets a person hide tabs they were given and bring them back (backend/prefs.js,
+     hidden_tabs). It never adds a tab. */
+const OWNERS = 'Hemang,Mack,Himanshu';
+const ownerNames = (env) => str((env && env.LOGIN_OWNERS) || OWNERS).split(',').map((s) => s.trim()).filter(Boolean);
+export const isOwner = (env, name) => ownerNames(env).some((n) => n.toLowerCase() === str(name).trim().toLowerCase());
+const oneOf = (env) => { const n = ownerNames(env); return n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} or ${n[n.length - 1]}`; };
+const allOf = (env) => oneOf(env).replace(/ or (?=[^ ]+$)/, ' and ');
+export const canChooseTabs = (env, who) => Boolean(who && !who.team && !who.deploy && !isDemoRole(who.roles) && (who.perms.has('views') || isOwner(env, who.name)));
 
 /* ---------- keys (the same derivations as scripts/lock_kdf.mjs, with WebCrypto) ---------- */
 const fromB64 = (s) => Uint8Array.from(atob(str(s)), (c) => c.charCodeAt(0));
@@ -114,9 +130,9 @@ const log = (env, nowIso, by, action, target, detail) => env.DB.prepare('INSERT 
 const list = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(str) : null; } catch (err) { return null; } };
 const permsOf = (raw) => (list(raw) || []).filter((p) => PERMS.includes(p));
 const tabsOf = (raw) => (raw == null ? null : list(raw));
-const userView = (name, perms, tabs, team, roles) => {
+const userView = (env, name, perms, tabs, team, roles) => {
   const rs = rolesOf(roles);
-  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), pay: !team && payOf(rs, tabs || null), tasks: team || isDemoRole(rs) ? null : tasksPart(name) };
+  return { name, perms: [...perms], tabs: tabs || null, manage: perms.includes('manage'), owner: !team && isOwner(env, name), team: Boolean(team), roles: rs, scope: team ? { full: true, parts: [] } : scopeOf(rs, tabs || null), pay: !team && payOf(rs, tabs || null), tasks: team || isDemoRole(rs) ? null : tasksPart(name) };
 };
 
 /* ---------- who is asking ---------- */
@@ -203,7 +219,7 @@ export async function signIn(env, now, req, body) {
     /* sessions long signed out or run out are kept 90 days for the record, then dropped */
     env.DB.prepare('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?1) OR (expires_at IS NOT NULL AND expires_at < ?1)').bind(closedBefore),
   ]);
-  const view = team ? userView(TEAM, [], null, true) : userView(str(user.name), permsOf(user.perms), tabsOf(user.tabs), false, user.roles);
+  const view = team ? userView(env, TEAM, [], null, true) : userView(env, str(user.name), permsOf(user.perms), tabsOf(user.tabs), false, user.roles);
   return { ok: true, token, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), remember: keep, brand: team ? null : await brandMeta(env, user.id, user.roles) };
 }
 
@@ -214,7 +230,7 @@ export async function checkSession(env, now, who, body) {
   if (!who.lastSeen || now.getTime() - Date.parse(who.lastSeen) > SEEN_EVERY_MS) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run();
   }
-  const view = userView(who.name, [...who.perms], who.tabs, who.team, who.roles);
+  const view = userView(env, who.name, [...who.perms], who.tabs, who.team, who.roles);
   return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), brand: who.team ? null : await brandMeta(env, who.id, who.roles) };
 }
 
@@ -254,6 +270,32 @@ const cleanRoles = (v) => {
 /* A demo login stands alone: no second role and nothing it may change. */
 const demoAlone = (roles, perms) => { if (roles.includes(DEMO_ROLE) && (roles.length > 1 || perms.length)) throw new LoginRefused(400, 'bad', 'A demo login opens the made-up demo only: it can hold no other role and nothing it may change.'); };
 const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}${payOf(roles, tabs) ? ', with payroll' : ''}`;
+/* What a login can do and see, and what of it another login does not have ('' when it has all of it). */
+const reachOf = (perms, tabs, roles) => ({ perms: [...perms], tabs: Array.isArray(tabs) ? tabs : null, scope: scopeOf(roles, tabs), pay: payOf(roles, tabs) });
+const beyond = (mine, theirs) => {
+  if (theirs.scope.demo) return '';
+  const out = theirs.perms.filter((p) => !mine.perms.includes(p)).map((p) => `“${PERM_LABEL[p]}”`);
+  if (theirs.pay && !mine.pay) out.push('the Accounting tab with payroll');
+  if (!theirs.tabs && mine.tabs) out.push('every tab');
+  else if (theirs.tabs && mine.tabs) { const n = theirs.tabs.filter((t) => t !== PAY_TAB && !mine.tabs.includes(t)).length; if (n) out.push(n === 1 ? 'a tab you don’t see' : `${n} tabs you don’t see`); }
+  if (!mine.scope.full && (theirs.scope.full || theirs.scope.parts.some((p) => !mine.scope.parts.includes(p)))) out.push('data you don’t have');
+  return out.length < 2 ? out.join('') : `${out.slice(0, -1).join(', ')} and ${out[out.length - 1]}`;
+};
+/* Why `who` may not change this login, or null. The Logins screen shows the same words on the row. */
+const heldBack = (env, who, u) => {
+  if (isOwner(env, who.name)) return null;
+  if (str(u.name) === who.name) return { code: 'own', why: `Only ${allOf(env)} can change their own login. Ask one of them to change yours.` };
+  if (isOwner(env, u.name)) return { code: 'owner', why: `${str(u.name)}’s login can be changed only by ${oneOf(env)}.` };
+  const more = beyond(reachOf(who.perms, who.tabs, who.roles), reachOf(permsOf(u.perms), tabsOf(u.tabs), rolesOf(u.roles)));
+  return more ? { code: 'more', why: `${str(u.name)} can do or see more than you can (${more}), so only ${oneOf(env)} can change this login.` } : null;
+};
+const mayChange = (env, who, u) => { const h = heldBack(env, who, u); if (h) throw new LoginRefused(403, h.code, h.why); };
+const mayGive = (env, who, perms, tabs, roles) => {
+  if (isOwner(env, who.name)) return;
+  const more = beyond(reachOf(who.perms, who.tabs, who.roles), reachOf(perms, tabs, roles));
+  if (more) throw new LoginRefused(403, 'give', `You can’t give ${more}, because your own login doesn’t have it. Ask ${oneOf(env)}.`);
+};
+const mayName = (env, who, name) => { if (isOwner(env, name) && !isOwner(env, who.name)) throw new LoginRefused(403, 'owner', `Only ${oneOf(env)} can set up a login called ${name}.`); };
 const setRoles = (env, userId, roles, nowIso, by) => env.DB.prepare('INSERT INTO user_roles (user_id, roles, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id) DO UPDATE SET roles = excluded.roles, at = excluded.at, by = excluded.by').bind(Number(userId), JSON.stringify(roles), nowIso, by);
 const activeUser = async (env, id) => {
   const n = Number(id);
@@ -297,6 +339,7 @@ export async function listLogins(env, now, who) {
     return {
       brand: !u.removed_at && isDemoRole(roles) ? brands.get(Number(u.id)) || null : null,
       id: Number(u.id), name: str(u.name), perms: permsOf(u.perms), tabs: tabsOf(u.tabs), roles, scope: scopeOf(roles, tabsOf(u.tabs)), pay: payOf(roles, tabsOf(u.tabs)), me: str(u.name) === who.name && !u.removed_at,
+      owner: isOwner(env, u.name), held: u.removed_at ? null : (heldBack(env, who, u) || {}).why || null,
       created_at: str(u.created_at), created_by: str(u.created_by), pw_at: str(u.pw_at), pw_by: str(u.pw_by),
       removed_at: u.removed_at ? str(u.removed_at) : null, removed_by: u.removed_by ? str(u.removed_by) : null,
       devices: u.removed_at ? [] : b.devices, last_seen: b.last,
@@ -306,6 +349,8 @@ export async function listLogins(env, now, who) {
   const tb = byUser.get(0) || { devices: [], last: null };
   return {
     ok: true, me: who.name, people, perms: PERMS.map((k) => ({ key: k, label: PERM_LABEL[k] })),
+    /* what this manager may give: everything for one of the three, otherwise what their own login has */
+    give: isOwner(env, who.name) ? { all: true, owners: allOf(env) } : { all: false, owners: allOf(env), perms: PERMS.filter((p) => who.perms.has(p)), tabs: who.tabs || null, pay: Boolean(who.pay), full: !who.scope || Boolean(who.scope.full) },
     /* the rule the screen uses to say what data a person will get as the boxes are ticked (backend/scope.js) */
     roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS, pay_tab: PAY_TAB, pay_role: 'accounting', demo_role: DEMO_ROLE },
     team: { ...t, devices: t.open ? tb.devices.length : 0, last_seen: tb.last },
@@ -332,6 +377,8 @@ export async function changeLogin(env, now, who, action, body) {
     const tabs = cleanTabs(b.tabs);
     const roles = cleanRoles(b.roles) || ['sales'];
     demoAlone(roles, perms);
+    mayName(env, who, name);
+    mayGive(env, who, perms, tabs, roles);
     const vh = await vhash(env, b.v);
     if (!(await passwordFree(env, vh, null))) throw new LoginRefused(409, 'password', 'That password is already in use. Make another one.');
     await env.DB.batch([
@@ -343,11 +390,13 @@ export async function changeLogin(env, now, who, action, body) {
     ]);
   } else if (action === 'update') {
     const u = await activeUser(env, b.id);
+    mayChange(env, who, u);
     const perms = cleanPerms(b.perms);
     const tabs = cleanTabs(b.tabs);
     const hadRoles = rolesOf(u.roles);
     const roles = cleanRoles(b.roles) || hadRoles;
     demoAlone(roles, perms);
+    mayGive(env, who, perms, tabs, roles);
     const had = permsOf(u.perms);
     if (had.includes('manage') && !perms.includes('manage')) {
       if (str(u.name) === who.name) throw new LoginRefused(400, 'self', 'You can’t take away your own right to manage logins. Ask another manager.');
@@ -371,6 +420,7 @@ export async function changeLogin(env, now, who, action, body) {
     const u = await activeUser(env, b.id);
     if (!isDemoRole(u.roles)) throw new LoginRefused(400, 'bad', 'Only a demo login can be renamed. For a teammate, remove the login and add it again.');
     const name = cleanName(b.name);
+    mayName(env, who, name);
     if (!NAME_RE.test(name)) throw new LoginRefused(400, 'bad', 'Use letters for the name (40 characters at most).');
     if (RESERVED.has(name.toLowerCase())) throw new LoginRefused(400, 'bad', `${name} is a name the dashboard keeps for itself. Choose another.`);
     if (name === str(u.name)) throw new LoginRefused(400, 'bad', 'That is already its name.');
@@ -382,6 +432,7 @@ export async function changeLogin(env, now, who, action, body) {
     ]);
   } else if (action === 'password') {
     const u = await activeUser(env, b.id);
+    mayChange(env, who, u);
     if (!VERIFIER_RE.test(str(b.v))) throw new LoginRefused(400, 'bad', 'The password was not readable.');
     const vh = await vhash(env, b.v);
     if (!(await passwordFree(env, vh, u.id))) throw new LoginRefused(409, 'password', 'That password is already in use. Make another one.');
@@ -396,6 +447,8 @@ export async function changeLogin(env, now, who, action, body) {
     rotated = !demo;
   } else if (action === 'signout') {
     const u = await activeUser(env, b.id);
+    /* signing your own other devices out takes nothing from anyone and gives you nothing: every manager may */
+    if (str(u.name) !== who.name) mayChange(env, who, u);
     const demo = isDemoRole(u.roles);
     await env.DB.batch([
       revokeAll(env, u.id, nowIso, str(u.name) === who.name ? who.session : ''),
@@ -406,6 +459,7 @@ export async function changeLogin(env, now, who, action, body) {
   } else if (action === 'remove') {
     const u = await activeUser(env, b.id);
     if (str(u.name) === who.name) throw new LoginRefused(400, 'self', 'You can’t remove your own login. Ask another manager.');
+    mayChange(env, who, u);
     if (permsOf(u.perms).includes('manage') && !(await managersLeft(env, u.id))) throw new LoginRefused(400, 'last', `${u.name} is the last person who manages logins.`);
     const demo = isDemoRole(u.roles);
     await env.DB.batch([

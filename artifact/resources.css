@@ -1,7 +1,7 @@
 /* Find a resource (resources.js). Built from the page's own tokens so it reads as part of the dashboard in both
    colour schemes; the only colours are the page's status tokens, and every fit carries its word, so colour never
    carries meaning on its own. */
-.cc-res-root { display: grid; gap: var(--cds-gap-md); }
+.cc-res-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-res-box { position: relative; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cc-res-input { flex: 1 1 22rem; min-width: 0; font: inherit; font-size: 1.05rem; padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
 .cc-res-input:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
@@ -18,7 +18,7 @@
 .cc-res-head { display: grid; gap: 2px; }
 .cc-res-head h3 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
 .cc-res-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.cc-res-results { display: grid; gap: var(--cds-gap-sm, 10px); }
+.cc-res-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-sm, 10px); }
 .cc-res-results:empty { display: none; }
 .cc-res-tblwrap { overflow-x: auto; }
 .cc-res-tbl td { line-height: 1.4; }
@@ -40,9 +40,9 @@
 .cc-res-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cc-res-unconn { border-left: 3px solid var(--color-warn); padding-left: 8px; }
 
-.cc-res-overview { display: grid; gap: var(--cds-gap-md); }
+.cc-res-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-res-overview[hidden] { display: none; }
-.cc-res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 10px; }
+.cc-res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 10px; }
 .cc-res-cap { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
 .cc-res-cap h4 { font-size: 1rem; font-weight: var(--cds-font-weight-medium); }
 .cc-res-capstats { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
@@ -61,7 +61,7 @@
 .cc-res-facet select:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
 .cc-res-tags { color: var(--color-fg-muted); font-style: italic; }
 .cc-res-firm { font: inherit; font-size: var(--cds-font-size-caption); background: none; border: 0; padding: 0; color: var(--color-fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
-.cc-res-browsegrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 12px; }
+.cc-res-browsegrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 12px; }
 .cc-res-browse { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
 .cc-res-browse h4 { font-size: 1rem; font-weight: var(--cds-font-weight-medium); }
 .cc-res-uncat { border-left: 3px solid var(--color-warn); padding-left: 8px; }
@@ -86,7 +86,7 @@
 .cc-res-shortbox { margin: 8px 0; }
 .cc-res-short { border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 12px; background: var(--color-panel); }
 .cc-res-short > summary { cursor: pointer; font-weight: 600; }
-.cc-res-shortlist { display: grid; gap: 12px; margin: 10px 0; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.cc-res-shortlist { display: grid; gap: 12px; margin: 10px 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .cc-res-shortitem { border: 1px solid var(--color-border-line); border-radius: 6px; padding: 8px; }
 .cc-res-shorttop small { display: block; color: var(--color-fg-muted); }
 .cc-res-draft { width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 4px; padding: 6px; resize: vertical; }

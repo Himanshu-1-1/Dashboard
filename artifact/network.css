@@ -1,5 +1,5 @@
 /* Mack's Network tab (private dashboard only). Uses the page's tokens. */
-.cc-mn-root { display: grid; gap: var(--cds-gap-md); --mn-a: var(--color-ok); --mn-b: color-mix(in oklab, var(--color-ok) 45%, var(--color-panel)); --mn-new: var(--s1, #3987e5); }
+.cc-mn-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); --mn-a: var(--color-ok); --mn-b: color-mix(in oklab, var(--color-ok) 45%, var(--color-panel)); --mn-new: var(--s1, #3987e5); }
 .cc-mn-root h2 { margin: 0; font-size: 20px; font-weight: var(--cds-font-weight-medium); }
 .cc-mn-root h3 { margin: 0; }
 
@@ -58,7 +58,7 @@
 .cc-mn-clientmark { margin-left: 6px; font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 999px; color: var(--s2, #d95926); border: 1px solid color-mix(in oklab, var(--s2, #d95926) 45%, transparent); white-space: nowrap; }
 
 /* Researched briefs */
-.cc-mn-briefs { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.cc-mn-briefs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
 .cc-mn-brief { display: grid; gap: 6px; align-content: start; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); font-size: 13px; line-height: 1.45; }
 .cc-mn-brief p { margin: 0; }
 .cc-mn-brief b { font-weight: var(--cds-font-weight-medium); }
@@ -127,7 +127,7 @@
 .cc-mn-viewtab:hover { background: color-mix(in oklab, var(--color-fg) 4%, var(--color-panel)); }
 .cc-mn-viewtab[aria-selected="true"] { background: var(--mn-new); border-color: var(--mn-new); color: #fff; font-weight: var(--cds-font-weight-medium); }
 .cc-mn-viewtab:focus-visible { outline: 2px solid var(--mn-new); outline-offset: 2px; }
-.cc-mn-net, .cc-mn-together { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+.cc-mn-net, .cc-mn-together { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); min-width: 0; }
 .cc-mn-net[hidden], .cc-mn-together[hidden] { display: none; }
 .cc-mn-dm { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; color: var(--color-fg-muted); background: color-mix(in oklab, var(--color-fg) 6%, transparent); }
 .cc-mn-dm-talking, .cc-mn-dm-said_yes, .cc-mn-dm-they_wrote { color: var(--color-ok); background: color-mix(in oklab, var(--color-ok) 12%, transparent); }

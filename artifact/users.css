@@ -112,3 +112,5 @@
 .cc-usr-warn { color: var(--color-warn); }
 .cc-usr-note-warn { border-left-color: var(--color-warn); }
 .cc-usr-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+/* why this manager can't change a login (Dec 24, 2026): said once under the greyed buttons, not only on hover */
+.cc-usr-held { display: block; margin-top: 6px; max-width: 26rem; white-space: normal; }

@@ -267,3 +267,79 @@ test('a demo login can be renamed, which signs it out; a teammate cannot be rena
   assert.equal((await call('POST', '/logins/rename', { body: { id: await idOf(call, 'Shruti'), name: 'Shruti S' } })).status, 400);
   assert.equal((await call('POST', '/logins/rename', { body: { id, name: 'Shruti' } })).status, 409);
 });
+
+/* Hemang, Dec 24, 2026: "Only me, Himanshu and Mack should be able to change settings for ourselves." */
+const manager = async () => {
+  const s = setup();
+  const some = ['today', 'myday', 'deals'];
+  await add(s.call, 'Shruti', 'shruti', ['zoho', 'manage'], some);
+  await add(s.call, 'Devjet', 'devjet', [], null);
+  await add(s.call, 'Helper', 'helper-own-password-004', ['zoho'], ['today']);
+  const token = (await s.signin({ v: v('shruti'), epoch: 1, remember: true })).json.token;
+  const as = (method, path, body) => s.call(method, path, { user: 'Shruti', auth: token, body });
+  return { ...s, as, some };
+};
+
+test('someone who manages logins cannot change their own, nor one of the three’s; the three can change their own', async () => {
+  const { call, as, some } = await manager();
+  const list = (await as('GET', '/logins')).json;
+  const mine = list.people.find((p) => p.name === 'Shruti'); const mack = list.people.find((p) => p.name === 'Mack');
+  assert.match(mine.held, /can change their own login/); assert.match(mack.held, /changed only by/); assert.equal(mack.owner, true);
+  assert.deepEqual([list.give.all, list.give.perms, list.give.tabs, list.give.pay], [false, ['zoho', 'manage'], some, false]);
+  for (const [action, body] of [['update', { id: mine.id, perms: ['zoho', 'manage'], tabs: [...some, 'acct'] }], ['update', { id: mine.id, perms: ['zoho', 'manage', 'legal'], tabs: some }], ['password', { id: mine.id, v: v('shruti2') }]]) {
+    const r = await as('POST', '/logins/' + action, body);
+    assert.deepEqual([r.status, r.json.code], [403, 'own'], action);
+  }
+  for (const [action, body] of [['update', { id: mack.id, perms: [], tabs: some }], ['password', { id: mack.id, v: v('mack-stolen-password-01') }], ['signout', { id: mack.id }], ['remove', { id: mack.id }]]) {
+    const r = await as('POST', '/logins/' + action, body);
+    assert.deepEqual([r.status, r.json.code], [403, 'owner'], action);
+  }
+  assert.equal((await as('POST', '/logins/signout', { id: mine.id })).status, 200, 'signing your own other devices out is not a setting');
+  const me = (await call('GET', '/logins')).json.people.find((p) => p.me);
+  assert.equal(me.held, null);
+  const own = await call('POST', '/logins/update', { body: { id: me.id, perms: ['zoho', 'activity', 'manage'], tabs: null } });
+  assert.equal(own.status, 200, 'one of the three changes their own');
+});
+
+test('a manager who is not one of the three gives only what they have, and never touches a login that has more', async () => {
+  const { as, some } = await manager();
+  const people = (await as('GET', '/logins')).json.people;
+  const id = (n) => people.find((p) => p.name === n).id;
+  assert.match(people.find((p) => p.name === 'Devjet').held, /every tab/);
+  assert.equal(people.find((p) => p.name === 'Helper').held, null);
+  for (const [action, body] of [['password', { id: id('Devjet'), v: v('devjet-stolen-password-01') }], ['remove', { id: id('Devjet') }], ['update', { id: id('Devjet'), perms: [], tabs: ['today'] }]]) {
+    const r = await as('POST', '/logins/' + action, body);
+    assert.deepEqual([r.status, r.json.code], [403, 'more'], action);
+  }
+  const give = (perms, tabs, roles) => as('POST', '/logins/update', { id: id('Helper'), perms, tabs, roles });
+  for (const [why, args] of [['pay', [[], [...some, 'acct']]], ['pay through the role', [[], ['today'], ['sales', 'accounting']]], ['every tab', [[], null]], ['a tab they lack', [[], ['fn']]], ['a right they lack', [['activity'], ['today']]]]) {
+    const r = await give(...args);
+    assert.deepEqual([r.status, r.json.code], [403, 'give'], why);
+  }
+  assert.equal((await give(['zoho'], ['today', 'deals'])).status, 200);
+  const more = await as('POST', '/logins/add', { name: 'Second', v: v('second-own-password-005'), perms: ['zoho'], tabs: null });
+  assert.deepEqual([more.status, more.json.code], [403, 'give'], 'nor through a new login');
+  assert.equal((await as('POST', '/logins/add', { name: 'Third', v: v('third-own-password-0006'), perms: [], tabs: ['today'] })).status, 200);
+  assert.equal((await as('POST', '/logins/add', { name: 'A Prospect', v: v('prospect-password-0007'), perms: [], tabs: null, roles: ['demo'] })).status, 200, 'a demo login opens none of the real data');
+  const named = await as('POST', '/logins/add', { name: 'himanshu', v: v('himanshu-made-up-0008'), perms: [], tabs: ['today'] });
+  assert.deepEqual([named.status, named.json.code], [403, 'owner'], 'nor a login carrying one of the three’s names');
+});
+
+test('changing which tabs you see: only with the tick, or for one of the three, and it adds nothing', async () => {
+  const { call, signin, as } = await manager();
+  const hide = (who, auth, value) => call('POST', '/prefs', { user: who, auth, body: { key: 'hidden_tabs', value } });
+  assert.equal((await as('POST', '/prefs', { key: 'hidden_tabs', value: 'deals' })).status, 403, 'managing logins does not include it');
+  assert.equal((await as('GET', '/me')).json.can_tabs, false);
+  await call('POST', '/logins/update', { body: { id: await idOf(call, 'Shruti'), perms: ['zoho', 'manage', 'views'], tabs: ['today', 'myday', 'deals'] } });
+  const r = await as('POST', '/prefs', { key: 'hidden_tabs', value: 'deals,fn' });
+  assert.deepEqual([r.status, r.json.prefs], [200, { hidden_tabs: 'deals,fn' }]);
+  const me = (await as('GET', '/me')).json;
+  assert.deepEqual([me.can_tabs, me.owner, me.tabs, me.prefs.hidden_tabs], [true, false, ['today', 'myday', 'deals'], 'deals,fn'], 'the tabs a manager gave stay as they were');
+  assert.equal((await as('POST', '/prefs', { key: 'hidden_tabs', value: 'Deals; drop' })).status, 400);
+  await call('POST', '/logins/update', { body: { id: await idOf(call, 'Shruti'), perms: ['zoho', 'manage'], tabs: ['today', 'myday', 'deals'] } });
+  assert.deepEqual((await as('GET', '/me')).json.prefs, {}, 'without the tick every given tab is back');
+  const mack = await call('GET', '/me');
+  assert.deepEqual([mack.json.owner, mack.json.can_tabs], [true, true]);
+  assert.equal((await hide('Mack', undefined, 'mc')).status, 200);
+  assert.equal((await signin({ v: v(TEAM_PASS), epoch: 1, remember: true })).json.user.owner, false);
+});
