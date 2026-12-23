@@ -18,6 +18,7 @@
 //                a second copy): ids only, so the page can put someone's whole history together (artifact/ask-data.js).
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
+import { NOBODY } from './li_chat.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 export const OUR_REL = new Set(['internal', 'self']);
@@ -185,7 +186,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY; const fresh = (opts.freshDays ?? 45) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
-  const first = (pid) => str((person.get(pid) || {}).name).split(' ')[0];
+  const first = (pid) => (pid === NOBODY ? '' : str((person.get(pid) || {}).name).split(' ')[0]); /* a LinkedIn chat whose account is not known names nobody */
   const S = new Map();
   const get = (pid) => {
     const p = person.get(pid); if (!p || OUR_REL.has(p.rel)) return null;
@@ -277,6 +278,19 @@ const oneVoiceOf = (it, guests, person) => {
   const guestWords = new Set(guests.flatMap((pid) => normName(showName(person.get(pid))).split(' ')).filter((w) => w.length >= 3));
   return sp.labeled >= 1 && sp.labeled / sp.lines >= 0.5 && sp.speakers.length === 1 && !sp.speakers[0].split(' ').some((w) => guestWords.has(w));
 };
+/* The bot's own summary of a recording says so plainly when nobody came: "he was a no-show", "never joined this meeting",
+   "did not happen as planned", "Internal call: ...". Dec 23, 2026: two such calls ran half an hour, with our own people
+   talking on the open line, so the one-voice rule passed them and a suggested message thanked a partner for joining. The
+   summary is believed only when none of the voices named on the recording is the guest's, and an internal meeting that a
+   guest was simply invited to (its title says so) is not this case. */
+const NO_SHOW_RE = /\b(did ?n[o'’]?t (join|show|attend)|no[- ]show|was absent|were absent|never joined|could not join|couldn['’]t join|didn['’]t make it)\b/i;
+const EMPTY_RE = /\b(?:did not|didn['’]t) (?:happen|take place)\b|^\s*(?:(?:this|it) was )?(?:an? )?internal (?:call|chat|prep|session|discussion|working session)\b/i;
+const saidEmpty = (it, guests, person) => {
+  const sum = str(it.sum); if (!sum) return false;
+  if (!NO_SHOW_RE.test(sum) && !(EMPTY_RE.test(sum) && !INTERNAL_RE.test(str(it.title)))) return false;
+  const guestWords = new Set(guests.flatMap((pid) => normName(showName(person.get(pid))).split(' ')).filter((w) => w.length >= 3));
+  return !speakersOf(it.text).speakers.some((s) => s.split(' ').some((w) => guestWords.has(w)));
+};
 export function callSolo(feed, match, opts = {}) {
   const max = opts.maxMinutes ?? SOLO_MAX_MIN;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -286,8 +300,8 @@ export function callSolo(feed, match, opts = {}) {
     const day = ctDay(it.at); if (!day) continue;
     const guests = guestsOf(it, person);
     if (!guests.length) continue;
-    const mins = callMinutes(it);
-    const solo = oneVoiceOf(it, guests, person) && mins != null && mins < max;
+    const mins = callMinutes(it) || 0;
+    const solo = (oneVoiceOf(it, guests, person) && mins > 0 && mins < max) || saidEmpty(it, guests, person);
     for (const pid of guests) {
       const m = match.get(pid); if (!m) continue;
       const k = `${m.zid}|${day}`;
@@ -314,7 +328,6 @@ export function callSolo(feed, match, opts = {}) {
    days and minutes only. */
 export const CALL_MIN_HELD = 5;
 const CALL_EXCLUDED = ['asinpa.com'];
-const NO_SHOW_RE = /\b(did ?n[o'’]?t (join|show|attend)|no[- ]show|was absent|were absent|never joined|could not join|couldn['’]t join|didn['’]t make it)\b/i;
 /* someone who belongs to an excluded company: every address the bot holds for them is at that domain */
 const isExcluded = (p) => { const e = emailsOf(p); return e.length > 0 && e.every((a) => CALL_EXCLUDED.some((d) => a.endsWith('@' + d))); };
 export function callDays(feed, match, nowMs, opts = {}) {
@@ -330,7 +343,7 @@ export function callDays(feed, match, nowMs, opts = {}) {
     if (!guests.length || guests.length > maxGuests) continue;
     const mins = callMinutes(it);
     if (mins == null || mins < min) continue;
-    if (NO_SHOW_RE.test(str(it.sum))) continue;
+    if (saidEmpty(it, guests, person)) continue;
     if (mins < SOLO_MAX_MIN && oneVoiceOf(it, guests, person)) continue;
     const day = ctDay(t);
     for (const pid of guests) {

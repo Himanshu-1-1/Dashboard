@@ -1049,7 +1049,7 @@
       sec.append(el('h3', null, 'Email'));
       const intel = [];
       const inAt = b.mailIn ? b.mailIn.at : ''; const outAt = b.mailOut ? b.mailOut.at : '';
-      const who = (it) => { const f = feed && (feed.people || []).find((x) => x.id === (it.from || ((it.p || []).find((y) => y[1] === 'sender') || [])[0])); return f ? f.name.split(/\s+/)[0] : 'Our side'; };
+      const who = (it) => { const f = feed && (feed.people || []).find((x) => x.id === (it.from || ((it.p || []).find((y) => y[1] === 'sender') || [])[0])); return f && f.id !== 'li-our-side' ? f.name.split(/\s+/)[0] : 'Our side'; };
       const asks = (txt) => {
         const lines = String(txt || '').split(/\n+/).map((l) => l.trim());
         const i = lines.findIndex((l) => /(could you|can you|please|would you|need from you|to keep this moving)[^.]*:\s*$/i.test(l));

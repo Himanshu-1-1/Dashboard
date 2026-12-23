@@ -128,6 +128,7 @@
   const EXACT_HEAD = /^\s*([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4}):\s*Exact messages:\s*$/;
   const MSG_RE = /^(.+?) \(([A-Z][a-z]{2,8})\.? (\d{1,2})(?:, ([^)]+))?\): "(.*)"\s*$/;
   const SOURCE_RE = /^Logged from (.+?)\.(?=\s|$)/;
+  const APP = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', text: 'Text message' };
   const monthOf = (w) => MONTHS[str(w).slice(0, 4).toLowerCase()] || MONTHS[str(w).slice(0, 3).toLowerCase()] || null;
   const isoDay = (y, mo, d) => {
     const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -191,7 +192,9 @@
       }
       i = j;
     }
-    const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /screenshot/i.test(source) ? 'screenshot' : 'other';
+    /* A screenshot names its app when the bot can tell ("a shared WhatsApp screenshot"); one that does not stays a screenshot. */
+    const channel = !source ? null : /linkedin/i.test(source) ? 'linkedin' : /whats\s?app/i.test(source) ? 'whatsapp' : /\b(?:text message|sms|imessage)s?\b/i.test(source) ? 'text'
+      : /screenshot/i.test(source) ? 'screenshot' : 'other';
     const mine = messages.filter((m) => m.ours);
     const lastOurs = mine.length ? mine[mine.length - 1] : null;
     const known = messages.filter((m) => !m.unknown);
@@ -405,6 +408,7 @@
       messages: exact ? exact.messages : null,
       source: exact ? exact.source : null,
       channel: exact ? exact.channel : null,
+      app: exact ? APP[exact.channel] || null : null, /* the app the chat was on, or null when the note does not say */
       logLine: exact ? exact.logLine : null,
       logOurs: exact ? exact.logOurs : false,
       ourDays: exact ? exact.ourDays : null,
@@ -637,7 +641,7 @@
     const d = m && m.on ? `${MON_SHORT[Number(m.on.slice(5, 7)) - 1]} ${Number(m.on.slice(8, 10))}` : '';
     return [d, m && m.time].filter(Boolean).join(', ');
   };
-  const CHANNEL_LABEL = { linkedin: 'LinkedIn', screenshot: 'Screenshot' };
+  const CHANNEL_LABEL = { ...APP, screenshot: 'Screenshot' };
   const channelLabel = (n) => (n && n.channel ? CHANNEL_LABEL[n.channel] || null : null);
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));

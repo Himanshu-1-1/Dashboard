@@ -129,7 +129,7 @@
       put(ours, l.last_out, 'LinkedIn (Mack)'); put(theirs, l.last_in, 'LinkedIn');
       for (const r of (slug && tw.get(slug)) || []) { put(ours, r.last_out, `LinkedIn (${str(r.who) || 'ours'})`); put(theirs, r.last_in, 'LinkedIn'); }
       for (const n of notes.get(id) || []) {
-        const lab = n.channel === 'linkedin' ? 'LinkedIn (note)' : 'Chat (note)';
+        const lab = `${n.app || 'Chat'} (note)`;
         /* an exact-message note says who wrote each message and on which day, so each side is read from its own
            messages (as the engine's lastSides does); a note that held both sides used to count for ours alone, on the
            note's last day, which hid a reply that came after our message (Dec 17, 2026) */

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SET, TAGS, MODEL_TAGS, similarity, stripSignature, shapeOf, mechTags, outcomeOf, pairUp, classOf, sitOf, sitLabel, rulesFrom, rulesFor, targetWords, addNote,
-  weekOf, weekStats, pickExamples, massOpenings, isMass, maskExample, leaked, standing, cleanSituation, norm, parseKey, acrossChannels } from '../scripts/draft_learn.mjs';
+  weekOf, weekStats, sitAgain, pickExamples, massOpenings, isMass, maskExample, leaked, standing, cleanSituation, norm, parseKey, acrossChannels } from '../scripts/draft_learn.mjs';
 
 const DAY = 864e5;
 const NOW = Date.parse('2026-12-17T15:00:00Z');
@@ -85,7 +85,7 @@ test('the kind of situation comes from the record, not from the model', () => {
   assert.equal(classOf({ rel: '' }), 'other');
   assert.equal(sitOf({ rel: 'Client' }, 'reply'), 'client.reply');
   assert.equal(sitOf({ rel: '' }, 'something else'), 'other.reconnect');
-  assert.equal(sitLabel('client.follow_up'), 'Clients, follow-ups');
+  assert.equal(sitLabel('client.follow_up'), 'Clients, follow-ups on LinkedIn');
 });
 
 const pair = (o) => Object.assign({ zid: '1001', by: 'Mack', dby: 'Mack', ch: 'Email', cls: 'partner.follow_up', t: NOW - DAY, outcome: 'edited', tags: [], ratio: 1, rules: [] }, o);
@@ -294,6 +294,33 @@ test('what emails teach stays with emails, and a draft from older instructions s
   assert.equal(rulesFrom(chat.map((x) => ({ ...x, pv: 'd4' })), {}, new Set(), NOW, 'd5').rules.length, 0);
   assert.equal(rulesFrom(chat.map((x) => ({ ...x, pv: 'd4' })), {}, new Set(), NOW).rules.length, 1, 'with no version named, every comparison counts');
   assert.ok(parseKey('c:client.reconnect_email:question'), 'the key still parses');
+});
+
+test('every channel is its own school: what LinkedIn, WhatsApp, texts and email teach never cross', () => {
+  const p = { rel: 'Client' };
+  assert.deepEqual(['LinkedIn', 'Email', 'WhatsApp', 'Text', 'Telegram', 'Chat'].map((ch) => sitOf(p, 'follow_up', ch)), ['client.follow_up', 'client.follow_up_email', 'client.follow_up_whatsapp', 'client.follow_up_text', 'client.follow_up_telegram', 'client.follow_up_chat']);
+  assert.equal(sitOf(p, 'reply_whatsapp', 'Email'), 'client.reply_email', 'the channel is the one asked for');
+  assert.deepEqual([sitAgain('client.reply', 'WhatsApp'), sitAgain('client.reply_email', 'Email'), sitAgain('', 'Email')], ['client.reply_whatsapp', 'client.reply_email', '']);
+  assert.equal(sitLabel('partner.reply_text'), 'B2B partners, replies by text message');
+  const pair = (i, ch) => ({ id: ch + i, zid: String(i), by: 'Mack', dby: 'Mack', ch, cls: sitOf(p, 'follow_up', ch), t: NOW - DAY, outcome: 'rewritten', tags: ['softer_ask', 'shorter'], ratio: 0.5, rules: [], pv: 'd6' });
+  const { rules } = rulesFrom([1, 2, 3, 4, 5].map((i) => pair(i, 'WhatsApp')), {}, new Set(), NOW, 'd6');
+  assert.deepEqual(rules.map((r) => r.key).sort(), ['c:client.follow_up_whatsapp:softer_ask', 's:Mack@WhatsApp:shorter']);
+  const on = (ch) => rulesFor(rules, { by: 'Mack', ch, cls: sitOf(p, 'follow_up', ch) }).length;
+  assert.deepEqual([on('WhatsApp'), on('LinkedIn'), on('Email'), on('Text')], [2, 0, 0, 0]);
+  /* a screenshot of a chat whose app nobody recorded teaches no channel */
+  const shots = rulesFrom([1, 2, 3, 4, 5].map((i) => ({ ...pair(i, 'Chat'), dby: 'Mack' })), {}, new Set(), NOW, 'd6').rules;
+  assert.deepEqual(['LinkedIn', 'WhatsApp', 'Text', 'Email'].map((ch) => rulesFor(shots, { by: 'Mack', ch, cls: sitOf(p, 'follow_up', ch) }).length), [0, 0, 0, 0]);
+});
+
+test('a draft is modeled on its own channel, and falls back on other chats only where there is too little', () => {
+  const c = (zid, ch, text) => ({ zid, by: 'Mack', ch, t: NOW - 5 * DAY, text, kind: 'reply', cls: sitOf({ rel: 'Client' }, 'reply', ch), name: '', company: '' });
+  const t = (n) => `The ${n} point from last month still stands, and the team would like to walk through it with you soon.`;
+  const corpus = [c('1', 'WhatsApp', t('first')), c('2', 'WhatsApp', t('second')), c('3', 'LinkedIn', t('third')), c('4', 'LinkedIn', t('fourth')), c('5', 'LinkedIn', t('fifth')), c('6', 'Email', t('sixth')), c('7', 'Text', t('seventh'))];
+  const got = (ch) => pickExamples(corpus, { zid: '9', by: 'Mack', ch, kind: 'reply', cls: sitOf({ rel: 'Client' }, 'reply', ch) }, NOW).map((x) => x.ch);
+  assert.deepEqual(got('WhatsApp'), ['WhatsApp', 'WhatsApp'], 'two of its own are enough');
+  assert.ok(got('LinkedIn').every((x) => x === 'LinkedIn'));
+  assert.equal(got('Text').length, 3); assert.equal(got('Text')[0], 'Text'); assert.ok(!got('Text').includes('Email'));
+  assert.equal(got('Email').length, 0, 'one email is not enough to show a voice, and a chat never stands in for one');
 });
 
 test('an email ends where the sender stopped writing', () => {

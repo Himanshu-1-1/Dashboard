@@ -280,8 +280,8 @@
       for (const m of (X.sent && X.sent.get(zid)) || []) add(str(m.day), str(m.channel || 'Other'), 'out', 'msg', 'Marked sent by ' + str(m.by), m.exact ? new Date(m.t).toISOString() : null);
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;
-        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot', 'out', 'msg', 'Conversation note');
-        else if (n.kind === 'theirs') add(n.on, n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot', 'in', 'msg', 'Conversation note');
+        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.app || 'Chat screenshot', 'out', 'msg', 'Conversation note');
+        else if (n.kind === 'theirs') add(n.on, n.app || 'Chat screenshot', 'in', 'msg', 'Conversation note');
       }
     }
     const dms = [f.liDm ? [f.liDm, 'Mack'] : null, f.linkedinConn && f.linkedinConn.dm ? [f.linkedinConn.dm, f.linkedinConn.net || 'Shruti'] : null].filter(Boolean);

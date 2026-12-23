@@ -293,7 +293,7 @@
     };
     const noteEntries = (n) => {
       const t0 = time(n.on || dayOf(n.filed));
-      if (n.exact && n.messages && n.messages.length) return n.messages.map((m, i) => ({ id: 'n:' + n.id, t: time(m.on || n.on) + i, exact: false, ch: n.channel === 'linkedin' ? 'LinkedIn' : 'Chat', side: m.ours ? 'us' : m.unknown ? 'other' : 'them', by: m.unknown ? 'sender not shown' : one(m.sender), text: str(m.text), note: true, next: i === n.messages.length - 1 ? n.next : '' }));
+      if (n.exact && n.messages && n.messages.length) return n.messages.map((m, i) => ({ id: 'n:' + n.id, t: time(m.on || n.on) + i, exact: false, ch: n.app || 'Chat', side: m.ours ? 'us' : m.unknown ? 'other' : 'them', by: m.unknown ? 'sender not shown' : one(m.sender), text: str(m.text), note: true, next: i === n.messages.length - 1 ? n.next : '' }));
       return [{ id: 'n:' + n.id, t: t0, exact: false, ch: 'Note', side: 'note', text: str(n.story || n.text), next: n.next }];
     };
     function timeline(s, p) {
@@ -374,7 +374,7 @@
       }
       for (const [id, list] of s.cal) list.forEach((m) => { if (!m.off) met(id, m.t); });
       for (const r of rows('touch_all')) { const id = r.zid ? str(r.zid) : 'p:' + r.pid; if (r.in) put(id, 'in', time(r.in.at), r.in.ch); if (r.out) put(id, 'out', time(r.out.at), r.out.ch, r.out.by); met(id, time(r.next)); met(id, time(r.held)); met(id, time(r.call), { fireflies: true }); }
-      for (const n of s.notes) { if (!n.contactId) continue; if (n.exact && n.messages) n.messages.forEach((m) => { if (!m.unknown) put(n.contactId, m.ours ? 'out' : 'in', time(m.on || n.on), n.channel === 'linkedin' ? 'LinkedIn' : 'Chat', m.ours ? one(m.sender) : ''); }); else if (['sent', 'first', 'followup'].includes(n.kind)) put(n.contactId, 'out', time(n.on), 'Chat'); else if (n.kind === 'theirs') put(n.contactId, 'in', time(n.on), 'Chat'); }
+      for (const n of s.notes) { if (!n.contactId) continue; if (n.exact && n.messages) n.messages.forEach((m) => { if (!m.unknown) put(n.contactId, m.ours ? 'out' : 'in', time(m.on || n.on), n.app || 'Chat', m.ours ? one(m.sender) : ''); }); else if (['sent', 'first', 'followup'].includes(n.kind)) put(n.contactId, 'out', time(n.on), 'Chat'); else if (n.kind === 'theirs') put(n.contactId, 'in', time(n.on), 'Chat'); }
       for (const r of rows('b2b_mail_people')) { put(str(r.id), 'in', time(r.last_in), 'Email'); put(str(r.id), 'out', time(r.last_out), 'Email', r.last_out_by ? r.last_out_by + '@' : ''); }
       for (const r of rows('mail_days')) put(str(r.zid), 'out', time(r.day), 'Email', r.by);
       for (const r of rows('li_dm')) { put(str(r.contact_id), 'in', time(r.last_in), 'LinkedIn'); put(str(r.contact_id), 'out', time(r.last_out), 'LinkedIn', 'Mack'); }
@@ -866,7 +866,7 @@
         }
         /* the build's own list of the days we emailed someone, which already leaves out booking notices and invites */
         for (const r of rows('mail_days')) { const p = s.reg.byId.get(str(r.zid)); if (p) put(str(r.day), first(str(r.by)), 'Email', p); }
-        for (const n of s.notes) { const p = s.reg.byId.get(str(n.contactId)); if (!p) continue; if (n.exact && n.messages) n.messages.forEach((m) => { if (m.ours) put(m.on || n.on, first(/^our side$/i.test(one(m.sender)) ? '' : m.sender), n.channel === 'linkedin' ? 'LinkedIn' : 'Chat', p); }); else if (['sent', 'first', 'followup'].includes(n.kind)) put(n.on, '', 'Chat', p); }
+        for (const n of s.notes) { const p = s.reg.byId.get(str(n.contactId)); if (!p) continue; if (n.exact && n.messages) n.messages.forEach((m) => { if (m.ours) put(m.on || n.on, first(/^our side$/i.test(one(m.sender)) ? '' : m.sender), n.app || 'Chat', p); }); else if (['sent', 'first', 'followup'].includes(n.kind)) put(n.on, '', 'Chat', p); }
         for (const p of s.reg.list) if (p.li) for (const m of (s.li || {})[p.li.key] || []) if (m.dir === 'out') put(time(m.at), m.account ? m.account[0].toUpperCase() + m.account.slice(1) : '', 'LinkedIn', p);
         for (const w of rows('wa_threads')) { const p = s.reg.byId.get(str(w.zid)); if (p && w.one && !w.internal) (w.msgs || []).forEach((m) => { if (m.side === 'ours') put(dayOf(m.at), first(m.by), 'WhatsApp', p); }); }
         for (const m of view('allSent') || []) { const p = s.reg.byId.get(str(m.zid)); if (p) put(m.day || dayOf(m.t), first(m.by), str(m.channel) || 'Marked sent', p); }

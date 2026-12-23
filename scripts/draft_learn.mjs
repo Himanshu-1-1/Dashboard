@@ -14,12 +14,18 @@
 // closing question, how specific it is) belongs to the situation, so those can only become a rule for that kind of
 // situation, whoever writes.
 //
+// Every channel is its own school (Hemang, Dec 23, 2026: "based on where we talk with someone (texts, email, linkedin etc)
+// we may have different kind of message that we send"). How a teammate writes is learned per channel, what lands in a kind
+// of situation is learned per channel, a draft is modeled on real messages from its own channel, and its length comes from
+// what the person writes there. A screenshot of a chat does not say which app it shows, so it stands on its own ("Chat")
+// and teaches no channel anything.
+//
 // Dec 23, 2026 (Hemang asked for better email drafts, so the first six days of learning were read): 85 messages had been
 // compared, and nearly all of the 16 rules in force came from two holiday messages sent to dozens of people on LinkedIn.
 // Those rules then shaped emails. So since then:
 //   - a message sent in the same words to several people teaches nothing (the names are taken out before the words are
 //     compared, which is what had hidden them), neither here nor as a note about the person;
-//   - what emails teach and what chat messages teach are kept apart (KINDS ends in _email for email);
+//   - what each channel teaches is kept apart (KINDS ends in the channel: _email, _whatsapp, _text; LinkedIn has none);
 //   - a comparison counts toward a rule only when the draft was written with the instructions still in use (`pv`), since a
 //     change to an older kind of draft says nothing about the new one. It stays in the weekly numbers.
 //
@@ -215,10 +221,18 @@ export function pairUp({ drafts = [], sent = [], theirs = [], seen = new Set() }
 
 /* ---------- the kind of situation a rule can belong to ---------- */
 export const CLASSES = { client: 'Clients', partner: 'B2B partners', network: 'Founder Network', other: 'Other contacts' };
-export const KINDS = { reply: 'replies', follow_up: 'follow-ups', reconnect: 'reconnects', reply_email: 'replies by email', follow_up_email: 'follow-ups by email', reconnect_email: 'reconnects by email' };
+const BASE_KINDS = { reply: 'replies', follow_up: 'follow-ups', reconnect: 'reconnects' };
+/* The ending a kind of situation carries for its channel. LinkedIn is the plain one, as the comparisons from before were. */
+const ENDING = { LinkedIn: '', Email: '_email', WhatsApp: '_whatsapp', Text: '_text', Telegram: '_telegram', Chat: '_chat' };
+const SAID = { '': 'on LinkedIn', _email: 'by email', _whatsapp: 'on WhatsApp', _text: 'by text message', _telegram: 'on Telegram', _chat: 'in chats' };
+export const KINDS = Object.fromEntries(Object.entries(BASE_KINDS).flatMap(([k, words]) => Object.entries(SAID).map(([end, on]) => [k + end, `${words} ${on}`])));
+const bareKind = (k) => str(k).replace(/_(?:email|whatsapp|text|telegram|chat)$/, '');
 export const classOf = (p) => (/\bclient\b/i.test(str(p && p.rel)) ? 'client' : p && p.b2b ? 'partner' : /founder network/i.test(str(p && p.rel)) ? 'network' : 'other');
-/* What emails teach stays with emails: a one-line ask that lands on LinkedIn makes a curt email. */
-export const sitOf = (p, kind, ch) => `${classOf(p)}.${KINDS[kind] ? kind : 'reconnect'}${ch === 'Email' && !/_email$/.test(str(kind)) ? '_email' : ''}`;
+/* What one channel teaches stays there: a one-line ask that lands on LinkedIn makes a curt email, and a WhatsApp line to
+   someone we work with every week is too familiar for a first LinkedIn note. */
+export const sitOf = (p, kind, ch) => `${classOf(p)}.${BASE_KINDS[bareKind(kind)] ? bareKind(kind) : 'reconnect'}${ENDING[ch] || ''}`;
+/* A comparison kept from before each channel had situations of its own, put where it belongs. */
+export const sitAgain = (cls, ch) => { const [c, k] = str(cls).split('.'); return c && k ? `${c}.${bareKind(k)}${ENDING[ch] || ''}` : str(cls); };
 export const sitLabel = (cls) => { const [c, k] = str(cls).split('.'); return `${CLASSES[c] || 'Contacts'}, ${KINDS[k] || 'messages'}`; };
 
 /* ---------- rules from the comparisons ----------
@@ -338,9 +352,10 @@ export function weekStats(pairs, nowMs = Date.now(), weeks = 8) {
 /* ---------- real messages as models ----------
    `corpus`: our side's own messages to people ({zid, by, ch, t, text, kind, cls, name, company, won}). The three closest
    to the draft being written, by the same teammate where there are enough: the same channel, the same kind of message,
-   the same kind of person, one that got an answer (`won`) before one that did not, newer first. An email is modeled on
-   emails alone and a chat message on chat messages. Never one to this person (their history already holds it), never a
-   message that went to several people in the same words, never one too short or too long to teach anything. */
+   the same kind of person, one that got an answer (`won`) before one that did not, newer first. A message is modeled on
+   its own channel alone; only where the teammate has fewer than two there does a chat message fall back on their other
+   chats, and an email never does. Never one to this person (their history already holds it), never a message that went to
+   several people in the same words, never one too short or too long to teach anything. */
 const GREETING = new Set(['hi', 'hey', 'hello', 'dear', 'good', 'morning', 'afternoon', 'evening', 'everyone', 'all', 'team']);
 /* The first ten words of a message with its greeting and the person's own name taken out, so the same message to ten
    people reads as one message. Under six words it is an everyday phrase, not a mailing. */
@@ -362,8 +377,9 @@ export function pickExamples(corpus, want, nowMs = Date.now(), mass = null) {
   const fit = (corpus || []).filter((c) => { const n = c ? bodyOf(c.text).length : 0; return c && str(c.zid) !== str(want.zid) && Number.isFinite(c.t) && nowMs - c.t <= SET.exDays * DAY
     && (c.ch === 'Email') === mail && n >= SET.exMin && n <= (mail ? SET.exMaxEmail : SET.exMax) && !isMass(c, skip); });
   const mine = fit.filter((c) => c.by === want.by);
-  const pool = mine.length >= 2 ? mine : [];
-  const plain = (cls) => str(cls).replace(/_email$/, '');
+  const there = mine.filter((c) => c.ch === want.ch);
+  const pool = there.length >= 2 ? there : mine.length >= 2 ? mine : [];
+  const plain = (cls) => bareKind(cls);
   const score = (c) => (c.ch === want.ch ? 3 : 0) + (c.kind === want.kind ? 2 : 0) + (plain(c.cls) === plain(want.cls) ? 2 : 0) + (c.won ? 2 : 0) + Math.max(0, 1 - (nowMs - c.t) / (SET.exDays * DAY));
   const out = []; const seenPeople = new Set();
   for (const c of pool.sort((a, b) => score(b) - score(a) || b.t - a.t)) {

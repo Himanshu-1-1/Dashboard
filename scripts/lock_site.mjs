@@ -41,6 +41,7 @@ import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } fro
 import { deriveAll, rowsOf } from './feed_derive.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
+import { digestLines, splitChats, splitLine } from './li_chat.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 import { demoProfile, profileIsSafe } from './demo_profile.mjs';
 import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
@@ -154,6 +155,18 @@ if (sealedFiles.length) {
     parts.sort((a, b) => a.at.localeCompare(b.at)).forEach((p) => p.rows.forEach((r) => byKey.set(r.key, r)));
     sealed[name] = [...byKey.values()];
     console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
+  }
+  /* LinkedIn chats come as one block a scan, filed under the other person whoever wrote last (scripts/li_chat.mjs, Dec 23,
+     2026). They are read one message at a time here, before anything counts who wrote and before the page gets them. */
+  if (lazy.cos_feed) {
+    try {
+      const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+      const { feed: whole, split } = splitChats(JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')), { notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people });
+      if (split.messages) { lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(whole), 'utf8'), { level: 6 }); console.log(splitLine(split)); }
+      if (split.messages && Array.isArray(sealed.cos_digest)) { const d = digestLines(sealed.cos_digest, whole); sealed.cos_digest = d.digest; console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`); }
+    } catch (err) {
+      console.log(`::warning::the LinkedIn chats in the feed could not be read one message at a time (${err.message}); they go out as they came.`);
+    }
   }
   /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who is on the team calendars and who
      wrote last, for every Zoho Contact and for people not in Zoho, so no page has to download the feed to know. */
