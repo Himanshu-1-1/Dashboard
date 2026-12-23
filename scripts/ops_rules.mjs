@@ -56,7 +56,8 @@ const HASHED = /^[0-9a-f]{16}$/;
 export function teamOf(raw, feed) {
   const list = raw && Array.isArray(raw.people) ? raw.people : [];
   const byHash = new Map();
-  for (const p of (feed && feed.people) || []) byHash.set(idHash(p.id), String(p.id));
+  /* a second record of someone is joined to their first when the feed is opened (scripts/one_person.mjs), under `was` */
+  for (const p of (feed && feed.people) || []) for (const id of [p.id, ...(p.was || [])]) byHash.set(idHash(id), String(p.id));
   return list.map((p) => {
     const logins = (Array.isArray(p.logins) ? p.logins : []).map(str).filter(Boolean);
     const show = str(p.show).trim() || logins[logins.length - 1] || '';

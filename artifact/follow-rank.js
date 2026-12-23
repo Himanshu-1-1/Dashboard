@@ -420,7 +420,31 @@
     return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by).filter((a) => !seen.has(str(a.id)) && seen.add(str(a.id))) };
   }
 
-  const api = { SET, isAck, saysLater, toOther, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  /* Whether a mailbox name reads as this person's, for an address the bot could tie to nobody: one of their last names with
+     nothing beside it but pieces of their other names, their first name with nothing after it but a piece of the rest, or
+     their initials. "john.rivers" is not John Marsh and "john.marsh" is not Jane Marsh: until Dec 23, 2026 a first name
+     alone was enough, and two colleagues who share one were read as one person. The one copy of the rule, for the build
+     (scripts/feed_derive.mjs, sameAsContact) and for Meetings today and coming up (upcoming.js). */
+  const letters = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '');
+  /* `left` is made of the openings of these names, in their order: "dmar" of Dana Marie */
+  const pieces = (left, names) => !left || names.some((w, i) => {
+    for (let k = Math.min(w.length, left.length); k > 0; k -= 1) if (left.startsWith(w.slice(0, k)) && pieces(left.slice(k), names.slice(i + 1))) return true;
+    return false;
+  });
+  function mailboxReads(mailbox, name) {
+    const box = letters(mailbox); const words = String(name || '').split(',')[0].split(/[\s-]+/).map(letters).filter(Boolean);
+    if (!box || !words.length) return false;
+    const [first, ...rest] = words;
+    for (const last of rest) {
+      if (last.length < 3 || !box.includes(last)) continue;
+      const at = box.indexOf(last); const beside = box.slice(0, at) + box.slice(at + last.length);
+      if (pieces(beside, words.filter((w) => w !== last)) || (first.length >= 3 && beside.startsWith(first))) return true;
+    }
+    if (first.length >= 3 && box.startsWith(first)) return pieces(box.slice(first.length), rest);
+    return box === first[0] || (rest.length > 0 && (box === words.map((w) => w[0]).join('') || box === first[0] + rest[rest.length - 1][0]));
+  }
+
+  const api = { SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

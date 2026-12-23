@@ -15,8 +15,11 @@
 //     is mended first, since it can only be part of the text; nothing else is guessed at;
 //   - a refusal (Claude's own safety rules stopped the answer) is an error of its own, counted and named, never read as an
 //     empty answer;
-//   - a busy or failing API is retried; a key, permission or credit problem stops the run, since every later call would
-//     fail the same way;
+//   - a busy or failing API is retried; a key, permission or credit problem ends the calls, since every later one would
+//     fail the same way. A run with nothing answered yet ends there (`onFatal`). One that has work to show keeps it: the
+//     error carries `fatal`, `claude.stopped` says why, every later call fails at once without being sent, and the job
+//     writes out what it has and logs `claude.stopLine()` (on Dec 23, 2026 the credit ran out partway through the drafts
+//     and everything written and paid for in that run was lost);
 //   - a model this account cannot use (Opus 5.6 needs 30 days of data retention) is replaced by `fallback` for the rest of
 //     the run, said once in the log and on the run row;
 //   - every token is counted by model and priced. The log line carries the counts (Actions logs of a public repo are
@@ -79,7 +82,11 @@ async function readStream(res) {
   return out;
 }
 
-/* `onFatal(message)` ends the run where a job wants that; without it the error is thrown with `fatal` set. */
+/* Why the account turned a request down, in one word for the run row. */
+const stopOf = (msg) => (/credit balance|billing/i.test(msg) ? 'credit' : /usage limit/i.test(msg) ? 'limit' : /api[ -]key|\b401\b/i.test(msg) ? 'key' : 'access');
+const STOPPED = { credit: 'the Claude account ran out of credit', limit: 'the Claude account reached its spend limit', key: 'the Claude API key was refused', access: 'the Claude account refused the request' };
+
+/* `onFatal(message)` ends a run that has nothing to show yet; without it, or later on, the error is thrown with `fatal` set. */
 export function makeClaude({ model, fallback = null, onFatal = null, env = process.env, api = null, log = console.log } = {}) {
   const key = env.ANTHROPIC_API_KEY || '';
   const url = api || env.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
@@ -88,13 +95,21 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   const spent = new Map(); /* model -> usage */
   const plain = new Set(); /* models that do not take the effort field */
   const wait = Number(env.CLAUDE_RETRY_MS || 2000);
-  let now = model;
-  const fatal = (msg) => { if (onFatal) onFatal(msg); const e = new Error(msg); e.fatal = true; throw e; };
+  let now = model; let stopped = null; let why = ''; let sent = 0; /* requests on their way */
+  const over = (msg) => { const e = new Error(msg); e.fatal = true; return e; };
+  /* A refusal comes back sooner than an answer, so a run is ended only once nothing is on its way any more: a request sent
+     beside the refused one may still bring an answer worth keeping. */
+  const end = () => { if (onFatal && stopped && !spent.size && !sent) onFatal(why); };
+  const fatal = (msg) => { stopped = stopped || stopOf(msg); why = why || msg; end(); throw over(msg); };
   if (!key) fatal('ANTHROPIC_API_KEY is not set.');
 
   /* One request, tried until it is answered. Only what a retry can fix is retried. */
   async function post(body) {
-    tally.calls += 1;
+    if (stopped) throw over(STOPPED[stopped]);
+    tally.calls += 1; sent += 1;
+    try { return await tries(body); } finally { sent -= 1; end(); }
+  }
+  async function tries(body) {
     let last = '';
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) }).catch((err) => ({ ok: false, status: 0, err }));
@@ -110,7 +125,7 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
         const detail = res.status === 0 ? str(res.err && res.err.message) : (await res.text().catch(() => '')).slice(0, 600);
         last = `${res.status || 'no answer'}: ${detail}`;
         if (cannotUse(res.status, detail)) { const e = new Error(`Anthropic API ${last}`); e.model = true; throw e; }
-        if (res.status === 401 || res.status === 403 || /invalid x-api-key|api key|workspace|credit balance|billing|permission/i.test(detail)) fatal(`Anthropic API ${last}`);
+        if (res.status === 401 || res.status === 403 || /invalid x-api-key|api key|workspace|credit balance|usage limit|billing|permission/i.test(detail)) fatal(`Anthropic API ${last}`);
         if (!(res.status === 0 || res.status === 429 || res.status >= 500)) { const e = new Error(`Anthropic API ${last}`); e.status = res.status; e.detail = detail; throw e; }
       }
       const after = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
@@ -169,10 +184,13 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   return {
     text, json, tally,
     get model() { return now; },
+    /* null, or why the calls ended before the work did: credit, limit, key or access */
+    get stopped() { return stopped; },
+    stopLine: () => `::error::Stopped early: ${STOPPED[stopped]}. What was done before that is kept; the rest waits for the next run.`,
     /* for the run row: what was used and what it cost, in dollars at list price */
     row() {
       const u = total();
-      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}) };
+      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}), ...(stopped ? { stopped } : {}) };
     },
     line() {
       const u = total(); const k = (x) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : String(x));

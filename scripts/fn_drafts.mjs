@@ -83,8 +83,10 @@ import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
 import { joinOnly } from './mail_words.mjs';
-import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
-import { groupName, tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { NOBODY } from './li_chat.mjs';
+import { groupName } from './feed_tidy.mjs';
+import { openFeed } from './open_feed.mjs';
+import { listRule, repointRows } from './one_person.mjs';
 import { addDays, MERGE_MS, scrub } from './meeting_brief_rules.mjs';
 import { idHash } from './ops_rules.mjs';
 import * as P from './provider_read.mjs';
@@ -162,17 +164,15 @@ const zTasks = dsOpt('brief_tasks') || []; const signDocs = dsOpt('sign_docs') |
 if (!dsOpt('b2b_review_people')) warn('No b2b_review_people in the Zoho review data: B2B partners are drafted only where they have a conversation on record.');
 if (!everyone.length) warn('No match_people in the Zoho review data: only Founder Network people and B2B partners are drafted this run.');
 
-let feed = null; const ffsum = []; let liDm = []; let shruti = []; let prevState = []; let b2bCal = []; let firms = []; let intel = [];
+let feed = null; let gone = new Map(); const ffsum = []; let liDm = []; let shruti = []; let prevState = []; let b2bCal = []; let firms = []; let intel = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: everyone, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; gone = r.gone;
   }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.li_dm)) liDm = d.li_dm;
@@ -182,6 +182,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (Array.isArray(d.res_firms)) firms = d.res_firms;
   if (Array.isArray(d.acct_intel)) intel = d.acct_intel;
 }
+/* a call summary or a LinkedIn review kept on a contact that was merged away belongs to the one that was kept */
+ffsum.splice(0, ffsum.length, ...repointRows(ffsum, gone, listRule('ff_summaries')));
+liDm = repointRows(liDm, gone, listRule('li_dm'));
 if (!feed) warn('No Chief of Staff feed (cos.sealed.json): drafts see only Zoho notes, meetings, call summaries and LinkedIn reviews this run.');
 
 /* ---------- who gets a draft ----------
@@ -195,7 +198,7 @@ const fPeople = new Map(fPeopleAll.map((p) => [p.id, p]));
 const TEAM_IDS = new Set(JSON.parse(readFileSync(arg('team') || new URL('./ops_team.json', import.meta.url), 'utf8')).people.flatMap((p) => p.bot || []));
 const oursMemo = new Map();
 const ourSide = (pid) => {
-  if (!oursMemo.has(pid)) { const p = fPeople.get(pid); oursMemo.set(pid, Boolean(p && (OUR_REL.has(p.rel) || TEAM_IDS.has(idHash(pid))))); }
+  if (!oursMemo.has(pid)) { const p = fPeople.get(pid); oursMemo.set(pid, Boolean(p && (OUR_REL.has(p.rel) || [pid, ...(p.was || [])].some((id) => TEAM_IDS.has(idHash(id)))))); }
   return oursMemo.get(pid);
 };
 const match = feed ? matchPeople(feed, everyone.length ? everyone : [...fnRows, ...b2bRows]) : new Map();
@@ -688,7 +691,10 @@ async function compareOne(x) {
         user: `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}.\n${st}Teammate: ${sent.by || draft.from}. Channel: ${sent.ch || draft.channel}.\n\nThe draft (${day(draft.at)}):\n${scrub(dText)}\n\nWhat was ${sent.src === 'edit' ? 'saved on the dashboard as the version to send' : 'sent'} (${day(new Date(sent.t).toISOString())}):\n${scrub(sText)}` });
       said = str(out.outcome); modelTags = (Array.isArray(out.tags) ? out.tags : []).map(str).filter((t) => L.MODEL_TAGS.includes(t)).slice(0, 4);
       note = lineOf(out.note, 220); why = lineOf(out.why, 180);
-    } catch (err) { failed += 1; warn(`a comparison for ${p.zid} failed: ${err.message}`); return; }
+    } catch (err) {
+      if (err.fatal) { learnWaiting += 1; return; } /* not marked either: it is compared on the next run */
+      failed += 1; warn(`a comparison for ${p.zid} failed: ${err.message}`); return;
+    }
   }
   const outcome = L.outcomeOf(sim, said);
   const tags = outcome === 'as_is' || outcome === 'different' ? [] : [...new Set([...mech.tags, ...(sameCh ? modelTags : L.acrossChannels(modelTags))])];
@@ -820,6 +826,7 @@ async function draftOne(p) {
       for (const f of left) checks.left[f.k] = (checks.left[f.k] || 0) + 1;
     }
   } catch (err) {
+    if (err.fatal) return; /* still waiting: the next run writes it */
     failed += 1; streak += 1; warn(`draft for ${p.zid} failed: ${err.message}`);
     if (streak >= 3 && !drafted) fail('three drafts in a row failed before any succeeded; stopping the run.');
     return;
@@ -870,7 +877,7 @@ async function draftOne(p) {
   for (const x of p.h) if (x.today && x.who === 'us' && !x.mark) seen.set(sentKey(p.zid, x.body || x.text), nowMs);
   drafted += 1;
 }
-await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await draftOne(queue.shift()); }));
+await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await draftOne(queue.shift()); }));
 
 /* ---------- what is published ---------- */
 const notesShown = (c) => (allOff || learnIn.off.has('p:' + c.zid) ? [] : L.addNote(c.notes, null, nowMs).map((n) => ({ at: n.at, text: n.text })));
@@ -935,4 +942,5 @@ console.log(`Drafts: ${people.size} people (${people.size - others} in the two c
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !drafted && work.length) process.exit(1);

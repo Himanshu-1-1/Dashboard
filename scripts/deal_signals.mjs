@@ -27,8 +27,9 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
-import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { NOBODY } from './li_chat.mjs';
+import { openFeed } from './open_feed.mjs';
+import { listRule, repointRows } from './one_person.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
@@ -80,21 +81,23 @@ const zohoRaw = JSON.parse(readFileSync(zohoPath, 'utf8'));
 const ds = (name) => { const x = (zohoRaw.datasets || {})[name]; const rows = x && x.data && x.data.data; if (!Array.isArray(rows)) fail(`the Zoho review data has no ${name}`); return rows; };
 const fnRows = ds('fn_people'); const deals = ds('review_deals'); const notes = ds('contact_notes'); const zMeetings = ds('fn_meeting_notes');
 
-let feed = null; const ffsum = []; let prevState = [];
+/* every contact, to tell who the bot means when a contact was merged away; without it nobody is called gone */
+const everyone = (((zohoRaw.datasets || {}).match_people || {}).data || {}).data || [];
+let feed = null; let gone = new Map(); const ffsum = []; let prevState = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: everyone, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; gone = r.gone;
   }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.deal_signals_state)) prevState = d.deal_signals_state;
 }
+/* a call summary or a LinkedIn review kept on a contact that was merged away belongs to the one that was kept */
+ffsum.splice(0, ffsum.length, ...repointRows(ffsum, gone, listRule('ff_summaries')));
 if (!feed) warn('No Chief of Staff feed (cos.sealed.json), so emails, messages, Telegram and call transcripts are not reviewed this run.');
 
 /* ---------- who is in scope ---------- */
@@ -238,6 +241,7 @@ for (const batch of batches) {
     + '\n' + body;
   let out;
   try { out = await ask(EXTRACT, user, 12000); streak = 0; } catch (err) {
+    if (err.fatal) break; /* the rest stay unreviewed and wait for the next run */
     failed += 1; streak += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`);
     /* the same request rejected three times running is a problem with every request, not with these records */
     if (streak >= 3 && !reviewed) fail('three reviews in a row failed before any succeeded; stopping the run.');
@@ -288,11 +292,11 @@ for (const [zid, list] of byPerson) {
   let merged = groupCache.get(zid) && groupCache.get(zid).h === h ? groupCache.get(zid).out : null;
   if (!merged) {
     if (list.length === 1 && !pd.some(isOpen)) merged = [{ need: list[0].need, evidence: [list[0].id], covered_by: null, why: pd.length ? 'Only closed deals on record.' : 'No deal on them or their company.', confidence: list[0].conf }];
-    else if (claude.tally.calls < MAX_CALLS) {
+    else if (claude.tally.calls < MAX_CALLS && !claude.stopped) {
       try {
         const out = await ask(CONSOLIDATE, `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}\n\n${JSON.stringify(input, null, 1)}`, 8000);
         merged = Array.isArray(out.needs) ? out.needs : [];
-      } catch (err) { failed += 1; warn(`consolidating ${zid} failed: ${err.message}`); }
+      } catch (err) { if (!err.fatal) { failed += 1; warn(`consolidating ${zid} failed: ${err.message}`); } }
     }
     if (merged) groupCache.set(zid, { kind: 'person', zid, h, out: merged });
   }
@@ -325,4 +329,5 @@ const state = [...[...cache.values()].filter((c) => inWindow(c.at)), ...[...grou
 writeFileSync(join(outDir, 'deal_signals_state.json'), JSON.stringify(state.length ? state : [{ kind: 'empty', at: today.toISOString() }]));
 console.log(`Deal signals: ${units.length} records in the last ${DAYS} days for ${people.size} people; reviewed ${reviewed}, still waiting ${pending}, failed ${failed}. ${claude.line()}. `
   + `${rows.length} needs (${run.open} with no open deal), ${unmatched.length} unmatched.`);
+if (claude.stopped) console.log(claude.stopLine());
 if (failed && !reviewed) process.exit(1);

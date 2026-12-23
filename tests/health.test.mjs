@@ -40,6 +40,34 @@ test('daily jobs: each run row is read, and one past its limit is named', () => 
   assert.equal(H.ageWords(by(s, 'drafts')), '2 days');
 });
 
+test('a job Claude turned down partway is behind however recent it is, and the list can say why', () => {
+  const s = run({
+    fn_drafts: [{ kind_row: 'run', at: iso(1), spend: { calls: 60, stopped: 'credit' } }, { kind_row: 'draft', zid: '1' }],
+    meet_briefs: [{ kind_row: 'run', at: iso(3), spend: { calls: 9 } }, { kind_row: 'brief' }],
+  });
+  assert.equal(by(s, 'drafts').state, 'behind');
+  assert.equal(by(s, 'drafts').stop, 'credit');
+  assert.equal(H.STOP.credit.why, 'the Claude account ran out of credit');
+  assert.equal(by(s, 'briefs').state, 'ok');
+  const sum = H.summarize(s);
+  assert.equal(sum.text, 'Claude is out of credit', 'the newest job that asked it says how the account stands');
+  assert.equal(sum.level, 'warn');
+  assert.equal(sum.stop, 'credit');
+  assert.equal(by(run({ fn_drafts: [{ kind_row: 'run', at: iso(1), spend: { calls: 2, stopped: 'something new' } }] }), 'drafts').stop, 'access', 'a reason this page does not know is still a stop');
+});
+
+test('the account is called out of credit only while the newest job that asked Claude was turned down', () => {
+  const drafts = [{ kind_row: 'run', at: iso(5), spend: { calls: 60, stopped: 'credit' } }, { kind_row: 'draft' }];
+  /* the hourly scan read something afterwards: credit was added, and only the drafts still wait for their next run */
+  const after = H.summarize(run({ fn_drafts: drafts, ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 2 } }] }));
+  assert.equal(after.stop, undefined);
+  assert.equal(after.text, '1 source behind');
+  /* an hour with nothing to read says nothing about the account */
+  assert.equal(H.summarize(run({ fn_drafts: drafts, ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 0 } }] })).text, 'Claude is out of credit');
+  assert.equal(H.summarize(run({ fn_drafts: drafts }, 9)).text, 'Zoho data is 9 hours old', 'Zoho behind is still the one red state');
+  assert.equal(by(run({ ops_run: [{ kind: 'run', at: iso(4) }] }), 'ops').state, 'behind', 'the hourly scan is behind after three hours');
+});
+
 test('a job with rows but no run time is not known, and the indicator does not call the data current for it alone', () => {
   const s = run({ deal_signals: [{ kind: 'need' }] });
   assert.equal(by(s, 'review').state, 'unknown');

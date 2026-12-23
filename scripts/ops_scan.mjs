@@ -32,8 +32,7 @@ import { gunzipSync } from 'node:zlib';
 import * as R from './ops_rules.mjs';
 import { makeClaude } from './claude_api.mjs';
 import { normCo, rowsOf } from './feed_derive.mjs';
-import { splitChats, splitLine } from './li_chat.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { openFeed } from './open_feed.mjs';
 import { systemPrompt, userMessage, LEGAL } from '../backend/legal.js';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 
@@ -66,9 +65,12 @@ const str = (v) => (v == null ? '' : String(v));
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 const teamPath = arg('team') || join(HERE, 'ops_team.json');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/ops_scan.mjs --zoho ops.json --in sealed/ --out out/');
-/* The hourly reads, and the document reviews, which use the model Legal review itself uses (backend/legal.js). */
-const claude = makeClaude({ model: MODEL, onFatal: fail, api: ENV.OPS_API || null });
-const reviewer = makeClaude({ model: REVIEW_MODEL, fallback: MODEL, onFatal: fail, api: ENV.OPS_API || null });
+/* The hourly reads, and the document reviews, which use the model Legal review itself uses (backend/legal.js). When the
+   Claude account turns this down, even on the first request, the scan still goes out: every piece keeps its last answer,
+   Jira and the deals are read as usual, and the run row says why nothing new was read, which Data health shows. */
+if (!ENV.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set.');
+const claude = makeClaude({ model: MODEL, api: ENV.OPS_API || null });
+const reviewer = makeClaude({ model: REVIEW_MODEL, fallback: MODEL, api: ENV.OPS_API || null });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -93,11 +95,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: contacts, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed;
   }
   if (Array.isArray((opened.datasets || {}).inbox_mail)) inbox = opened.datasets.inbox_mail;
   if (Array.isArray((opened.datasets || {}).ops_state)) prevState = opened.datasets.ops_state;
@@ -216,6 +216,7 @@ async function runOne(j) {
     cache.set(j.k, { k: j.k, h: j.h, at: now.toISOString(), out });
     done += 1; streak = 0;
   } catch (err) {
+    if (err.fatal) return; /* still waiting: the next run reads it */
     failed += 1; streak += 1;
     warn(`${j.k.split(':')[0]} read failed: ${err.message}`);
     /* what Claude declines it declines every hour: wait until the record changes instead of asking again */
@@ -223,7 +224,7 @@ async function runOne(j) {
     if (streak >= 4 && !done) fail('four reads in a row failed before any succeeded; stopping the run.');
   }
 }
-await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length) await runOne(queue.shift()); }));
+await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await runOne(queue.shift()); }));
 const pending = jobs.filter((j) => !fresh(j)).length;
 /* A piece not read again this run keeps its last answer, checked against what it reads now. */
 const outOf = (k) => (cache.get(k) || {}).out || null;
@@ -305,6 +306,7 @@ if (uniqueDocs.length) {
     const waiting = uniqueDocs.filter((d) => !stored.has(d.key));
     reviewsWaiting = waiting.length;
     for (const d of waiting.slice(0, Math.min(MAX_REVIEWS, reviewsLeft))) {
+      if (claude.stopped || reviewer.stopped) break;
       const r = readings.get(d.m.id) || { party: '', direction: 'unclear' };
       const mode = r.direction === 'from_us' ? 'ours' : 'theirs';
       const records = recordsFor(r.party);
@@ -316,7 +318,10 @@ if (uniqueDocs.length) {
         review = (await reviewer.text({ system: systemPrompt({ name: 'the automatic review of incoming documents' }, longToday, mode, { records: Boolean(records) }),
           user: userMessage({ name: str(d.a.name) || R.scrubKeep(d.m.subject).slice(0, 120), from: r.party, mode, notes: `This document arrived by email on ${R.ctDay(d.m.at)} through ${service} and is reviewed automatically; a teammate will sign the review off.`, text, records }),
           max: LEGAL.maxTokens, effort: LEGAL.effort })).text;
-      } catch (err) { failed += 1; warn(`document review failed: ${err.message}`); continue; }
+      } catch (err) {
+        if (err.fatal) { reviewCalls -= 1; break; } /* never read, so it does not use up one of the day's reviews */
+        failed += 1; warn(`document review failed: ${err.message}`); continue;
+      }
       const meta = R.reviewMeta(L, review);
       if (!meta.complete) { failed += 1; warn('a document review came back incomplete; it is tried again next run'); continue; }
       const saved = await backend('/legal/auto', { src_key: d.key, received_at: d.m.at, name: str(d.a.name) || R.scrubKeep(d.m.subject).slice(0, 120), from: r.party, org: r.party, mode, text, review: review.trim(), score: meta.score, band: meta.band, counts: meta.counts });
@@ -355,4 +360,5 @@ writeFileSync(join(outDir, 'ops_state.json'), JSON.stringify(state));
 const changed = outHash !== prevOut || reviewsMade > 0;
 if (ENV.GITHUB_OUTPUT) appendFileSync(ENV.GITHUB_OUTPUT, `changed=${changed}\n`);
 console.log(`Ops scan: ${jobs.length} pieces (${todo.length} new or changed, ${pending} still waiting), ${failed} failed; tasks ${out.ops_tasks.length} for ${Object.keys(owners).length} login names, Jira ${jira.status}; finance ${out.acct_inbox.length}; legal ${out.legal_items.length}; finished ${finished.length}; reviews made ${reviewsMade}, waiting ${Math.max(0, reviewsWaiting)}${reviewNote ? ` (${reviewNote})` : ''}; ${changed ? 'changed' : 'unchanged'}. ${claude.line()}${reviewer.tally.calls ? `; reviews ${reviewer.line()}` : ''}.`);
+if (claude.stopped || reviewer.stopped) console.log((claude.stopped ? claude : reviewer).stopLine());
 if (failed && !done && todo.length && !reviewsMade) process.exit(1);

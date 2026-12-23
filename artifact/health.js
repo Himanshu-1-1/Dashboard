@@ -14,7 +14,14 @@
      carry a day. Hand-made exports get weeks, because nobody downloads one daily. */
   const LIMITS = {
     zohoH: 6, feedH: 26, notesH: 72, pendingH: 72, waH: 96, callsH: 96, reviewH: 36, draftsH: 36, briefsH: 24,
-    coverageDays: 2, messagesDays: 14, networkDays: 45, timestationH: 3, paySheetDays: 35,
+    coverageDays: 2, messagesDays: 14, networkDays: 45, timestationH: 3, paySheetDays: 35, opsH: 3,
+  };
+  /* Why Claude turned a job down partway (scripts/claude_api.mjs, `stopped` on the run row), for the list and the pill. */
+  const STOP = {
+    credit: { why: 'the Claude account ran out of credit', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing' },
+    limit: { why: 'the Claude account reached its spend limit', pill: 'Claude is at its spend limit', fix: 'Someone has to raise the spend limit in the Claude Console' },
+    key: { why: 'the Claude API key was refused', pill: 'Claude refused the key', fix: 'The key in GitHub has to be replaced' },
+    access: { why: 'the Claude account refused the request', pill: 'Claude refused a job', fix: 'The run on GitHub says why' },
   };
 
   const str = (v) => (v == null ? '' : String(v));
@@ -90,11 +97,22 @@
     if (has('wa_threads')) out.push(timed('wa', 'WhatsApp notes', newest(rows('wa_threads'), (r) => r.last), LIMITS.waH, now, 'Follow up in this order, WhatsApp follow-ups', 'The bot writes a day note per chat, every 2 hours'));
     if (has('ff_summaries')) out.push(timed('calls', 'Fireflies call summaries', newest(rows('ff_summaries'), (r) => r.at), LIMITS.callsH, now, 'Meetings held, call summaries on the brief', 'A daily task'));
     const runOf = (id) => rows(id).find((r) => r && (r.kind === 'run' || r.kind_row === 'run')) || null;
-    if (has('deal_signals')) out.push(timed('review', 'Daily review for possible deals', ms((runOf('deal_signals') || {}).at), LIMITS.reviewH, now, 'Possible deals not in Zoho', 'A daily job on GitHub'));
-    if (has('fn_drafts')) out.push(timed('drafts', 'Suggested messages', ms((runOf('fn_drafts') || {}).at), LIMITS.draftsH, now, 'The drafts, where things stand with each person and what the drafts have learned', 'A daily job on GitHub'));
-    if (has('call_scores')) out.push(timed('callscores', 'Recorded calls scored', ms((runOf('call_scores') || {}).at), LIMITS.reviewH, now, 'On the call, on the Sales process tab', 'A daily job on GitHub'));
-    if (has('coach_library')) out.push(timed('coach', 'Weekly sales research', ms((runOf('coach_library') || {}).at), LIMITS.reviewH, now, 'What the research found, on the Sales process tab', 'A daily job on GitHub; each topic is looked up once a week'));
-    if (has('meet_briefs')) out.push(timed('briefs', 'Meeting briefs', ms((runOf('meet_briefs') || {}).at), LIMITS.briefsH, now, 'The brief for each meeting booked', 'A job on GitHub, three times a day'));
+    /* The jobs that ask Claude. One that was turned down partway is behind however recent it is: what it had not reached
+       yet is waiting. `asked`: it sent Claude something, so the newest of these says how the account stands now. */
+    const asks = (id, key, label, limitH, feeds, how) => {
+      if (!has(id)) return;
+      const run = runOf(id) || {}; const spend = run.spend || {};
+      const s = timed(key, label, ms(run.at), limitH, now, feeds, how);
+      if (Number(spend.calls) > 0) s.asked = true;
+      if (spend.stopped) { s.stop = STOP[spend.stopped] ? spend.stopped : 'access'; s.state = 'behind'; }
+      out.push(s);
+    };
+    asks('deal_signals', 'review', 'Daily review for possible deals', LIMITS.reviewH, 'Possible deals not in Zoho', 'A daily job on GitHub');
+    asks('fn_drafts', 'drafts', 'Suggested messages', LIMITS.draftsH, 'The drafts, where things stand with each person and what the drafts have learned', 'A daily job on GitHub');
+    asks('call_scores', 'callscores', 'Recorded calls scored', LIMITS.reviewH, 'On the call, on the Sales process tab', 'A daily job on GitHub');
+    asks('coach_library', 'coach', 'Weekly sales research', LIMITS.reviewH, 'What the research found, on the Sales process tab', 'A daily job on GitHub; each topic is looked up once a week');
+    asks('meet_briefs', 'briefs', 'Meeting briefs', LIMITS.briefsH, 'The brief for each meeting booked', 'A job on GitHub, three times a day');
+    asks('ops_run', 'ops', 'Tasks, finance mail and legal items', LIMITS.opsH, 'Your tasks, Finance mail, projects that may be finished, legal items', 'A job on GitHub, every hour');
 
     if (has('ts_run')) out.push(timed('timestation', 'TimeStation', ms((runOf('ts_run') || {}).at), LIMITS.timestationH, now, 'Payroll hours, hours by client, the TimeStation check', 'A job on GitHub, every hour'));
     if (has('pay_import')) { const imp = runOf('pay_import') || {}; out.push(dated('pay-sheet', 'Accounting sheet: pay terms and payments', str(imp.sheet_modified || imp.at).slice(0, 10) || null, LIMITS.paySheetDays, now, 'Payroll', 'Imported by hand from the 2026 TT & TLS Accounting sheet')); }
@@ -116,6 +134,8 @@
     const zoho = sources.find((s) => s.key === 'zoho');
     if (zoho && zoho.state === 'behind') return { level: 'bad', text: `Zoho data is ${ageWords(zoho)} old`, behind, unknown };
     if (zoho && zoho.state === 'unknown') return { level: 'warn', text: 'Data age not known', behind, unknown };
+    const last = sources.filter((s) => s.asked && s.at != null).sort((a, b) => b.at - a.at)[0];
+    if (last && last.stop) return { level: 'warn', text: STOP[last.stop].pill, behind, unknown, stop: last.stop };
     if (behind.length) return { level: 'warn', text: `${behind.length} ${behind.length === 1 ? 'source' : 'sources'} behind`, behind, unknown };
     return { level: 'ok', text: 'Data current', behind, unknown };
   }
@@ -127,7 +147,7 @@
     return `${Math.round(s.age / 24)} days`;
   }
 
-  const API = { LIMITS, sourcesOf, summarize, ageWords };
+  const API = { LIMITS, STOP, sourcesOf, summarize, ageWords };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (!root || !root.document) return;
   root.CC_HEALTH = API;
@@ -168,13 +188,15 @@
       const a = asOf(s);
       const when = el('td', null, a.text); if (a.title) when.title = a.title;
       const st = el('td'); st.append(el('span', 'cc-health-pill cc-health-pill-' + s.state, STATE[s.state]));
-      if (s.state === 'behind') st.append(el('small', null, ` limit ${s.limit}`));
+      if (s.state === 'behind') st.append(el('small', s.stop ? 'cc-health-why' : null, s.stop ? ` stopped early: ${STOP[s.stop].why}` : ` limit ${s.limit}`));
       tr.append(el('td', 'cc-health-src', s.label), when, el('td', null, s.age == null ? '' : ageWords(s)), st, el('td', null, s.feeds), el('td', null, s.how));
       tb.append(tr);
     });
     table.append(tb);
     const wrap = el('div', 'cc-health-wrap'); wrap.append(table);
-    body.replaceChildren(lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
+    const stop = sum.stop && STOP[sum.stop];
+    const first = stop ? [el('p', 'cc-health-lede cc-health-stop', `${cap(stop.why)}. ${stop.fix}.${sum.stop === 'access' ? '' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.'}`)] : [];
+    body.replaceChildren(...first, lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
   };
   const open = () => {
     if (!dlg) {
