@@ -1833,11 +1833,15 @@
     const mt = pace.find((p) => p.id === 'meetings');
     const q = m.queue;
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
+    const reading = feedState === 'loading' || (feedState === 'idle' && typeof window.CC_LAZY === 'function');
     const v = el('p', 'cc-ft-verdict');
     const vb = (t) => el('b', null, t);
     const aRows = (list) => list.map((a) => ({ r: a.r, detail: a.text }));
     const repl = q.commits.filter((a) => a.type === 'Reply owed');
-    v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} people`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move, best first in the queue below. '));
+    /* What we owe is worked out from every email, chat and call; until that history is in, the counts are of what little the
+       page holds without it (49 things, then 128 four seconds later), so they wait for it (Hemang, Dec 24, 2026). */
+    if (reading) v.append(el('span', 'cc-ft-reading', 'Reading the email, chat and call history. What we owe and the best next moves show here once it is in, usually within seconds. '));
+    else v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} people`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move, best first in the queue below. '));
     if (mt && mt.actual != null) { v.append(document.createTextNode('Scorecard meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} working day${mt.left === 1 ? '' : 's'} left, to Jan 31.`)); }
     head.append(v, hmeta);
 
@@ -1912,10 +1916,10 @@
         'Follow-up we owe: their message is newer than ours and still unanswered, or a conversation note says the next move is ours.',
         'No role and missing details are the same checks Quality Assurance lists under Contacts; Open on Quality Assurance shows them there with the rest of the data checks.']);
       const items = [
-        ['prio', 'Priority doesn’t match where they stand', rv.prio, `Each row's button sets the suggested Priority in Zoho; Other picks 1, 3, 5 or 9 (9 takes them out of the network). The reason is in the Detail column.`],
+        ['prio', 'Priority doesn’t match where they stand', reading ? null : rv.prio, `Each row's button sets the suggested Priority in Zoho; Other picks 1, 3, 5 or 9 (9 takes them out of the network). The reason is in the Detail column.`],
         ['norole', 'No role beyond Founder Network', qaRows(QA_FN.norole), 'Set their role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer, Vendor or Personal.'],
         ['missing', 'Missing email, phone, LinkedIn, Account or title', qaRows(QA_FN.missing), 'Add what is missing in Zoho; the Detail column names it.'],
-        ['owed', 'We owe them a reply or a follow-up', rv.owed, 'Reply, or close the loop and record it.'],
+        ['owed', 'We owe them a reply or a follow-up', reading ? null : rv.owed, 'Reply, or close the loop and record it.'],
       ];
       const ul = el('ul', 'cc-ft-review');
       for (const [k, label, list, fix] of items) {
@@ -1923,13 +1927,13 @@
         const n = list == null ? el('span', 'cc-ft-revn', '—') : list.length ? num(list.length, () => rc0, "Mack's review: " + label, list, fix, k) : el('span', 'cc-ft-revn', '0');
         if (list && list.length) n.classList.add('cc-ft-revn');
         const txt = el('span', 'cc-ft-revlbl', label);
-        const tail = el('small', null, list == null ? 'Quality Assurance has not loaded the Zoho records yet' : list.length ? '' : 'Clear');
+        const tail = el('small', null, list == null ? (reading && (k === 'prio' || k === 'owed') ? 'Reading the history' : 'Quality Assurance has not loaded the Zoho records yet') : list.length ? '' : 'Clear');
         const go = btn('cc-chip cc-ft-revqa', 'Open on Quality Assurance', () => openOnQA(QA_FN[k]), 'Show this check on the Quality Assurance tab');
         li.append(n, txt, tail, go);
         ul.append(li);
       }
       rc0.append(ul);
-      if (feedState !== 'ok') rc0.append(el('p', 'cc-ft-sub', feedState === 'loading' ? 'Chief of Staff history still loading: the Priority and follow-up checks may read high until it arrives.' : 'Chief of Staff history is not in this build, so email and messages count only through the newest message each way.'));
+      if (feedState !== 'ok' && !reading) rc0.append(el('p', 'cc-ft-sub', 'Chief of Staff history is not in this build, so email and messages count only through the newest message each way.'));
       body.append(rc0);
     }
 
@@ -2302,6 +2306,7 @@
     bk.append(el('h4', null, 'Booked, next 14 days'), bkb, bks);
     tiles.append(bk);
     wk.append(tiles);
+    if (reading) wk.append(el('p', 'cc-ft-sub cc-ft-reading', 'Email and chats are still being read, so the first two counts go up in a few seconds.'));
     /* the last eight weeks, so this week reads against a trend rather than on its own */
     const rh = el('div', 'cc-ft-rhythm');
     const cur = W.history.length - 1;
@@ -2362,7 +2367,8 @@
     /* do this next */
     const first = q.top.find((a) => ticks[a.key] !== today);
     const next = card('ft-next', 'Do this next');
-    if (first) {
+    if (reading) next.append(el('p', 'cc-ft-sub cc-ft-reading', 'Reading the history first, so the person here is the right one.'));
+    else if (first) {
       const r = first.r;
       const g = el('div', 'cc-ft-nextgrid');
       const l = el('div'); l.append(pill(first.type, first.group === 'commit' ? 'bad' : 'accent'), el('p', 'cc-ft-nextname'));
@@ -2384,7 +2390,8 @@
     /* today's queue */
     const qc = card('ft-queue', 'Today’s queue', ['Everything we owe comes first, oldest first. Then the best next moves, one per person, scored on whose move it is, how far along they are, their fit, how overdue the contact is, anything timely and how many roles they hold.',
       'Before a meeting the move builds the relationship (reconnect, nudge, ask for a meeting). After one it follows the role they are pursued for: send the referral agreement, move the Platform Provider Agreement deal, send the MNDA, or confirm an advisor; with no role set, the move is to set one. A need someone voiced with no open deal behind it is under Possible deals; a Referral Partner or Platform Provider with no deal of that type is a Fix in Zoho item. Ticks stay in this browser and last the day.']);
-    const doneAll = [...q.commits, ...q.moves].filter((a) => ticks[a.key] === today);
+    if (reading) qc.append(el('p', 'cc-ft-sub cc-ft-reading', 'Reading the history: the list follows in a few seconds.'));
+    const doneAll = reading ? [] : [...q.commits, ...q.moves].filter((a) => ticks[a.key] === today);
     if (doneAll.length) { const dc = el('p', 'cc-ft-count'); dc.append(document.createTextNode('Done today: '), clickable(el('span', null, String(doneAll.length)), () => openList(qc, 'Done today', aRows(doneAll)), 'Done today')); qc.append(dc); }
     const ol = el('ol', 'cc-ft-list');
     /* eight rows by default: what we owe first, but at least four places for next moves so replies never hide them */
@@ -2406,9 +2413,9 @@
       }
     }
     if (!idx) ol.append(el('li', 'cc-ft-empty', 'Nothing in the queue.'));
-    qc.append(ol);
+    if (!reading) qc.append(ol);
     const hiddenN = totalOpen - shownC.length - shownM.length;
-    if (hiddenN > 0 || st.showAll) {
+    if (!reading && (hiddenN > 0 || st.showAll)) {
       const more = btn('cc-chip cc-ft-moreall', st.showAll ? `Show the top ${SHOW}` : `Show everything: ${openC.length} we owe and ${totalOpen - openC.length} next moves`, () => { st.showAll = !st.showAll; draw(); });
       more.setAttribute('aria-expanded', String(st.showAll));
       qc.append(more);

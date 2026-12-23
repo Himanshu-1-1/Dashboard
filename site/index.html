@@ -1589,11 +1589,11 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <p class="cc-insight" id="ins-rp-stages"></p>
       </article>
       <article class="cc-card" id="rp-deals-card">
-        <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements with the next action for their stage.</p></div>
+        <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements, with the next step their meetings and their agreement in Zoho Sign call for.</p></div>
         <p class="cc-state" hidden></p>
         <div class="cc-scroll">
-          <table class="cc-tbl" id="rp-deals" data-source="deals_tagged" data-row-key="id">
-            <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
+          <table class="cc-tbl" id="rp-deals" data-source="rp_motion" data-row-key="id">
+            <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="met">Met</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -3137,7 +3137,6 @@ dash.calc('deals_tagged', {
   fn: (deals, referral_links) => {
     const R = CC_RULES;
     const linked = new Set(referral_links.map((l) => l.id));
-    const nextFor = { Identify: 'Book the first meeting', Discovery: 'Send the agreement and company overview', Proposals: 'Follow up for signature', Hold: 'Revive it or close it', Closed: 'Ask for the first referral' };
     return deals.map((d) => {
       const kind = R.dealKind(d.Deal_Type);
       const referred = linked.has(d.id) || d.Lead_Source === 'External Referral';
@@ -3153,7 +3152,6 @@ dash.calc('deals_tagged', {
         id: d.id, deal: d.Deal_Name, deal_type: d.Deal_Type || 'Not set', kind, campaign, stage: d.Stage,
         account: d.Account_Name, contact: d.Contact_Name, contact_id: d.Contact_Name_id ?? null, amount: d.Amount ?? 0,
         account_id: d.Account_Name_id ?? null, referred: d.Lead_Source === 'External Referral',
-        next_action: kind === 'Partnership' ? (nextFor[d.Stage] || '') : '',
         created: d.Created_Time, updated: d.Modified_Time,
         loss_reason: d.Reason_For_Loss__s || null, next_step: d.Next_Step || null, priority: d.Priority || null,
         last_activity: d.Last_Activity_Time || null, closing: d.Completion_Date || null,
@@ -3468,6 +3466,38 @@ dash.calc('agreements', {
       });
     }
     return out.sort((a, b) => a.kind.localeCompare(b.kind) || String(a.partner).localeCompare(String(b.partner)));
+  },
+});
+
+/* What a partnership deal needs next, from the records and not from its stage alone: 11 of 20 deals at Identify said "Book
+   the first meeting" for people we had already met, and several at Proposals said "Send the agreement" while a copy was
+   out or had expired (Hemang, Dec 24, 2026). The agreement decides first, then the meetings. */
+dash.calc('rp_motion', {
+  title: 'Partnership deals in motion',
+  description: 'Each open or on-hold Reseller/ Referral Partner deal with its contact, the days we have met them, their referral agreement in Zoho Sign, and the next step those records call for.',
+  inputs: ['deals_tagged', 'agreements'],
+  fn: (deals_tagged, agreements) => {
+    const metOf = CC_METBY();
+    const ct = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
+    const dayF = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '');
+    const refs = agreements.filter((a) => a.kind === 'Referral agreement');
+    const byContact = new Map(refs.filter((a) => a.contact_id).map((a) => [String(a.contact_id), a]));
+    const byAccount = new Map(refs.filter((a) => !a.contact_id && a.account_id).map((a) => [String(a.account_id), a]));
+    return deals_tagged.filter((d) => d.kind === 'Partnership' && d.stage !== 'Closed' && !['Closed Lost', 'Closed Lost to Competition'].includes(d.stage)).map((d) => {
+      const m = d.contact_id ? metOf(d.contact_id, 0) : { n: 0, last: null, next: null };
+      const a = (d.contact_id && byContact.get(String(d.contact_id))) || (d.account_id && byAccount.get(String(d.account_id))) || null;
+      const met = m.n ? `${m.n} ${m.n === 1 ? 'day' : 'days'}, last ${dayF(m.last)}` : 'Not yet';
+      let next;
+      if (a && a.state === 'Signed') next = `Signed${a.completed ? ' on ' + dayF(a.completed) : ''}: move the deal to Closed`;
+      else if (a && a.state === 'Out for signature') next = a.days_left != null && a.days_left < 0 ? `Chase the signature: its deadline was ${dayF(a.deadline)}` : `Chase the signature${a.sent ? ': sent ' + dayF(a.sent) : ''}`;
+      else if (a && /^Expired/.test(a.state)) next = `Send the agreement again: the copy${a.sent ? ' sent ' + dayF(a.sent) : ''} ran out`;
+      else if (d.stage === 'Hold') next = m.next ? `They have a meeting on ${ct(m.next)}: decide there whether to go on` : 'Revive it or close it';
+      else if (!d.contact_id) next = 'Add the contact to the deal, so meetings and the agreement can be found';
+      else if (m.next) next = m.n ? `Meet on ${ct(m.next)}, then send the agreement` : `First meeting is booked for ${ct(m.next)}`;
+      else if (m.n) next = 'Send the agreement: they have met us and none is on record';
+      else next = 'Book the first meeting';
+      return { id: d.id, deal: d.deal, contact: d.contact, contact_id: d.contact_id, stage: d.stage, updated: d.updated, met, met_n: m.n, agreement: a ? a.state : 'None', next_action: next };
+    });
   },
 });
 
@@ -5785,7 +5815,9 @@ dash.calc('attention', {
       for (const th of heads) {
         const f = th.dataset.field;
         const td = document.createElement('td');
-        td.textContent = fmt(r[f], (opts.fmt || {})[f]);
+        const text = fmt(r[f], (opts.fmt || {})[f]);
+        const url = (opts.links || {})[f] ? zohoUrl(opts.links[f], r) : null;
+        if (url && r[f]) { const a = document.createElement('a'); a.className = 'cc-zlink'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; td.append(a); } else td.textContent = text;
         const c = [th.classList.contains('cc-num') ? 'cc-num' : '', th.classList.contains('cc-hide-narrow') ? 'cc-hide-narrow' : '', th.dataset.cellClass || ''].filter(Boolean).join(' ');
         if (c) td.className = c;
         tr.append(td);
@@ -5796,6 +5828,8 @@ dash.calc('attention', {
   };
   const byStageThenRecent = (a, b2) => stageRank(a.stage) - stageRank(b2.stage) || String(b2.updated || '').localeCompare(String(a.updated || ''));
   const dealFmt = { updated: 'date', amount: 'deal_amount' };
+  /* a person's name opens their brief (rowlinks.js) and a deal's name opens it in Zoho, as everywhere else */
+  const dealLinks = { deal: ['Potentials', 'id'], contact: ['Contacts', 'contact_id'] };
 
   const filters = { p1: false, missing: false };
   const chipP1 = root.querySelector('#fn-only-p1');
@@ -5829,13 +5863,13 @@ dash.calc('attention', {
   function drawTables() {
     const deals = rowsOf('deals_tagged') || [];
     const rpTable = root.querySelector('#rp-deals');
-    if (tableState(rpTable, 'deals_tagged') === 'ok') fillTable(rpTable, deals.filter((d) => d.kind === 'Partnership' && d.stage !== 'Closed' && !LOST.includes(d.stage)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(rpTable, 'rp_motion') === 'ok') fillTable(rpTable, (rowsOf('rp_motion') || []).slice().sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const icpTable = root.querySelector('#icp-deals');
-    if (tableState(icpTable, 'deals_tagged') === 'ok') fillTable(icpTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(icpTable, 'deals_tagged') === 'ok') fillTable(icpTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const mcTable = root.querySelector('#mc-deals');
-    if (tableState(mcTable, 'deals_tagged') === 'ok') fillTable(mcTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(mcTable, 'deals_tagged') === 'ok') fillTable(mcTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const fnOpps = root.querySelector('#fn-opps');
-    if (tableState(fnOpps, 'deals_tagged') === 'ok') fillTable(fnOpps, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Founder Network' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(fnOpps, 'deals_tagged') === 'ok') fillTable(fnOpps, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Founder Network' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const all = root.querySelector('#all-deals');
     if (tableState(all, 'deals_tagged') === 'ok') {
       const q = search.value.trim().toLowerCase();
@@ -5848,7 +5882,7 @@ dash.calc('attention', {
         else x = String(a[f] || '').localeCompare(String(c[f] || ''));
         return x * sortState.dir;
       });
-      fillTable(all, shown, { fmt: dealFmt });
+      fillTable(all, shown, { fmt: dealFmt, links: dealLinks });
     }
     const refTable = root.querySelector('#ref-table');
     if (tableState(refTable, 'referrals') === 'ok') {
