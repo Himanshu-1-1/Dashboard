@@ -338,7 +338,7 @@
        data-sent: this row already carries "I sent it" */
     const ta = el('textarea', 'cc-fu-ta cc-md-ta');
     ta.value = (d.subject ? 'Subject: ' + d.subject + '\n\n' : '') + str(d.message);
-    ta.rows = Math.min(10, Math.max(3, Math.ceil(ta.value.length / 80) + 1));
+    ta.rows = Math.min(18, Math.max(3, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1)));
     ta.setAttribute('aria-label', `${KIND[d.kind] || 'Suggested message'} for ${r.name}, editable`);
     ta.dataset.zid = r.zid;
     ta.dataset.sent = '1';

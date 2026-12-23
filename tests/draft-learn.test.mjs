@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SET, TAGS, MODEL_TAGS, similarity, stripSignature, shapeOf, mechTags, outcomeOf, pairUp, classOf, sitOf, sitLabel, rulesFrom, rulesFor, targetWords, addNote,
-  weekOf, weekStats, pickExamples, massOpenings, maskExample, leaked, standing, cleanSituation, norm, parseKey, acrossChannels } from '../scripts/draft_learn.mjs';
+  weekOf, weekStats, pickExamples, massOpenings, isMass, maskExample, leaked, standing, cleanSituation, norm, parseKey, acrossChannels } from '../scripts/draft_learn.mjs';
 
 const DAY = 864e5;
 const NOW = Date.parse('2026-12-17T15:00:00Z');
@@ -256,4 +256,48 @@ test('the situation is held to the record: a line that rests on their words need
   assert.equal(cleanSituation({ ...raw, agreed_quote: 'never said' }, { theirs, all, today: '2026-12-17' }).agreed, '');
   assert.equal(cleanSituation({}, { theirs, all, today: '2026-12-17' }), null);
   assert.equal(cleanSituation('not an object', { theirs, all, today: '2026-12-17' }), null);
+});
+
+/* ---------- Dec 23, 2026: what two holiday mailings had taught ---------- */
+test('the same words to several people are one mailing, with or without each person’s name in them', () => {
+  const line = (first) => `Hi ${first}, wishing you and your family a peaceful holiday season and a strong start to the new year. Mack`;
+  const one = (zid, name, text) => ({ zid, by: 'Mack', ch: 'LinkedIn', t: NOW - DAY, text, kind: 'follow_up', cls: 'partner.follow_up', name, company: '' });
+  const corpus = [one('1', 'Kai Rowe', line('Kai')), one('2', 'Lane Stroud', line('Lane')), one('3', 'Noor Vale', line('Noor')),
+    one('4', 'Jules Penn', 'Jules, spring is a good time to change payroll. What does your current provider get wrong most often?'),
+    one('5', 'Avery Quill', 'Sounds good, thank you.'), one('6', 'Blake Marlow', 'Sounds good, thank you.'), one('7', 'Casey Thorne', 'Sounds good, thank you.')];
+  const mass = massOpenings(corpus);
+  assert.deepEqual(corpus.map((c) => isMass(c, mass)), [true, true, true, false, false, false, false], 'an everyday phrase is no mailing');
+});
+
+test('emails are modeled on emails, chat on chat, and one that got an answer comes first', () => {
+  const c = (zid, ch, text, o = {}) => ({ zid, by: 'Shruti', ch, t: NOW - 5 * DAY, text, kind: 'reply', cls: 'partner.reply', name: '', company: '', ...o });
+  const words = ['The first thing we talked about was the order of the two sites and the people who run them.', 'Your question on the data move has a short answer, and it is that the old orders come across.', 'It was good to hear how the clinic side works, and which of the two teams feels it the most.', 'We settled the scope for the second phase and wrote down who does what on both of our sides.'];
+  const corpus = [c('1', 'Email', words[0]), c('2', 'Email', words[1], { won: true, t: NOW - 40 * DAY }), c('3', 'Email', words[2]), c('4', 'Email', words[3]), c('5', 'LinkedIn', words[0] + ' Truly.'), c('6', 'WhatsApp', words[1] + ' Truly.')];
+  const mail = pickExamples(corpus, { zid: '9', by: 'Shruti', ch: 'Email', kind: 'reply', cls: 'partner.reply_email' }, NOW);
+  assert.deepEqual([mail.length, mail[0].zid, mail.every((x) => x.ch === 'Email')], [3, '2', true]);
+  const chat = pickExamples(corpus, { zid: '9', by: 'Shruti', ch: 'LinkedIn', kind: 'reply', cls: 'partner.reply' }, NOW);
+  assert.deepEqual(chat.map((x) => x.zid).sort(), ['5', '6']);
+});
+
+test('what emails teach stays with emails, and a draft from older instructions supports no rule', () => {
+  const p = { rel: 'Client' };
+  assert.equal(sitOf(p, 'reply', 'Email'), 'client.reply_email');
+  assert.equal(sitOf(p, 'reply', 'LinkedIn'), 'client.reply');
+  assert.equal(sitOf(p, 'reply'), 'client.reply');
+  assert.equal(sitLabel('client.follow_up_email'), 'Clients, follow-ups by email');
+  const pair = (i, cls, pv) => ({ id: 'x' + i, zid: String(i), by: 'Mack', dby: 'Mack', ch: /email/.test(cls) ? 'Email' : 'LinkedIn', cls, t: NOW - DAY, outcome: 'rewritten', tags: ['softer_ask'], rules: [], pv });
+  const chat = [1, 2, 3].map((i) => pair(i, 'client.follow_up', 'd5'));
+  const { rules } = rulesFrom(chat, {}, new Set(), NOW, 'd5');
+  assert.deepEqual(rules.map((r) => r.key), ['c:client.follow_up:softer_ask']);
+  assert.equal(rulesFor(rules, { by: 'Mack', ch: 'Email', cls: sitOf(p, 'follow_up', 'Email') }).length, 0, 'an email is not written by what LinkedIn taught');
+  assert.ok(!/plenty|one line/i.test(rules[0].text) && /Never say how short/.test(rules[0].text));
+  assert.equal(rulesFrom(chat.map((x) => ({ ...x, pv: 'd4' })), {}, new Set(), NOW, 'd5').rules.length, 0);
+  assert.equal(rulesFrom(chat.map((x) => ({ ...x, pv: 'd4' })), {}, new Set(), NOW).rules.length, 1, 'with no version named, every comparison counts');
+  assert.ok(parseKey('c:client.reconnect_email:question'), 'the key still parses');
+});
+
+test('an email ends where the sender stopped writing', () => {
+  const own = 'Hi Jordan,\n\nThe plan is attached.\n\nRegards,\nShruti';
+  for (const tail of ['\n\nFrom: Jordan Hale\nSent: Monday\nHere is what we need.', '\n\n________________________________\nMicrosoft Teams meeting\nJoin the meeting now', '\n\nOn Mon, Dec 1, 2026 at 9:14 AM Jordan Hale wrote:\n> the plan', '\nGet Outlook for iOS', '\n[image: logo]\nPartner Desk\n[number]']) assert.equal(stripSignature(own + tail), own, JSON.stringify(tail.slice(0, 30)));
+  assert.equal(stripSignature('From: here on it is simple. Send the file.'), 'From: here on it is simple. Send the file.', 'a first line is never a header');
 });

@@ -549,7 +549,7 @@
     for (let i = 0; i < 6 && n; i += 1, n = n.parentElement) { const ids = new Set([...n.querySelectorAll('[data-cid]')].map((x) => x.dataset.cid)); if (ids.size === 1) return [...ids][0]; if (ids.size > 1) return null; }
     return null;
   };
-  const sizeTa = (ta) => { ta.rows = Math.min(14, Math.max(4, Math.ceil(ta.value.length / 80) + 1 + Math.round((ta.value.match(/\n/g) || []).length / 2))); };
+  const sizeTa = (ta) => { ta.rows = Math.min(18, Math.max(4, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1))); };
   const whoHow = (d) => `${d.by === 'Team' ? 'the team login' : d.by}${d.how === 'claude' ? ' with Claude' : ''} on ${dayF(d.at)}`;
   const decorate = (ta) => {
     ta.dataset.ask = '1';

@@ -413,14 +413,31 @@ def wa_people(api_domain, token, notes):
     return people
 
 
+def since_utc(days):
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00+00:00")
+
+
+def person_events(back_days=400):
+    """Every meeting linked to a person from `back_days` ago onward, those still ahead included. The join link in
+    Venue is turned into online or in person before anything is written out (classify_meeting_venue in main)."""
+    return {"sql": f"select Event_Title, Venue, Start_DateTime, End_DateTime, Meeting_Status, Description, Who_Id from Events where (Who_Id is not null and Start_DateTime >= '{since_utc(back_days)}') order by Start_DateTime asc", "paged": True}
+
+
+def person_tasks(task_days=180):
+    """The tasks on people: the open ones, and those closed in the last `task_days`, so a finished one has its date."""
+    return {"sql": f"select Subject, Due_Date, Status, Created_Time, Closed_Time, Who_Id from Tasks where (Who_Id is not null and (Status != 'Completed' or Closed_Time >= '{since_utc(task_days)}')) order by Created_Time asc", "paged": True}
+
+
 def review_queries(days=120):
     """Datasets for the daily deal-signal review (scripts/deal_signals.mjs), fetched with --set review.
 
     Only Founder Network people, every deal (so a need can be checked against the deal already open for it), the
-    bot's conversation notes and the descriptions of recent Founder Network meetings. Never published on its own:
-    the review reads it inside the GitHub Actions job and seals only what it found.
+    bot's conversation notes and the descriptions of recent Founder Network meetings, and, for the suggested messages
+    (scripts/fn_drafts.mjs), what our own systems hold about everyone who gets one: their meetings, tasks, Zoho Sign
+    documents and introductions. Never published on its own: the review reads it inside the GitHub Actions job and
+    seals only what it found.
     """
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00+00:00")
+    since = since_utc(days)
     return {
         "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
         "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
@@ -436,9 +453,14 @@ def review_queries(days=120):
         # they run it or it is very small (scripts/provider_read.mjs runsFirm), since a consultant's Account is often
         # their employer.
         "account_sizes": {"sql": "select No_Of_employees from Accounts where No_Of_employees is not null order by id asc", "paged": True},
-        # Descriptions of meetings linked to anyone, for those drafts (fn_meeting_notes above stays Founder Network only,
-        # which is what the deal review reads).
-        "draft_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
+        # What the suggested messages are told as fact (Hemang, Dec 23, 2026): every meeting linked to a person, ahead and
+        # behind, with what the calendar entry says; the tasks on them; the agreements in Zoho Sign; who introduced whom.
+        # Until then a draft saw only a meeting's description, and thanked someone for one that was two weeks away.
+        "brief_events": person_events(),
+        "brief_tasks": person_tasks(),
+        "sign_docs": QUERIES["sign_docs"],
+        "introductions": QUERIES["introductions"],
+        "intro_links": QUERIES["intro_links"],
         # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
         # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
         "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},
@@ -454,17 +476,14 @@ def brief_queries(back_days=400, task_days=180):
     documents and the websites Zoho holds for companies. Never published on its own: the brief job reads it inside
     the GitHub Actions run and seals only the briefs it wrote.
     """
-    now = datetime.now(timezone.utc)
-    since = (now - timedelta(days=back_days)).strftime("%Y-%m-%dT00:00:00+00:00")
-    task_since = (now - timedelta(days=task_days)).strftime("%Y-%m-%dT00:00:00+00:00")
     review = review_queries()
     return {
         "brief_people": {"sql": "select Full_Name, First_Name, Last_Name, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect from Contacts where id is not null order by id asc", "paged": True},
         # Addresses, read apart from brief_people and used only to tell which Contact a calendar guest is
         # (scripts/feed_derive.mjs matchPeople). They never go into a record, a prompt or a published row.
         "brief_emails": {"sql": "select Email, Personal_Email, Additional_Email_1, Additional_Email_2 from Contacts where (((Email is not null) or (Personal_Email is not null)) or ((Additional_Email_1 is not null) or (Additional_Email_2 is not null))) order by id asc", "paged": True},
-        "brief_events": {"sql": f"select Event_Title, Venue, Start_DateTime, End_DateTime, Meeting_Status, Description, Who_Id from Events where (Who_Id is not null and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
-        "brief_tasks": {"sql": f"select Subject, Due_Date, Status, Created_Time, Closed_Time, Who_Id from Tasks where (Who_Id is not null and (Status != 'Completed' or Closed_Time >= '{task_since}')) order by Created_Time asc", "paged": True},
+        "brief_events": person_events(back_days),
+        "brief_tasks": person_tasks(task_days),
         "brief_accounts": {"sql": "select Account_Name, Website from Accounts where Website is not null order by id asc", "paged": True},
         "review_deals": review["review_deals"],
         "contact_notes": QUERIES["contact_notes"],

@@ -143,3 +143,14 @@ test('a login with part of the data, or a demo login, reaches none of it', async
     assert.equal((await call('GET', '/learn/export', { user })).status, 401, user);
   }
 });
+
+test('the job is told which messages were marked sent and which meetings did not take place, and no other mark', async () => {
+  const { call } = setup();
+  await call('POST', '/marks', { body: { kind: 'sent', ref: `${C1}|${today}`, note: 'LinkedIn' } });
+  await call('POST', '/marks', { body: { kind: 'meeting_void', ref: `${C2}|${shift(-3)}` } });
+  await call('POST', '/marks', { body: { kind: 'noacct_dismiss', ref: C2 } });
+  const ex = await call('GET', '/learn/export', { job: JOB });
+  assert.deepEqual(ex.json.marks.map((m) => [m.kind, m.ref, m.by, m.note]).sort(), [['meeting_void', `${C2}|${shift(-3)}`, 'Shruti', ''], ['sent', `${C1}|${today}`, 'Shruti', 'LinkedIn']]);
+  await call('POST', '/marks/clear', { body: { kind: 'sent', ref: `${C1}|${today}` } });
+  assert.deepEqual((await call('GET', '/learn/export', { job: JOB })).json.marks.map((m) => m.kind), ['meeting_void']);
+});

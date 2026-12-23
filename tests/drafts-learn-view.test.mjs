@@ -29,6 +29,17 @@ test('whose move: a day they named wins, then who wrote last and the kind of mes
   assert.equal(V.moveOf({ sit: { wait_until: 'soon', ball: { side: 'us', ours } } }, TODAY).side, 'theirs', 'a value that is not a day is ignored');
 });
 
+test('a booked meeting is the next step, unless something they wrote still waits for an answer', () => {
+  const booked = { at: '2027-01-08T16:00:00.000Z', mode: 'online' };
+  const about = V.moveOf({ purpose: 'meeting', kind: 'follow_up', sit: { booked, ball: { side: 'us', ours, theirs } } }, TODAY);
+  assert.deepEqual([about.side, about.head, about.text, about.until], ['wait', 'Meeting booked for Jan 8, 2027', 'This message is about it.', '2027-01-08']);
+  assert.equal(V.moveOf({ purpose: 'follow_up', kind: 'follow_up', sit: { booked, ball: { side: 'us', ours } } }, TODAY).text, 'That is the next step with them.');
+  const owed = V.moveOf({ purpose: 'meeting+answer', kind: 'reply', sit: { booked, ball: { side: 'them', theirs } } }, TODAY);
+  assert.deepEqual([owed.side, owed.head], ['ours', 'Our move: a reply']);
+  assert.equal(V.moveOf({ purpose: 'meeting', sit: { booked: { at: '2026-12-10T16:00:00Z' }, ball: { side: 'us', ours } } }, TODAY).side, 'theirs', 'one that has passed is not ahead of us');
+  assert.equal(V.moveOf({ purpose: 'meeting', sit: { wait_until: '2027-01-06', booked, ball: { side: 'us', ours } } }, TODAY).head, 'Waiting until Jan 6, 2027', 'a day they named comes first');
+});
+
 test('what a draft was written with: only rules still in the list, the notes and the models', () => {
   const rules = [{ key: 's:Mack@Email:greet:name', by: 'Mack', ch: 'Email', n: 5, of: 7 }, { key: 'c:client.follow_up:no_call_ask', cls_label: 'Clients, follow-ups', n: 3, of: 4, people: 2 }];
   const u = V.usedOf({ rules: ['s:Mack@Email:greet:name', 'c:client.follow_up:no_call_ask', 's:Mack@Email:gone'], notes: [{ at: '2026-12-10T10:00:00Z', text: 'He rings when ready.' }, { text: '' }], ex: 3, prev_n: 2 }, rules);

@@ -66,6 +66,62 @@ export const GUIDE = {
 };
 const other = GUIDE.LinkedIn;
 
+/* What a good one looks like, for the drafts job. Made-up people and made-up facts; tests/draft-check.test.mjs holds each
+   of them to the same checks a draft has to pass. `when` is what the records said. */
+export const EXAMPLES = {
+  Email: [
+    { from: 'Mack', when: 'She sent the sample files and asked two questions. The records answer one of them, and a meeting is booked for January 8.', thread: true,
+      message: `Hi Dana,
+
+Thank you for sending the samples. The scanned PDFs and the weekly spreadsheet from your warehouse are the two formats the import will handle first, as you asked.
+
+Yes, the order history from 2024 onward comes across with it. We settled that on our November 19 call.
+
+For our meeting on January 8:
+- We will have the test import running on your own files.
+- It would help to know by then which of the two warehouses goes first.
+
+Looking forward to showing it to you.
+
+Best Regards,
+Mack`, check: 'She also asked what the second phase would cost; nothing on record answers that.' },
+    { from: 'Shruti', when: 'They met for the first time on December 9. He told us about a client with a problem we solve, and said he would speak with them after their year-end count. No meeting is booked.',
+      subject: 'Your warehouse client and the shared spreadsheet',
+      message: `Hi Luis,
+
+Your client running three warehouses from one shared spreadsheet has stayed with me since we spoke on December 9. It is a problem our team knows well, and I can see why you want someone you trust to hand it to.
+
+You mentioned you would speak with them once their year-end count is done. When you do, this page lets the two of you pick a time that suits everyone:
+https://techtranspire.zohobookings.com/#/4733816000000230048
+
+Thank you for thinking of us. I look forward to hearing how the count went.
+
+Regards,
+Shruti`, check: '' },
+    { from: 'Mack', when: 'Nothing has passed between them since July, when she was choosing between two ERP systems and worried about moving the old customer data.',
+      subject: 'Where your ERP decision landed',
+      message: `Hi Karen,
+
+It has been a while since we spoke in July. You were choosing between two ERP systems then, and moving the old customer data was the part that worried you most.
+
+Where did you land? If the move is still ahead of you, I would be glad to hear how you are planning it. If it is behind you, I would enjoy hearing what you would do differently.
+
+Best Regards,
+Mack`, check: '' },
+  ],
+  LinkedIn: [
+    { from: 'Mack', when: 'He wrote on December 18 that his team moves to a new inventory system in February.', message: 'Luis, February is close for a move like that. Which part worries your team more, the data or getting the warehouse staff used to the new system?', check: '' },
+    { from: 'Shruti', when: 'Connected since 2019. Their last words were in July, about her new role running operations.', message: 'Karen, when we last wrote you had just taken over operations. How has the first stretch been, and what surprised you most?', check: '' },
+  ],
+  WhatsApp: [
+    { from: 'Hemang', when: 'He asked on December 21 whether the label fix was in the build he is showing to a prospect.', message: 'Yes, the label fix is in the build you have. Tell me if anything looks off when you show it.', check: '' },
+  ],
+};
+/* What the drafts used to sound like, and why it does not work. */
+const NOT_LIKE = {
+  Email: 'Not like this: "Hi Karen, Quick check on the ERP move. Still on your plate, or settled? A one-line yes or no is plenty. Mack". It could go to anyone, it treats a talk from July as if it were this week, and it tells her how little she may write back.',
+};
+
 export const voiceOf = (name, channel) => (channel === 'Email' ? EMAIL_VOICE[name] || VOICE[name] : VOICE[name]) || '';
 /* Everything a writer needs for one channel: how it should read, what it may never do, and the links it may use. */
 export function styleFor(channel) {
@@ -75,4 +131,9 @@ export function styleFor(channel) {
     ...NEVER.map((l) => '- ' + l),
     `- Links it may use${email ? '' : ', only when they asked for one'}, written out in full, and no others:\n${LINKS.map((l) => `  ${l.url} (${l.use})`).join('\n')}`,
   ].join('\n');
+}
+/* The worked examples as the job shows them to the model. */
+export function examplesFor(channel) {
+  const list = EXAMPLES[channel] || EXAMPLES.LinkedIn;
+  return `<examples>\n${list.map((x) => `<example>\nWhat the records said: ${x.when}\nThe message, from ${x.from}:\n${x.subject ? `Subject: ${x.subject}\n\n` : x.thread ? '(in the same thread, so no new subject)\n\n' : ''}${x.message}\ncheck: ${x.check || '(empty)'}\n</example>`).join('\n')}${NOT_LIKE[channel] ? `\n${NOT_LIKE[channel]}` : ''}\n</examples>\nThese show the manner. Never reuse their wording, their names or their facts.`;
 }
