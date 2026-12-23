@@ -172,7 +172,9 @@
           else crm = 'other';
         }
         const priority = z ? String(z.Priority || '') || null : null;
-        const meetings = z ? num(z.Total_Meetings_Created) : 0;
+        /* days met, by the page's one meeting rule (met_days, b2b-today.js); Zoho's own counter only without it */
+        const mt = z && typeof window.CC_MET === 'function' ? window.CC_MET(z.id) : null;
+        const meetings = mt ? mt.n : z ? num(z.Total_Meetings_Created) : 0;
         return {
           ...r,
           zoho_id: z ? String(z.id) : null, zoho_assigned: z ? z.Assigned || null : null, zoho_by: by, zoho_dups: dups, zoho_name: z ? [z.First_Name, z.Last_Name].filter(Boolean).join(' ') : null, zoho_account: z ? accName(z) || null : null, crm, priority, meetings,

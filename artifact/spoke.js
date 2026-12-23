@@ -88,10 +88,10 @@
   };
   /* The days the 90-day sheet tracks (Hemang, Nov 30, 2026: "remove the weekends … I want those dates only"). Its
      DAILY TRACKING tab has 61 dated rows, Nov 2, 2026 to Jan 29, 2027: every weekday except the four it skips
-     below. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
+     in CC_RULES.daysOff (index.html), the page's one list of days off. Weekends are not tracked there, so a weekend conversation is not counted here either — the log, the
      totals and the chart all describe the same days the sheet does. Before Nov 2 the sheet did not exist, so
      earlier history falls back to plain weekdays. */
-  const SHEET_OFF = new Set(['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-12-25', '2027-01-01', '2027-01-18']);
+  const SHEET_OFF = CC_RULES.daysOff;
   const isSheetDay = (d) => Boolean(d) && dowMon(d) < 5 && !SHEET_OFF.has(d);
   const sheetDayAtOrBefore = (d) => { let x = d; while (!isSheetDay(x)) x = addDays(x, -1); return x; };
   const sheetDayStep = (d, n) => { let x = d; const s = n < 0 ? -1 : 1; for (let k = 0; k < Math.abs(n); k += 1) { x = addDays(x, s); while (!isSheetDay(x)) x = addDays(x, s); } return x; };
@@ -831,12 +831,20 @@
       if (on < from || on > to) return;
       add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed', mode: r.Meet_Mode || null, place: r.Venue || null });
     });
+    /* which person-days the bot's own calendar list speaks for; the build's list for everyone fills the rest, as in mtg_people */
+    const calSeen = new Set();
     (dataOf('b2b_cal') || []).forEach((r) => {
       const t = Date.parse(r.at);
+      if (r.at && r.Zoho_Id && Number.isFinite(t)) calSeen.add(String(r.Zoho_Id) + '|' + ctDay(t));
       if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true' || !isB2B(r.Zoho_Id)) return;
       const on = ctDay(t);
       if (on < from || on > to) return;
       add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' && r.place ? String(r.place) : null });
+    });
+    (dataOf('meet_days') || []).forEach((r) => {
+      const t = Date.parse(r.at);
+      if (!r.zid || !past(t) || r.day < from || r.day > to || calSeen.has(String(r.zid) + '|' + r.day) || !isB2B(r.zid)) return;
+      add(r.day, String(r.zid), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: null, place: null });
     });
     /* Fireflies' own summary of each recorded call, for every Zoho contact on it (dataset ff_summaries, from the daily
        scheduled task in scripts/ff_summaries_task.md). b2b_ff only says a B2B prospect was on a call, so it adds an

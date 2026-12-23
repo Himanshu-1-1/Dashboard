@@ -20,13 +20,17 @@
   const MEET_FROM = '2026-11-01';
   const SIGNAL_DAYS = 90;
   const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const weekdaysBetween = (from, to) => { let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) { const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w !== 0 && w !== 6) n += 1; } return n; };
+  /* a day nobody works: a weekend, or one of the page's days off (CC_RULES.daysOff in index.html; none in the Node tests) */
+  const isOff = (d) => { const w = new Date(d + 'T12:00:00Z').getUTCDay(); return w === 0 || w === 6 || (typeof CC_RULES !== 'undefined' && Boolean(CC_RULES.daysOff) && CC_RULES.daysOff.has(d)); };
+  const weekdaysBetween = (from, to) => { let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) if (!isOff(d)) n += 1; return n; };
 
-  /* The week the meetings line talks about: this week, or next week at the weekend. */
+  /* The working days the meetings line talks about: this week's, or next week's once this one is over. */
   function weekOf(today) {
     const dow = new Date(today + 'T12:00:00Z').getUTCDay();
+    const of = (mon) => [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET_FROM && !isOff(d));
     const mon = addDays(today, dow === 6 ? 2 : dow === 0 ? 1 : 1 - dow);
-    return [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET_FROM);
+    const wk = of(mon);
+    return dow && dow !== 6 && wk.length && wk[wk.length - 1] < today ? of(addDays(mon, 7)) : wk;
   }
 
   /* c: the c90 calc's one row; meetings: mt3_meetings rows; signals: deal_signals rows; skip: contact ids left out
@@ -73,7 +77,7 @@
       perWeek: gap > 0 && left > 0 ? Math.ceil(gap / (left / 5) / 100) * 100 : 0,
       tracks, direct: direct ? { revenue: direct.revenue, open: direct.openValue, openCount: direct.openCount } : null,
       needs: needs.length, needPeople, reviewAt: run ? str(run.at) : null, reviewed: Boolean(run),
-      meet: { held, booked, target: meetTarget, short: Math.max(0, meetTarget - held - booked), weekFrom: week[0] || null, nextWeek: week.length ? week[0] > today : false },
+      meet: { held, booked, target: meetTarget, short: Math.max(0, meetTarget - held - booked), weekFrom: week[0] || null, weekTo: week[week.length - 1] || null, nextWeek: week.length ? week[0] > today : false },
     };
   }
 
@@ -188,7 +192,7 @@
     else if (!p.meet.target) m.append(b('Partner meetings: '), 'no weekday target applies this week.');
     else {
       m.append(b(`Partner meetings ${p.meet.nextWeek ? 'next week' : 'this week'}: `), `${intF(p.meet.held)} held and ${intF(p.meet.booked)} booked of ${intF(p.meet.target)} (3 a weekday)`,
-        p.meet.short ? `; ${plural(p.meet.short, 'more', 'more')} to book by Friday. ` : '; the week is covered. ');
+        p.meet.short ? `; ${plural(p.meet.short, 'more', 'more')} to book by ${new Date(p.meet.weekTo + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' })}. ` : '; the week is covered. ');
       if (where !== 'today') m.append(go('Who to ask', 'today', 'b2-mt3', 'Partner meetings on the B2B tab'));
     }
     src.append(m);

@@ -163,28 +163,11 @@
     const seen = new Set(list.map((p) => p.id));
     const rest = rowsOf('b2b_all').filter((r) => r && r.id && !seen.has(String(r.id)));
     if (!rest.length) return list;
-    const ids = new Set(rest.map((r) => String(r.id)));
-    const now = Date.now();
-    const held = new Map();
-    const mark = (id, t, src) => {
-      id = String(id || '');
-      if (!ids.has(id) || !Number.isFinite(t) || t > now) return;
-      const d = ctDay(t);
-      if (!held.has(id)) held.set(id, new Map());
-      const m = held.get(id);
-      if (!m.has(d)) m.set(d, { day: d, zoho: false, outlook: false, fireflies: false });
-      m.get(d)[src] = true;
-    };
-    rowsOf('b2b_meetings').forEach((m) => { if (m.Meeting_Status === 'Completed') mark(m.Who_Id_id, Date.parse(m.Start_DateTime), 'zoho'); });
-    rowsOf('b2b_cal').forEach((r) => { if (r.at && r.cancelled !== true && r.cancelled !== 'true') mark(r.Zoho_Id, Date.parse(r.at), 'outlook'); });
-    /* recordings by the same rule as mtg_people (b2b-today.js `ffHeld`): the Fireflies list, its summaries, and the
-       build's own match of who was on each call */
-    if (typeof window.CC_FF_HELD === 'function') window.CC_FF_HELD(rowsOf('b2b_ff'), rowsOf('ff_summaries'), rowsOf('call_days')).forEach((list, zid) => list.forEach((t) => mark(zid, t, 'fireflies')));
-    else rowsOf('b2b_ff').forEach((r) => { if (r.held === true || r.held === 'true') mark(r.Zoho_Id, Date.parse(r.at), 'fireflies'); });
+    /* the one meeting rule, for people who have left the lists mtg_people covers (b2b-today.js met_days) */
+    const met = typeof window.CC_MET === 'function' ? window.CC_MET : () => null;
     rest.forEach((r) => {
       const id = String(r.id);
-      /* A meeting that did not take place never counts (marks.js), as in mtg_people. */
-      const src = [...(held.get(id) || new Map()).values()].filter((h) => !(window.CC_MEET_VOID && window.CC_MEET_VOID(id, h.day, h))).sort((x, y) => x.day.localeCompare(y.day));
+      const src = ((met(id) || {}).sources || []).map((h) => ({ day: h.day, zoho: h.zoho, outlook: h.outlook, fireflies: h.fireflies }));
       const days = src.map((h) => h.day);
       const created = ctDay(r.Created_Time);
       const start = created && days.length ? (created < days[0] ? created : days[0]) : created || days[0] || null;
@@ -273,7 +256,8 @@
     /* The first preset is the last working day (Hemang, Dec 21, 2026): on a Monday it opens on Friday, not Sunday.
        Weekend days still count in a week or a month; nothing is dropped or moved. */
     let lastWork = yesterday;
-    while ([0, 6].includes(new Date(lastWork + 'T12:00:00Z').getUTCDay())) lastWork = addDays(lastWork, -1);
+    const off = (d) => [0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay()) || CC_RULES.daysOff.has(d);
+    while (off(lastWork)) lastWork = addDays(lastWork, -1);
     const asked = st.per.key === 'yesterday' ? { from: lastWork, to: lastWork }
       : P && st.per.key !== 'custom' ? P.rangeOf(st.per.key, today, yesterday) : P && st.per.from && st.per.to ? { from: st.per.from, to: st.per.to } : { from: lastWork, to: lastWork };
     const per = P ? P.fit(asked, HISTORY_FROM, yesterday) : { ...asked, empty: false };

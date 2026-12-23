@@ -107,7 +107,7 @@ test('a Telegram first name the team reviewed as the same person joins that Zoho
 
 test('status engine: target met, on track, at risk, below target, and missing data is stale, never zero', () => {
   const s = { ...E.DEFAULTS };
-  const today = '2026-10-20'; // about 52% through Aug 17 – Dec 18
+  const today = '2026-11-09'; // about half way through Aug 17, 2026 – Jan 31, 2027 (carried on from Dec 18, Hemang, Dec 24, 2026)
   const share = E.expectedShare(today, s);
   assert.ok(share > 0.5 && share < 0.55);
   assert.equal(E.metricStatus({ actual: 150, target: 150, today }, s).status, 'Completed');
@@ -116,7 +116,7 @@ test('status engine: target met, on track, at risk, below target, and missing da
   assert.equal(E.metricStatus({ actual: 20, target: 150, today }, s).status, 'Below target');
   assert.equal(E.metricStatus({ actual: null, target: 150, today, missing: true }, s).status, 'Stale data');
   assert.equal(E.expectedShare('2026-08-01', s), 0);
-  assert.equal(E.expectedShare('2027-01-01', s), 1);
+  assert.equal(E.expectedShare('2027-02-01', s), 1);
 });
 
 test('source status: live data older than a day and imports older than two weeks are stale', () => {
@@ -228,10 +228,10 @@ test('the engine works with no data at all', () => {
 });
 
 test('a count that started the period above zero is paced from where it started', () => {
-  const today = '2026-10-20';
+  const today = '2026-11-09';
   const r = E.metricStatus({ actual: 300, target: 450, today, baseline: 250 });
   assert.equal(r.expected, 250 + Math.round(200 * E.expectedShare(today)));
-  assert.equal(r.status, 'Below target', 'grew 50 of the ~105 expected since Aug 17');
+  assert.equal(r.status, 'Below target', 'grew 50 of the ~100 expected since Aug 17');
   assert.equal(E.metricStatus({ actual: 360, target: 450, today, baseline: 250 }).status, 'On track');
 });
 
@@ -365,15 +365,35 @@ test('a B2B campaign contact named in the Founder Network chat is not a data iss
   assert.ok(founders.find((f) => f.name === 'Yuri Banfield').issues.some((i) => i.type === 'In Zoho, not Founder Network'), 'outside any campaign it is still flagged');
 });
 
-test('anyone tagged for the B2B campaign is left out of the tab and the scorecard', () => {
+test('anyone tagged for the B2B campaign is left off the work lists, and counts in the scorecard: they are in both campaigns', () => {
   const src = { now: NOW, fn: [zc('d1', 'Odile', 'Brannock', { Priority: '1' }), zc('d2', 'Pell', 'Ivers', { Priority: '1', Tag: 'May 2026 - 100 B2B, Founder_Network' })],
     deals: [{ id: 'w1', Contact_Name_id: 'd2', Deal_Name: 'Referral', Stage: 'Closed', Created_Time: '2026-09-01T10:00:00-05:00' }] };
   const model = E.run(src);
   const shown = model.founders.filter((f) => E.isShown(f)).map((f) => f.zoho.id);
   assert.deepEqual(shown, ['d1']);
   const t = E.targets(model, src);
-  assert.equal(t.find((x) => x.id === 'members').actual, 1);
-  assert.equal(t.find((x) => x.id === 'closed').actual, 0, 'a B2B partner’s closed deal counts on B2B, not here');
+  assert.equal(t.find((x) => x.id === 'members').actual, 2);
+  assert.equal(t.find((x) => x.id === 'closed').actual, 1, 'someone in both campaigns counts in each');
+});
+
+test('meetings come from the page’s one list when the build carries it: a calendar-only day counts, a day it leaves out does not', () => {
+  const ev = (id, who, at, status) => ({ id, Who_Id_id: who, Start_DateTime: at, Event_Title: 'Call', Meeting_Status: status });
+  const src = { now: NOW, fn: [zc('m1', 'Odile', 'Brannock', { Priority: '1' }), zc('m2', 'Pell', 'Ivers', { Priority: '1' }), zc('m3', 'Wren', 'Oake', { Priority: '1' })],
+    events: [ev('e1', 'm1', '2026-10-05T15:00:00-05:00', 'Completed'), ev('e2', 'm1', '2026-10-12T15:00:00-05:00', null), ev('e3', 'm2', '2026-10-06T15:00:00-05:00', 'Completed'), ev('e4', 'm3', '2026-10-07T15:00:00-05:00', null)],
+    ffMeetings: [{ id: 'c1', date: '2026-10-06T20:00:00Z', title: 'No-show', minutes: 9 }], ffLinks: [{ person: 'm2', meeting: 'c1', matched_by: 'their Zoho email' }],
+    met: [{ id: 'm1', days: ['2026-10-05', '2026-10-12', '2026-10-15'], next: '2026-11-03T16:00:00Z', sources: [{ day: '2026-10-05', zoho: true }, { day: '2026-10-12', outlook: true }, { day: '2026-10-15', outlook: true, fireflies: true }] }] };
+  const model = E.run(src);
+  const of = (id) => model.founders.find((f) => f.zoho.id === id);
+  assert.deepEqual(of('m1').facts.meetingDays, ['2026-10-05', '2026-10-12', '2026-10-15']);
+  assert.equal(of('m1').facts.upcoming, '2026-11-03', 'booked on a team calendar only');
+  assert.deepEqual(of('m2').facts.meetingDays, [], 'Zoho says Completed and a call was recorded, but the page knows nobody joined');
+  assert.equal(of('m2').facts.lastInteraction, null, 'so it is not contact either');
+  const cats = (id) => of(id).actions.map((a) => a.category);
+  assert.ok(!cats('m1').includes('Record a meeting outcome') && !cats('m1').includes('Log a meeting in Zoho'), 'a calendar entry is a record in its own right');
+  assert.ok(cats('m3').includes('Record a meeting outcome'), 'only Zoho holds it and nothing confirms it');
+  const rows = E.targets(model, src).find((t) => t.id === 'meetings').rows;
+  assert.deepEqual(rows.map((r) => r.day), ['2026-10-15', '2026-10-12', '2026-10-05']);
+  assert.deepEqual(rows[0].sources, ['Fireflies']);
 });
 
 /* ---------- the reminder list and the commercial read (Nov 9, 2026) ---------- */

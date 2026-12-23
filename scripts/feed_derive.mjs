@@ -389,6 +389,46 @@ export function callDays(feed, match, nowMs, opts = {}) {
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
 }
 
+/* ---------- the days a meeting was held, for everyone in Zoho ----------
+   Hemang, Dec 24, 2026: one answer to "who have we met" on every tab. The team calendars reached the page for B2B
+   prospects only (b2b_cal), so the Founder Network, ICP and everyone else were counted from Zoho's own counter, and
+   the same question read three ways. One row per Zoho contact per Central-time day with a team-calendar meeting that
+   has passed: copies across mailboxes are one meeting, off only when every copy is cancelled; a meeting with more than
+   `maxGuests` people from outside is an event, not a meeting with each of them; nobody from an excluded company. Ids,
+   times and our own mailbox names only, never a title, a place or a link. */
+export function meetDays(feed, match, nowMs, opts = {}) {
+  const maxGuests = opts.maxGuests ?? MAX_MET;
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const groups = new Map();
+  for (const m of (feed && feed.meetings) || []) {
+    const t = Date.parse(m && m.at); if (!Number.isFinite(t) || t > nowMs) continue;
+    const k = `${titleKey(m.title)}|${Math.round(t / 60000)}`;
+    let g = groups.get(k);
+    if (!g) { g = { t, live: false, boxes: new Set(), pids: new Set() }; groups.set(k, g); }
+    const box = str(m.box).split('@')[0].toLowerCase(); if (/^[a-z]+$/.test(box)) g.boxes.add(box);
+    if (!(m.cancelled === true || m.cancelled === 'true' || CANCEL_RE.test(str(m.title)))) g.live = true;
+    for (const x of m.p || []) { const pid = Array.isArray(x) ? x[0] : x; const p = person.get(pid); if (p && !OUR_REL.has(p.rel)) g.pids.add(pid); }
+  }
+  const days = new Map();
+  for (const g of groups.values()) {
+    if (!g.live || !g.pids.size) continue;
+    if ([...g.pids].some((pid) => isExcluded(person.get(pid)))) continue;
+    /* the bot can hold one person twice: guests are counted by who they are */
+    const who = new Set([...g.pids].map((pid) => { const m = match.get(pid); return m ? 'z:' + m.zid : 'p:' + pid; }));
+    if (who.size > maxGuests) continue;
+    const day = ctDay(g.t);
+    for (const key of who) {
+      if (!key.startsWith('z:')) continue;
+      const zid = key.slice(2); const k = zid + '|' + day;
+      const d = days.get(k) || { zid, day, at: new Date(g.t).toISOString(), cals: new Set() };
+      if (new Date(g.t).toISOString() < d.at) d.at = new Date(g.t).toISOString();
+      g.boxes.forEach((b) => d.cals.add(b));
+      days.set(k, d);
+    }
+  }
+  return [...days.values()].map((d) => ({ zid: d.zid, day: d.day, at: d.at, cals: [...d.cals].sort().join(',') })).sort((a, b) => a.day.localeCompare(b.day) || a.zid.localeCompare(b.zid));
+}
+
 /* ---------- in person, by the meeting's own title ----------
    Outlook puts a Teams link on every invite, so a link says nothing about where people met (Dec 14, 2026: a meeting
    titled "In Person ..." counted as online; one teammate did join it from Teams). The title is the team's own word for
@@ -532,5 +572,5 @@ export const feedTies = (match) => [...match].filter(([, m]) => m.by !== 'bot').
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
   return { match, feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
-    call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
+    call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), meet_days: meetDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

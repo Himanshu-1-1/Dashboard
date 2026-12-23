@@ -171,7 +171,7 @@
 
   const MEET = { perDay: 3, from: '2026-11-01' };
   const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const isWeekday = (d) => { const w = new Date(d + 'T12:00:00Z').getUTCDay(); return w !== 0 && w !== 6; };
+  const isWeekday = (d) => { const w = new Date(d + 'T12:00:00Z').getUTCDay(); return w !== 0 && w !== 6 && !CC_RULES.daysOff.has(d); };
   const dowF = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const meetingLines = () => {
     const dnc = new Set(rowsOf('b2b_people').filter((p) => p.dnc).map((p) => str(p.id)));
@@ -182,7 +182,7 @@
     const dow = new Date(today + 'T12:00:00Z').getUTCDay();
     const weekend = dow === 0 || dow === 6;
     const mon = addDays(today, dow === 6 ? 2 : dow === 0 ? 1 : 1 - dow);
-    const week = [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET.from);
+    const week = [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET.from && isWeekday(d));
     if (!week.length) return [];
     const who = (list) => list.map((m) => { const pp = typeof m.people === 'string' ? parse(m.people) : m.people; const p = (Array.isArray(pp) ? pp[0] : null) || {}; return `${p.name || 'name not in the records'}${p.account ? ' (' + p.account + ')' : ''}`; }).join('; ');
     const on = (d, s) => live.filter((m) => m.day === d && m.status === s);

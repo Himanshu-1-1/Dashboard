@@ -246,16 +246,18 @@
     b.timeline = timelineFor(id);
     b.digest = okRows('cos_digest').find((c) => String(c.zoho_id) === id) || null;
 
-    /* Meetings. For a B2B prospect `mtg_people` has already reconciled Zoho, Outlook and Fireflies; for everyone else
-       the Zoho Events list and the feed's calendar and calls are combined the same way, one Central-time day each. */
+    /* Meetings, one Central-time day each. Without the shared list, the Zoho Events list and the feed's calendar and calls
+       are put together here. */
     const held = new Map();
     const mark = (iso, src) => { const d = ctDay(iso); if (!d) return; const h = held.get(d) || { day: d, srcs: new Set() }; h.srcs.add(src); held.set(d, h); };
     let next = null;
     const keepNext = (iso) => { if (iso && (!next || iso < next)) next = iso; };
     const now = new Date().toISOString();
-    if (b.mtg) {
-      (b.mtg.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
-      next = b.mtg.next || null;
+    /* the page's one list of meetings held, for everyone in Zoho (met_days, b2b-today.js; Dec 24, 2026) */
+    const shared = b.mtg || (typeof window.CC_MET === 'function' ? window.CC_MET(id) : null);
+    if (shared) {
+      (shared.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
+      next = shared.next || null;
     } else {
       okRows('meetings').filter((m) => String(m.Who_Id_id || '') === id).forEach((m) => {
         if (!m.Start_DateTime) return;

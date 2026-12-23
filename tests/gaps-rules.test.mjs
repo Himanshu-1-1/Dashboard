@@ -457,6 +457,24 @@ test('the Founder Network chain counts a person once a week and takes its weekly
   assert.deepEqual([chain.constraint.key, chain.constraint.why], ['touched', 'upstream'], 'every later stage has too few people in front of it, so the start is the place to work');
 });
 
+test('a signed partner whose referrals count on the Founder Network chain has still referred', () => {
+  const ag = (partner, id) => ({ kind: 'Referral agreement', partner, contact_id: id, account_id: 'acc' + id, state: 'Signed', sent: '2026-11-03', completed: '2026-11-10' });
+  const chain = G.chainB2B({ today: TODAY, agreements: [ag('One', '11'), ag('Two', '12'), ag('Three', '13')],
+    rb: [{ id: 'd1', deal: 'A', referred: true, fn: true, by_id: '11', status: 'open', created: '2026-11-20T10:00:00-06:00' }, { id: 'd2', deal: 'B', referred: true, fn: false, by_id: null, by_account_id: 'acc12', status: 'lost', created: '2026-11-20T10:00:00-06:00' }] });
+  const by = Object.fromEntries(chain.leaks.map((l) => [l.key, l.rows.map((r) => r.name)]));
+  assert.deepEqual(by.idle, ['Three']);
+  assert.deepEqual([chain.stages.find((s) => s.key === 'deals').ours.n, chain.stages.find((s) => s.key === 'deals').ours.d], [2, 3]);
+  assert.equal(chain.stages.find((s) => s.key === 'deals').value, 1, 'the stage itself still counts its own track');
+});
+
+test('the ICP chain is paced over the period its targets run for when the page gives one', () => {
+  const funnel = [{ campaign: 'icp', step: 'meetings', value: 10, target: 40 }];
+  const chain = G.chainICP({ today: TODAY, funnel, period: { share: 0.5, weeks: 24, label: 'Aug 17 to Jan 31, 2027', by: 'by Jan 31' } });
+  const s = chain.stages.find((x) => x.key === 'meetings');
+  assert.deepEqual([s.expected, s.goalText, s.period], [20, '40 by Jan 31', 'Aug 17 to Jan 31, 2027']);
+  assert.match(chain.note, /targets for Aug 17 to Jan 31, 2027/);
+});
+
 test('the ICP chain is paced against the yearly tracker and says so', () => {
   const funnel = [['accounts', 480, 500], ['total', 900, 2000], ['invited', 600, null], ['connected', 300, 1000], ['met1', 40, null], ['meetings', 60, 300], ['met4', 5, 150], ['deals', 4, 18], ['won', 1, null]].map(([step, value, target]) => ({ campaign: 'icp', step, value, target }));
   const chain = G.chainICP({

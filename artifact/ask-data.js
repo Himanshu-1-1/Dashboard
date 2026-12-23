@@ -154,7 +154,7 @@
 
     /* ---------- everything indexed once per build of the data ---------- */
     const groupBy = (list, key) => { const m = new Map(); for (const r of list) { const k = str(key(r)); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
-    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'meetings', 'b2b_cal', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
+    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'met_days', 'meetings', 'b2b_cal', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
     let S = null;
     async function state() {
       const [feed, li] = await Promise.all([env.feed().catch(() => null), env.nonZoho ? env.nonZoho().catch(() => null) : null]);
@@ -398,8 +398,11 @@
         const hit = list.sort((a, b) => b[0] - a[0]).find(([t, src]) => !(own && view('isVoid', id, dayOf(t), { zoho: Boolean(src.zoho), fireflies: Boolean(src.fireflies) })));
         x.met = hit ? hit[0] : 0;
       }
-      /* for B2B partners the dashboard's own count of meetings held stands */
-      for (const r of rows('mtg_people')) { const x = of(str(r.id)); x.n = Number(r.n || 0); x.counted = true; x.met = r.last ? time(r.last) : 0; if (r.next) x.next = time(r.next); }
+      /* the dashboard's own count of meetings held stands: for everyone in Zoho when its shared list is loaded, else for
+         B2B partners */
+      const shared = rows('met_days');
+      if (shared.length) for (const [id, x] of by) if (/^\d+$/.test(id)) { x.n = 0; x.counted = true; x.met = 0; }
+      for (const r of shared.length ? shared : rows('mtg_people')) { const x = of(str(r.id)); x.n = Number(r.n || 0); x.counted = true; x.met = r.last ? time(r.last) : 0; if (r.next) x.next = time(r.next); }
       return by;
     }
     const lastOf = (s, p) => { const x = s.touch.get(p.id); return x ? Math.max(x.in ? x.in.t : 0, x.out ? x.out.t : 0, x.met || 0) : 0; };

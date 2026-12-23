@@ -204,6 +204,8 @@ if (sealedFiles.length) {
       sealed.call_solo = d.call_solo;
       /* Dec 17, 2026: the days a call with someone was recorded, by this build's own match of people */
       sealed.call_days = d.call_days;
+      /* Dec 24, 2026: the days a team-calendar meeting was held with anyone in Zoho, so every tab counts meetings the same way */
+      sealed.meet_days = d.meet_days;
       sealed.cal_inperson = d.cal_inperson;
       sealed.mail_days = d.mail_days;
       /* Dec 23, 2026: who the bot's untied records are, so Ask Claude reads someone's whole history and not one copy's */
@@ -217,7 +219,7 @@ if (sealedFiles.length) {
         if (Array.isArray(sealed.b2b_mail_weeks)) sealed.b2b_mail_weeks = c.weeks;
         console.log(`Email with B2B prospects: ${c.changed} of ${c.rows.length} rows had an invitation, an answer to one or a notice as their last email and now carry the last real one.`);
       }
-      console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.call_days.length} person-days with a recorded call, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
+      console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.call_days.length} person-days with a recorded call, ${d.meet_days.length} with a calendar meeting, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
     } catch (err) {
       console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
     }

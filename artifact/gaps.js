@@ -82,9 +82,12 @@
     } : null;
     const fn = G.chainFN({ today, fn: fnIn, rb, c90 });
     if (!m) fn.note = 'Founder Network has not loaded yet. Open the Founder Network tab once, or wait a moment.';
-    const isOpen = (d) => safe(() => root.CC_RULES.isOpen(d), !/closed/i.test(str(d.stage)));
+    const isOpen = (d) => safe(() => CC_RULES.isOpen(d), !/closed/i.test(str(d.stage)));
+    const cp = safe(() => CC_RULES.period, null); /* the campaign dates every scorecard is paced over (index.html) */
+    const span = (a, b) => (Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5;
+    const period = cp ? { share: Math.max(0, Math.min(1, span(cp.start, today) / span(cp.start, cp.end))), weeks: span(cp.start, cp.end) / 7, label: `${cp.startLabel} to ${cp.endLabel}, 2027`, by: 'by ' + cp.endLabel } : null;
     const icp = G.chainICP({
-      today, funnel: rowsOf('funnel') || [],
+      today, period, funnel: rowsOf('funnel') || [],
       people: (rowsOf('campaign_people') || []).filter((p) => p.campaign === 'icp'),
       accounts: rowsOf('icp_account_list') || [],
       meetings: (rowsOf('meetings_tagged') || []).filter((x) => x.group === 'ICP Prospecting'),
@@ -506,7 +509,7 @@
       'An outside figure is shown beside ours when the weekly research found one in a publication, published research, a sales training firm’s site or one of a few large vendors’ own published studies, which is then labeled as a vendor’s own study. It never colors a stage: nobody outside measured a referral-partner sale like ours.',
       `The weekly research asks Claude to search the web for what established sales practitioners teach about each weak point. ${KEPT} Which kind a page is comes from its address, checked against fixed lists, and a page counts as a person’s own only when its address carries their name or is listed for them. Each source says which kind it is. No more than ${G.SET.perVoice} points for a weak point come from one person or one site, and the research is told to look past the people it already holds. A point that copies a passage is dropped. The rules the team already set are always listed first.`,
       `Recorded calls are scored by the daily job. Claude answers six yes-or-no questions and gives the sentence that shows each yes; the page keeps a yes only when that sentence is in the transcript, on the side it belongs to. How much we talked and how many questions we asked are counted from the transcript. The score is the share of judged items met, out of 10, and needs at least four judged items.`,
-      'ICP prospecting is read from totals against the yearly tracker, because the CRM keeps no dated history for most of its steps.',
+      'ICP prospecting is read from totals against its targets for Aug 17 to Jan 31, because the CRM keeps no dated history for most of its steps.',
     ];
     const ul = el('ul'); lines.forEach((t) => ul.append(el('li', null, t))); d.append(ul);
     const runs = [];
