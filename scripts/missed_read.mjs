@@ -21,8 +21,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { matchPeople, OUR_REL, scrub, touchAll } from './feed_derive.mjs';
-import { splitChats, splitLine } from './li_chat.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { openFeed } from './open_feed.mjs';
 
 const ENV = process.env;
 const MODEL = ENV.MISSED_READ_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -70,11 +69,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: dsOpt('contact_notes') || [], nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: contacts, notes: dsOpt('contact_notes') || [], nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed;
   }
   if (Array.isArray((opened.datasets || {}).missed_read_state)) prevState = opened.datasets.missed_read_state;
 }

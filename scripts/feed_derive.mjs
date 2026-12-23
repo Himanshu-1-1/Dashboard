@@ -36,7 +36,7 @@ export const normName = (v) => str(v).toLowerCase().normalize('NFD').replace(/[Ì
   .replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim();
 export const normCo = (v) => normName(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const EMAIL_RE = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
-const isEmail = (v) => EMAIL_RE.test(str(v).trim());
+export const isEmail = (v) => EMAIL_RE.test(str(v).trim());
 export const scrub = (t) => noContacts(t).replace(/\s+/g, ' ').trim();
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : str(v));
 const CT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -66,7 +66,7 @@ export function showName(p) {
   const first = local.split(/[._+-]/)[0];
   return `${first.charAt(0).toUpperCase()}${first.slice(1)} at ${domain}`;
 }
-const emailsOf = (p) => {
+export const emailsOf = (p) => {
   const out = new Set();
   for (const i of (p && p.ids) || []) if (Array.isArray(i) && i[0] === 'email' && isEmail(i[1])) out.add(str(i[1]).trim().toLowerCase());
   if (isEmail(p && p.name)) out.add(str(p.name).trim().toLowerCase());
@@ -94,7 +94,7 @@ export function sameAsContact(address, h) {
 /* The addresses a Zoho Contact carries. Additional Email 1 and 2 are the layout's fields for someone's other work
    address (Dec 17, 2026: a partner who had changed employer joined from the new address, which Zoho held nowhere);
    Secondary Email exists in Zoho but is on no layout, so nothing can be saved to it. */
-const EMAIL_FIELDS = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Secondary_Email'];
+export const EMAIL_FIELDS = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Secondary_Email'];
 export function matchPeople(feed, contacts) {
   const byEmail = new Map(); const byName = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };

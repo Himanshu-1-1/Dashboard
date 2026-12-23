@@ -39,10 +39,11 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { correctMail, deriveAll, mailSides, rowsOf } from './feed_derive.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
-import { digestLines, splitChats, splitLine } from './li_chat.mjs';
+import { digestLines } from './li_chat.mjs';
+import { openFeed } from './open_feed.mjs';
+import { knownMerges, namedIn, repoint, survivors } from './one_person.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 import { demoProfile, profileIsSafe } from './demo_profile.mjs';
 import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
@@ -165,40 +166,37 @@ if (sealedFiles.length) {
     sealed[name] = [...byKey.values()];
     console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
   }
-  /* The bot's history is put in one shape before anything counts who wrote and before the page gets it (Dec 23, 2026).
-     LinkedIn chats come as one block a scan, filed under the other person whoever wrote last, and are read one message at a
-     time (scripts/li_chat.mjs). Then every item names its sender the same way, an answer to an invitation is no longer an
-     email waiting on us, and a WhatsApp message of ours names who it went to (scripts/feed_tidy.mjs). */
+  const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+  const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
+  /* The bot's history is put in one shape before anything counts who wrote and before the page gets it (Dec 23, 2026;
+     scripts/open_feed.mjs): one record per person, on a contact that still exists; a LinkedIn chat one message at a time;
+     every item naming who sent it and whom it went to. A contact merged away in Zoho goes on being named by the bot and by
+     the lists kept by contact id, so those are pointed at the one that was kept, feed or no feed. */
+  let gone = null; let moved = new Map(); let history = null;
   if (lazy.cos_feed) {
-    let whole = null; let touched = false;
-    try { whole = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')); } catch (err) { console.log(`::warning::the bot's history could not be read (${err.message}); it goes out as it came.`); }
-    if (whole) {
-      try {
-        const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
-        const r = splitChats(whole, { notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people });
-        if (r.split.messages) {
-          whole = r.feed; touched = true; console.log(splitLine(r.split));
-          if (Array.isArray(sealed.cos_digest)) { const d = digestLines(sealed.cos_digest, whole); sealed.cos_digest = d.digest; console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`); }
-        }
-      } catch (err) {
-        console.log(`::warning::the LinkedIn chats in the feed could not be read one message at a time (${err.message}); they go out as they came.`);
-      }
-      try {
-        const r = tidyFeed(whole);
-        if (r.feed !== whole) { whole = r.feed; touched = true; console.log(tidyLine(r.tidy)); }
-      } catch (err) {
-        console.log(`::warning::who wrote what in the feed could not be put in one shape (${err.message}); it goes out as it came.`);
-      }
-      if (touched) lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(whole), 'utf8'), { level: 6 });
+    try { history = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')); } catch (err) { console.log(`::warning::the bot's history could not be read (${err.message}); it goes out as it came.`); }
+    if (history) {
+      const r = openFeed(history, { contacts, notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people, named: namedIn(sealed) });
+      gone = r.gone; moved = r.moved;
+      if (r.feed !== history) { history = r.feed; lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(history), 'utf8'), { level: 6 }); }
     }
+  }
+  try {
+    const n = repoint(sealed, gone || survivors({ contacts, pairs: knownMerges(), named: namedIn(sealed) }), moved);
+    if (n) console.log(`Lists kept by contact: ${n} rows named a contact that is gone from Zoho and now name the one that was kept.`);
+    if (history && Array.isArray(sealed.cos_digest)) {
+      const d = digestLines(sealed.cos_digest, history);
+      sealed.cos_digest = d.digest;
+      if (d.fixed) console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`);
+    }
+  } catch (err) {
+    console.log(`::warning::the lists kept by contact could not be checked for merged contacts (${err.message}); they go out as they came.`);
   }
   /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who is on the team calendars and who
      wrote last, for every Zoho Contact and for people not in Zoho, so no page has to download the feed to know. */
   if (lazy.cos_feed && !sealed.cal_all && !sealed.touch_all) {
     try {
-      const feedObj = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8'));
-      const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
-      const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
+      const feedObj = history || JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8'));
       const d = deriveAll(feedObj, contacts, Date.now());
       sealed.cal_all = d.cal_all;
       sealed.touch_all = d.touch_all;
@@ -228,9 +226,7 @@ if (sealedFiles.length) {
      summaries, matched to Box Byte's outreach records. Works without the feed too, from Zoho and the summaries. */
   if (Array.isArray(sealed.bb_track) && !sealed.bb_meet) {
     try {
-      const feedObj = lazy.cos_feed ? JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')) : null;
-      const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
-      const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
+      const feedObj = history || (lazy.cos_feed ? JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')) : null);
       sealed.bb_meet = bbMeetings({ feed: feedObj, contacts, zohoMeetings: rowsOf(zoho.meetings), ffSummaries: sealed.ff_summaries || [], bbTrack: sealed.bb_track, nowMs: Date.now() });
       const by = sealed.bb_meet.reduce((o, r) => { const k = r.kind === 'unmatched' ? 'unmatched' : r.state; o[k] = (o[k] || 0) + 1; return o; }, {});
       console.log(`Box Byte meetings: ${sealed.bb_meet.length} person-days (${JSON.stringify(by)}), ${new Set(sealed.bb_meet.filter((r) => r.s).map((r) => r.s)).size} leads${feedObj ? '' : '; the feed was not in the build, so Outlook and Fireflies calls are missing'}.`);

@@ -27,8 +27,9 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
-import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { NOBODY } from './li_chat.mjs';
+import { openFeed } from './open_feed.mjs';
+import { listRule, repointRows } from './one_person.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
@@ -80,21 +81,23 @@ const zohoRaw = JSON.parse(readFileSync(zohoPath, 'utf8'));
 const ds = (name) => { const x = (zohoRaw.datasets || {})[name]; const rows = x && x.data && x.data.data; if (!Array.isArray(rows)) fail(`the Zoho review data has no ${name}`); return rows; };
 const fnRows = ds('fn_people'); const deals = ds('review_deals'); const notes = ds('contact_notes'); const zMeetings = ds('fn_meeting_notes');
 
-let feed = null; const ffsum = []; let prevState = [];
+/* every contact, to tell who the bot means when a contact was merged away; without it nobody is called gone */
+const everyone = (((zohoRaw.datasets || {}).match_people || {}).data || {}).data || [];
+let feed = null; let gone = new Map(); const ffsum = []; let prevState = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: everyone, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; gone = r.gone;
   }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.deal_signals_state)) prevState = d.deal_signals_state;
 }
+/* a call summary or a LinkedIn review kept on a contact that was merged away belongs to the one that was kept */
+ffsum.splice(0, ffsum.length, ...repointRows(ffsum, gone, listRule('ff_summaries')));
 if (!feed) warn('No Chief of Staff feed (cos.sealed.json), so emails, messages, Telegram and call transcripts are not reviewed this run.');
 
 /* ---------- who is in scope ---------- */

@@ -25,6 +25,7 @@ import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { ENV, arg, fail, openFolder, sha, str, warn } from './coach_lib.mjs';
 import { matchPeople, OUR_REL, scrub } from './feed_derive.mjs';
+import { openFeed } from './open_feed.mjs';
 
 const G = createRequire(import.meta.url)('../artifact/gaps-rules.js');
 const MODEL = ENV.CALL_SCORES_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -44,7 +45,7 @@ if (zohoPath) {
 }
 let feed = null; let prev = [];
 for (const { opened } of openFolder(inDir)) {
-  if (opened.lazy && opened.lazy.cos_feed) feed = JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8'));
+  if (opened.lazy && opened.lazy.cos_feed) feed = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts }).feed;
   if (Array.isArray((opened.datasets || {}).call_scores)) prev = opened.datasets.call_scores;
 }
 mkdirSync(outDir, { recursive: true });

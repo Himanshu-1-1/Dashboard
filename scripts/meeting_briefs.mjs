@@ -43,8 +43,8 @@ import { VOICE } from '../backend/voice.mjs';
 import { jsonIn, makeClaude, textOf } from './claude_api.mjs';
 import { AHEAD_DAYS, KEEP_DAYS, STALE_DAYS, TEAM, addDays, bookingDomain, clean, ctDay, dayMs, freezeUsed, heldDays, mergeMeetings, norm, pickTarget, scrub, sha, str, validateBrief, validateResearch, windowOf } from './meeting_brief_rules.mjs';
 import { matchPeople, showName } from './feed_derive.mjs';
-import { splitChats, splitLine } from './li_chat.mjs';
-import { tidyFeed, tidyLine } from './feed_tidy.mjs';
+import { openFeed } from './open_feed.mjs';
+import { listRule, repointRows } from './one_person.mjs';
 
 const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
 const ENV = process.env;
@@ -103,17 +103,18 @@ const contacts = ds('brief_people'); const events = ds('brief_events'); const ta
 const noteRows = ds('contact_notes').map((n) => ({ ...n, Parent_Id_id: lookupId(n.Parent_Id) }));
 const accounts = dsOpt('brief_accounts'); const signDocs = dsOpt('sign_docs'); const waThreads = dsOpt('wa_threads');
 
-let feed = null; const ffsum = []; let liDm = []; let shruti = []; let b2bCal = []; let prevState = [];
+/* every contact with the addresses Zoho holds for them, for matching only */
+const emailOf = new Map(dsOpt('brief_emails').map((r) => [str(r.id), r]));
+const reachable = contacts.map((z) => ({ ...z, ...(emailOf.get(str(z.id)) || {}) }));
+let feed = null; let gone = new Map(); const ffsum = []; let liDm = []; let shruti = []; let b2bCal = []; let prevState = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
-    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: noteRows, nonZoho: (opened.datasets || {}).non_zoho_people });
-    if (r.split.messages) console.log(splitLine(r.split));
-    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
-    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: reachable, notes: noteRows, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; gone = r.gone;
   }
   if (Array.isArray(d.b2b_cal)) b2bCal = d.b2b_cal;
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
@@ -121,6 +122,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (Array.isArray(d.shruti_network)) shruti = d.shruti_network;
   if (Array.isArray(d.meet_briefs_state)) prevState = d.meet_briefs_state;
 }
+/* a call summary or a LinkedIn review kept on a contact that was merged away belongs to the one that was kept */
+ffsum.splice(0, ffsum.length, ...repointRows(ffsum, gone, listRule('ff_summaries')));
+liDm = repointRows(liDm, gone, listRule('li_dm'));
 if (!feed) warn('No Chief of Staff feed (cos.sealed.json): briefs see only Zoho, call summaries and LinkedIn reviews, and only Zoho meetings.');
 
 /* ---------- people ---------- */
@@ -132,8 +136,7 @@ const ourName = (pid) => { const p = fPeople.get(pid); const n = str(p && p.name
    company (scripts/feed_derive.mjs; Dec 10, 2026: the bot held one partner twice and his invite sat on the record with no
    link, so he had no brief). Someone on a team calendar who is no Zoho Contact gets a brief too, under the key p:<their id
    in the feed> (Hemang, Dec 10, 2026), from their company and whatever the bot holds. */
-const emailOf = new Map(dsOpt('brief_emails').map((r) => [str(r.id), r]));
-const MATCH = matchPeople(feed || { people: [] }, contacts.map((z) => ({ ...z, ...(emailOf.get(str(z.id)) || {}) })));
+const MATCH = matchPeople(feed || { people: [] }, reachable);
 const NZ_MAX_GUESTS = 4; /* a party or a webinar is not a meeting to prepare for with each guest */
 const nzPids = new Set();
 const zidOfPid = (pid) => { const m = MATCH.get(pid); if (m) return m.zid; return nzPids.has(pid) ? 'p:' + pid : ''; };
