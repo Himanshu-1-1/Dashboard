@@ -8,9 +8,14 @@
    Days since last contact is a column of its own and sorts, so Mack's oldest-first view from the same call is one click.
 
    Contact is read from every source the page holds: email (b2b_mail_people), Mack's and Shruti's LinkedIn (b2b_li_people,
-   li_twoway), the bot's conversation notes (contact_notes through CC_NOTES), WhatsApp (wa_threads: the bot's WhatsApp notes
-   in Zoho, Hemang's and Mack's chats) and meetings (mtg_people). Public passcode-locked site only, like spoke.js, so the
-   private dashboard's b2b-today.js spends none of its remaining bytes. Read-only: nothing is sent and nothing is written. */
+   li_twoway, Shruti's reviewed chats), the bot's conversation notes (contact_notes through CC_NOTES), WhatsApp (wa_threads:
+   the bot's WhatsApp notes in Zoho, Hemang's and Mack's chats), the last-contact list the build works out from the bot's
+   own history (touch_all, with the words) and meetings (mtg_people). Public passcode-locked site only, like spoke.js, so
+   the private dashboard's b2b-today.js spends none of its remaining bytes. Read-only: nothing is sent or written.
+
+   `window.CC_FOLLOW_VIEW.who()` is the same answer for every B2B partner at any Priority (does a message of theirs wait on
+   us, on which channel, and what did our side last send): Today's queue, the email and LinkedIn cards, Who to talk to
+   next, My day and the contact brief all read it, so no two of them can disagree (Hemang, Dec 23, 2026). */
 (() => {
   if (typeof document === 'undefined' || window.CC_FOLLOW_VIEW) return;
   const F = window.CC_FOLLOW;
@@ -65,12 +70,12 @@
   const how = el('details', 'cc-fu-how');
   how.append(el('summary', null, 'How the order is worked out'));
   [
-    'A reply they are owed comes first: their message is newer than anything from us, within 30 days.',
+    'A reply they are owed comes first: the latest thing they wrote that asks for something, on any channel, with nothing from us, no meeting and no call after it, within 30 days. A thank-you, a “Likewise”, an accepted invitation or “I will come back to you” is not one.',
     'Then everyone else by a score out of 100: when we last reached out (30%: the longer since our last message, the higher, full at 20 days), how they reacted (25%) and how likely they are to bring business, referral or direct (45%).',
     'Reaction: Claude reads their own messages and calls once a day and calls it happy, neutral or unhappy, quoting their words. Until it has read someone, the reviewed LinkedIn status stands in.',
     'Business: LinkedIn grade, a title that runs a firm or sells, partner type, introductions made, deals referred, a client deal on their company, two or more meetings, a signed agreement; halved outside the ICP countries.',
     'A 1-day pause: anyone we wrote to in the last day with nothing back rests until a day has passed. Anyone unhappy or who declined is held, never chased. Anyone with a meeting booked is listed apart.',
-    'Contact counts from email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp (Hemang’s and Mack’s, from the bot’s WhatsApp notes in Zoho) and meetings. A message nobody captured cannot be seen.',
+    'Contact counts from email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp (Hemang’s and Mack’s) and meetings. A message nobody captured cannot be seen: mark it with I sent it.',
   ].forEach((t) => how.append(el('p', 'cc-b2-insight', t)));
   const rest = el('div', 'cc-fu-rest');
   rest.id = 'b2-fu-rest';
@@ -87,18 +92,36 @@
   };
 
   /* ---------- the people ---------- */
+  const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(str(v));
+  /* One message, either way (follow-rank.js waitingOn): a source that gives only a day keeps the day. */
+  const put = (arr, at, ch, label, more) => {
+    const t = F.ms(at); if (!Number.isFinite(t)) return;
+    arr.push(Object.assign({ t, ch, label }, isDay(at) ? { day: str(at) } : {}, more));
+  };
+  const boxName = (v) => { const b = str(v); return !b ? '' : /^info$/i.test(b) ? 'info@' : b[0].toUpperCase() + b.slice(1); };
+  const near36 = 36 * 36e5;
+  /* How far a review of a LinkedIn conversation reaches: the message it read last, give or take the clocks, and never past
+     the export it was read from. */
+  const reach = (last, asOf) => { const a = F.ms(isDay(asOf) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(F.ms(last) + near36, Number.isFinite(a) ? a : Infinity); };
+  /* One of ours with only a day on it is left out when a source with a clock saw the same teammate on that channel that
+     day: "somewhere on the 20th" would otherwise hide their answer from later on the 20th. */
+  const clocked = (list) => {
+    const exact = list.filter((e) => !e.day);
+    return list.filter((e) => !e.day || !exact.some((x) => x.ch === e.ch && F.onDay(x.t, e.day) && (!x.by || !e.by || x.by === e.by)));
+  };
+  const newestOf = (list) => list.reduce((a, b) => (!a || b.t > a.t ? b : a), null);
   let memo = null;
   const build = () => {
     const ppl = dataOf('b2b_people');
     if (!ppl) return null;
-    const src = ['b2b_people', 'mtg_people', 'b2b_mail_people', 'b2b_li_people', 'qa_contact_rows', 'li_twoway', 'shruti_network', 'mack_network', 'introductions', 'deals_tagged', 'contact_notes', 'wa_threads', 'fn_drafts', 'mail_days'].map(dataOf);
+    const src = ['b2b_people', 'mtg_people', 'b2b_mail_people', 'b2b_li_people', 'qa_contact_rows', 'li_twoway', 'shruti_network', 'mack_network', 'introductions', 'deals_tagged', 'contact_notes', 'wa_threads', 'fn_drafts', 'mail_days', 'touch_all'].map(dataOf);
     /* messages a teammate marked as sent on a channel nothing here reads (marks.js); a change to them rebuilds the list */
     const SENT = window.CC_SENT || null;
     src.push(SENT ? SENT.rev() : 0);
     if (memo && memo.src.every((x, i) => x === src[i])) return memo.out;
-    const [, mtgR, mailR, liR, qaR, twR, snR, mnR, inR, dealR, notesR, waR, drR, mdR] = src;
+    const [, mtgR, mailR, liR, qaR, twR, snR, mnR, inR, dealR, notesR, waR, drR, mdR, tcR] = src;
     const by = (rows, k) => new Map((rows || []).map((r) => [str(k(r)), r]));
-    const mtg = by(mtgR, (r) => r.id); const mail = by(mailR, (r) => r.id); const li = by(liR, (r) => r.id); const qa = by(qaR, (r) => r.id);
+    const mtg = by(mtgR, (r) => r.id); const mail = by(mailR, (r) => r.id); const li = by(liR, (r) => r.id); const qa = by(qaR, (r) => r.id); const touch = by(tcR, (r) => r.key);
     const tw = new Map(); for (const r of twR || []) { if (r.kind === 'export' || !r.slug) continue; const k = str(r.slug).toLowerCase(); if (!tw.has(k)) tw.set(k, []); tw.get(k).push(r); }
     const sn = new Map(); for (const r of snR || []) { const s = slugOf(r.url); if (s) sn.set(s, r); }
     const mn = new Map(); for (const r of mnR || []) { const s = slugOf(r.url); if (s) mn.set(s, r); }
@@ -113,56 +136,69 @@
     const mailDay = new Map(); for (const r of mdR || []) { const k = str(r.zid); const prev = mailDay.get(k); if (r.day && (!prev || str(r.day) > str(prev.day))) mailDay.set(k, r); }
     const drafts = new Map((drR || []).filter((x) => x.kind_row === 'draft' && x.zid).map((x) => [str(x.zid), x]));
     const run = (drR || []).find((x) => x.kind_row === 'run') || null;
-    const out = [];
-    /* When each side last wrote, on any channel this list reads, for every B2B partner who may be contacted, whatever
-       their Priority. The ordered list below is Priority 1, 3 and 99; other cards (the two-way lists and the LinkedIn
-       card on B2B Today) read this so "our last message" is one answer everywhere (Dec 17, 2026). */
-    const sides = new Map();
+    const V = window.CC_MEET_VOID; /* a meeting that did not take place answers nothing (marks.js) */
+    const all = [];
     for (const p of ppl) {
       if (p.dnc) continue;
-      const id = str(p.id); const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {};
+      const id = str(p.id); const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {}; const tc = touch.get('z:' + id) || null;
       const slug = q.li_slug || null;
-      const ours = []; const theirs = [];
-      const put = (arr, at, label) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push({ t, label }); };
-      put(ours, ml.last_out, 'Email' + (ml.last_out_by ? ` (${ml.last_out_by}@)` : '')); put(theirs, ml.last_in, 'Email');
-      const md = mailDay.get(id); if (md) put(ours, md.day, 'Email' + (md.by ? ` (${md.by})` : ''));
-      put(ours, l.last_out, 'LinkedIn (Mack)'); put(theirs, l.last_in, 'LinkedIn');
-      for (const r of (slug && tw.get(slug)) || []) { put(ours, r.last_out, `LinkedIn (${str(r.who) || 'ours'})`); put(theirs, r.last_in, 'LinkedIn'); }
-      for (const n of notes.get(id) || []) {
-        const lab = `${n.app || 'Chat'} (note)`;
-        /* an exact-message note says who wrote each message and on which day, so each side is read from its own
-           messages (as the engine's lastSides does); a note that held both sides used to count for ours alone, on the
-           note's last day, which hid a reply that came after our message (Dec 17, 2026) */
-        const known = n.exact && n.messages ? n.messages.filter((m) => !m.unknown) : [];
-        if (known.length) {
-          /* a message carries its day and not always a time. When both sides wrote on one day, ours counts as the
-             later one, as it did when the whole note counted for our side (and as Founder Network Today reads a
-             same-day exchange): a reply is owed only when their message is on a later day than ours. */
-          for (const m of known) { const t = F.ms(m.on || n.on); if (Number.isFinite(t)) (m.ours ? ours : theirs).push({ t: t + (m.ours ? 1 : 0), label: lab }); }
-        }
-        /* a note whose senders are all unknown (a cropped screenshot) says nothing per message: it counts as before,
-           by the note's own kind on its own day, so a reply it may hold is never dropped */
-        else if (['sent', 'first', 'followup'].includes(n.kind)) put(ours, n.on, lab); else if (n.kind === 'theirs') put(theirs, n.on, lab);
-      }
-      const wo = wa.ours.get(id); const wt = wa.theirs.get(id);
-      if (wo && wo[0]) put(ours, wo[0].raw, `WhatsApp (${wo[0].by || 'ours'})`);
-      const sm = SENT ? SENT.of(id)[0] : null;
-      if (sm) put(ours, sm.t, `${sm.channel} (${sm.by}, marked sent)`);
-      const wReal = wt ? wt.find((x) => !x.ack) : null;
-      if (wReal) put(theirs, wReal.raw, 'WhatsApp');
-      const ack = wt && wt[0] && wt[0].ack && (!wReal || wt[0].at > wReal.at) ? wt[0] : null;
-      ours.sort((a, b) => b.t - a.t); theirs.sort((a, b) => b.t - a.t);
-      sides.set(id, { ours: ours[0] ? ours[0].t : null, oursLabel: ours[0] ? ours[0].label : '', theirs: theirs[0] ? theirs[0].t : null, theirsLabel: theirs[0] ? theirs[0].label : '' });
-      if (!['1', '3', '99'].includes(str(p.priority))) continue;
-      const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const sdm = slug && sn.get(slug) ? parse(sn.get(slug).dm) : null;
+      let ours = []; const theirs = [];
+      const send = (at, ch, who, more) => put(ours, at, ch, ch + (who ? ` (${who})` : ''), Object.assign({ by: who || '' }, more));
+      const get = (at, ch, more) => put(theirs, at, ch, ch, more);
+
+      send(ml.last_out, 'Email', boxName(ml.last_out_by)); get(ml.last_in, 'Email');
+      const md = mailDay.get(id); if (md) send(md.day, 'Email', str(md.by));
+
+      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: reach(last, asOf), note } : { note });
+      send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', read(l.status, l.reply_needed, l.last_in, l.as_of, l.note));
+      if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note)); }
+      for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn'); }
+
+      for (const n of notes.get(id) || []) {
+        const ch = n.app === 'Text message' ? 'Text' : n.app || 'Chat';
+        /* An exact-message note says who wrote each message and on which day, in the order they were written, so each side
+           is read from its own messages: one of ours that they answered the same day stands before theirs, not after. */
+        const known = n.exact && n.messages ? n.messages.filter((x) => !x.unknown) : [];
+        const onOf = (x) => x.on || n.on;
+        known.forEach((x, i) => {
+          if (x.ours) send(onOf(x), ch, 'note', { by: /^our side$/i.test(str(x.sender)) ? '' : str(x.sender).split(' ')[0], before: known.slice(i + 1).some((y) => !y.ours && onOf(y) === onOf(x)) });
+          else get(onOf(x), ch, { text: str(x.text), label: `${ch} (note)` });
+        });
+        /* a note whose senders are all unknown (a cropped screenshot) says nothing per message: it counts by the note's
+           own kind on its own day, so a reply it may hold is never dropped */
+        if (!known.length) {
+          if (['sent', 'first', 'followup'].includes(n.kind)) send(n.on, ch, 'note', { by: '' });
+          else if (n.kind === 'theirs') get(n.on, ch, { note: N.previewOf ? N.previewOf(n) : '', label: `${ch} (note)` });
+        }
+      }
+      (wa.ours.get(id) || []).slice(0, 3).forEach((x) => send(x.raw, 'WhatsApp', x.by));
+      (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined }));
+      (SENT ? SENT.of(id) : []).forEach((x) => send(x.exact ? x.t : x.day, x.channel, x.by, { label: `${x.channel} (${x.by}, marked sent)` }));
+
+      const settled = [];
+      if (tc) {
+        [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v }); });
+        Object.entries(tc.quiet || {}).forEach(([ch, at]) => get(at, ch, { v: 'no' }));
+        if (tc.out) send(tc.out.at, tc.out.ch, tc.out.by);
+        [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(id, F.ctDay(t), how))) settled.push({ t }); });
+      }
+      /* A meeting day only a calendar saw is taken from the last-contact list, which leaves out a party or a webinar both of
+         us were invited to: that is no answer to a message. */
+      (m.sources || []).forEach((x) => { if (x.zoho || x.fireflies || !tcR) settled.push({ t: F.ms(x.day), day: x.day }); });
+      const booked = { next: F.ms(tc ? tc.next : m.next), invited: tc ? F.ms(tc.inv) : NaN };
+
+      ours = clocked(ours);
+      const sides = { ours: newestOf(ours), theirs: newestOf(theirs) };
+      const nothing = sides.theirs && F.verdictOf(sides.theirs) === 'no';
+      const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const dr = drafts.get(id) || null;
-      out.push({
+      all.push({
         id, name: p.name, account: p.account, title: p.title, priority: str(p.priority), owner: str(m.assigned || q.assigned || '').split(' ')[0] || '',
         met: Math.min(4, Number(m.n || 0)), meetings: Number(m.n || 0),
-        lastOurs: ours[0] ? ours[0].t : null, oursLabel: ours[0] ? ours[0].label : '',
-        lastTheirs: theirs[0] ? theirs[0].t : null, theirsLabel: theirs[0] ? theirs[0].label : '',
-        lastAck: ack ? ack.raw : null,
+        sides, talk: { theirs, ours, settled, booked },
+        lastOurs: sides.ours ? sides.ours.t : null, oursLabel: sides.ours ? sides.ours.label : '',
+        lastTheirs: sides.theirs ? sides.theirs.t : null, theirsLabel: sides.theirs ? sides.theirs.label + (nothing ? ', nothing asked' : '') : '',
         lastMeeting: m.last || null, nextMeeting: m.next || null,
         mood: dr && dr.mood ? dr.mood : null, moodQuote: dr ? dr.mood_quote : '', moodDate: dr ? dr.mood_date : '',
         /* a day they asked us to wait for, in their own words (the daily drafts job) */
@@ -173,8 +209,20 @@
         draft: dr,
       });
     }
-    memo = { src, out: { people: out, sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
+    /* When each side last wrote, for every partner whatever their Priority: other cards read this, so "our last message" is
+       one answer everywhere (Dec 17, 2026). The ordered list is Priority 1, 3 and 99. */
+    const sides = new Map(all.map((r) => [r.id, { ours: r.lastOurs, oursLabel: r.oursLabel, theirs: r.lastTheirs, theirsLabel: r.theirsLabel }]));
+    memo = { src, out: { all, people: all.filter((r) => ['1', '3', '99'].includes(r.priority)), sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
     return memo.out;
+  };
+  /* whether a reply is owed depends on the time of day, so it is worked out when it is asked for */
+  const answered = (r, now) => Object.assign({}, r, { reply: F.waitingOn(r.talk, now) });
+  let whoMemo = { b: null, at: 0, map: null };
+  const who = () => {
+    const b = build(); if (!b) return null;
+    const now = Date.now();
+    if (whoMemo.b !== b || now - whoMemo.at > 30000) whoMemo = { b, at: now, map: new Map(b.all.map((r) => [r.id, F.scoreOne(answered(r, now), now)])) };
+    return whoMemo.map;
   };
 
   /* ---------- rows ---------- */
@@ -220,8 +268,6 @@
       nb.dataset.cid = r.id;
       who.append(nb);
       if (r.account) who.append(el('small', null, r.account));
-      const ackT = F.ms(r.lastAck);
-      if (Number.isFinite(ackT) && !(ackT <= (r.lastTheirs || 0))) { r.lastTheirs = ackT; r.theirsLabel = 'WhatsApp (thanks, nothing asked)'; }
       const last = (t0, lab) => { const c = el('td', null, Number.isFinite(t0) && t0 ? dayF(t0) : 'Never'); if (lab) c.append(el('small', null, lab)); return c; };
       const biz = el('td', null, r.business.band); if (r.business.reasons.length) biz.append(el('small', null, r.business.reasons.slice(0, 3).join('; ')));
       const re = el('td'); re.append(pill(r)); if (r.reaction.quote) re.append(el('small', 'cc-fu-quote', `“${r.reaction.quote.slice(0, 90)}${r.reaction.quote.length > 90 ? '…' : ''}”`));
@@ -231,9 +277,14 @@
       mb.setAttribute('aria-expanded', String(open));
       msg.append(mb);
       const why = el('small', null, r.band === 'Resting' && r.reach.until && !r.reach.wait ? `Rests until ${stampFmt.format(new Date(r.reach.until))} CT` : r.reach.why);
+      /* a reply owed shows what they asked and when, which is not always the last thing they wrote */
+      const ask = r.reach.owed ? r.reply.msg : null;
+      const them = last(ask ? ask.t : r.lastTheirs, ask ? ask.label : r.theirsLabel);
+      const words = ask ? str(ask.text || ask.note).replace(/\s+/g, ' ').trim() : '';
+      if (words) them.append(el('small', 'cc-fu-quote', ask.text ? `“${words.slice(0, 120)}${words.length > 120 ? '…' : ''}”` : words.slice(0, 120)));
       const days = el('td', null, r.reach.daysSince == null ? 'Never' : String(r.reach.daysSince)); days.append(why);
       tr.append(el('td', null, String(i + 1)), who, el('td', null, r.priority === '99' ? 'P99' : 'P' + r.priority), el('td', null, MET[r.met]), days,
-        last(r.lastOurs, r.oursLabel), last(r.lastTheirs, r.theirsLabel), re, biz, el('td', null, String(r.score)), msg);
+        last(r.lastOurs, r.oursLabel), them, re, biz, el('td', null, String(r.score)), msg);
       tb.append(tr);
       if (open) { const dr = el('tr', DAYS_ROW); const c = el('td'); c.colSpan = 11; c.append(draftBox(r)); dr.append(c); tb.append(dr); }
     });
@@ -255,7 +306,7 @@
     const wrote = (p) => Number.isFinite(F.ms(p.lastOurs)) && F.ms(p.lastOurs) > 0;
     const inMsg = (p) => (st.msg === 'all' ? true : st.msg === 'never' ? !wrote(p) : wrote(p));
     const inMet = (p) => st.met === 'all' || p.met === Number(st.met);
-    const ranked = F.rank(scoped.filter((p) => inMet(p) && inMsg(p)), now);
+    const ranked = F.rank(scoped.filter((p) => inMet(p) && inMsg(p)).map((p) => answered(p, now)), now);
 
     /* Four dropdowns, not five rows of chips (Shruti, Dec 21, 2026: too many filters). Each option's count is what
        choosing it will show given the other choices, as the chips did. */
@@ -280,7 +331,7 @@
     const g = (band) => ranked.filter((r) => r.band === band);
     const owed = g('Reply owed'); const ready = g('Ready'); const booked = g('Booked'); const resting = g('Resting'); const hold = g('Hold');
     verdict.textContent = `${intF(owed.length + ready.length)} to message: ${intF(owed.length)} ${owed.length === 1 ? 'reply' : 'replies'} we owe, then ${intF(ready.length)} in order. `
-      + `${intF(resting.length)} resting (we wrote in the last day), ${intF(booked.length)} with a meeting booked, ${intF(hold.length)} held (unhappy or declined).`;
+      + `${intF(resting.length)} resting (we wrote in the last day, or they asked us to wait), ${intF(booked.length)} with a meeting booked, ${intF(hold.length)} held (unhappy or declined).`;
 
     const notes = [];
     if (!b.moodN) notes.push('Reactions come from the LinkedIn review until the daily Claude run has read everyone with the new rules.');
@@ -299,7 +350,7 @@
       d.append(el('summary', null, `${label} (${intF(list.length)})`), el('p', 'cc-b2-insight', note), table(list, label));
       parts.push(d);
     };
-    fold('Resting', resting, 'We wrote to them in the last day and nothing has come back, or they asked us to come back on a day they named. Each comes back once that time has passed.');
+    fold('Resting', resting, 'We wrote to them in the last day, they asked us to come back on a day they named, or they said they would come back to us. Each comes back once that time has passed.');
     fold('Meeting booked', booked, 'A meeting is on the calendar: prepare for it rather than message.');
     fold('Held', hold, 'They sounded unhappy or declined. Not chased; review whether to keep them at this Priority.');
     if (b.run) parts.push(el('p', 'cc-b2-insight', `Suggested messages and reactions from the daily Claude run of ${dayF(F.ms(b.run.at))}${b.run.pending ? `; ${intF(b.run.pending)} people still waiting to be read` : ''}.`));
@@ -313,16 +364,7 @@
     anchor.before(card);
     return true;
   };
-  /* Today's queue on B2B Today asks this whether a WhatsApp message from our side, or one a teammate marked as sent, has done an item (b2b-today.js queueSplit). */
-  let waMemo = { src: null, idx: null };
-  window.CC_WA_CLEAR = (item) => {
-    const rows = window.dash ? dataOf('wa_threads') : null;
-    if (rows && rows.length && rows !== waMemo.src) waMemo = { src: rows, idx: F.waIndex(rows) };
-    const now = Date.now();
-    return (rows && rows.length ? F.waClear(item, waMemo.idx, now) : null)
-      || (window.CC_SENT && item && item.id ? F.sentClear(item, window.CC_SENT.of(item.id), now) : null);
-  };
-  window.CC_FOLLOW_VIEW = { render, people: () => { const b = build(); return b ? F.rank(b.people, Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
+  window.CC_FOLLOW_VIEW = { render, who, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

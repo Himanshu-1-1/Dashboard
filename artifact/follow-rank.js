@@ -11,17 +11,29 @@
      runs a firm or sells, partner type, introductions made, deals referred, client deals on their company, meetings
      held, a signed agreement), halved outside the ICP countries.
    A 1-day pause applies (Hemang: "1 day pause then message is the general rule"; Mack on the call: no pause reads as
-   desperation): anyone our side wrote to in the last `pauseHours` with nothing back rests until it passes. */
+   desperation): anyone our side wrote to in the last `pauseHours` with nothing back rests until it passes.
+
+   Whether a reply is owed is one decision, made here once (`waitingOn`, Hemang, Dec 23, 2026: "This list never got
+   updated", of Today's queue). The queue went by the date of the last email alone, the order below by dates on every
+   channel, and neither read what was said, so an accepted invitation, a "Likewise" and a question all read as a message
+   waiting on us, and one answered on another channel went on waiting. Today's queue, this order and My day now take the
+   same answer. */
 (function (root) {
   'use strict';
   const SET = {
     pauseHours: 24,
     replyDays: 30,
+    /* a LinkedIn message the review of the export says needs an answer stays that long */
+    askedDays: 120,
+    /* "I will be back in the new year": left alone that long, then ready again */
+    laterDays: 7,
+    /* the same message reaches the page from several sources, each with its own clock */
+    sameHours: 36,
     cadenceDays: 20,
+    /* a partnership deal with a message either way this recently is alive: Zoho is what needs updating */
+    dealDays: 14,
     weights: { reach: 0.30, reaction: 0.25, business: 0.45 },
     icp: ['united states', 'canada', 'united kingdom', 'australia', 'united arab emirates'],
-    /* a WhatsApp message from us clears these queue items; a signature chase, a deal or a Zoho fix needs more than a message */
-    waClears: ['Reply', 'Follow-up', 'Meeting ask', 'First introduction'],
   };
   const str = (v) => (v == null ? '' : String(v));
   const H = 36e5;
@@ -43,25 +55,86 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
     const until = Date.parse(day + 'T06:00:00Z');
     if (!Number.isFinite(until) || until <= now) return null;
-    const read = ms(p.waitAt); const theirs = ms(p.lastTheirs);
+    /* a courtesy since then does not end the wait; a message that asks something does */
+    const read = ms(p.waitAt); const theirs = p.reply ? (p.reply.msg ? p.reply.msg.t : NaN) : ms(p.lastTheirs);
     if (Number.isFinite(read) && Number.isFinite(theirs) && theirs > read) return null;
     const words = 'on ' + new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
     return { until, day, words };
   }
+  /* ---------- does a message of theirs still wait on us ----------
+     Each message is { t, day, before, ch, by, label, text, v, need, note }:
+       t        when. `day` too where a source gives the day and no hour (a conversation note, an export's row): the message
+                then stands anywhere in that Central-time day, ours after theirs, unless `before` says they answered it the
+                same day
+       text     the words, where a source holds them; `v` how the build read all of them (feed_derive.mjs): 'yes', 'no', 'later'
+       need     what the review of a LinkedIn conversation says of its last message: an answer is wanted, or none is, and
+                then nothing before it in that conversation is owed either (`upto`: how far the review reaches)
+     waitingOn({ theirs, ours, settled, booked }, now):
+       theirs   every message of theirs on record        ours     every message of ours
+       settled  { t, day } moments we met or spoke       booked   { next, invited }: a meeting ahead, and when it was arranged
+     Returns { state: 'owed' | 'later' | 'none', msg, why }: `msg` is their newest message that asks for something. */
+  const dayStart = (d) => Date.parse(str(d) + 'T06:00:00Z'); /* midnight Central in winter */
+  const startOf = (e) => (e.day ? dayStart(e.day) : e.t);
+  const endOf = (e) => (e.day ? dayStart(e.day) + (e.before ? -1 : D - 1) : e.t);
+  function verdictOf(e) {
+    if (e.need === true) return 'yes';
+    if (e.need === false) return 'no';
+    if (e.v) return e.v;
+    if (!str(e.text).trim()) return '';
+    return saysLater(e.text) ? 'later' : isAck(e.text) ? 'no' : 'yes';
+  }
+  /* a source's day is Central time, or the plain date of an export, which is UTC */
+  const onDay = (t, day) => ctDay(t) === day || new Date(t).toISOString().slice(0, 10) === day;
+  const sameCh = (a, b) => a.ch === b.ch || a.ch === 'Chat' || b.ch === 'Chat';
+  function waitingOn(x, now) {
+    const near = SET.sameHours * H;
+    const all = (x.theirs || []).filter((e) => e && Number.isFinite(e.t)).map((e) => ({ e, v: verdictOf(e) }));
+    const cleared = new Map();
+    for (const r of all) if (r.e.need === false && r.e.upto) cleared.set(r.e.ch, Math.max(cleared.get(r.e.ch) || 0, r.e.upto));
+    for (const r of all) if (r.e.need == null && r.e.t <= (cleared.get(r.e.ch) || 0)) r.v = 'no';
+    const read = all.filter((r) => r.v);
+    /* A date with no words behind it takes the reading of the message whose words are known beside it. Where it is only a
+       day, it is that message, seen by a source with no clock, and is left out. */
+    const list = all.filter((r) => {
+      if (r.v) return !r.e.day || !read.some((o) => o !== r && !o.e.day && sameCh(o.e, r.e) && o.v === r.v && onDay(o.e.t, r.e.day));
+      const k = read.filter((o) => sameCh(o.e, r.e) && Math.abs(o.e.t - r.e.t) <= near).sort((a, b) => Math.abs(a.e.t - r.e.t) - Math.abs(b.e.t - r.e.t))[0];
+      if (k && r.e.day) return false;
+      r.v = k ? k.v : 'yes';
+      if (k) r.e = Object.assign({}, r.e, { text: k.e.text, note: k.e.note, need: k.e.need });
+      return true;
+    }).sort((a, b) => b.e.t - a.e.t);
+    const real = list.find((r) => r.v !== 'no');
+    if (!real) return { state: 'none', msg: null, why: list.length ? 'asks nothing back' : 'nothing from them' };
+    const m = real.e;
+    const none = (why) => ({ state: 'none', msg: m, why });
+    if ((x.ours || []).some((o) => o && Number.isFinite(o.t) && endOf(o) >= startOf(m))) return none('answered');
+    if ((x.settled || []).some((w) => w && Number.isFinite(w.t) && startOf(w) > startOf(m) && w.t <= now)) return none('met or spoke since');
+    const b = x.booked || {};
+    if (b.next > now && b.invited >= m.t) return none('a meeting was arranged after it');
+    const age = (now - m.t) / D;
+    if (real.v === 'later') return age <= SET.laterDays ? { state: 'later', msg: m, why: 'they will come back to it' } : none('they said later');
+    if (age > (m.need === true ? SET.askedDays : SET.replyDays)) return none('too long ago');
+    return { state: 'owed', msg: m, why: '' };
+  }
+
   /* ---------- when we last reached out ---------- */
   function reachOf(p, now) {
     const ours = ms(p.lastOurs); const theirs = ms(p.lastTheirs);
-    const ownedReply = Number.isFinite(theirs) && (!Number.isFinite(ours) || theirs > ours) && (now - theirs) / D <= SET.replyDays;
-    const last = newest(p.lastOurs, p.lastTheirs, p.lastMeeting, p.lastAck);
+    /* `reply` is waitingOn's answer, where the caller has everything it needs; without it the two dates decide */
+    const ownedReply = p.reply ? p.reply.state === 'owed'
+      : Number.isFinite(theirs) && (!Number.isFinite(ours) || theirs > ours) && (now - theirs) / D <= SET.replyDays;
+    const last = newest(p.lastOurs, p.lastTheirs, p.lastMeeting);
     const daysSince = Number.isFinite(last) ? Math.max(0, Math.floor((now - last) / D)) : null;
     const sinceOurs = Number.isFinite(ours) ? (now - ours) / D : null;
-    const resting = !ownedReply && Number.isFinite(ours) && (!Number.isFinite(theirs) || theirs < ours) && now - ours < SET.pauseHours * H;
+    /* with `reply`, whatever came back since then is a courtesy or already answered, so the day's pause stands */
+    const resting = !ownedReply && Number.isFinite(ours) && (p.reply || !Number.isFinite(theirs) || theirs < ours) && now - ours < SET.pauseHours * H;
     /* A day they named themselves ("back on the 6th"), read with their own words by the daily drafts job and held to
        the record there (fn_drafts `sit.wait_until`): the row rests until that day and their message is not a reply
        owed, unless they have written since the draft was made. */
     const wait = waitOf(p, now);
     if (wait) return { v: 0, owed: false, resting: true, wait: true, daysSince, until: wait.until, why: `They asked us to come back ${wait.words}` };
-    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(Math.floor((now - theirs) / D))}, we have not answered` };
+    if (ownedReply) return { v: 1, owed: true, resting: false, daysSince, until: null, why: `They wrote ${agoF(Math.max(0, Math.floor((now - (p.reply ? p.reply.msg.t : theirs)) / D)))}, we have not answered` };
+    if (p.reply && p.reply.state === 'later') return { v: 0, owed: false, resting: true, wait: true, daysSince, until: p.reply.msg.t + SET.laterDays * D, why: 'They said they would come back to it: give it a week' };
     if (resting) return { v: 0, owed: false, resting: true, daysSince, until: ours + SET.pauseHours * H, why: 'We wrote in the last day; give it a day' };
     const v = sinceOurs == null ? 1 : Math.min(1, sinceOurs / SET.cadenceDays);
     return { v, owed: false, resting: false, daysSince, until: null,
@@ -128,20 +201,49 @@
   /* A closing message asks nothing back: thanks, wishes, ok, a thumbs-up, a file or photo with no words (Dec 8, 2026: on
      the live notes most WhatsApp threads where they wrote last end on "Thank you" after Mack's Thanksgiving note). It is
      contact, never a reply owed. Anything with a question mark is never a closer. */
-  const ACK_RE = /^(thanks?|thank you|thx|ty|ok(ay)?|sure|got it|great|noted|done|perfect|cool|sounds good|will do|welcome|you're welcome|same|wish(ing)?|happy |congrat|appreciate|much appreciated|awesome|nice|yes sure|alright|haha|lol)/i;
+  const COURTESY_RE = /^(?:(?:and|but|so|yes|yeah|hey|hi|hello)[,!]? )?(?:thanks?|thank you|thx|ty|ok(?:ay)?|sure|got it|great|noted|done|perfect|cool|sounds (?:good|great)|will do|you(?:['’]re| are) welcome|welcome|same|likewise|you too|(?:(?:i|we) )?(?:(?:do|really|truly|greatly|also|so|just) )*(?:wish|hope|appreciate|look(?:ing)? forward|enjoyed)|wish(?:ing)?|happy (?:holidays?|new year|diwali|thanksgiving|friday|birthday|to help|to connect|to be connected)|merry|congrat|much appreciated|awesome|nice|lovely|good (?:job|luck|one|to (?:connect|meet|hear|see|be connected))|well done|best|(?:kind|warm|warmest) regards|regards|sincerely|cheers|take care|have (?:a|an) (?:great|good|nice|wonderful|amazing|blessed|lovely)|(?:it(?:['’]s| is| was) )?(?:(?:always|so|very|really|been) )*(?:great|nice|good|lovely|wonderful|a pleasure) (?:to|meeting|connecting|talking|speaking)|(?:my )?pleasure|enjoy|season['’]?s greetings|alright|haha|lol|bye|see you|talk (?:soon|to you)|god bless|i(?:['’]m| am) (?:(?:so|truly|very|really) )?(?:excited|glad|happy|honou?red|delighted))\b/i;
+  /* The name a message opens on is not what it says: "Hi Dana, nice job on the video" is a compliment, "Mack - thanks
+     for the connection" is a thank-you. */
+  const HELLO_RE = /^\s*(?:hi|hello|hey|hiya|dear|good\s+(?:morning|afternoon|evening|day))\b[^\n,!.:;–—-]{0,40}[,!.:;–—-]+\s*/i;
+  const NAMED_RE = /^\s*[A-Z][A-Za-zÀ-ÿ'’]{1,20}(?:\s+(?:and|&)\s+[A-Z][A-Za-zÀ-ÿ'’]{1,20})?\s*(?:[,:!.](?=\s)|[-–—](?=\s))\s*/;
+  const saidOf = (t) => { const r = t.replace(HELLO_RE, '').trim() || t; const n = r.replace(NAMED_RE, '').trim() || r; return COURTESY_RE.test(r) ? r : n; };
+  /* A thank-you that also asks for something is not a closer: "Great, please send the deck", "Sure, let me know a time".
+     "Let me know if you need anything" asks for nothing. */
+  const REQUEST_RE = /\b(?:please (?!accept|have|enjoy|give (?:my|our)|find)|pls|kindly|let (?:me|us) know(?!\s+(?:if|of|should)\b)|(?:send|share|forward) (?:me|us|over|the|your|a|some|it|that|details)|call me|give me a|when (?:can|could|are|would|should|do|is)|(?:can|could|shall|should) we|schedule|set up a|book (?:a|some|time)|calendly|find (?:a )?time|pick (?:a )?time|i(?:['’]m| am) (?:free|available|open|interested)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|looking for|(?:happy|glad|love|like) to (?:chat|talk|discuss|meet|jump|hop|hear more|learn more|provide|introduce|share|explore|get together|set|schedule|catch up))\b/i;
+  const piecesOf = (t) => t.split(/(?<=[.!…])\s+|\s*\n+\s*/).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x));
+  /* Every sentence is a courtesy and none asks for anything. One that says something of its own ("Thanks for connecting.
+     I run a staffing firm in Dallas.") is a message to answer. */
   function isAck(text) {
     const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
     if (!t) return true;
     if (/\?/.test(t)) return false;
     if (!/[\p{L}\p{N}]/u.test(t)) return true;
-    const words = t.split(/\s+/).length;
-    return ACK_RE.test(t) && words <= 40;
+    if (REQUEST_RE.test(t)) return false;
+    let kind = 0;
+    for (const p of piecesOf(saidOf(t))) {
+      const n = p.split(/\s+/).length;
+      if (n <= 22 && (COURTESY_RE.test(p) || COURTESY_RE.test(saidOf(p)))) kind += 1;
+      else if (n > 2) return false; /* one or two words on their own are a name or a sign-off */
+    }
+    return kind > 0;
+  }
+  /* They put it off themselves: "I will reach out in early January", "hold on to this till I am back from vacation".
+     Nothing is owed today. An offer of a time, or anything with a question in it, is not this, and neither is someone
+     chasing us ("wanted to circle back on the proposal"): it takes a promise or a proposal to do it later. */
+  const PUT_OFF_RE = /\b(?:after the (?:holidays?|new year|break)|in the new year|(?:when|once|till|until|after) (?:i|we)(?:['’]m| am|['’]re| are| get| come| return)? ?(?:back|return)|back from (?:my |our |the |a )?(?:vacation|holidays?|leave|trip|travels?))\b/i;
+  const DEFER_RE = /\b(?:(?:i|we)(?:['’]ll| will| can)|let(?:['’]s| us| me)|please|you can|feel free to|happy to|(?:great|good|nice|better) to) (?:[\w'’]+ ){0,3}?(?:circle back|touch base|reach out|check (?:back )?in|follow up|reconnect|regroup|connect|catch up|talk|speak|meet|revisit|pick (?:this|it|things) (?:back )?up)\b[^.!\n]{0,40}\b(?:after|once i|when i(?:['’]m| am| get)|next (?:month|quarter|year)|in (?:a few|a couple|20\d\d|january|february|march|april|q[1-4])|early (?:january|february|next|in)|(?:mid|late)[- ](?:january|february|march)|(?:the )?new year)\b/i;
+  const OFFER_RE = /\b(?:i(?:['’]m| am) (?:free|available|open)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|let (?:me|us) know(?!\s+(?:if|of|should)\b)|calendly|pick (?:a )?(?:time|day)|send (?:me|us|over))\b/i;
+  function saysLater(text) {
+    const t = str(text).trim();
+    return Boolean(t) && !/\?/.test(t) && t.split(/\s+/).length <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t)) && !OFFER_RE.test(t);
   }
 
+  /* A community or committee group is filed on the people in it: what is said there is not said to each of them. */
+  const crowdThread = (t) => Boolean(t && t.group && Number(t.other_n || 0) > Number(t.ours_n || 0) + Number(t.theirs_n || 0));
   function waIndex(threads) {
     const out = new Map(); const theirs = new Map();
     for (const t of threads || []) {
-      if (!t || t.internal) continue;
+      if (!t || t.internal || crowdThread(t)) continue;
       const z = str(t.zid);
       for (const m of t.msgs || []) {
         const at = ms(m.at); if (!Number.isFinite(at)) continue;
@@ -153,34 +255,96 @@
     for (const m of [out, theirs]) for (const v of m.values()) v.sort((a, b) => b.at - a.at);
     return { ours: out, theirs };
   }
-  /* A queue item is done once our side has written to them on WhatsApp after it was raised: after their message for a
-     reply, after the task was created for a task, else within the pause window. */
-  function waClear(item, idx, now) {
-    if (!item || !idx || !SET.waClears.includes(item.type)) return null;
-    const list = idx.ours.get(str(item.id)); if (!list || !list.length) return null;
-    let ref = NaN;
-    if (item.in_at) ref = ms(item.in_at);
-    else if (item.task_created) ref = Date.parse(str(item.task_created) + 'T00:00:00-06:00');
-    if (!Number.isFinite(ref)) ref = now - SET.pauseHours * H;
-    const hit = list.find((m) => (m.exact ? m.at > ref : str(m.raw) >= new Date(ref).toISOString().slice(0, 10)));
-    return hit ? { at: hit.at, day: str(hit.raw).slice(0, 10), exact: hit.exact, by: hit.by, chat: hit.group ? hit.chat : '' } : null;
+  /* ---------- Today's queue, kept current ----------
+     The queue's items come from Zoho, the email counts and the LinkedIn review, and each knew only its own source: a task
+     stood open after we had written on another channel, and the same meeting asks stood in the same order for weeks. Here
+     every item is read against what our side and theirs last said on any channel (Hemang, Dec 23, 2026: "This list never
+     got updated").
+       base   the items of b2b_queue (or b2b_actions) and b2b_li_queue
+       who    Map of contact id to that person's row (scoreOne), for every B2B partner who may be contacted, with `sides`
+              { ours, theirs } = the newest message either way
+     Returns { open, done, rest }: `done` what a message of ours settled today; `rest` what waits because we wrote in the
+     last day, or because they asked us to wait. */
+  const DAY_FMT = { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' };
+  const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', DAY_FMT);
+  const dayOf = (e) => e.day || ctDay(e.t);
+  const niceDay = (e, now) => { const d = dayOf(e); return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', Object.assign({ timeZone: 'UTC', month: 'short', day: 'numeric' }, d.slice(0, 4) === ctDay(now).slice(0, 4) ? {} : { year: 'numeric' })); };
+  const ON = { Email: 'by email', LinkedIn: 'on LinkedIn', WhatsApp: 'on WhatsApp', Telegram: 'on Telegram', Text: 'by text', Call: 'by phone', 'In person': 'in person' };
+  const onCh = (ch) => ON[ch] || 'in a chat';
+  const THEIRS = { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Telegram: 'Telegram message', Text: 'text' };
+  const cutTo = (t, n) => { const x = str(t).replace(/\[(?:link|email|number)\]/g, '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x; };
+  const full = (t) => { const x = str(t).trim(); return !x || /[.!?…”]$/.test(x) ? x : x + '.'; };
+  /* What a waiting message says, for a line on any card: “the words”, or the note on the conversation where the words are
+     not on record. */
+  const saidIn = (m, n) => (m && m.text ? `“${cutTo(m.text, n || 140)}”` : m && m.note ? cutTo(m.note, n || 140) : '');
+  const byLine = (o) => `${onCh(o.ch)}${o.by ? ` (${o.by})` : ''}`;
+  /* "We last wrote Dec 20 on LinkedIn (Shruti)." */
+  const lastLine = (w, now) => { const o = w.sides && w.sides.ours; return o ? `We last wrote ${niceDay(o, now)} ${byLine(o)}.` : 'Nothing from us on any channel on record.'; };
+  const ASKS = ['Meeting ask', 'First introduction'];
+  const CLOSE = 'Close in Zoho';
+  function liveQueue(base, who, now) {
+    const open = []; const done = []; const rest = [];
+    const today = ctDay(now);
+    const via = (o) => ({ day: niceDay(o, now), via: o.ch || 'Chat', by: o.by || '' });
+    const plus = (a, w) => Object.assign({}, a, { why_now: `${full(a.why_now)} ${lastLine(w, now)}` });
+    for (const a of base || []) {
+      const w = who.get(str(a.id)) || null;
+      if (!w) { open.push(a); continue; }
+      /* whether a message waits on us is read from every channel at once, below */
+      if (a.type === 'Reply' && (a.mail || a.li)) continue;
+      const o = (w.sides && w.sides.ours) || null;
+      if (a.type === CLOSE || a.type === 'Update Zoho') { open.push(a); continue; }
+      if (a.task_id) {
+        const since = a.task_created && o && dayOf(o) >= str(a.task_created);
+        if (since && (a.task_kind === 'reply' || a.task_kind === 'follow-up')) {
+          open.push(Object.assign({}, a, { order: 7, type: CLOSE, sop: 3, action: `Close “${a.action}” if it’s done`, probably_done: true,
+            why_now: `We wrote ${niceDay(o, now)} ${byLine(o)}, after this task was created on ${niceDay({ day: str(a.task_created) }, now)}`,
+            done: 'The task is closed, or re-dated if something is still owed', record: 'Task status; a new task if a next step is owed' }));
+        } else open.push(plus(a, w));
+        continue;
+      }
+      if (a.type === 'Agreement') { open.push(plus(a, w)); continue; }
+      if (a.type === 'Revive deal') {
+        const t = [w.sides && w.sides.ours, w.sides && w.sides.theirs].filter(Boolean).sort((x, y) => endOf(y) - endOf(x))[0] || null;
+        if (!t || (now - endOf(t)) / D > SET.dealDays) { open.push(plus(a, w)); continue; }
+        open.push(Object.assign({}, a, { talked: true, action: a.action.replace(/^Move the (.*) deal forward$/, 'Update the $1 deal in Zoho'),
+          why_now: `${str(a.why_now)}, but ${t === o ? 'we' : 'they'} wrote ${niceDay(t, now)} ${onCh(t.ch)}: record the stage and next step`, done: 'Stage and next step match the conversation' }));
+        continue;
+      }
+      if (ASKS.includes(a.type)) {
+        if (w.band === 'Hold') continue; /* unhappy, or they declined: never chased */
+        const next = ms(w.nextMeeting); const booked = Number.isFinite(next) && next > now;
+        const why = full(str(a.why_now).replace(/^Two-way conversation, never met, nothing scheduled$/, 'Never met, nothing booked'));
+        const item = Object.assign({}, a, { score: w.score, why_now: `${why} ${booked ? `You meet ${niceDay({ t: next }, now)}: ask then.` : lastLine(w, now)}` });
+        if (o && dayOf(o) === today) done.push(Object.assign(item, { wa: via(o) }));
+        else if (w.reach && w.reach.wait) rest.push(Object.assign(item, { why_now: w.reach.why }));
+        else if (w.reach && w.reach.resting && o) rest.push(Object.assign(item, { why_now: `We wrote ${niceDay(o, now)} ${byLine(o)}: give it a day` }));
+        else open.push(item);
+        continue;
+      }
+      open.push(a);
+    }
+    for (const w of who.values()) {
+      const r = w.reply; const m = r && r.msg; if (!m) continue;
+      const o = (w.sides && w.sides.ours) || null;
+      const words = saidIn(m); const said = words ? ': ' + words : '';
+      const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
+        action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
+        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now)}`, late: Math.max(0, Math.floor((now - m.t) / D)),
+        done: 'Your reply is sent, or no reply is needed', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
+      if (w.reach && w.reach.wait) { if (r.state !== 'none') rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
+      /* someone who declined is answered only when their message asks for something */
+      const hold = w.reaction && w.reaction.hold;
+      if (r.state === 'owed') { if (!hold || !/^Declined/.test(w.reaction.label) || m.need === true) open.push(hold ? Object.assign(row, { why_now: `${row.why_now} They sounded unhappy or declined, so read it before you answer.` }) : row); }
+      else if (r.why === 'answered' && o && dayOf(o) === today && (now - m.t) / D <= SET.laterDays) done.push(Object.assign(row, { wa: via(o) }));
+    }
+    /* meetings they already agreed to, then the follow-up order's own score, so the same names do not stand first for weeks */
+    const agreed = (a) => (a.li && a.type === 'Meeting ask' ? 0 : 1);
+    const by = (a, b) => a.order - b.order || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || str(a.name).localeCompare(str(b.name));
+    return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by) };
   }
 
-  /* The same for a message a teammate marked as sent on a channel the dashboard does not read (marks.js, kind `sent`):
-     `list` is that person's marks, each { t, day, exact, by, channel }. A mark made the day it names carries its own
-     time; one made for an earlier day compares by day, like a phone-time WhatsApp message. */
-  function sentClear(item, list, now) {
-    if (!item || !list || !list.length || !SET.waClears.includes(item.type)) return null;
-    let ref = NaN;
-    if (item.in_at) ref = ms(item.in_at);
-    else if (item.task_created) ref = Date.parse(str(item.task_created) + 'T00:00:00-06:00');
-    if (!Number.isFinite(ref)) ref = now - SET.pauseHours * H;
-    const refDay = new Date(ref).toISOString().slice(0, 10);
-    const hit = list.find((m) => (m.exact ? m.t > ref : str(m.day) >= refDay));
-    return hit ? { at: hit.t, day: str(hit.day), exact: Boolean(hit.exact), by: str(hit.by), chat: '', via: str(hit.channel || 'Other') + ', marked sent' } : null;
-  }
-
-  const api = { SET, isAck, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, waClear, sentClear };
+  const api = { SET, isAck, saysLater, verdictOf, waitingOn, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

@@ -1430,7 +1430,7 @@
   const nextCard = card('b2-next', 'Do this next', 'The first item in today’s queue, with everything needed to do it right.', 'cc-b2-nextcard');
   const nextBody = el('div', 'cc-b2-nextbody');
   nextCard.append(nextBody);
-  const queueCard = card('b2-queue', 'Today’s queue', 'In order: replies (tasks, and emails and LinkedIn messages waiting on us), follow-ups, agreements, meeting asks, first introductions, stalled deals. Select a row to make it the next action; tick it when the work is done.');
+  const queueCard = card('b2-queue', 'Today’s queue', 'In order: replies, follow-ups, agreements, meeting asks, first introductions, stalled deals. Each is checked against the latest message either way by email, on LinkedIn and on WhatsApp, every time the page updates. Select a row to make it the next action; tick it when the work is done.');
   const queueTools = el('div', 'cc-tools cc-b2-chips');
   const queueBody = el('div', 'cc-b2-wrap');
   queueCard.append(queueTools, queueBody);
@@ -1778,7 +1778,7 @@
   const showItems = (title, items, note) => {
     const pr = new Map(rows('b2b_people').map((p) => [p.id, p.priority]));
     showTable(title, [
-      ['Type', (a) => (a.mail ? 'Reply by email' : a.li && a.type === 'Reply' ? 'Reply on LinkedIn' : a.type)],
+      ['Type', (a) => typeLabel(a)],
       ['Who', (a) => link('Contacts', a.id, a.name)],
       ['Company', (a) => a.account || 'No company'],
       ['Priority', (a) => (pr.get(a.id) ? 'P' + pr.get(a.id) : 'Not set')],
@@ -1808,18 +1808,24 @@
     });
     return out;
   };
-  /* LinkedIn items join the queue (b2b_li_queue). A LinkedIn reply is dropped once the mail data shows we emailed them after
-     their message; the merged list keeps the queue's order. */
-  const liQueue = () => {
-    if (state(['b2b_li_queue']) !== 'ok') return [];
-    const mp = mailOk() ? new Map(rows('b2b_mail_people').map((m) => [m.id, m])) : new Map();
-    return rows('b2b_li_queue').filter((a) => !(a.type === 'Reply' && a.in_at && (mp.get(a.id) || {}).last_out > a.in_at));
+  /* What the follow-up list knows of every partner (follow.js `who`): whether a message of theirs waits on us, on any
+     channel, and what our side last sent. Null in a build without it. */
+  const followWho = () => { const V = window.CC_FOLLOW_VIEW; try { return V && typeof V.who === 'function' ? V.who() : null; } catch (e) { return null; } };
+  /* Today's queue: Zoho's items and the LinkedIn review's, read against what both sides last said on every channel
+     (follow-rank.js `liveQueue`). `open` is what is left, `done` what a message of ours settled today, `rest` what waits a day. */
+  const queueLive = () => {
+    const base = [...(!mailMissing() && state(['b2b_queue']) === 'ok' ? rows('b2b_queue') : rows('b2b_actions')), ...(state(['b2b_li_queue']) === 'ok' ? rows('b2b_li_queue') : [])];
+    const who = followWho(); const F = window.CC_FOLLOW;
+    if (who && F && F.liveQueue) return F.liveQueue(base, who, Date.now());
+    return { open: base.map((a, i) => [a, i]).sort((x, y) => x[0].order - y[0].order || x[1] - y[1]).map((x) => x[0]), done: [], rest: [] };
   };
-  const queueRaw = () => [...(!mailMissing() && state(['b2b_queue']) === 'ok' ? rows('b2b_queue') : rows('b2b_actions')), ...liQueue()]
-    .map((a, i) => [a, i]).sort((x, y) => x[0].order - y[0].order || x[1] - y[1]).map((x) => x[0]);
-  const typeLabel = (a) => (a.mail ? 'Reply by email' : a.li && a.type === 'Reply' ? 'Reply on LinkedIn' : a.type);
+  window.CC_B2B_QUEUE = queueLive;
+  /* a message of theirs that waits on us, as opposed to a Zoho task to reply */
+  const isMsg = (a) => Boolean(a.msg || a.mail || (a.li && a.type === 'Reply'));
+  const CH_REPLY = { Email: 'Reply by email', LinkedIn: 'Reply on LinkedIn', WhatsApp: 'Reply on WhatsApp', Telegram: 'Reply on Telegram', Text: 'Reply by text' };
+  const typeLabel = (a) => (a.msg ? CH_REPLY[a.ch] || 'Reply in their chat' : a.mail ? 'Reply by email' : a.li && a.type === 'Reply' ? 'Reply on LinkedIn' : a.type);
   const isCleanup = (a) => a.type === 'Close in Zoho' || a.type === 'Update Zoho';
-  const queueRows = () => groupQueue(queueRaw());
+  const queueRows = () => groupQueue(queueLive().open);
   /* Queue ticks live in this browser only (localStorage), never in Zoho. A tick lasts for the Central-time day it was made.
      On a later day an item still in the queue comes back unticked and flagged; an item gone from the queue drops its tick. */
   const TICK_KEY = 'cc-b2-queue-ticks-v1';
@@ -1845,13 +1851,13 @@
     if (changed) tickSave();
   };
   const queueSplit = () => {
-    const raw = queueRaw();
-    tickSync(raw, (mailMissing() || state(['b2b_queue']) === 'ok') && state(['b2b_li_queue']) !== 'loading');
-    const wa = (a) => (window.CC_WA_CLEAR && window.CC_WA_CLEAR(a)) || null;
-    const isDone = (a) => Boolean(ticks.done[itemKey(a)] || wa(a));
+    const q = queueLive();
+    tickSync([...q.open, ...q.done, ...q.rest], (mailMissing() || state(['b2b_queue']) === 'ok') && state(['b2b_li_queue']) !== 'loading');
+    const ticked = (a) => Boolean(ticks.done[itemKey(a)]);
     return {
-      open: groupQueue(raw.filter((a) => !isDone(a)).map((a) => ({ ...a, ticked_before: ticks.flag[itemKey(a)] || null }))),
-      done: raw.filter(isDone).map((a) => ({ ...a, wa: wa(a) })),
+      open: groupQueue(q.open.filter((a) => !ticked(a)).map((a) => ({ ...a, ticked_before: ticks.flag[itemKey(a)] || null }))),
+      done: [...q.done, ...q.open.filter(ticked)],
+      rest: q.rest,
     };
   };
   const setTick = (a, on) => {
@@ -1886,6 +1892,7 @@
     pair('SOP', sopBtn(a.sop, 'SOP ' + a.sop + ' ' + (SOPS.find((s) => s[0] === String(a.sop)) || [])[1]));
     pair('Done when', a.done);
     pair('Record it', a.record);
+    if (isMsg(a) || a.type === 'Meeting ask' || a.type === 'First introduction') { const slot = el('span'); slot.dataset.sentZid = a.id; pair('Sent it already?', slot); }
     pair('Then', a.sop === 3 ? 'If they want to talk, ask for a first meeting (SOP 4).' : a.sop === 4 ? 'When they book, log the meeting the same day (SOP 7).' : a.sop === 5 ? 'Once signed, ask for the first introduction (SOP 6).' : 'Keep the partner informed as the deal moves (SOP 6).');
     nextBody.append(left, dl);
   };
@@ -2014,12 +2021,6 @@
     const fun = rows('b2b_funnel');
     const seg = rows('b2b_segments');
     const fv = (k) => (fun.find((r) => r.key === k) || {}).value || 0;
-    const count = (type) => acts.filter((a) => a.type === type && !a.li).length;
-    const liYesN = acts.filter((a) => a.li && a.type === 'Meeting ask').length;
-    const mailN = acts.filter((a) => a.mail).length;
-    const waitN = mailOk() ? rows('b2b_mail_people').filter((m) => m.status === 'They wrote last' && m.in_days != null && m.in_days <= MAIL_RECENT && !m.dnc).length : 0;
-    const lateN = acts.filter((a) => (a.type === 'Reply' || a.type === 'Follow-up') && !a.mail && !a.li).length;
-    const liReplyN = acts.filter((a) => a.li && a.type === 'Reply').length;
     const liFix = acts.flatMap((a) => [a, ...a.more]).filter((a) => a.type === 'Update Zoho');
     const closeItems = acts.filter((a) => a.type === 'Close in Zoho').flatMap((a) => [a, ...a.more]);
     const closeN = closeItems.length;
@@ -2031,19 +2032,23 @@
 
     const allItems = acts.flatMap((a) => [a, ...a.more]);
     const itemsOf = (keep) => allItems.filter(keep);
-    const waitList = mailOk() ? rows('b2b_mail_people').filter((m) => m.status === 'They wrote last' && m.in_days != null && m.in_days <= MAIL_RECENT && !m.dnc) : [];
-    const lateItems = itemsOf((a) => (a.type === 'Reply' || a.type === 'Follow-up') && !a.mail && !a.li);
-    const liReplyItems = itemsOf((a) => a.li && a.type === 'Reply');
+    /* Every number below is the length of the list it opens. */
+    const waitItems = itemsOf(isMsg);
+    const waitN = waitItems.length;
+    const lateItems = itemsOf((a) => (a.type === 'Reply' || a.type === 'Follow-up') && !isMsg(a));
+    const lateN = lateItems.length;
     const liYesItems = itemsOf((a) => a.li && a.type === 'Meeting ask');
+    const liYesN = liYesItems.length;
     const typeItems = (type) => itemsOf((a) => a.type === type && !a.li);
+    const count = (type) => typeItems(type).length;
+    const talkedDeals = typeItems('Revive deal').filter((a) => a.talked);
+    const WAIT_NOTE = 'The latest thing they wrote that asks for something, by email, on LinkedIn, on WhatsApp or in a chat the bot has filed, with nothing from us on any channel, no meeting and no call after it, in the last 30 days. A thank-you, an accepted invitation or “I will come back to you” is left out.';
     const funPeople = (k, label) => nb(intF(fv(k)), () => showStep(k, label, ppl), 'Show ' + label.toLowerCase());
-    const waitBtn = () => nb(intF(waitN), () => showMailPeople('Emails waiting on our reply (last ' + MAIL_RECENT + ' days)', waitList, 'Their email is the latest in the thread and arrived in the last ' + MAIL_RECENT + ' days.'));
-    const liWaitBtn = () => nb(intF(liReplyN), () => showItems('LinkedIn messages waiting on our reply', liReplyItems, 'From Mack’s LinkedIn export: their message asks or offers something and nobody has answered.'));
+    const waitBtn = () => nb(intF(waitN), () => showItems('Messages waiting on our reply', waitItems, WAIT_NOTE));
     const lateBtn = () => nb(intF(lateN), () => showItems('Overdue reply and follow-up tasks', lateItems.slice().sort((a, b) => (b.late || 0) - (a.late || 0)), 'Open Zoho tasks past their due date, oldest first.'));
     fillParts(verdict, [funPeople('met', 'Met at least once'), ' of ', funPeople('all', 'Every B2B prospect'), ' B2B prospects have met us and ', funPeople('signed', 'Signed partners'), ' have signed, but only ', funPeople('introduced', 'Partners who introduced a client'), ` ${fv('introduced') === 1 ? 'partner has' : 'partners have'} introduced a client. The work is conversations and activation, not more names: `,
-      ...(waitN ? [waitBtn(), ` ${waitN === 1 ? 'prospect wrote' : 'prospects wrote'} last by email in the last 30 days, `] : []),
-      ...(liReplyN ? [liWaitBtn(), ` LinkedIn ${liReplyN === 1 ? 'message waits' : 'messages wait'} on our reply, `] : []),
-      lateBtn(), ' follow-ups are overdue, ', nb(intF(count('Meeting ask')), () => showItems('Priority 1 prospects to ask for a first meeting', typeItems('Meeting ask'))), ' Priority 1 prospects in a conversation have never met us, and ', nb(intF(count('First introduction')), () => showItems('Signed partners to ask for a first introduction', typeItems('First introduction'))), ' signed partners have not been asked for an introduction.']);
+      ...(waitN ? [waitBtn(), ` ${waitN === 1 ? 'message waits' : 'messages wait'} on our reply, `] : []),
+      lateBtn(), ` ${lateN === 1 ? 'follow-up task is' : 'follow-up tasks are'} overdue, `, nb(intF(count('Meeting ask')), () => showItems('Priority 1 prospects to ask for a first meeting', typeItems('Meeting ask'))), ' Priority 1 prospects in a conversation have never met us, and ', nb(intF(count('First introduction')), () => showItems('Signed partners to ask for a first introduction', typeItems('First introduction'))), ' signed partners have not been asked for an introduction.']);
 
     /* Tiles: Add, Select, Build relationships. */
     tiles.replaceChildren();
@@ -2078,7 +2083,7 @@
       'Selections per week can’t be counted until Zoho records when a stage changes.',
     ], [['1', 'SOP 1 Select']]);
     tile('3', 'Build relationships', 'Rules proposed', 'cc-b2-wait', intF(acts.length), { go: () => showItems('Every item in today’s queue', allItems), parts: ['items in today’s queue'] }, [
-      [...(waitN ? [waitBtn(), ' emails waiting on a reply; '] : []), lateBtn(), ' reply and follow-up tasks overdue; ', nb(intF(count('Agreement')), () => showItems('Agreement steps waiting', typeItems('Agreement'))), ' agreement steps waiting.'],
+      [...(waitN ? [waitBtn(), ` ${waitN === 1 ? 'message' : 'messages'} waiting on a reply; `] : []), lateBtn(), ' reply and follow-up tasks overdue; ', nb(intF(count('Agreement')), () => showItems('Agreement steps waiting', typeItems('Agreement'))), ' agreement steps waiting.'],
       [nb(intF(ppl.filter((p) => p.connected && !p.met).length), () => showPeople('Connected, never met', ppl.filter((p) => p.connected && !p.met))), ' connected prospects have never met us.'],
       'An accepted LinkedIn connection is not a conversation; two-way contact means they wrote back or spoke with us.',
       mailWeekLine(),
@@ -2110,16 +2115,15 @@
     /* Next steps. */
     stepsBody.replaceChildren();
     const steps = [
-      [waitN, `Answer ${intF(waitN)} ${waitN === 1 ? 'email' : 'emails'} waiting on us`, `Their email is the latest in the thread, sent in the last ${MAIL_RECENT} days${waitN > mailN ? `; ${intF(waitN - mailN)} already have a reply or follow-up task in the queue` : ''}. Some need no answer: read, then reply or log it.`, () => showMailPeople('Emails waiting on our reply (last ' + MAIL_RECENT + ' days)', waitList, 'Their email is the latest in the thread and arrived in the last ' + MAIL_RECENT + ' days.'), '3'],
-      [liReplyN, `Answer ${intF(liReplyN)} LinkedIn ${liReplyN === 1 ? 'message' : 'messages'} waiting on us`, `Their message asks or offers something and Mack hasn’t answered, in the last ${LI_REPLY_DAYS} days. Answer on LinkedIn, or close the loop.`, () => showItems('LinkedIn messages waiting on our reply', liReplyItems), '3'],
+      [waitN, `Answer ${intF(waitN)} ${waitN === 1 ? 'message' : 'messages'} waiting on us`, 'They asked or offered something, and nothing from us has gone out since, on any channel. Read it, answer, or close the loop.', () => showItems('Messages waiting on our reply', waitItems, WAIT_NOTE), '3'],
       [lateN, `Clear ${intF(lateN)} overdue replies and follow-ups`, `The oldest is ${intF(Math.max(0, ...lateItems.map((a) => a.late || 0)))} days late. Replies first: a conversation goes cold faster than a task.`, () => showItems('Overdue reply and follow-up tasks', lateItems.slice().sort((a, b) => (b.late || 0) - (a.late || 0))), '3'],
       [count('Agreement'), `Move ${intF(count('Agreement'))} agreement steps`, 'Signatures waiting and agreement tasks overdue. Each signed partner is a channel; an unsigned one is a conversation.', () => showItems('Agreement steps waiting', typeItems('Agreement')), '5'],
-      [count('Meeting ask'), `Ask ${intF(count('Meeting ask'))} Priority 1 prospects for a first meeting`, 'In a two-way conversation, connected, never met and nothing scheduled. Priority 3 contacts get a conversation first (Priority 3 queue), not a meeting ask.', () => showItems('Priority 1 prospects to ask for a first meeting', typeItems('Meeting ask')), '4'],
+      [count('Meeting ask'), `Ask ${intF(count('Meeting ask'))} Priority 1 prospects for a first meeting`, 'Connected, never met and nothing booked, in the follow-up order. Anyone we wrote to in the last day rests first. Priority 3 contacts get a conversation first (Priority 3 queue), not a meeting ask.', () => showItems('Priority 1 prospects to ask for a first meeting', typeItems('Meeting ask')), '4'],
       [liYesN, `Book ${intF(liYesN)} ${liYesN === 1 ? 'meeting' : 'meetings'} prospects agreed to on LinkedIn`, 'They said yes to a call or meeting on LinkedIn, and nothing has been held or booked since. Send times or a booking link, then log it in Zoho.', () => showItems('Meetings prospects agreed to on LinkedIn', liYesItems), '4'],
       [count('First introduction'), `Ask ${intF(count('First introduction'))} signed partners for their first introduction`, 'A signed agreement earns nothing until it produces an introduction. Name one client problem we solve and ask who comes to mind.', () => showItems('Signed partners to ask for a first introduction', typeItems('First introduction')), '6'],
       [mon.length, `Move ${intF(Math.min(MONDAY, mon.length))} from the Priority 5 backlog to Priority 3`, [nb(intF(mon.length), monPeople(() => true, 'At Priority 5, not yet met')), ` ${mon.length === 1 ? 'prospect is' : 'prospects are'} at Priority 5 and not yet met; `, nb(intF(strong), monPeople((m) => m.strength >= 3, 'Three or more signs of a good partner')), ' show three or more partner signs. Select with evidence or skip with a reason.'], monPeople(() => true, 'At Priority 5, not yet met', 'Pick the strongest ' + MONDAY + ' with evidence (Priority 3 queue below shows the evidence).'), '1'],
-      [count('Revive deal'), `Revive ${intF(count('Revive deal'))} stalled partnership deals`, `Open deals untouched for ${STALE_DAYS} days or more, with no task set.`, () => showItems('Stalled partnership deals', typeItems('Revive deal')), '5'],
-      [closeN, `Close or re-date ${intF(closeN)} ${closeN === 1 ? 'task' : 'tasks'} in Zoho`, [nb(intF(closeDone), () => showItems('Tasks that look done', closeItems.filter((a) => a.probably_done))), ' look done (we emailed them after the task was created), ', nb(intF(closeStale), () => showItems(`Tasks more than ${TASK_STALE} days overdue`, closeItems.filter((a) => a.stale))), ` are more than ${TASK_STALE} days overdue, `, nb(intF(closeDnc), () => showItems('Tasks on Do Not Contact records', closeItems.filter((a) => !a.probably_done && !a.stale))), ' belong to Do Not Contact records. Open tasks that are already done push real work down the queue.'], () => showItems('Tasks to close or re-date in Zoho', closeItems), '3'],
+      [count('Revive deal'), `Revive ${intF(count('Revive deal'))} stalled partnership deals`, [`Open deals untouched in Zoho for ${STALE_DAYS} days or more, with no task set. `, ...(talkedDeals.length ? [nb(intF(talkedDeals.length), () => showItems(`Deals to update: a message in the last ${STALE_DAYS} days`, talkedDeals)), ` ${talkedDeals.length === 1 ? 'has a message' : 'have a message'} in the last ${STALE_DAYS} days, so only Zoho needs updating.`] : [])], () => showItems('Stalled partnership deals', typeItems('Revive deal')), '5'],
+      [closeN, `Close or re-date ${intF(closeN)} ${closeN === 1 ? 'task' : 'tasks'} in Zoho`, [nb(intF(closeDone), () => showItems('Tasks that look done', closeItems.filter((a) => a.probably_done))), ' look done (we wrote to them after the task was created), ', nb(intF(closeStale), () => showItems(`Tasks more than ${TASK_STALE} days overdue`, closeItems.filter((a) => a.stale))), ` are more than ${TASK_STALE} days overdue, `, nb(intF(closeDnc), () => showItems('Tasks on Do Not Contact records', closeItems.filter((a) => !a.probably_done && !a.stale))), ' belong to Do Not Contact records. Open tasks that are already done push real work down the queue.'], () => showItems('Tasks to close or re-date in Zoho', closeItems), '3'],
       [liFix.length, `Make ${intF(liFix.length)} Zoho ${liFix.length === 1 ? 'update' : 'updates'} the LinkedIn conversations show`, [nb(intF(liFix.filter((a) => /Priority 1$/.test(a.action)).length), () => showItems('Real conversations still at Priority 3', liFix.filter((a) => /Priority 1$/.test(a.action)))), ' real conversations still at Priority 3, ', nb(intF(liFix.filter((a) => /Priority 9$/.test(a.action)).length), () => showItems('Declines still in outreach', liFix.filter((a) => /Priority 9$/.test(a.action)))), ' declines still in outreach, ', nb(intF(liFix.filter((a) => /^Log the meeting/.test(a.action)).length), () => showItems('Meetings to log in Zoho', liFix.filter((a) => /^Log the meeting/.test(a.action)))), ' meetings to log, ', nb(intF(liFix.filter((a) => /^Check the fit/.test(a.action)).length), () => showItems('People pitching us to check', liFix.filter((a) => /^Check the fit/.test(a.action)))), ' people pitching us to check.'], () => showItems('Zoho updates the LinkedIn conversations show', liFix), '3'],
       [fixN, `Fix ${intF(fixN)} records`, [nb(intF(clients), () => showPeople('Client prospects tagged B2B', ppl.filter((p) => p.client_only))), ' client prospects tagged B2B and ', nb(intF(incomplete), () => showPeople('B2B prospects with no company or title', ppl.filter((p) => !p.complete))), ' prospects with no company or title.'], () => showPeople('Records to fix', ppl.filter((p) => p.client_only || !p.complete), 'Client prospects: remove the B2B tag. No company or title: fill them, or the person can’t be judged as a partner.'), null],
     ].filter(([n]) => n > 0);
@@ -2274,7 +2278,7 @@
         if (a.more && a.more.length) what.append(el('small', null, `+${intF(a.more.length)} more open for them`));
         tr.append(tick, el('td', null, String(i + 1)), el('td', isCleanup(a) ? 'cc-b2-closecell' : null, typeLabel(a)), who, el('td', null, prOf.get(a.id) ? 'P' + prOf.get(a.id) : 'Not set'), el('td', null, assignedOf(a.id)), what);
         const why = el('td', a.late ? 'cc-b2-late' : null, a.why_now);
-        if (a.ticked_before) why.append(el('small', 'cc-b2-reflag', `Ticked on ${dayF(a.ticked_before)}, but Zoho still shows it open. Close or update it in Zoho.`));
+        if (a.ticked_before) why.append(el('small', 'cc-b2-reflag', isMsg(a) ? `Ticked on ${dayF(a.ticked_before)}, but no answer from us is on record. If one went out, mark it with I sent it.` : `Ticked on ${dayF(a.ticked_before)}, but Zoho still shows it open. Close or update it in Zoho.`));
         tr.append(why);
         const s = el('td'); s.append(sopBtn(a.sop)); tr.append(s);
         tr.addEventListener('click', (e) => { if (e.target.closest('a, button, input, label')) return; picked = i; drawQueue(); nextCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
@@ -2304,13 +2308,20 @@
         li.append(lab);
         ul.append(li);
       });
-      sec.append(ul, el('p', 'cc-b2-donenote', 'Ticks are saved in this browser only and don’t change Zoho. Close or update the task in Zoho too, or the item comes back tomorrow.'));
+      sec.append(ul, el('p', 'cc-b2-donenote', 'A row with a channel and a day was settled by a message that went out. A ticked row is saved in this browser only and doesn’t change Zoho: close or update the task in Zoho too, or the item comes back tomorrow.'));
       queueBody.append(sec);
+    }
+    const restList = split.rest.filter(inView);
+    if (restList.length) {
+      queueBody.append(fillParts(el('p', 'cc-b2-insight cc-b2-qrest'), [nb(intF(restList.length), () => showItems('Resting today', restList, 'We wrote to them in the last day, or they asked us to wait. Each comes back by itself.')),
+        ` more ${restList.length === 1 ? 'rests' : 'rest'} today: we wrote in the last day, or they asked us to wait.`]));
     }
   };
 
+  /* Partners whose message on this channel waits on us (the same answer Today's queue uses). */
+  const waitingOnCh = (ch) => { const who = followWho(); return who ? new Set([...who.values()].filter((w) => w.reply.state === 'owed' && w.reply.msg.ch === ch).map((w) => w.id)) : null; };
   const mailWeekLine = () => {
-    const liTxt = liHas() && state(['b2b_li_people']) === 'ok' ? ` LinkedIn: ${intF(rows('b2b_li_people').filter((p) => p.status === 'talking').length)} prospects in a two-way conversation, ${intF(rows('b2b_li_people').filter(liWaiting).length)} messages waiting on us (card below).` : ' LinkedIn messages are in the private dashboard only.';
+    const liTxt = liHas() && state(['b2b_li_people']) === 'ok' ? ` LinkedIn: ${intF(rows('b2b_li_people').filter((p) => p.status === 'talking').length)} prospects in a two-way conversation, ${intF(liWaitList().length)} LinkedIn ${liWaitList().length === 1 ? 'message waits' : 'messages wait'} on us (card below).` : ' LinkedIn messages are in the private dashboard only.';
     if (mailMissing()) return 'Email activity by week isn’t in this build of the page.' + liTxt;
     const wk = rows('b2b_mail_weeks');
     if (state(['b2b_mail_weeks']) !== 'ok' || wk.length < 2) return 'Email activity by week shows once the mailbox data loads.' + liTxt;
@@ -2357,7 +2368,11 @@
     const withAddr = mp.filter((m) => m.status !== 'No address');
     const emailed = mp.filter((m) => m.n_out > 0);
     const wroteBack = emailed.filter((m) => m.n_in > 0);
-    const waiting = by('They wrote last').filter((m) => m.in_days != null && m.in_days <= MAIL_RECENT);
+    /* Someone whose email came last has not always asked for something, and may have been answered on LinkedIn. */
+    const owedMail = waitingOnCh('Email');
+    const lastMail = by('They wrote last');
+    const waiting = owedMail ? mp.filter((m) => owedMail.has(String(m.id))) : lastMail.filter((m) => m.in_days != null && m.in_days <= MAIL_RECENT);
+    const waitingIds = new Set(waiting.map((m) => m.id));
     const wk = state(['b2b_mail_weeks']) === 'ok' ? rows('b2b_mail_weeks') : [];
     const thisW = wk[wk.length - 1] || null;
     const lastW = wk[wk.length - 2] || null;
@@ -2372,8 +2387,8 @@
       mailStats.append(c);
     };
     const pick = (k) => () => { mailFilter = k; mailAll = false; drawMail(); mailTools.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-    const older = by('They wrote last').filter((m) => !(m.in_days != null && m.in_days <= MAIL_RECENT));
-    stat(intF(waiting.length), 'waiting on our reply', [`They wrote last, in the last ${MAIL_RECENT} days. `, nb(intF(older.length), () => showMailPeople(`They wrote last, more than ${MAIL_RECENT} days ago`, older)), ' older.'], () => showMailPeople(`Waiting on our reply (they wrote last, last ${MAIL_RECENT} days)`, waiting), waiting.length ? 'cc-b2-mwarn' : null);
+    const closed = lastMail.filter((m) => !waitingIds.has(m.id));
+    stat(intF(waiting.length), waiting.length === 1 ? 'email waits on our reply' : 'emails wait on our reply', [`It asks for something, and nothing has gone out since on any channel, in the last ${MAIL_RECENT} days. `, nb(intF(closed.length), () => showMailPeople('Their email came last, and no reply is owed', closed, 'Answered on another channel, met or spoke since, a thank-you or an answer that asks nothing back, or older than ' + MAIL_RECENT + ' days.')), ` more wrote last by email and ${closed.length === 1 ? 'needs' : 'need'} no reply.`], () => showMailPeople('Emails waiting on our reply', waiting), waiting.length ? 'cc-b2-mwarn' : null);
     if (thisW) {
       const d = lastW ? thisW.people_sent - lastW.people_sent : null;
       stat(intF(thisW.people_sent), 'prospects emailed this week', lastW ? `${intF(lastW.people_sent)} last week (${d > 0 ? '+' : ''}${intF(d)}). Week starts Monday, CT.` : null, () => showMailWeek(thisW));
@@ -2443,7 +2458,7 @@
       if (noMail) {
         tr.append(el('td', null, m.priority ? 'P' + m.priority : 'Not set'), el('td', null, assignedOf(m.id)), el('td', null, m.met ? intF(m.met) : '—'));
       } else {
-        const li = el('td', m.status === 'They wrote last' && m.in_days != null && m.in_days <= MAIL_RECENT ? 'cc-b2-late' : null);
+        const li = el('td', waitingIds.has(m.id) ? 'cc-b2-late' : null);
         li.textContent = m.last_in ? dayF(ctDay(m.last_in)) : 'Never'; if (m.last_in) li.append(el('small', null, daysF(m.in_days)));
         const lo = el('td'); lo.textContent = m.last_out ? dayF(ctDay(m.last_out)) : 'Never';
         if (m.last_out) lo.append(el('small', null, daysF(m.out_days) + (m.last_out_by ? ', ' + m.last_out_by : '')));
@@ -2463,7 +2478,7 @@
     }
     const first = rows('b2b_mail')[0] || {};
     const boxes = first.mailboxes || 'info@, hemang@';
-    mailFoot.textContent = `Mail as of ${first.as_of ? dayF(ctDay(first.as_of)) + ' (CT)' : 'the last refresh'}. Covers ${boxes}; mail sent only from another mailbox, a personal address or LinkedIn won’t show, so “they wrote last” can mean someone already answered elsewhere. Check before replying.`;
+    mailFoot.textContent = `Mail as of ${first.as_of ? dayF(ctDay(first.as_of)) + ' (CT)' : 'the last refresh'}. Covers ${boxes}; mail sent only from another mailbox or a personal address won’t show. “They wrote last” is about email alone; whether a reply is owed is read from every channel.`;
   };
 
   /* LinkedIn conversations and connection requests (datasets li_dm and li_outreach; calcs b2b_li_people, b2b_li_queue). */
@@ -2486,12 +2501,17 @@
   ];
   const LI_ORDER = ['they_wrote', 'said_yes', 'talking', 'no_reply', 'pitching', 'declined', 'pleasantries', 'none'];
   const liHas = () => state(['li_dm']) === 'ok' && rows('li_dm').length > 0;
-  const liWaiting = (p) => p.reply_needed && p.last_in && !p.dnc && !['9', '11', '33'].includes(p.priority)
-    && (Date.now() - Date.parse(p.last_in)) / 864e5 <= LI_REPLY_DAYS;
+  /* A LinkedIn message that waits on us: the same answer Today's queue uses; without the follow-up list, the export's own review. */
+  const liWaitList = () => {
+    const live = waitingOnCh('LinkedIn'); const all = rows('b2b_li_people');
+    return live ? all.filter((p) => live.has(String(p.id))) : all.filter((p) => p.reply_needed && p.last_in && !p.dnc && !['9', '11', '33'].includes(p.priority) && (Date.now() - Date.parse(p.last_in)) / 864e5 <= LI_REPLY_DAYS);
+  };
+  let liWaitIds = new Set();
+  const liWaiting = (p) => liWaitIds.has(p.id);
   const LI_COLS = [
     ['Name', (p) => link('Contacts', p.id, p.name)],
     ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account) : p.account || 'No company')],
-    ['Status', (p) => p.label + (p.reply_needed ? ' (reply owed)' : '')],
+    ['Status', (p) => p.label + (liWaiting(p) ? ' (reply owed)' : '')],
     ['Their last message', (p) => (p.last_in ? dayF(ctDay(p.last_in)) : 'Never')],
     ['Our last message', (p) => (p.last_out ? dayF(ctDay(p.last_out)) : 'Never')],
     ['Messages out / in', (p) => intF(p.ours) + ' / ' + intF(p.theirs)],
@@ -2499,6 +2519,14 @@
     ['Assigned', (p) => assignedOf(p.id)],
     ['Note', (p) => p.note || '—'],
   ];
+  const liAsk = (p) => { const who = followWho(); const w = who ? who.get(String(p.id)) : null; return w && w.reply.msg ? w : null; };
+  const LI_WAIT_COLS = [
+    ...LI_COLS.filter(([h]) => ['Name', 'Company', 'Priority', 'Assigned'].includes(h)),
+    ['They wrote', (p) => { const w = liAsk(p); const at = w ? w.reply.msg.t : p.last_in; return at ? dayF(ctDay(at)) : '—'; }],
+    ['What they said', (p) => { const w = liAsk(p); const m = w ? w.reply.msg : null; return m && m.text ? `“${clip(m.text, 160)}”` : (m && m.note) || p.note || '—'; }],
+    ['Last from us', (p) => { const w = liAsk(p); return w && w.lastOurs ? dayF(ctDay(w.lastOurs)) + (w.oursLabel ? ' · ' + w.oursLabel : '') : 'Never'; }],
+  ];
+  const LI_WAIT_NOTE = 'Live, not from the export: a LinkedIn message to Mack or Shruti that asks for something, with nothing from us since on any channel, no meeting and no call. Answer on LinkedIn, or close the loop.';
   const showLiPeople = (title, list, note) => showTable(title, LI_COLS, list.slice().sort((a, b) => String(b.last || '').localeCompare(String(a.last || ''))), note);
   /* The connections block (targets of 7,500 and 1,000, and the monthly request table) was removed on Dec 17, 2026.
      Mack on the Dec 16 Sales Engine call: an old metric, too much data; the partner campaign grows connections by
@@ -2520,7 +2548,8 @@
     const by = (k) => ppl.filter((p) => p.status === k);
     const messaged = ppl.filter((p) => p.ours > 0);
     const wroteBack = messaged.filter((p) => p.theirs > 0);
-    const waiting = ppl.filter(liWaiting);
+    const waiting = liWaitList();
+    liWaitIds = new Set(waiting.map((p) => p.id));
     const yes = state(['b2b_li_queue']) === 'ok' ? rows('b2b_li_queue').filter((a) => a.type === 'Meeting ask') : [];
     const yesIds = new Set(yes.map((a) => a.id));
     const asOf = (inEx.find((p) => p.as_of) || {}).as_of || null;
@@ -2568,14 +2597,15 @@
         nv.list = eligible.filter((p) => { const z = zohoBy.get(String(p.id)); const sd = sidesBy.get(String(p.id)); return ((z && z.connected) || p.actual === 'connected') && !(sd && sd.ours); });
         nv.note = 'Live, not from the export. Connected on LinkedIn (Zoho’s LI Connect, or Mack’s LinkedIn) with no message from our side on any channel the dashboard reads: email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp, or a message marked as sent. A message nobody captured cannot be seen. Start the conversation.';
       }
+      if (sidesBy) Object.assign(g('reply'), { live: true, list: waiting, note: LI_WAIT_NOTE });
       const pickG = (k) => () => { liGroup = k; liAll = false; drawLi(); liTools.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-      stat(intF(g('reply').list.length), 'left to reply to', `They wrote in ${monthF(month)} and the thread waits on us.`, pickG('reply'), g('reply').list.length ? 'cc-b2-mwarn' : null, exTag);
+      stat(intF(g('reply').list.length), 'left to reply to', g('reply').live ? 'Their message asks for something, and nothing has gone out since on any channel.' : `They wrote in ${monthF(month)} and the thread waits on us.`, pickG('reply'), g('reply').list.length ? 'cc-b2-mwarn' : null, g('reply').live ? { live: true, text: 'Live' } : exTag);
       stat(intF(g('awaiting').list.length), 'we wrote, no answer yet', `Mack wrote in ${monthF(month)}; their reply hasn’t come.`, pickG('awaiting'), null, exTag);
       stat(intF(g('never').list.length), 'connected, never messaged', g('never').live ? 'Connected, and no message from us on any channel: not reached out yet.' : 'No message either way since connecting: not reached out yet.', pickG('never'), g('never').list.length ? 'cc-b2-mwarn' : null, g('never').live ? { live: true, text: 'Live' } : exTag);
       const anyM = live.filter((p) => inM(p.last_in) || inM(p.last_out));
       stat(intF(anyM.length), `prospects messaged in ${monthF(month)}`, [nb(intF(g('talked').list.length), pickG('talked')), ' talked both ways; ', nb(intF(g('connected').list.length), pickG('connected')), ' connected this month.'], () => showLiPeople(`Messaged on LinkedIn in ${monthName}`, anyM), null, exTag);
       liSrc.textContent = g('never').live
-        ? `Connected, never messaged is live. Everything else on this card comes from ${exLine}: a message or a connection since then is not in it.`
+        ? `Left to reply to and Connected, never messaged are live. Everything else on this card comes from ${exLine}: a message or a connection since then is not in it.`
         : `Everything on this card comes from ${exLine}: a message or a connection since then is not in it.`;
       liNote.textContent = `${monthName}${asOfDay ? `, the month of Mack’s export` : ''}. B2B campaign prospects only (Do Not Contact and Priority 9 and 11 left out), matched to Zoho by LinkedIn profile. All time shows every conversation’s reviewed status.`;
       if (!groups.some((x) => x.k === liGroup && x.list.length)) liGroup = (groups.find((x) => x.list.length) || groups[0]).k;
@@ -2586,11 +2616,11 @@
         return b;
       }));
       const cur = g(liGroup);
-      const lst = cur.list.slice().sort((x, y) => String(y.last || y.connected_on || '').localeCompare(String(x.last || x.connected_on || '')) || String(x.name).localeCompare(String(y.name)));
+      const lst = liGroup === 'reply' && cur.live ? cur.list.slice().sort((x, y) => (liAsk(y) ? liAsk(y).reply.msg.t : 0) - (liAsk(x) ? liAsk(x).reply.msg.t : 0)) : cur.list.slice().sort((x, y) => String(y.last || y.connected_on || '').localeCompare(String(x.last || x.connected_on || '')) || String(x.name).localeCompare(String(y.name)));
       const linkCol = ['On Mack’s LinkedIn', (p) => (p.actual === 'connected' ? 'Connected' + (p.connected_on ? ', ' + fullDayF(p.connected_on) : '') : p.actual === 'pending' ? 'Request pending' + (p.invited_at ? ' since ' + fullDayF(ctDay(p.invited_at)) : '') : p.in_export ? 'Not connected' : 'Not in his export')];
       const fromThem = ['Last from them', (p) => { const sd = sidesBy ? sidesBy.get(String(p.id)) : null; return sd && sd.theirs ? fullDayF(ctDay(sd.theirs)) + (sd.theirsLabel ? ' · ' + sd.theirsLabel : '') : 'Never'; }];
       const few = LI_COLS.filter(([h]) => ['Name', 'Company', 'Priority', 'Assigned'].includes(h));
-      const mcols = liGroup === 'never' && cur.live ? few.concat([['LI Connect in Zoho', (p) => p.li || 'Empty'], linkCol, fromThem])
+      const mcols = liGroup === 'reply' && cur.live ? LI_WAIT_COLS : liGroup === 'never' && cur.live ? few.concat([['LI Connect in Zoho', (p) => p.li || 'Empty'], linkCol, fromThem])
         : ['never', 'pending', 'connected'].includes(liGroup) ? few.concat([linkCol]) : LI_COLS;
       const t2 = el('table', 'cc-tbl'); const th2 = el('thead'); const hr2 = el('tr');
       mcols.forEach(([h]) => { const c = el('th', null, h); c.scope = 'col'; hr2.append(c); });
@@ -2598,7 +2628,7 @@
       const tb2 = el('tbody');
       lst.slice(0, liAll ? 300 : 12).forEach((p) => {
         const tr = rowOpens(el('tr'), p.id);
-        mcols.forEach(([h, f]) => { const td = el('td', h === 'Their last message' && liGroup === 'reply' ? 'cc-b2-late' : null); const v = f(p); if (v instanceof Node) td.append(v); else td.textContent = v; tr.append(td); });
+        mcols.forEach(([h, f]) => { const td = el('td', (h === 'Their last message' || h === 'They wrote') && liGroup === 'reply' ? 'cc-b2-late' : null); const v = f(p); if (v instanceof Node) td.append(v); else td.textContent = v; tr.append(td); });
         tb2.append(tr);
       });
       t2.append(tb2);
@@ -2611,8 +2641,9 @@
         liBody.append(bar);
       }
     } else {
-    liSrc.textContent = `Everything in this view comes from ${exLine}: a message or a connection since then is not in it.`;
-    stat(intF(waiting.length), 'LinkedIn messages waiting on us', `Their message asks or offers something, unanswered, in the last ${LI_REPLY_DAYS} days.`, () => showLiPeople('LinkedIn messages waiting on us', waiting, 'Their latest message asks a question, offers a time, shares a contact or proposes something, and Mack hasn’t answered. The queue drops one once we email them or meet them after it.'), waiting.length ? 'cc-b2-mwarn' : null, exTag);
+    liSrc.textContent = `${sidesBy ? 'The messages waiting on us are live. Everything else in this view' : 'Everything in this view'} comes from ${exLine}: a message or a connection since then is not in it.`;
+    if (sidesBy) stat(intF(waiting.length), 'LinkedIn messages waiting on us', 'Their message asks for something, and nothing has gone out since on any channel.', () => showTable('LinkedIn messages waiting on us', LI_WAIT_COLS, waiting, LI_WAIT_NOTE), waiting.length ? 'cc-b2-mwarn' : null, { live: true, text: 'Live' });
+    else stat(intF(waiting.length), 'LinkedIn messages waiting on us', `Their message asks or offers something, unanswered, in the last ${LI_REPLY_DAYS} days.`, () => showLiPeople('LinkedIn messages waiting on us', waiting, 'Their latest message asks a question, offers a time, shares a contact or proposes something, and Mack hasn’t answered.'), waiting.length ? 'cc-b2-mwarn' : null, exTag);
     stat(intF(yes.length), 'said yes, nothing booked', 'They agreed to talk on LinkedIn; no meeting held or booked since.', () => showLiPeople('Said yes on LinkedIn, nothing booked', ppl.filter((p) => yesIds.has(p.id)), 'Book the meeting they agreed to (SOP 4), then log it in Zoho.'), yes.length ? 'cc-b2-mwarn' : null, exTag);
     stat(pct(wroteBack.length, messaged.length), 'of the prospects Mack messaged wrote back', `${intF(wroteBack.length)} of ${intF(messaged.length)}.`, () => showLiPeople('Messaged on LinkedIn and wrote back', wroteBack, `${intF(wroteBack.length)} of the ${intF(messaged.length)} prospects Mack messaged have written back at least once.`), null, exTag);
     stat(intF(inEx.length), `of ${intF(ppl.length)} prospects found in Mack’s LinkedIn`, `By LinkedIn profile; ${intF(ppl.length - inEx.length)} have no profile in Zoho or aren’t in his export.`, () => showLiPeople('B2B prospects found in Mack’s LinkedIn', inEx, 'Matched by the LinkedIn profile in Zoho. A connection, a request or a message puts them in the export.'), null, exTag);
@@ -3319,6 +3350,7 @@
   const planEnricher = () => {
     const mail = mailOk() ? new Map(rows('b2b_mail_people').map((r) => [r.id, r])) : null;
     const li = liHas() && state(['b2b_li_people']) === 'ok' ? new Map(rows('b2b_li_people').filter((x) => x.in_export).map((x) => [x.id, x])) : null;
+    const who = followWho();
     const brief = state(['b2b_briefs']) === 'ok' ? new Map(rows('b2b_briefs').map((b) => [String(b.zoho_id), b])) : null;
     const pdeal = state(['b2b_partner_deals']) === 'ok' ? new Map(rows('b2b_partner_deals').map((d) => [String(d.id), d])) : null;
     let agC = null; let agA = null;
@@ -3330,20 +3362,14 @@
     /* Chief of Staff bot: the latest work conversation with this person (Telegram, WhatsApp, email, calls), one concise line. */
     const cos = state(['cos_digest']) === 'ok' && rows('cos_digest').length ? new Map(rows('cos_digest').map((c) => [String(c.zoho_id), c])) : null;
     const LI_TWO = new Set(['talking', 'they_wrote', 'said_yes']);
-    const t0 = dayMs(todayCT());
-    const ago = (iso) => Math.round((t0 - dayMs(ctDay(iso))) / 864e5);
     const enrich = (r) => {
       const m = mail ? mail.get(r.id) : null;
       const l = li ? li.get(r.id) : null;
       const b = brief ? brief.get(r.id) : null;
       const d = pdeal ? pdeal.get(r.id) : null;
       const a = agC ? agC.get(r.id) || (r.account_id ? agA.get(String(r.account_id)) : null) || null : null;
-      const after = (iso) => !r.last || ctDay(iso) > r.last;
-      const waits = [];
-      if (m && m.status === 'They wrote last' && m.last_in && ago(m.last_in) <= REPLY_OWED_DAYS && after(m.last_in)) waits.push({ ch: 'email', at: m.last_in });
-      if (l && liWaiting(l) && after(l.last_in)) waits.push({ ch: 'LinkedIn message', at: l.last_in });
-      waits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
-      const reply = !r.next && waits.length ? waits[0] : null;
+      const w = who ? who.get(String(r.id)) : null;
+      const reply = w && w.reply.state === 'owed' ? { ch: { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Text: 'text' }[w.reply.msg.ch] || 'message', at: new Date(w.reply.msg.t).toISOString() } : null;
       const proof = r.n > 0 || (m && m.n_in > 0) || (l && l.theirs > 0 && LI_TWO.has(l.status));
       const known = Boolean(mail && li);
       const liPending = r.li === 'Connected' && l && l.actual === 'pending';
@@ -3673,7 +3699,6 @@
   /* Who to talk to next (Priority 1): tiles for where each partner stands (meetings), and one next step per person
      worked out from email, LinkedIn, Zoho Sign, deals and meeting briefs. */
   let planTab = null;
-  const REPLY_OWED_DAYS = 30;
   const AGAIN_LONG = 90;
   const PLAN = [
     ['ask', 'Ask for a first meeting', 'No meeting held or booked', 'warn'],

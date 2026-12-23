@@ -77,40 +77,203 @@ test('a booked meeting is its own band, after the ready ones', () => {
   assert.deepEqual(r.map((x) => x.band), ['Ready', 'Booked']);
 });
 
-const threads = [
-  { zid: '1', internal: false, group: false, chat: '[number]', msgs: [
-    { at: '2026-12-08T10:00:00Z', exact: true, side: 'ours', by: 'Mack', t: 'Hi' },
-    { at: '2026-12-07T10:00:00Z', exact: true, side: 'theirs', by: null, t: 'Hello' }] },
-  { zid: '2', internal: true, group: true, chat: 'TLS sales', msgs: [{ at: '2026-12-08T10:00:00Z', exact: true, side: 'ours', by: 'Mack', t: 'Team note' }] },
-  { zid: '3', internal: false, group: true, chat: 'Partner group', msgs: [{ at: '2026-12-08', exact: false, side: 'ours', by: 'Hemang', t: 'Sent' }] },
-];
+/* ---------- does a message of theirs still wait on us (waitingOn) ---------- */
+const at = (d, h) => Date.parse(`2026-12-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00Z`);
+const day = (d) => ({ t: F.ms(`2026-12-${String(d).padStart(2, '0')}`), day: `2026-12-${String(d).padStart(2, '0')}` });
+const wrote = (d, h, ch, text, more) => Object.assign({ t: at(d, h), ch, text }, more);
+const sent = (d, h, ch, by) => ({ t: at(d, h), ch: ch || 'Email', by: by || 'Mack' });
+const state = (x) => { const w = F.waitingOn(x, NOW); return w.state === 'none' ? w.why : w.state; };
 
-test('WhatsApp from us after their message clears a reply', () => {
-  const idx = F.waIndex(threads);
-  const done = F.waClear({ type: 'Reply', id: '1', in_at: '2026-12-07T10:00:00Z' }, idx, NOW);
-  assert.equal(done.by, 'Mack');
-  assert.equal(F.waClear({ type: 'Reply', id: '1', in_at: '2026-12-08T11:00:00Z' }, idx, NOW), null);
+test('a message is answered by anything our side sent after it, on whatever channel', () => {
+  const theirs = [wrote(5, 15, 'Email', 'Could you send the pricing?')];
+  assert.equal(state({ theirs }), 'owed');
+  assert.equal(state({ theirs, ours: [sent(5, 16, 'LinkedIn')] }), 'answered');
+  assert.equal(state({ theirs, ours: [sent(5, 14, 'Email')] }), 'owed', 'ours came first');
+  assert.equal(state({ theirs, ours: [sent(6, 10, 'WhatsApp')] }), 'answered');
+  assert.equal(state({ theirs: [], ours: [sent(6, 10)] }), 'nothing from them');
 });
 
-test('an internal team group never clears anything', () => {
-  const idx = F.waIndex(threads);
-  assert.equal(F.waClear({ type: 'Meeting ask', id: '2' }, idx, NOW), null);
+test('on a day with no hour, ours answers theirs unless the note shows them writing after us', () => {
+  /* both sides on the 5th and nobody knows the hours: read as answered */
+  assert.equal(state({ theirs: [Object.assign({ ch: 'LinkedIn', text: 'When can we talk?' }, day(5))], ours: [Object.assign({ ch: 'LinkedIn' }, day(5))] }), 'answered');
+  /* the note holds both messages in order, ours first */
+  assert.equal(state({ theirs: [Object.assign({ ch: 'LinkedIn', text: 'When can we talk?' }, day(5))], ours: [Object.assign({ ch: 'LinkedIn', before: true }, day(5))] }), 'owed');
+  /* ours has an hour and theirs only the day */
+  assert.equal(state({ theirs: [Object.assign({ ch: 'LinkedIn', text: 'When can we talk?' }, day(5))], ours: [sent(5, 20, 'LinkedIn')] }), 'answered');
+  assert.equal(state({ theirs: [Object.assign({ ch: 'LinkedIn', text: 'When can we talk?' }, day(5))], ours: [sent(4, 20, 'LinkedIn')] }), 'owed');
 });
 
-test('only message-type items clear; a date-only message compares by day', () => {
-  const idx = F.waIndex(threads);
-  assert.equal(F.waClear({ type: 'Agreement', id: '1' }, idx, NOW), null);
-  assert.equal(F.waClear({ type: 'Close in Zoho', id: '1' }, idx, NOW), null);
-  const fu = F.waClear({ type: 'Follow-up', id: '3', task_created: '2026-12-08' }, idx, NOW);
-  assert.equal(fu.by, 'Hemang');
-  assert.equal(fu.chat, 'Partner group');
-  assert.equal(F.waClear({ type: 'Follow-up', id: '3', task_created: '2026-12-09' }, idx, NOW), null);
+test('a thank-you, an accepted invitation and a wish wait on nobody, and hide no question asked before them', () => {
+  assert.equal(state({ theirs: [wrote(6, 15, 'Email', 'Thanks so much!')] }), 'asks nothing back');
+  assert.equal(state({ theirs: [{ t: at(6, 15), ch: 'Email', v: 'no' }] }), 'asks nothing back', 'the build read the whole message: an answer to an invitation');
+  const w = F.waitingOn({ theirs: [wrote(5, 15, 'WhatsApp', 'Can you share the deck with me?'), wrote(5, 16, 'WhatsApp', 'Thank you')] }, NOW);
+  assert.equal(w.state, 'owed');
+  assert.equal(w.msg.text, 'Can you share the deck with me?');
+  assert.equal(state({ theirs: [wrote(3, 15, 'WhatsApp', 'Can you share the deck with me?'), wrote(6, 16, 'WhatsApp', 'Thank you')], ours: [sent(4, 10, 'WhatsApp')] }), 'answered');
 });
 
-test('an item with no date of its own clears on a WhatsApp message inside the pause window', () => {
-  const idx = F.waIndex(threads);
-  assert.ok(F.waClear({ type: 'Meeting ask', id: '1' }, idx, NOW));
-  assert.equal(F.waClear({ type: 'Meeting ask', id: '1' }, idx, NOW + 3 * 864e5), null);
+test('meeting or speaking since settles it, and so does a meeting arranged after it, not one that already stood', () => {
+  const theirs = [wrote(3, 15, 'Email', 'Can we find a time to talk?')];
+  assert.equal(state({ theirs, settled: [{ t: at(4, 17) }] }), 'met or spoke since');
+  assert.equal(state({ theirs, settled: [{ t: at(3, 14) }] }), 'owed', 'the call came first, their question after it');
+  assert.equal(state({ theirs, settled: [Object.assign({}, day(3))] }), 'owed', 'a meeting some time that day proves nothing about the order');
+  assert.equal(state({ theirs, booked: { next: at(12, 16), invited: at(4, 9) } }), 'a meeting was arranged after it');
+  assert.equal(state({ theirs, booked: { next: at(12, 16), invited: at(1, 9) } }), 'owed', 'it was on the calendar before they wrote');
+  assert.equal(state({ theirs, booked: { next: at(12, 16) } }), 'owed', 'nobody knows when it was arranged');
+});
+
+test('"I will come back to you" is left alone for a week, then is ours to pick up again', () => {
+  const later = (d) => [wrote(d, 15, 'LinkedIn', 'I will reach out in early January to set something up.')];
+  assert.equal(state({ theirs: later(6) }), 'later');
+  assert.equal(F.waitingOn({ theirs: [Object.assign(later(6)[0], { t: NOW - 9 * 864e5 })] }, NOW).why, 'they said later');
+  const r = F.scoreOne({ id: 'a', lastOurs: dAgo(9), biz: {}, reply: F.waitingOn({ theirs: later(6) }, NOW) }, NOW);
+  assert.equal(r.band, 'Resting');
+  assert.equal(r.reach.wait, true);
+  for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['I wanted to circle back on the proposal', 'We launched in January 2020', 'Can we connect next week?', 'I am free after the holidays, let me know a time']) assert.equal(F.saysLater(t), false, t);
+});
+
+test('the review of a LinkedIn conversation decides for its last message, and for everything before it when no reply is needed', () => {
+  const seen = { upto: at(7, 0) };
+  assert.equal(state({ theirs: [Object.assign({ t: at(5, 15), ch: 'LinkedIn', need: true }, seen)] }), 'owed');
+  assert.equal(state({ theirs: [Object.assign({ t: at(5, 15), ch: 'LinkedIn', need: false }, seen), wrote(4, 15, 'LinkedIn', 'What do you offer?')] }), 'asks nothing back');
+  /* written after the export was read: nobody has reviewed it */
+  assert.equal(state({ theirs: [Object.assign({ t: at(5, 15), ch: 'LinkedIn', need: false }, seen), wrote(8, 9, 'LinkedIn', 'What do you offer?')] }), 'owed');
+  /* a review covers its own channel only */
+  assert.equal(state({ theirs: [Object.assign({ t: at(5, 15), ch: 'LinkedIn', need: false }, seen), wrote(4, 15, 'Email', 'What do you offer?')] }), 'owed');
+  /* one the review marked stays longer than an ordinary message */
+  assert.equal(F.waitingOn({ theirs: [{ t: NOW - 50 * 864e5, ch: 'LinkedIn', need: true }] }, NOW).state, 'owed');
+  assert.equal(F.waitingOn({ theirs: [{ t: NOW - 50 * 864e5, ch: 'LinkedIn', text: 'What do you offer?' }] }, NOW).why, 'too long ago');
+});
+
+test('the same message from two sources is one: a bare date takes the reading of the message whose words are known', () => {
+  /* an export's row (a UTC day), the count of emails (a time, no words) and the message itself */
+  const words = wrote(7, 2, 'LinkedIn', 'Likewise, happy to be connected!');
+  assert.equal(state({ theirs: [words, Object.assign({ ch: 'LinkedIn' }, day(7))] }), 'asks nothing back');
+  assert.equal(state({ theirs: [words, Object.assign({ ch: 'LinkedIn' }, day(6))] }), 'asks nothing back', 'the 6th in Central time, the 7th in UTC');
+  assert.equal(state({ theirs: [{ t: at(5, 15), ch: 'Email', v: 'no' }, { t: at(5, 15) + 60000, ch: 'Email' }] }), 'asks nothing back');
+  /* a date nothing explains is a message until something says otherwise */
+  assert.equal(state({ theirs: [{ t: at(5, 15), ch: 'Email' }] }), 'owed');
+  assert.equal(state({ theirs: [{ t: at(5, 15), ch: 'Email' }, wrote(5, 15, 'LinkedIn', 'Likewise')] }), 'owed', 'another channel explains nothing');
+  /* our answer later the same day still counts when their message is also known by its day alone */
+  const asked = wrote(5, 15, 'LinkedIn', 'Could you send the one-pager?');
+  assert.equal(state({ theirs: [asked, Object.assign({ ch: 'LinkedIn' }, day(5))], ours: [sent(5, 17, 'LinkedIn')] }), 'answered');
+});
+
+test('a courtesy that came back does not break the day of rest after we write', () => {
+  const x = { theirs: [{ t: NOW - 36e5, ch: 'WhatsApp', text: 'Thank you!' }], ours: [{ t: NOW - 2 * 36e5, ch: 'WhatsApp' }] };
+  const r = F.scoreOne({ id: 'a', lastOurs: NOW - 2 * 36e5, lastTheirs: NOW - 36e5, biz: {}, reply: F.waitingOn(x, NOW) }, NOW);
+  assert.equal(r.band, 'Resting');
+});
+
+/* ---------- WhatsApp threads ---------- */
+test('WhatsApp threads: our own team’s group and a community group say nothing about any one person', () => {
+  const m = (side, t) => ({ at: '2026-12-08T10:00:00Z', exact: true, side, by: 'Mack', t });
+  const idx = F.waIndex([
+    { zid: '1', group: false, msgs: [m('ours', 'Hi'), m('theirs', 'Hello, can we talk?')] },
+    { zid: '2', internal: true, group: true, msgs: [m('ours', 'Team note')] },
+    { zid: '3', group: true, ours_n: 4, theirs_n: 6, other_n: 3, msgs: [m('ours', 'Sent')] },
+    { zid: '4', group: true, ours_n: 1, theirs_n: 2, other_n: 40, msgs: [m('ours', 'Happy Diwali everyone')] },
+  ]);
+  assert.deepEqual([...idx.ours.keys()], ['1', '3']);
+  assert.equal(idx.theirs.get('1')[0].ack, false);
+});
+
+/* ---------- Today's queue, kept current (liveQueue) ---------- */
+const person = (id, o) => F.scoreOne(Object.assign({ id, name: 'Person ' + id, account: 'Acme', priority: '1', meetings: 0, biz: {}, sides: { ours: null, theirs: null } }, o), NOW);
+const sides = (ours, theirs) => ({ sides: { ours: ours || null, theirs: theirs || null }, lastOurs: ours ? ours.t : null, lastTheirs: theirs ? theirs.t : null });
+const live = (base, people) => F.liveQueue(base, new Map(people.map((p) => [p.id, p])), NOW);
+const item = (type, id, o) => Object.assign({ key: type + id, order: 5, type, id, name: 'Person ' + id, why_now: 'Because', action: 'Do it', late: 0 }, o);
+
+test('a Reply row stands for a message that waits on us now, whatever the sources that queued it', () => {
+  const theirs = [wrote(5, 15, 'WhatsApp', 'Can you share the deck with me?')];
+  const waiting = person('1', Object.assign(sides(sent(1, 10, 'Email', 'Shruti'), theirs[0]), { reply: F.waitingOn({ theirs, ours: [sent(1, 10)] }, NOW), meetings: 2 }));
+  /* the email count queued someone who only accepted an invitation */
+  const accepted = person('2', Object.assign(sides(sent(4, 10), { t: at(6, 10), ch: 'Email', v: 'no' }), { reply: F.waitingOn({ theirs: [{ t: at(6, 10), ch: 'Email', v: 'no' }] }, NOW) }));
+  const q = live([item('Reply', '2', { mail: true, in_at: '2026-12-06T10:00:00Z' }), item('Reply', '3', { li: true })], [waiting, accepted]);
+  /* someone the follow-up order does not hold keeps the row they had */
+  assert.deepEqual(q.open.map((a) => [a.type, a.id]), [['Reply', '1'], ['Reply', '3']]);
+  const r = q.open[0];
+  assert.match(r.why_now, /They wrote Dec 5 on WhatsApp: “Can you share the deck with me\?” We last wrote Dec 1 by email \(Shruti\)\./);
+  assert.equal(r.action, 'Answer their WhatsApp message, or close the loop');
+  assert.equal(r.late, 3);
+  assert.equal(r.why, 'Met 2 times');
+  assert.equal(q.done.length, 0);
+});
+
+test('a reply sent today moves to Done today with who and where; one sent before today is simply gone', () => {
+  const theirs = [wrote(7, 15, 'Email', 'Could you send the pricing?')];
+  const mk = (o) => person('1', Object.assign(sides(o, theirs[0]), { reply: F.waitingOn({ theirs, ours: [o] }, NOW) }));
+  const now = live([], [mk(sent(8, 16, 'LinkedIn', 'Shruti'))]);
+  assert.equal(now.open.length, 0);
+  assert.deepEqual(now.done.map((a) => a.wa), [{ day: 'Dec 8', via: 'LinkedIn', by: 'Shruti' }]);
+  const before = live([], [mk(sent(7, 16, 'LinkedIn', 'Shruti'))]);
+  assert.equal(before.open.length + before.done.length, 0);
+});
+
+test('a reply task we have acted on since asks to be closed; one we have not says when we last wrote', () => {
+  const p = person('1', sides(sent(7, 10, 'LinkedIn', 'Mack')));
+  const task = (created, kind) => item('Follow-up', '1', { task_id: 't', task_kind: kind || 'follow-up', task_created: created, action: 'Follow up on the deck' });
+  const closed = live([task('2026-12-03')], [p]).open[0];
+  assert.equal(closed.type, 'Close in Zoho');
+  assert.equal(closed.probably_done, true);
+  assert.equal(closed.action, 'Close “Follow up on the deck” if it’s done');
+  assert.equal(closed.why_now, 'We wrote Dec 7 on LinkedIn (Mack), after this task was created on Dec 3');
+  const stands = live([task('2026-12-08')], [p]).open[0];
+  assert.equal(stands.type, 'Follow-up');
+  assert.match(stands.why_now, /We last wrote Dec 7 on LinkedIn \(Mack\)\.$/);
+  /* a task that is not about writing to them is not closed by a message */
+  assert.equal(live([task('2026-12-03', 'other')], [p]).open[0].type, 'Follow-up');
+});
+
+test('a deal we are talking about is updated, not revived', () => {
+  const deal = item('Revive deal', '1', { action: 'Move the Acme partnership deal forward', why_now: 'Not updated for 30 days' });
+  const alive = live([deal], [person('1', sides(sent(2, 10, 'LinkedIn'), Object.assign(wrote(6, 10, 'LinkedIn', 'Sounds good'), {})))]).open[0];
+  assert.equal(alive.action, 'Update the Acme partnership deal in Zoho');
+  assert.equal(alive.talked, true);
+  assert.equal(alive.why_now, 'Not updated for 30 days, but they wrote Dec 6 on LinkedIn: record the stage and next step');
+  const old = Object.assign(sides({ t: NOW - 20 * 864e5, ch: 'Email', by: '' }));
+  const quiet = live([deal], [person('1', old)]).open[0];
+  assert.equal(quiet.action, 'Move the Acme partnership deal forward');
+  assert.match(quiet.why_now, /^Not updated for 30 days\. We last wrote Nov 18 by email\.$/);
+});
+
+test('meeting asks: agreed ones first, then the follow-up order; written to today is done, yesterday evening rests, declined is not chased', () => {
+  const ask = (id, o) => item('Meeting ask', id, o);
+  const strong = person('1', Object.assign(sides(sent(1, 10)), { biz: { fit: 'A', title: 'CEO' } }));
+  const weak = person('2', sides(sent(5, 10)));
+  const agreed = person('3', sides(sent(6, 10)));
+  const today = person('4', sides({ t: NOW - 36e5, ch: 'WhatsApp', by: 'Mack' }));
+  const evening = person('5', sides({ t: at(8, 2), ch: 'LinkedIn', by: 'Shruti' })); /* 8 PM Central on the 7th */
+  const declined = person('6', Object.assign(sides(sent(1, 10)), { liStatus: 'declined' }));
+  const asked = person('7', Object.assign(sides(sent(1, 10)), { waitUntil: '2027-01-06', waitAt: dAgo(3) }));
+  const never = person('8', sides(null));
+  const q = live([ask('2'), ask('1'), ask('4'), ask('5'), ask('6'), ask('7'), ask('3', { li: true }), item('First introduction', '8')], [strong, weak, agreed, today, evening, declined, asked, never]);
+  assert.deepEqual(q.open.map((a) => a.id), ['3', '1', '8', '2']);
+  assert.deepEqual(q.done.map((a) => [a.id, a.wa.via]), [['4', 'WhatsApp']]);
+  assert.deepEqual(q.rest.map((a) => a.id).sort(), ['5', '7']);
+  assert.equal(q.rest.find((a) => a.id === '7').why_now, 'They asked us to come back on Jan 6');
+  assert.match(q.rest.find((a) => a.id === '5').why_now, /^We wrote Dec 7 on LinkedIn \(Shruti\): give it a day$/);
+  assert.match(q.open.find((a) => a.id === '8').why_now, /Nothing from us on any channel on record\.$/);
+});
+
+test('someone who declined is answered only when their message asks for something; clean-up rows are never settled by a message', () => {
+  const theirs = [wrote(5, 15, 'LinkedIn', 'We are all set, please take us off the list')];
+  const mk = (need) => person('1', Object.assign(sides(sent(1, 10), theirs[0]), { liStatus: 'declined', reply: F.waitingOn({ theirs: [Object.assign({}, theirs[0], need == null ? {} : { need })] }, NOW) }));
+  assert.equal(live([], [mk()]).open.length, 0);
+  assert.match(live([], [mk(true)]).open[0].why_now, /read it before you answer\.$/);
+  const p = person('2', sides({ t: NOW - 36e5, ch: 'Email', by: 'Mack' }));
+  const q = live([item('Close in Zoho', '2'), item('Update Zoho', '2'), item('Agreement', '2', { why_now: 'Out since Dec 1' })], [p]);
+  assert.equal(q.open.length, 3);
+  assert.match(q.open.find((a) => a.type === 'Agreement').why_now, /^Out since Dec 1\. We last wrote Dec 8 by email \(Mack\)\.$/);
+});
+
+test('waiting on the day they named shows under resting, with what they said', () => {
+  const theirs = [wrote(4, 15, 'LinkedIn', 'Could we talk once I am back?')];
+  const p = person('1', Object.assign(sides(sent(1, 10), theirs[0]), { reply: F.waitingOn({ theirs }, NOW), waitUntil: '2026-12-20', waitAt: dAgo(1) }));
+  const q = live([], [p]);
+  assert.equal(q.open.length, 0);
+  assert.equal(q.rest[0].why_now, 'They asked us to come back on Dec 20: “Could we talk once I am back?”');
 });
 
 test('days since contact reads the newest of ours, theirs and a meeting', () => {
@@ -133,16 +296,12 @@ test('Claude finding no message from them gives way to the reviewed LinkedIn sta
   assert.equal(F.reactionOf({ mood: 'happy', liStatus: 'declined' }).label, 'Happy');
 });
 
-test('a message a teammate marked as sent does a queue item, by time when marked that day and by day when marked later', () => {
-  const sameDay = [{ t: Date.parse('2026-12-08T15:00:00Z'), day: '2026-12-08', exact: true, by: 'Shruti', channel: 'Call' }];
-  const done = F.sentClear({ type: 'Reply', id: '1', in_at: '2026-12-08T11:00:00Z' }, sameDay, NOW);
-  assert.deepEqual([done.by, done.via, done.day], ['Shruti', 'Call, marked sent', '2026-12-08']);
-  assert.equal(F.sentClear({ type: 'Reply', id: '1', in_at: '2026-12-08T16:00:00Z' }, sameDay, NOW), null, 'their message came after the marked one');
-  const later = [{ t: Date.parse('2026-12-07T05:59:00Z'), day: '2026-12-06', exact: false, by: 'Mack', channel: 'Text' }];
-  assert.ok(F.sentClear({ type: 'Follow-up', id: '1', in_at: '2026-12-06T20:00:00Z' }, later, NOW), 'a day-only mark counts on its own day');
-  assert.equal(F.sentClear({ type: 'Follow-up', id: '1', in_at: '2026-12-07T09:00:00Z' }, later, NOW), null);
-  assert.equal(F.sentClear({ type: 'Close in Zoho', id: '1' }, sameDay, NOW), null, 'clean-up items are never done by a message');
-  assert.equal(F.sentClear({ type: 'Reply', id: '1' }, [], NOW), null);
+test('a message a teammate marked as sent answers theirs, by time when marked that day and by day when marked later', () => {
+  const theirs = [wrote(8, 11, 'Email', 'Any news on pricing?')];
+  assert.equal(state({ theirs, ours: [{ t: at(8, 15), ch: 'Call', by: 'Shruti' }] }), 'answered');
+  assert.equal(state({ theirs: [wrote(8, 16, 'Email', 'Any news on pricing?')], ours: [{ t: at(8, 15), ch: 'Call', by: 'Shruti' }] }), 'owed', 'their message came after the marked one');
+  assert.equal(state({ theirs: [wrote(6, 20, 'Email', 'Any news on pricing?')], ours: [Object.assign({ ch: 'Text', by: 'Mack' }, day(6))] }), 'answered', 'a day-only mark counts on its own day');
+  assert.equal(state({ theirs: [wrote(7, 9, 'Email', 'Any news on pricing?')], ours: [Object.assign({ ch: 'Text', by: 'Mack' }, day(6))] }), 'owed');
 });
 
 test('a marked-sent message rests the person for a day like any message from us', () => {

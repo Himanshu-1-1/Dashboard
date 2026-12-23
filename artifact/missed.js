@@ -1,8 +1,8 @@
 /* Possibly missed (Hemang, Dec 10, 2026: "based on all the data that you have, can you not also show potential
    follow-ups that we may be missing?"). Public passcode-locked site only.
 
-   The lists the dashboard already has (We owe, Follow up in this order, Founder Network Today's queue) say what is
-   owed inside the two campaigns. This card looks for what none of them shows:
+   The lists the dashboard already has (We owe, Today's queue, Follow up in this order, Founder Network Today's queue) say
+   what is owed inside the two campaigns. This card looks for what none of them shows:
      reply    someone outside those lists wrote last (within 30 days) and nothing from our side came after it;
      ask      a question or request of theirs that we never answered, even when later messages moved on (Claude's read);
      said     something our side said it would do that the records do not show done (Claude's read);
@@ -64,7 +64,8 @@
       }
       return s;
     };
-    const putIn = (s, t, ch, text) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text) }; };
+    /* `v` is the build's reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later' */
+    const putIn = (s, t, ch, text, v) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text), v: v || '' }; };
     const putOut = (s, t, ch, by) => { if (Number.isFinite(t) && (!s.out || t > s.out.t)) s.out = { t, ch, by: str(by) }; };
     const putHeld = (s, t) => { if (Number.isFinite(t) && t <= now && t > s.held) s.held = t; };
     const putNext = (s, t) => { if (Number.isFinite(t) && t > now && (!s.next || t < s.next)) s.next = t; };
@@ -72,7 +73,10 @@
     for (const r of inp.touch || []) {
       if (!r || !r.key) continue;
       const s = get(r.key, { pid: r.pid || null, name: r.name || '', company: r.org || '', bot: r.rel || '', lead: Boolean(r.lead) });
-      if (r.in) putIn(s, Date.parse(r.in.at), r.in.ch, r.in.text);
+      /* a thank-you after their question does not answer it: the question is the message that counts */
+      const asks = r.in && r.in.v === 'no' && r.ask ? r.ask : r.in;
+      if (asks) putIn(s, Date.parse(asks.at), asks.ch, asks.text, asks.v);
+      s.inv = Date.parse(r.inv) || 0;
       if (r.out) putOut(s, Date.parse(r.out.at), r.out.ch, r.out.by);
       putHeld(s, Date.parse(r.held)); putHeld(s, Date.parse(r.call)); putNext(s, Date.parse(r.next));
       (r.promises || []).forEach((p) => s.promises.push(p));
@@ -115,14 +119,17 @@
       if (!z && !(rd ? rd.relevant : (BOT_OK.has(s.bot) || s.lead))) continue;
       const camps = z ? z.camps || [] : [];
       const b2b = camps.includes('rp');
-      const onReplyList = Boolean(z) && ((b2b && ['1', '3', '99'].includes(str(z.priority))) || (!b2b && camps.includes('fn')));
+      const onReplyList = Boolean(z) && (b2b || camps.includes('fn')); /* Today's queue covers every B2B partner, at any Priority */
       const outT = s.out ? s.out.t : 0; const inT = s.in ? s.in.t : 0;
-      const wroteLast = inT && inT > outT && !(s.held > inT) && !s.next;
+      /* a meeting settles their message when it was arranged after it, or when nobody knows when it was arranged */
+      const wroteLast = inT && inT > outT && !(s.held > inT) && !(s.next && !(s.inv && s.inv < inT));
+      const putOff = s.in && (s.in.v ? s.in.v === 'later' : LATER_RE.test(s.in.text));
+      const courtesy = s.in && (s.in.v ? s.in.v === 'no' : isAck(s.in.text));
       const worth = !rd || rd.relevant;
       /* "reach out in January" is not a reply owed today: it waits a week, then reads as asked us to come back */
-      if (wroteLast && LATER_RE.test(s.in.text)) {
+      if (wroteLast && putOff) {
         if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${dayOf(inT)}`, kind: 'later', t: inT, text: `${s.in.ch}, ${said(inT)}: “${cut(s.in.text, 150)}”` });
-      } else if (wroteLast && worth && !onReplyList && now - inT <= SET.replyDays * DAY && !isAck(s.in.text)) {
+      } else if (wroteLast && worth && !onReplyList && now - inT <= SET.replyDays * DAY && !courtesy) {
         add(s, { key: `reply:${s.key}:${dayOf(inT)}`, kind: 'reply', t: inT, text: `${s.in.ch}, ${said(inT)}${s.in.text ? ': “' + cut(s.in.text, 150) + '”' : ''}` });
       }
       const age = s.held ? (now - s.held) / DAY : -1;
@@ -251,8 +258,8 @@
     const how = el('details', 'cc-ms-how');
     how.append(el('summary', null, 'How this is worked out'));
     [
-      'What the other lists already show is left out: a reply owed by someone on the B2B follow-up list or in the Founder Network is on those lists, so it is not repeated here.',
-      'They wrote, no answer: their last worded message is newer than anything from our side, within 30 days, with no meeting after it and none booked. A thank-you or an emoji is not counted.',
+      'What the other lists already show is left out: a reply owed to a B2B partner is in Today’s queue and one owed in the Founder Network is on its own list, so neither is repeated here.',
+      'They wrote, no answer: the last message of theirs that asks for something is newer than anything from our side, within 30 days, with no meeting after it and none arranged since. A thank-you, an accepted invitation or an emoji is not counted.',
       'Their question is open and We said we would: Claude reads each person’s recent history once a day and lists what nothing later settles, each with the sentence it found. A sentence that is not in the record is dropped.',
       'Met, nothing since: a meeting or recorded call 2 to 45 days ago, nothing from our side after it, nothing booked. We promised: a promise our side made that the Chief of Staff bot still shows open.',
       'Someone who is not a Zoho Contact is listed only when Claude judged them worth a follow-up for business: an applicant, a newsletter, a pitch or a group announcement is left out.',

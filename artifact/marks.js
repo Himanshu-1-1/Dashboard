@@ -235,7 +235,7 @@
      because Zoho's record of a conversation comes from the source itself through the bot. Since Dec 17, 2026 (Hemang)
      the words that were sent can be pasted with it, optionally: they are kept sealed in the backend for the daily
      drafts job to learn from, and are never shown on the dashboard, to the person who pasted them included.
-     `window.CC_SENT` is read by the follow-up order (follow.js), Today's queue (through CC_WA_CLEAR), Who we spoke
+     `window.CC_SENT` is read by the follow-up order (follow.js), through it Today's queue (b2b-today.js), Who we spoke
      with (spoke.js), the 45-day quiet list (p3quiet.js), Founder Network Today, the contact brief and My day. A mark
      made on the day it names carries its own time; one made for an earlier day stands at the end of that day. */
   const sentMeta = { channels: ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'], back: 7 };

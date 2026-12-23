@@ -82,10 +82,16 @@
       if (other.what && other.what !== lead.what && !also.includes(other.what)) also.push(other.what);
       owed.set(key, Object.assign({}, lead, { key, also, draft: lead.draft || other.draft || null }));
     };
-    (b2b || []).filter((r) => r.band === 'Reply owed').forEach((r) => put({
-      zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), kind: 'Reply owed',
-      what: r.theirsLabel ? `Reply on ${str(r.theirsLabel).replace(/\s*\(.*$/, '')}` : 'Reply to their message', why: r.reach ? r.reach.why : '', since: Number.isFinite(r.lastTheirs) ? r.lastTheirs : null, draft: r.draft || null,
-    }));
+    (b2b || []).filter((r) => r.band === 'Reply owed').forEach((r) => {
+      /* the message that waits on us, which is not always the last thing they wrote (follow-rank.js waitingOn) */
+      const m = (r.reply && r.reply.state === 'owed' && r.reply.msg) || null;
+      const words = m && root && root.CC_FOLLOW && root.CC_FOLLOW.saidIn ? root.CC_FOLLOW.saidIn(m) : '';
+      const on = m ? (m.ch === 'Chat' ? '' : str(m.ch)) : str(r.theirsLabel).replace(/\s*\(.*$/, '');
+      put({
+        zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), kind: 'Reply owed',
+        what: on ? `Reply on ${on}` : 'Reply to their message', why: (r.reach ? r.reach.why : '') + (words ? ': ' + words : ''), since: m ? m.t : Number.isFinite(r.lastTheirs) ? r.lastTheirs : null, draft: r.draft || null,
+      });
+    });
     ((fn && fn.commits) || []).filter((a) => a && a.r && a.r.zid && a.type !== 'Prepare').forEach((a) => {
       /* A step-in is Mack's move on someone Shruti works in the B2B campaign (Founder Network Today, With Shruti for
          B2B): it is his row whoever the CRM owner is, and it never merges with, or takes the place of, the B2B
@@ -96,7 +102,8 @@
         what: a.text, why: a.why || '', since: Number.isFinite(a.age) ? t0 - a.age * DAY : null, next: a.next || '',
       }, stepIn ? 'stepin:' + str(a.r.zid) : null);
     });
-    (queue || []).filter((a) => a && a.type === 'Reply' && a.id).forEach((a) => {
+    /* a message already listed from the follow-up order is not said twice */
+    (queue || []).filter((a) => a && a.type === 'Reply' && a.id && !(a.msg && owed.has(str(a.id)) && owed.get(str(a.id)).kind === 'Reply owed')).forEach((a) => {
       const z = who.get(str(a.id)) || {};
       put({ zid: str(a.id), name: a.name || z.name, company: a.account || z.account || '', camp: campOf(z) === 'none' ? 'b2b' : campOf(z), owner: firstName(z.assigned), priority: str(z.priority || ''), kind: 'Reply owed',
         what: a.action || 'Reply to their message', why: a.why_now || a.why || '', since: a.in_at ? Date.parse(a.in_at) : null });
@@ -419,8 +426,8 @@
     const noteRows = rowsOf('contact_notes');
     let notes = [];
     if (N && noteRows && noteRows.length && typeof N.actionItems === 'function') { try { notes = N.actionItems(noteRows, {}); } catch (err) { notes = []; } }
-    const wa = (a) => (typeof root.CC_WA_CLEAR === 'function' ? root.CC_WA_CLEAR(a) : null);
-    const queue = [...(rowsOf('b2b_queue') || rowsOf('b2b_actions') || []), ...(rowsOf('b2b_li_queue') || [])].filter((a) => !wa(a));
+    /* Today's queue as the B2B tab has it: what is still open, read against every channel (b2b-today.js) */
+    const queue = typeof root.CC_B2B_QUEUE === 'function' ? root.CC_B2B_QUEUE().open : [];
     /* Nobody is asked to mark meetings Completed in Zoho any more (Mack, Dec 16, 2026 Sales Engine call: Zoho is a record,
        Outlook is a record; the dashboard works out which meetings were held). The rule still takes the list. */
     const toMark = [];

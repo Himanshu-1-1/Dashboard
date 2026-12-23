@@ -38,7 +38,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
-import { deriveAll, rowsOf } from './feed_derive.mjs';
+import { correctMail, deriveAll, mailSides, rowsOf } from './feed_derive.mjs';
+import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
 import { digestLines, splitChats, splitLine } from './li_chat.mjs';
@@ -49,6 +50,8 @@ import { SCREEN_NAMES } from '../demo/names.mjs';
 
 /* Datasets sealed as one file per run and joined here by row key (see the append note below). */
 const APPEND = new Set(['ff_summaries']);
+/* the campaign tag, as in fetch_zoho.py */
+const B2B_TAG = 'May 2026 - 100 B2B';
 const FILES = ['data.js', 'boxbyte.js', 'courier.js', 'research.js', 'mail.js', 'cal.js', 'ff.js', 'linksync.js', 'p3.js'];
 const fail = (msg) => {
   console.error('::error::' + msg);
@@ -162,16 +165,31 @@ if (sealedFiles.length) {
     sealed[name] = [...byKey.values()];
     console.log(`Joined ${name}: ${parts.length} sealed parts, ${sealed[name].length} rows.`);
   }
-  /* LinkedIn chats come as one block a scan, filed under the other person whoever wrote last (scripts/li_chat.mjs, Dec 23,
-     2026). They are read one message at a time here, before anything counts who wrote and before the page gets them. */
+  /* The bot's history is put in one shape before anything counts who wrote and before the page gets it (Dec 23, 2026).
+     LinkedIn chats come as one block a scan, filed under the other person whoever wrote last, and are read one message at a
+     time (scripts/li_chat.mjs). Then every item names its sender the same way, an answer to an invitation is no longer an
+     email waiting on us, and a WhatsApp message of ours names who it went to (scripts/feed_tidy.mjs). */
   if (lazy.cos_feed) {
-    try {
-      const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
-      const { feed: whole, split } = splitChats(JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')), { notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people });
-      if (split.messages) { lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(whole), 'utf8'), { level: 6 }); console.log(splitLine(split)); }
-      if (split.messages && Array.isArray(sealed.cos_digest)) { const d = digestLines(sealed.cos_digest, whole); sealed.cos_digest = d.digest; console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`); }
-    } catch (err) {
-      console.log(`::warning::the LinkedIn chats in the feed could not be read one message at a time (${err.message}); they go out as they came.`);
+    let whole = null; let touched = false;
+    try { whole = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')); } catch (err) { console.log(`::warning::the bot's history could not be read (${err.message}); it goes out as it came.`); }
+    if (whole) {
+      try {
+        const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
+        const r = splitChats(whole, { notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people });
+        if (r.split.messages) {
+          whole = r.feed; touched = true; console.log(splitLine(r.split));
+          if (Array.isArray(sealed.cos_digest)) { const d = digestLines(sealed.cos_digest, whole); sealed.cos_digest = d.digest; console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`); }
+        }
+      } catch (err) {
+        console.log(`::warning::the LinkedIn chats in the feed could not be read one message at a time (${err.message}); they go out as they came.`);
+      }
+      try {
+        const r = tidyFeed(whole);
+        if (r.feed !== whole) { whole = r.feed; touched = true; console.log(tidyLine(r.tidy)); }
+      } catch (err) {
+        console.log(`::warning::who wrote what in the feed could not be put in one shape (${err.message}); it goes out as it came.`);
+      }
+      if (touched) lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(whole), 'utf8'), { level: 6 });
     }
   }
   /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who is on the team calendars and who
@@ -192,6 +210,15 @@ if (sealedFiles.length) {
       sealed.mail_days = d.mail_days;
       /* Dec 23, 2026: who the bot's untied records are, so Ask Claude reads someone's whole history and not one copy's */
       sealed.feed_ties = d.feed_ties;
+      /* Dec 23, 2026: the feed's email counts, without the mail a calendar or a system sent in someone's name */
+      if (Array.isArray(sealed.b2b_mail)) {
+        const b2b = new Set(contacts.filter((c) => [].concat(c.Tag || []).some((t) => String((t && t.name) || t) === B2B_TAG)).map((c) => String(c.id)));
+        for (const r of sealed.b2b_mail) b2b.add(String(r.Zoho_Id));
+        const c = correctMail(sealed.b2b_mail, sealed.b2b_mail_weeks, mailSides(feedObj, d.match, Date.now(), b2b));
+        sealed.b2b_mail = c.rows;
+        if (Array.isArray(sealed.b2b_mail_weeks)) sealed.b2b_mail_weeks = c.weeks;
+        console.log(`Email with B2B prospects: ${c.changed} of ${c.rows.length} rows had an invitation, an answer to one or a notice as their last email and now carry the last real one.`);
+      }
       console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.call_days.length} person-days with a recorded call, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
     } catch (err) {
       console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);

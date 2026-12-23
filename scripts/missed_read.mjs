@@ -22,6 +22,7 @@ import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { matchPeople, OUR_REL, scrub, touchAll } from './feed_derive.mjs';
 import { splitChats, splitLine } from './li_chat.mjs';
+import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 
 const ENV = process.env;
 const MODEL = ENV.MISSED_READ_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -71,7 +72,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (opened.lazy && opened.lazy.cos_feed) {
     /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
     const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: dsOpt('contact_notes') || [], nonZoho: (opened.datasets || {}).non_zoho_people });
-    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+    if (r.split.messages) console.log(splitLine(r.split));
+    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
+    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
   }
   if (Array.isArray((opened.datasets || {}).missed_read_state)) prevState = opened.datasets.missed_read_state;
 }
@@ -120,7 +123,7 @@ for (const it of feed.items || []) {
     for (const k of theirs) cand.get(k).h.push({ at: it.at, ch: 'Call', who: 'call', text: [str(it.title) && 'Call: ' + str(it.title), body].filter(Boolean).join('\n').slice(0, CALL_CHARS) });
     continue;
   }
-  if (outside.length > 3 || !str(it.text).trim()) continue;
+  if (outside.length > 3 || it.crowd || it.auto || !str(it.text).trim()) continue; /* a mailing, a community group, a system's notice, or no words */
   const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null;
   const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim().slice(0, ITEM_CHARS);
   for (const k of theirs) cand.get(k).h.push({ at: it.at, ch: LABEL[it.src], who: sender && ours(sender) ? 'us' : sender && keyOfPid(sender) === k ? 'them' : 'other', text });

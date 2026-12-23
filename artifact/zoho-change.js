@@ -75,7 +75,11 @@
   const markDays = () => cached('markdays', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.to_mark || []).length).map((p) => [str(p.id), new Set(p.to_mark.map((x) => str(x.day)))])));
   /* the days on which only Zoho holds a past meeting with someone (mtg_people.unmarked) */
   const zohoOnlyDays = () => cached('zohoonly', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.unmarked || []).length).map((p) => [str(p.id), new Set(p.unmarked.map((x) => str(x.day)))])));
-  const queuePool = () => cached('queue', ['b2b_queue', 'b2b_actions', 'b2b_li_queue'], (q, a, li) => [...(q.length ? q : a), ...li]);
+  /* Today's queue as it stands on the page (b2b-today.js), so a row's button finds the row it is on */
+  const queuePool = () => {
+    if (typeof window.CC_B2B_QUEUE === 'function') { try { const q = window.CC_B2B_QUEUE(); return [...q.open, ...q.done, ...q.rest]; } catch (err) { /* the lists behind it, below */ } }
+    return cached('queue', ['b2b_queue', 'b2b_actions', 'b2b_li_queue'], (q, a, li) => [...(q.length ? q : a), ...li]);
+  };
   const dealsBy = () => cached('deals', ['deals_tagged'], (rows) => ({ contact: groupBy(rows, (d) => d.contact_id), account: groupBy(rows, (d) => d.account_id) }));
 
   /* ---------- who is here, and the backend ---------- */

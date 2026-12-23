@@ -44,6 +44,7 @@ import { jsonIn, makeClaude, textOf } from './claude_api.mjs';
 import { AHEAD_DAYS, KEEP_DAYS, STALE_DAYS, TEAM, addDays, bookingDomain, clean, ctDay, dayMs, freezeUsed, heldDays, mergeMeetings, norm, pickTarget, scrub, sha, str, validateBrief, validateResearch, windowOf } from './meeting_brief_rules.mjs';
 import { matchPeople, showName } from './feed_derive.mjs';
 import { splitChats, splitLine } from './li_chat.mjs';
+import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 
 const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
 const ENV = process.env;
@@ -110,7 +111,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (opened.lazy && opened.lazy.cos_feed) {
     /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
     const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: noteRows, nonZoho: (opened.datasets || {}).non_zoho_people });
-    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+    if (r.split.messages) console.log(splitLine(r.split));
+    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
+    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
   }
   if (Array.isArray(d.b2b_cal)) b2bCal = d.b2b_cal;
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
@@ -224,12 +227,12 @@ for (const it of (feed && feed.items) || []) {
     }
     continue;
   }
-  if (!str(it.text).trim()) continue; /* an acceptance or an attachment with no words is contact, not a message */
+  if (it.auto || !str(it.text).trim()) continue; /* a system's notice, an acceptance or an attachment with no words is contact, not a message */
   const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim();
   for (const z of theirs) {
     const who = senderPid ? (fromUs ? 'us' : (zidOfPid(senderPid) === z ? 'them' : 'other')) : 'other';
     if (it.src !== 'm365_mail') seenMsg.add(msgKey(z, it.at, str(it.text)));
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate, text: text.slice(0, ITEM_CHARS) });
+    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate, text: text.slice(0, ITEM_CHARS), crowd: Boolean(it.crowd) });
   }
 }
 /* the bot's conversation notes, read by the page's own engine: an exact-message note gives one record per message */
@@ -292,7 +295,7 @@ function recordsOf(p) {
     if (!text) continue;
     if (size + text.length > HISTORY_CHARS) { left += 1; continue; }
     n += 1; size += text.length;
-    out.push({ id: 'r' + n, at: x.at, day: ctDay(x.at), ch: x.ch, who: x.who, mate: x.mate || '', ff: x.ff || '', title: x.title || '', text });
+    out.push({ id: 'r' + n, at: x.at, day: ctDay(x.at), ch: x.ch, who: x.who, ...(x.crowd ? { crowd: true } : {}), mate: x.mate || '', ff: x.ff || '', title: x.title || '', text });
   }
   return { list: out, left };
 }
@@ -325,7 +328,8 @@ function factsOf(p, recs) {
   const m = liMack.get(p.zid); const s = liShruti.get(p.zid);
   if (m) lines.push(`Mack's LinkedIn conversation (reviewed): status ${str(m.status) || 'none'}${m.reply_needed ? ', a reply is owed' : ''}${m.note ? '; note: ' + scrub(m.note) : ''}.`);
   if (s) lines.push(`Shruti's LinkedIn conversation (reviewed): status ${str(s.status) || 'none'}${s.reply_needed ? ', a reply is owed' : ''}${s.note ? '; note: ' + scrub(s.note) : ''}.`);
-  const out = recs.find((r) => r.who === 'us'); const inn = recs.find((r) => r.who === 'them');
+  /* the last word between us is never one said in a community group they are also in */
+  const out = recs.find((r) => r.who === 'us' && !r.crowd); const inn = recs.find((r) => r.who === 'them' && !r.crowd);
   lines.push(out ? `Our last message to them: ${out.day}, ${out.ch}${out.mate ? ', from ' + out.mate : ''} (record ${out.id}).` : 'We have not written to them on any channel on record.');
   lines.push(inn ? `Their last message to us: ${inn.day}, ${inn.ch} (record ${inn.id}).` : 'They have not written to us on any channel on record.');
   return { lines, out, inn };

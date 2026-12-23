@@ -212,6 +212,8 @@
     ];
   };
 
+  /* the message of theirs that waits on an answer, read from every channel (follow-rank.js waitingOn) */
+  const waitsOn = (r) => { const m = r.reply && r.reply.state === 'owed' ? r.reply.msg : null; const F = window.CC_FOLLOW; return m ? `, waiting on us since ${dayOf(m.t)} (${m.ch})${F && F.saidIn && F.saidIn(m) ? ': ' + F.saidIn(m, 120) : ''}` : ''; };
   const b2bPack = (tab) => {
     const people = rowsOf('b2b_people').filter((p) => !p.dnc);
     if (!people.length) return null;
@@ -232,9 +234,9 @@
         p.name, p.account || 'no company', clip(p.title, 50) || 'no title', 'P' + p.priority, 'owner ' + owner,
         `met ${intF(m.n || 0)}${m.last ? ', last ' + m.last : ''}${m.next ? ', next ' + dayOf(m.next) : ''}`,
         ml.status ? `email: ${ml.status}${ml.last_in ? ', them ' + dayOf(ml.last_in) : ''}${ml.last_out ? ', us ' + dayOf(ml.last_out) : ''}` : '',
-        l.status && l.status !== 'none' ? `LinkedIn: ${l.status}${l.reply_needed ? ', reply owed' : ''}${l.last_in ? ', them ' + dayOf(l.last_in) : ''}${l.note ? ' (' + clip(l.note, 90) + ')' : ''}` : (p.li ? 'LinkedIn: ' + p.li : ''),
+        l.status && l.status !== 'none' ? `LinkedIn: ${l.status}${l.reply_needed && !rk ? ', reply owed' : ''}${l.last_in ? ', them ' + dayOf(l.last_in) : ''}${l.note ? ' (' + clip(l.note, 90) + ')' : ''}` : (p.li ? 'LinkedIn: ' + p.li : ''),
         n ? `last note ${n.on}${n.next ? ': next ' + clip(n.next, 110) : ''}` : '',
-        rk ? `follow-up list: ${rk.r.band}, score ${rk.r.score}${rk.r.reaction && rk.r.reaction.label ? ', reaction ' + rk.r.reaction.label : ''}` : '',
+        rk ? `follow-up list: ${rk.r.band}, score ${rk.r.score}${rk.r.reaction && rk.r.reaction.label ? ', reaction ' + rk.r.reaction.label : ''}${waitsOn(rk.r)}` : '',
         p.signed ? 'referral agreement signed' : p.deal_stage ? 'partner deal at ' + p.deal_stage : '',
         p.overdue ? `${p.overdue} overdue task${p.overdue === 1 ? '' : 's'}` : '',
       ];
