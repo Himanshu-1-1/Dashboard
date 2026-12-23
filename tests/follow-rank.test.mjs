@@ -132,7 +132,7 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
   for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look']) assert.equal(F.saysLater(t), true, t);
-  for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas']) assert.equal(F.saysLater(t), false, t);
+  for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas', 'Can they email it I will take a look at the lease']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['I wanted to circle back on the proposal', 'We launched in January 2020', 'Can we connect next week?', 'I am free after the holidays, let me know a time']) assert.equal(F.saysLater(t), false, t);
 });
 

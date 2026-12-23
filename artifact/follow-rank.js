@@ -249,13 +249,15 @@
   /* The next move is theirs, with no day named: "I'll have to let you know", "let me check with my partner and get back to
      you", "I will be checking your portal". Short, and asking for nothing of ours. */
   const PROMISE_RE = /\b(?:(?:i|we)(?:['’]ll| will| shall) (?:(?:have|need) to )?(?:let you know|(?:get|come|circle) back (?:to|with) you|get back (?:soon|shortly|once)|be in touch|revert|follow up with you|reach (?:back )?out to you|keep you posted|(?:be )?(?:check|review|go|look)(?:ing)? (?:it|this|that|these|them|the|your|at|into|over|through|out|with|and)|(?:take|have|give it) a look)|let me (?:check|review|think|confirm|discuss (?:it|this|with)|talk to|speak (?:to|with)|look (?:at|into|over|through)|get back|run (?:it|this) by|see (?:if|what|when|how)))\b/i;
+  /* a question typed without its mark: "Can they email it, I will take a look" */
+  const ASKS_RE = /(?:^|[.!\n]\s*)(?:can|could|would|will|do|does|did|is|are|when|what|where|how|who|which|why)\s+(?:you|they|we|i|he|she|it|there|the|your|this|that)\b/i;
   const WANTS_RE = /\b(?:(?:i|we) (?:need|want|require|(?:would|['’]d) (?:like|love|want)|are waiting|am waiting)|waiting (?:for|on) you|asap|urgent(?:ly)?|by (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|eod|end of day))\b/i;
   const OFFER_RE = /\b(?:i(?:['’]m| am) (?:free|available|open)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|let (?:me|us) know(?!\s+(?:if|of|should)\b)|calendly|pick (?:a )?(?:time|day)|send (?:me|us|over))\b/i;
   function saysLater(text) {
     const t = str(text).trim();
     if (!t || /\?/.test(t) || OFFER_RE.test(t)) return false;
     const n = t.split(/\s+/).length;
-    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t));
+    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t) && !ASKS_RE.test(t));
   }
   /* "Thanks Mack, I appreciate the introduction. Deepak, great to connect. Would a call in January work for you?" goes to
      the person we introduced them to, in a conversation we are on: nothing in it is ours to answer. It opens on a thank-you
