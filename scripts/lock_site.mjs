@@ -41,7 +41,7 @@ import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } fro
 import { deriveAll, rowsOf } from './feed_derive.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
-import { splitChats, splitLine } from './li_chat.mjs';
+import { digestLines, splitChats, splitLine } from './li_chat.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 import { demoProfile, profileIsSafe } from './demo_profile.mjs';
 import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
@@ -163,6 +163,7 @@ if (sealedFiles.length) {
       const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
       const { feed: whole, split } = splitChats(JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')), { notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people });
       if (split.messages) { lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(whole), 'utf8'), { level: 6 }); console.log(splitLine(split)); }
+      if (split.messages && Array.isArray(sealed.cos_digest)) { const d = digestLines(sealed.cos_digest, whole); sealed.cos_digest = d.digest; console.log(`The bot's one line per person: ${d.fixed} LinkedIn lines written from the message itself.`); }
     } catch (err) {
       console.log(`::warning::the LinkedIn chats in the feed could not be read one message at a time (${err.message}); they go out as they came.`);
     }

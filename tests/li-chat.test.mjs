@@ -1,7 +1,7 @@
 // LinkedIn chats in the bot's feed, one item per message (scripts/li_chat.mjs). Made-up people and made-up words only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountsFrom, localMs, NOBODY, parseChat, splitChats, splitLine, timesOf } from '../scripts/li_chat.mjs';
+import { accountsFrom, digestLines, localMs, NOBODY, parseChat, splitChats, splitLine, timesOf } from '../scripts/li_chat.mjs';
 
 const people = [
   { id: 'P-MACK', name: 'Mack Example', rel: 'internal', ids: [['email', 'm@example.com']], memory: null, zoho_id: null },
@@ -54,6 +54,29 @@ test('both sides come apart in order, newest first, and the last one keeps the i
   assert.deepEqual(feed.items.map((i) => [i.id, i.at, senderOf(i)]), [['B', '2026-12-10T23:13:00.000Z', 'P-MACK'], ['M', '2026-12-10T20:00:00.000Z', 'P-LUIS'], ['B.1', '2026-12-10T19:00:00.000Z', 'P-DANA']]);
   assert.equal(feed.stats.items, 3);
   assert.equal(feed.stats.by_source.linkedin, 2);
+});
+
+test('the sender field and the direction follow the writer, as the page reads them', () => {
+  const block = { ...chat('B', '2026-12-10T23:13:00.000Z', 'P-DANA', 'Chat with: Dana Reyes\nDate: 2026-12-10\nDana Reyes: Are you free? (1:00 PM)\nMe: Yes, Mack (5:13 PM)'), from: 'P-DANA', dir: 'n/a' };
+  const { feed } = splitChats(feedOf([block]));
+  assert.deepEqual(feed.items.map((i) => [i.from, i.dir]), [['P-MACK', 'outbound'], ['P-DANA', 'inbound']]);
+});
+
+test('the one line per person comes from the message, not from the top of the block', () => {
+  const { feed } = splitChats(feedOf([chat('B', '2026-12-10T23:13:00.000Z', 'P-DANA', 'Chat with: Dana Reyes\nLinkedIn headline of Dana Reyes: Operations lead\nDate: 2026-12-10\nDana Reyes: Are you free? (1:00 PM)\nMe: Yes, here is the page https://example.test/x and the plan. Mack (5:13 PM)')]));
+  const rows = [
+    { zoho_id: 'Z1', pid: 'P-DANA', n: 3, last: { linkedin: { at: '2026-12-10T23:13:00.000Z', dir: 'n/a' } }, line: 'linkedin 2026-12-10, Dana Reyes: Chat with: Dana Reyes LinkedIn headline of Dana Reyes: Operations lead' },
+    { zoho_id: 'Z1', pid: 'P-DANA', n: 3, last: { linkedin: { at: 'x', dir: 'n/a' }, m365_mail: { at: 'y', dir: 'inbound' } }, line: 'Email 2026-12-12, Dana Reyes: Thank you for the plan.' },
+    { zoho_id: 'Z2', pid: 'P-LUIS', n: 1, last: {}, line: 'Call 2026-12-01: Went through the plan.' },
+  ];
+  const { digest, fixed } = digestLines(rows, feed);
+  assert.equal(fixed, 1);
+  assert.match(digest[0].line, /^LinkedIn 2026-12-10, Mack[^:]*: Yes, here is the page and the plan\. Mack$/);
+  assert.deepEqual(digest[0].last.linkedin, { at: '2026-12-10T23:13:00.000Z', dir: 'outbound' });
+  assert.equal(digest[1].line, rows[1].line, 'a newer email keeps its line'); assert.equal(digest[1].last.linkedin.dir, 'outbound'); assert.deepEqual(digest[1].last.m365_mail, rows[1].last.m365_mail);
+  assert.equal(digest[2], rows[2]);
+  assert.equal(rows[0].last.linkedin.dir, 'n/a', 'the input is left as it was');
+  assert.deepEqual(digestLines(null, feed).digest, []);
 });
 
 test('a message seen in two scans is kept once, and a promise tied to the dropped copy follows it', () => {

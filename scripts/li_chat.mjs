@@ -195,7 +195,9 @@ export function splitChats(feed, opts = {}) {
         split.others += 1;
       }
       kept.set(key, id); split.messages += 1;
-      items.push({ ...it, id, at: new Date(t).toISOString(), p, text });
+      /* `from` and `dir` say who wrote it as much as the roles do, and half the page goes by them */
+      const from = (p.find((x) => x[1] === 'sender') || [])[0] || undefined;
+      items.push({ ...it, id, at: new Date(t).toISOString(), dir: m.who === 'me' ? 'outbound' : 'inbound', from, p, text });
     });
   }
   if (!touched) return { feed, split };
@@ -207,4 +209,27 @@ export function splitChats(feed, opts = {}) {
   const stats = feed.stats && typeof feed.stats === 'object' ? { ...feed.stats, items: items.length, ...(feed.stats.by_source ? { by_source: { ...feed.stats.by_source, linkedin: items.filter((i) => i.src === 'linkedin').length } } : {}) } : feed.stats;
   return { feed: { ...feed, items, ...(commitments ? { commitments } : {}), people: usedNobody && !person.has(NOBODY) ? [...people, { ...blank, id: NOBODY, name: 'Our side', rel: 'self' }] : people, ...(stats ? { stats } : {}) }, split };
 }
+/* ---------- the one line per person ----------
+   The bot's digest gives the newest conversation with each contact in one line. For a LinkedIn chat that line was the top
+   of the block ("Chat with: ... LinkedIn headline of ..."), 452 of 1,242 lines on Dec 23, 2026. It is written again from
+   the newest message itself, with who wrote it. `feed` is the one splitChats returned. */
+const DAY_CT = new Intl.DateTimeFormat('en-CA', { timeZone: CT, year: 'numeric', month: '2-digit', day: '2-digit' });
+export function digestLines(digest, feed) {
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const newest = new Map();
+  for (const it of (feed && feed.items) || []) if (it && it.src === 'linkedin') for (const x of it.p || []) if (!newest.has(x[0])) newest.set(x[0], it);
+  let fixed = 0;
+  const rows = (digest || []).map((r) => {
+    const it = r && r.last && r.last.linkedin ? newest.get(r.pid) : null;
+    if (!it || /^\s*Chat with:/i.test(str(it.text))) return r;
+    const out = { ...r, last: { ...r.last, linkedin: { at: it.at, dir: it.dir } } };
+    if (/^linkedin \d{4}-\d\d-\d\d\b/i.test(str(r.line))) {
+      const by = person.get(it.from); const w = str(it.text).replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      out.line = `LinkedIn ${DAY_CT.format(new Date(it.at))}${by ? `, ${str(by.name)}` : ''}: ${w.length > 22 ? w.slice(0, 22).join(' ') + '…' : w.join(' ')}`; fixed += 1;
+    }
+    return out;
+  });
+  return { digest: rows, fixed };
+}
+
 export const splitLine = (s) => `LinkedIn chats: ${s.chats} read into ${s.messages} messages, ${s.ours} from our side, ${s.theirs} from them and ${s.others} from others in a group (${s.repeats} repeats dropped, ${s.whose_unknown} chats where whose account it was is not known${s.unread ? `, ${s.unread} with nothing readable` : ''}).`;
