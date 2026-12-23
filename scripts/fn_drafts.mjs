@@ -82,6 +82,9 @@ const { isAck } = require('../artifact/follow-rank.js'); /* a thank-you asks not
 const ENV = process.env;
 const MODEL = ENV.FN_DRAFTS_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
 const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || 1500); /* drafts a run; a backlog carries over, most recent first */
+/* The first run after the instructions change writes only this many, so they can be read before everyone else's are written
+   at the next run (Dec 23, 2026: a change of instructions rewrites about 1,100 drafts). */
+const FIRST_RUN = Number(ENV.FN_DRAFTS_FIRST_RUN || 40);
 const LEARN_CALLS = Number(ENV.DRAFT_LEARN_MAX_CALLS || 150); /* comparisons a run that need reading; the rest wait a day */
 const ROLL = Number(ENV.DRAFT_LEARN_ROLL || 60); /* drafts a run rewritten only because a new rule applies to them */
 const HISTORY_CHARS = 45000; /* per person, newest first; what does not fit is counted, never silently dropped */
@@ -672,7 +675,9 @@ for (const p of people.values()) {
 /* most recent conversations first, so a backlog never delays someone who just wrote */
 const recent = (a, b) => (Date.parse(b.hist.last) || 0) - (Date.parse(a.hist.last) || 0);
 work.sort(recent); roll.sort(recent);
-const queue = [...work, ...roll.slice(0, ROLL)].slice(0, MAX_CALLS);
+const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
+const inOrder = [...work, ...roll.slice(0, ROLL)];
+const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
 let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
 const wordsFor = (p) => { const l = LEN[p.s.channel] || LEN.LinkedIn; return Math.max(l.min, Math.min(Math.round(l.max * 1.3), L.targetWords(p.len.words, p.mine))); };
@@ -790,17 +795,19 @@ await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.le
 
 /* ---------- what is published ---------- */
 const notesShown = (c) => (allOff || learnIn.off.has('p:' + c.zid) ? [] : L.addNote(c.notes, null, nowMs).map((n) => ({ at: n.at, text: n.text })));
+/* A draft written with the instructions before these is not out of date for that alone, only when something was said since. */
+const outdated = (p, c) => (c.v === PROMPT_V ? c.h !== p.hh : (Date.parse(p.hist.last) || 0) > (Date.parse(c.at) || 0));
 const rows = [...people.values()].map((p) => [p, cache.get(p.zid)]).filter(([, c]) => c && c.message).map(([p, c]) => {
   const { h, prev, paired, notes: n0, core, open, ...r } = c;
   /* What is still open feeds Possibly missed only for the people it always covered; everyone else is judged there by
      the read for missed follow-ups, which also says whether they are worth one. */
-  return Object.assign({ kind_row: 'draft', stale: h !== p.hh }, r, p.core ? { open: open || [] } : {}, { core: p.core, notes: notesShown(c), prev_n: (prev || []).length, rules: (c.rules || []).filter((k) => liveKeys.has(k)) },
+  return Object.assign({ kind_row: 'draft', stale: outdated(p, c) }, r, p.core ? { open: open || [] } : {}, { core: p.core, notes: notesShown(c), prev_n: (prev || []).length, rules: (c.rules || []).filter((k) => liveKeys.has(k)) },
     /* Platform Providers: the provider read and the counted facts, for people in the two campaigns who talked with us */
     P.wantsRead(p) ? { name: p.name, title: p.title, company: p.company, account_id: p.accountId || null, rel: p.rel, pf: P.factsOf(p.h, nowMs) } : {});
 });
 const pending = [...people.values()].filter((p) => { const c = cache.get(p.zid); return !c || !c.message || c.h !== p.hh; }).length;
 const others = [...people.values()].filter((p) => !p.core).length;
-const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, calls: claude.tally.calls, own_left_out: ownSkipped.size, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
+const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, first_run: firstRun, calls: claude.tally.calls, own_left_out: ownSkipped.size, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'fn_drafts.json'), JSON.stringify([run, ...rows]));
 
@@ -842,7 +849,7 @@ const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid))
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
 state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
-console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); drafted ${drafted}, still waiting ${pending}, failed ${failed}; ${ownSkipped.size} records of our own people left out. ${claude.line()}.`);
+console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); drafted ${drafted}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one everyone else)` : ''}, failed ${failed}; ${ownSkipped.size} records of our own people left out. ${claude.line()}.`);
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);

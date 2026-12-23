@@ -1,7 +1,7 @@
 /* What is true about one person today, before a message to them is written (scripts/draft_facts.mjs). Made-up rows only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ageOf, agoWords, agreementLines, bareSubject, factLines, KIND_OF, meetingState, purposeOf, settled, spoken, threadOf } from '../scripts/draft_facts.mjs';
+import { ageOf, agoWords, agreementLines, bareSubject, factLines, firstPick, KIND_OF, meetingState, purposeOf, settled, spoken, threadOf } from '../scripts/draft_facts.mjs';
 
 const NOW = Date.parse('2026-12-23T16:00:00Z');
 const T = (s) => Date.parse(s);
@@ -99,4 +99,11 @@ test('the thread an email belongs to', () => {
   assert.equal(threadOf([h('Import samples', '2026-08-01T10:00:00Z')], NOW), null, 'too old to answer in');
   assert.equal(threadOf([h('Accepted: Intro call', '2026-12-20T10:00:00Z')], NOW), null);
   assert.equal(threadOf([{ ch: 'LinkedIn', who: 'them', title: '', at: '2026-12-20T10:00:00Z' }], NOW), null);
+});
+
+test('who is written first after the instructions change: recent conversations, email three places in five', () => {
+  const list = ['LinkedIn', 'LinkedIn', 'Email', 'LinkedIn', 'WhatsApp', 'Email', 'Email', 'LinkedIn', 'Email'].map((channel, i) => ({ i, s: { channel } }));
+  assert.deepEqual(firstPick(list, 5).map((p) => p.i), [0, 1, 2, 5, 6]);
+  assert.deepEqual(firstPick(list.filter((p) => p.s.channel !== 'Email'), 3).map((p) => p.i), [0, 1, 3], 'with no email the places go to the rest');
+  assert.equal(firstPick(list, 40).length, list.length);
 });

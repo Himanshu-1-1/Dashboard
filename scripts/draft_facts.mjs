@@ -27,6 +27,14 @@ export const SET = {
 };
 const TZ = 'America/Chicago';
 
+/* Who is written first after the instructions change: the most recent conversations, with email given three places in five,
+   since those are the ones read most closely. */
+export function firstPick(list, n) {
+  const take = new Set(list.filter((p) => p.s.channel === 'Email').slice(0, Math.ceil(n * 0.6)));
+  for (const p of list) { if (take.size >= n) break; take.add(p); }
+  return list.filter((p) => take.has(p));
+}
+
 /* ---------- days in words ---------- */
 const at = (day) => new Date(day + 'T12:00:00Z');
 export const dateWords = (day) => at(day).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });

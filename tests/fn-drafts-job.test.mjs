@@ -271,3 +271,30 @@ test('the same words to several people teach nothing, and rules from older instr
   assert.match(request('Casey'), /Mack wrote to them on December 23, 2026 \(1 day ago\), by LinkedIn; what it said is not on record/);
   exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
 });
+
+test('after a change of instructions the first run writes a few, and the next one everyone else', async () => {
+  /* what the instructions before these left: a draft for everyone, written by a job that kept no version on it */
+  const old = JSON.parse(JSON.stringify(day1.state)).map((s) => { if (s.zid) { delete s.v; s.h = 'before'; } if (s.kind === 'learn') s.pv = 'd4'; return s; });
+  const held = old.filter((s) => s.zid).length;
+  const mineOf = (r) => r.drafts.filter((d) => d.kind_row === 'draft'); const headOf = (r) => r.drafts.find((d) => d.kind_row === 'run'); const today = (d) => d.at.startsWith('2026-12-24');
+  try {
+    process.env.FN_DRAFTS_FIRST_RUN = '3';
+    writeInputs({ state: old });
+    const first = await run('2026-12-24T16:00:00Z');
+    assert.equal(first.code, 0, first.log);
+    assert.deepEqual([headOf(first).first_run, headOf(first).drafted, headOf(first).pending], [true, 3, held - 3], first.log);
+    assert.match(first.log, /the first run with new instructions writes 3, the next one everyone else/);
+    assert.equal(mineOf(first).length, held, 'nobody loses the draft they had');
+    assert.ok(mineOf(first).filter((d) => today(d) && d.channel === 'Email').length >= 2, 'emails have three places in five');
+    assert.ok(mineOf(first).every((d) => d.stale === false), 'a draft that only waits for the new instructions is not called out of date');
+    writeInputs({ state: first.state });
+    const next = await run('2026-12-25T16:00:00Z');
+    assert.deepEqual([headOf(next).first_run, headOf(next).drafted, headOf(next).pending], [false, held - 3, 0], next.log);
+    /* a message that came after an old draft does make it out of date */
+    process.env.FN_DRAFTS_FIRST_RUN = '1';
+    writeInputs({ state: old, items: [...baseItems(), mail('2026-12-24T09:00:00Z', 'p3003', 'u1', 'Two ERP systems', 'We chose the second system and move in March.'), li('2026-12-24T08:00:00Z', 'p3010', 'u1', 'We picked a payroll provider last week.')] });
+    const busy = await run('2026-12-24T16:00:00Z');
+    assert.deepEqual(mineOf(busy).filter(today).map((d) => d.zid), ['3003'], 'whoever wrote last is written first');
+    assert.deepEqual(mineOf(busy).filter((d) => d.stale).map((d) => d.zid), ['3010']);
+  } finally { delete process.env.FN_DRAFTS_FIRST_RUN; }
+});

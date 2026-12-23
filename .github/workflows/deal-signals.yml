@@ -128,6 +128,7 @@ jobs:
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           FN_DRAFTS_MODEL: ${{ vars.FN_DRAFTS_MODEL }}
           FN_DRAFTS_MAX_CALLS: ${{ vars.FN_DRAFTS_MAX_CALLS }}
+          FN_DRAFTS_FIRST_RUN: ${{ vars.FN_DRAFTS_FIRST_RUN }}  # drafts in the first run after a prompt change, 40 when not set
           DRAFT_LEARN_MAX_CALLS: ${{ vars.DRAFT_LEARN_MAX_CALLS }}
           DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL }}
         run: node scripts/fn_drafts.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/drafts"
