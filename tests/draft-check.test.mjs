@@ -80,6 +80,7 @@ test('the sender is I: their name is in the sign-off, never in the message', () 
   assert.deepEqual(kinds({ message: EMAIL(FINE + ' Shruti will send the outline.') }), [], 'a colleague is named');
   assert.deepEqual(kinds({ channel: 'WhatsApp', subject: '', message: 'Yes, the same link works. Talk then. Mack' }), []);
   assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Jordan, Mack here. Which warehouse goes first?' }), ['own_name']);
+  assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Hi Jordan, Mack here from Tech Transpire. Casey thought we should meet. Which warehouse goes first?', known: false }), [], 'a first note says who is writing');
 });
 
 test('a check line that doubts the message sends it back; one that names what only the sender can settle does not', () => {

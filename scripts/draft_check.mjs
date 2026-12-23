@@ -170,7 +170,8 @@ export function problems(c) {
     /* the sender's own name belongs in the sign-off, and in the one line of a first note that says who is writing */
     const own = new RegExp(`(?<!\\b(?:i(?:'|’)?m|i am|this is|my name is|it(?:'|’)?s) )\\b${str(c.from)}\\b`, 'i');
     const inside = body.trim().replace(new RegExp(`[\\s,.!-]*\\b${str(c.from)}\\b[\\w .'’-]{0,24}$`, 'i'), '').replace(/\S+@\S+/g, ' ').replace(URL_RE, ' ');
-    if (own.test(inside)) add('own_name', `It names the sender, ${c.from}, inside the message. The sender is "I" and the team is "we".`);
+    /* a first note may open on who is writing ("Mack here, from Tech Transpire") */
+    if (own.test(c.known ? inside : inside.slice(140))) add('own_name', `It names the sender, ${c.from}, inside the message. The sender is "I" and the team is "we".`);
   }
   if (doubts(c.check)) add('doubt', `Your check line doubts the message: "${str(c.check).replace(/\s+/g, ' ').trim().slice(0, 240)}". The sender cannot look that up. Take whatever it doubts out of the message, or say it only as far as the records carry it. Then leave the check line empty, unless they asked something nothing on record answers, a file has to be attached, or the message leaves a choice only the sender can make.`);
   if (c.known && US_FIRST.test(openingOf(body))) add('us_first', `It opens on us: "${quote(openingOf(body))}". They know who we are. Open on them: what they said, asked or are working on.`);
