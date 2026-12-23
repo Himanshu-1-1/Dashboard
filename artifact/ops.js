@@ -104,26 +104,89 @@
     });
   }
 
+  /* ---------- what is already signed ---------- */
+  /* A legal item read from the mail or a chat ("chase the signature on the NDA") says what was true when it was written.
+     Zoho Sign (sign_docs) and the e-signature services' own notices (sign_done) say what has been signed since, so an
+     item whose document was signed after it was raised is done (Hemang, Dec 24, 2026: 15 of 37 asked for a document that
+     both sides had signed). An item is matched by the document's own name, or by its kind and the other party; every kind
+     it names has to be signed ("referral terms and NDA" needs both). Nothing is guessed: a first name alone counts only
+     when one person in Zoho Sign carries it, and a document signed before the item was raised settles nothing. */
+  const wordsOf = (t) => str(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  const DOC_KINDS = [['nda', /\bm?nda\b|\bnon ?disclosure\b/], ['referral', /\breferral (?:partner|agreement|terms)\b/], ['sow', /\bsow\b|\bstatement of work\b/], ['msa', /\bmsa\b|\bmaster services? agreement\b/], ['joinder', /\bjoinder\b/], ['affiliate', /\baffiliate agreement\b/]];
+  const kindsOf = (t) => { const w = wordsOf(t).join(' '); return DOC_KINDS.filter(([, re]) => re.test(w)).map(([k]) => k); };
+  const NAME_SKIP = new Set(['document', 'final', 'copy', 'pdf', 'docx', 'doc', 'signed', 'executed', 'the', 'and', 'for']);
+  const docNameKey = (t) => wordsOf(t).filter((w) => !/^\d+$/.test(w) && !NAME_SKIP.has(w)).join('');
+  const FIRM_SKIP = new Set(['llc', 'inc', 'ltd', 'corp', 'company', 'group', 'solutions', 'solution', 'services', 'service', 'systems', 'system', 'consulting', 'consultants', 'technologies', 'technology', 'tech', 'partners', 'partner', 'advisory', 'international', 'global', 'america', 'private', 'limited', 'akhani', 'transpire', 'true', 'lean']);
+  const firmWords = (t) => wordsOf(t).filter((w) => w.length >= 4 && !FIRM_SKIP.has(w));
+  const SIGNED_STATUS = /^\s*(signed|completed)/i;
+  function signedList(docs, done) {
+    const out = [];
+    const firsts = new Map(); /* first name -> the people in Zoho Sign who carry it */
+    (Array.isArray(docs) ? docs : []).forEach((d) => {
+      if (!d) return;
+      const contact = str(d.zohosign__Contact);
+      const cw = wordsOf(contact);
+      if (cw.length > 1) { if (!firsts.has(cw[0])) firsts.set(cw[0], new Set()); firsts.get(cw[0]).add(cw.join(' ')); }
+      if (!SIGNED_STATUS.test(str(d.zohosign__Document_Status))) return;
+      out.push({ name: str(d.Name), contact, account: str(d.zohosign__Account), day: ctDayOf(d.zohosign__Date_Completed || d.Created_Time), via: 'Zoho Sign' });
+    });
+    (Array.isArray(done) ? done : []).forEach((d) => { if (d && d.name) out.push({ name: str(d.name), contact: '', account: '', day: ctDayOf(d.day || d.at), via: str(d.svc) || 'E-signature' }); });
+    out.forEach((x) => { x.key = docNameKey(x.name); x.kinds = kindsOf(x.name); x.person = wordsOf(x.contact); x.firm = firmWords(x.account); x.letters = wordsOf(x.name).join(''); });
+    return { list: out.filter((x) => isDay(x.day)), firsts };
+  }
+  function sameParty(x, party, firsts) {
+    const p = new Set(wordsOf(party));
+    if (!p.size) return false;
+    if (x.person.length > 1 && p.has(x.person[0]) && p.has(x.person[x.person.length - 1])) return true;
+    if (x.firm.length && x.firm.every((w) => p.has(w))) return true;
+    const pl = wordsOf(party).join(''); const al = wordsOf(x.account).join('');
+    if (al.length >= 5 && pl.length >= 5 && (pl.includes(al) || al.includes(pl))) return true;
+    const bare = wordsOf(str(party).replace(/\([^)]*\)/g, ' '));
+    if (bare.length === 1 && x.person.length > 1 && x.person[0] === bare[0] && firsts && firsts.get(bare[0]) && firsts.get(bare[0]).size === 1) return true;
+    /* a service's own notice names no party: theirs has to stand in the document's name */
+    return !x.contact && !x.account && firmWords(party).some((w) => w.length >= 5 && x.letters.includes(w));
+  }
+  function signedFor(item, signed) {
+    const S = signed && Array.isArray(signed.list) ? signed : { list: [], firsts: null };
+    if (!isDay(item.day)) return null;
+    const since = S.list.filter((x) => gap(item.day, x.day) >= -1).sort((a, b) => b.day.localeCompare(a.day));
+    const key = docNameKey(item.document);
+    const byName = key.length >= 14 ? since.find((x) => x.key.length >= 14 && (x.key === key || x.key.includes(key) || key.includes(x.key))) : null;
+    if (byName) return byName;
+    const kinds = kindsOf(item.document);
+    if (kinds.length) {
+      const hits = kinds.map((k) => since.find((x) => x.kinds.includes(k) && sameParty(x, item.party, S.firsts)));
+      return hits.every(Boolean) ? hits.sort((a, b) => b.day.localeCompare(a.day))[0] : null;
+    }
+    /* "the <firm> agreement", with no kind named: only a notice whose document carries that firm's name */
+    if (!/\b(agreement|contract|proposal)\b/i.test(str(item.document))) return null;
+    const named = firmWords(item.party).filter((w) => w.length >= 5 && wordsOf(item.document).includes(w));
+    return named.length ? since.find((x) => !x.contact && !x.account && !x.kinds.includes('nda') && !x.kinds.includes('referral') && named.every((w) => x.letters.includes(w))) || null : null;
+  }
+
   /* ---------- the team's open legal items (legal_items) ---------- */
   const LEGAL_SRC = { esign: 'E-signature', email: 'Email', whatsapp: 'Legal chat' };
   const LEGAL_KIND = { signature_requested: 'Signature asked for', signed: 'Signed', declined: 'Declined', expired: 'Expired', redline: 'Redline', review_requested: 'Review asked for', notice: 'Notice', other: '' };
-  function fromLegal(rows, ticks) {
+  function fromLegal(rows, ticks, signed) {
     const tk = ticks instanceof Map ? ticks : tickMapOf(ticks);
     return (Array.isArray(rows) ? rows : []).filter((r) => r && r.key && (r.action || r.document)).map((r) => {
       const tick = tk.get(str(r.key)) || null;
+      const hit = tick ? null : signedFor({ document: r.document, party: r.party, day: ctDayOf(r.at) }, signed);
       return {
         key: str(r.key), area: 'legal', kind: 'legal', label: LEGAL_SRC[r.src] || 'Legal item', tick: 'legal',
         title: str(r.action) || `About ${str(r.document)}`, doc: str(r.document), party: str(r.party), why: str(r.why), quote: str(r.quote), where: str(r.where), src: str(r.src),
         lkind: LEGAL_KIND[r.kind] || '', notices: Number(r.notices) > 1 ? Number(r.notices) : 0,
         date: ctDayOf(r.at), at: str(r.at), due: isDay(r.due) ? r.due : '', prio: r.prio in PRIO_RANK ? r.prio : 'soon',
-        done: Boolean(tick), doneBy: tick ? str(tick.by) : '', doneAt: tick ? str(tick.at) : '', doneHow: tick ? 'ticked' : '',
+        done: Boolean(tick || hit), doneBy: tick ? str(tick.by) : '', doneAt: tick ? str(tick.at) : hit ? hit.day : '', doneHow: tick ? 'ticked' : hit ? 'signed' : '',
+        signedDoc: hit ? hit.name : '', signedVia: hit ? hit.via : '',
       };
     });
   }
 
   /* ---------- reviews of incoming documents waiting for a person (the legal history) ---------- */
-  function fromReviews(docs) {
-    return (Array.isArray(docs) ? docs : []).filter((d) => d && d.source === 'auto' && !d.reviewed_at && !d.archived_at).map((d) => {
+  /* `arrived` says from the document's own notice that it came in already signed (legal.js arrivedSigned): no sign-off */
+  function fromReviews(docs, arrived) {
+    return (Array.isArray(docs) ? docs : []).filter((d) => d && d.source === 'auto' && !d.reviewed_at && !d.archived_at && !(arrived && arrived(d.name))).map((d) => {
       const c = d.counts || {};
       const crit = Number(c.critical) || 0;
       return {
@@ -137,9 +200,12 @@
   }
 
   /* ---------- documents out for signature, lapsed copies and contracts missing (roleday.js legalDay) ---------- */
-  function fromSignatures(L, today) {
+  /* Agreements that ran out or were declined and were never sent again are one line with its list behind it, not one line
+     each (Hemang, Dec 24, 2026: 21 of them filled the page). Let it go drops one for everybody, kept with the other ticks. */
+  function fromSignatures(L, today, ticks) {
     const out = [];
     if (!L) return out;
+    const tk = ticks instanceof Map ? ticks : tickMapOf(ticks);
     (L.waiting || []).forEach((w) => {
       const late = w.days_left != null && w.days_left < 0;
       const near = w.days_left != null && w.days_left >= 0 && w.days_left <= WEEK;
@@ -151,11 +217,20 @@
         due: w.deadline && (late || near) ? w.deadline : '', prio: late ? 'urgent' : near || long ? 'soon' : 'later', date: w.sent || '', at: w.sent || '', done: false,
       });
     });
-    (L.lapsed || []).forEach((x) => out.push({
-      key: 'lapsed:' + x.id, area: 'legal', kind: 'signature', label: 'Signature', tick: null, zsign: str(x.id),
-      title: `${x.state === 'declined' ? 'Declined' : 'Expired'}: send ${x.name} again, change it, or let it go`, who: str(x.who), doc: str(x.name), docKind: str(x.kind),
-      sent: x.sent || '', state: x.state, due: '', prio: 'soon', date: x.sent || '', at: x.sent || '', done: false,
-    }));
+    const keyOf = (x) => 'lapsed:' + str(x.id);
+    const lapsed = (L.lapsed || []).filter((x) => !tk.has(keyOf(x)));
+    if (lapsed.length) {
+      const no = lapsed.filter((x) => x.state === 'declined').length; const ran = lapsed.length - no;
+      const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+      out.push({
+        key: 'lapsed', area: 'legal', kind: 'lapsed', label: 'Expired', tick: null, rows: lapsed.map((x) => ({ ...x, tickKey: keyOf(x) })),
+        title: `${ran && no ? `${n(ran, 'agreement', 'agreements')} expired and ${n(no, 'was', 'were')} declined` : ran ? `${n(ran, 'agreement', 'agreements')} expired` : `${n(no, 'agreement was', 'agreements were')} declined`}, and nothing was sent again`,
+        due: '', prio: 'later', date: today, at: today, done: false,
+      });
+    }
+    (L.lapsed || []).filter((x) => tk.has(keyOf(x))).forEach((x) => { const t = tk.get(keyOf(x)); out.push({
+      key: keyOf(x), area: 'legal', kind: 'lapsed', label: 'Expired', tick: 'legal', title: `Let go: ${str(x.name)}${x.who ? ', ' + str(x.who) : ''}`, due: '', date: x.sent || '', at: x.sent || '', done: true, doneBy: str(t.by), doneAt: str(t.at), doneHow: 'ticked',
+    }); });
     const nc = L.noContract || [];
     if (nc.length) out.push({
       key: 'nocontract', area: 'legal', kind: 'contract', label: 'Contracts', tick: null, rows: nc,
@@ -246,7 +321,7 @@
   const canTickTask = (key, me, all) => Boolean(all) || (Boolean(me) && str(key).split('|')[0] === str(me));
   const countsOf = (g) => ({ today: g.today.length, week: g.week.length, backlog: g.backlog.length, older: g.older.length, done: g.done.length });
 
-  const rules = { whenOf, groupItems, sortGroup, fromTasks, fromLegal, fromReviews, fromSignatures, finRows, finGroups, finDue, flagStates, fromFlags, fromMonth, canTickTask, countsOf, tickMapOf, ctDayOf, GROUPS };
+  const rules = { whenOf, groupItems, sortGroup, fromTasks, fromLegal, fromReviews, fromSignatures, finRows, finGroups, finDue, flagStates, fromFlags, fromMonth, canTickTask, countsOf, tickMapOf, ctDayOf, signedList, signedFor, GROUPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root) return;
   root.CC_OPS = { rules };
@@ -369,6 +444,7 @@
   const st = { kind: 'all', all: new Set(), open: new Set(), why: new Map(), focusWhy: '' };
   const doneLine = (x) => {
     if (x.doneHow === 'ticked') return `Done${x.doneBy ? ', ticked by ' + x.doneBy : ''}${x.doneAt ? ' on ' + atF(x.doneAt) : ''}.`;
+    if (x.doneHow === 'signed') return `Signed on ${dayF(x.doneAt)}${x.signedVia ? ` in ${x.signedVia === 'E-signature' ? 'the e-signature service' : x.signedVia}` : ''}, so nothing is left to chase.${x.signedDoc ? ` The document: ${x.signedDoc}.` : ''}`;
     if (x.doneHow === 'jira') return `Done in Jira${x.doneAt ? ' on ' + atF(x.doneAt) : ''}.`;
     if (x.doneHow === 'chat') return 'Done, by what the chat says.';
     if (x.doneHow === 'source') return `Done, by the notes it came from${x.doneAt ? ' (' + atF(x.doneAt) + ')' : ''}.`;
@@ -426,7 +502,7 @@
     if (x.kind === 'month') bits.push(x.s.item === 'payroll' ? 'Run payroll for the month' : 'Send the month’s client invoices');
     const when = x.done ? '' : dueText(x, today);
     if (when) bits.push(when);
-    else if (!x.done && x.date && !['month', 'contract', 'signature', 'finished'].includes(x.kind)) bits.push(`${DATE_WORD[x.kind] || 'Raised'} ${dayF(x.date)}`);
+    else if (!x.done && x.date && !['month', 'contract', 'lapsed', 'signature', 'finished'].includes(x.kind)) bits.push(`${DATE_WORD[x.kind] || 'Raised'} ${dayF(x.date)}`);
     /* each piece is a short sentence: one full stop between them, never two (a mail subject can end on its own) */
     const parts = bits.map((b) => str(b).trim().replace(/\.+$/, '')).filter(Boolean);
     return parts.length ? parts.join('. ') + '.' : '';
@@ -535,6 +611,30 @@
     return wrap;
   };
 
+  /* the agreements that ran out: who, which, when it was sent, and a way to stop asking about one */
+  const lapsedTable = (rows) => {
+    const wrap = el('div', 'cc-b2-wrap cc-rd-wrap');
+    const t = el('table', 'cc-tbl cc-rd-tbl');
+    t.setAttribute('aria-label', 'Agreements that expired or were declined and were not sent again');
+    const can = canTick('legal', 'lapsed');
+    const hr = el('tr');
+    ['With', 'Agreement', 'Sent', 'What happened', ...(can ? ['Still wanted?'] : [])].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+    const th = el('thead'); th.append(hr); t.append(th);
+    const tb = el('tbody');
+    rows.forEach((x) => {
+      const tr = el('tr');
+      const who = el('td', null, x.who === 'No one linked in Zoho' ? 'Nobody linked in Zoho' : x.who); if (x.account && x.account !== x.who) who.append(el('small', null, x.account));
+      const doc = el('td'); doc.append(full() ? zohoDoc(x.id, x.kind) : x.kind); doc.append(el('small', null, x.name));
+      const sent = el('td', null, x.sent ? dayF(x.sent) : 'Not recorded'); sent.dataset.sort = x.sent || '';
+      tr.append(who, doc, sent, el('td', null, x.state === 'declined' ? 'Declined' : 'Expired'));
+      if (can) { const c = el('td'); const b = btn('cc-chip', busy.has(x.tickKey) ? 'Saving…' : 'Let it go', () => setTick('legal', x.tickKey, true)); b.title = 'Take it off this list for everyone. Undo it under Done.'; c.append(b); if (flash.key === x.tickKey && flash.msg) c.append(el('small', 'cc-op-err', flash.msg)); tr.append(c); }
+      tb.append(tr);
+    });
+    t.append(tb); wrap.append(t);
+    wrap.append(el('p', 'cc-rd-note', 'Newest first. Send it again from Zoho Sign if the agreement is still wanted; the line goes when a new copy is out.'));
+    return wrap;
+  };
+
   const itemNode = (x, today) => {
     const li = el('li', 'cc-op-item' + (x.done ? ' cc-op-done' : ''));
     li.dataset.key = x.key;
@@ -565,7 +665,7 @@
       if (tabOk('legal') && root.CC_LEGAL_PAGE && typeof root.CC_LEGAL_PAGE.openDoc === 'function') acts.append(btn('cc-chip', 'Open the review', () => root.CC_LEGAL_PAGE.openDoc(x.docId)));
     } else if (x.kind === 'signature' && x.zsign && full()) {
       acts.append(zohoDoc(x.zsign, 'Open in Zoho Sign'));
-    } else if (x.kind === 'contract') {
+    } else if (x.rows && (x.kind === 'contract' || x.kind === 'lapsed')) {
       const open = st.open.has(x.key);
       const b = btn('cc-chip cc-days-btn', open ? 'Hide' : 'Show them', () => { if (st.open.has(x.key)) st.open.delete(x.key); else st.open.add(x.key); redraw(); });
       b.setAttribute('aria-expanded', String(open));
@@ -575,6 +675,7 @@
     li.append(row);
     if (x.kind === 'finished') li.append(flagDetail(x.flag, 'task'));
     if (x.kind === 'contract' && st.open.has(x.key)) li.append(contractTable(x.rows));
+    if (x.kind === 'lapsed' && x.rows && st.open.has(x.key)) li.append(lapsedTable(x.rows));
     if (flash.key === x.key && flash.msg) li.append(el('p', 'cc-rd-note cc-op-err', flash.msg));
     return li;
   };
@@ -613,14 +714,15 @@
     /* Legal: reviews waiting, open legal items, signatures and contracts */
     if (legal) {
       const h = history();
-      if (h.ok) items.push(...fromReviews(h.docs));
+      const arrived = root.CC_LEGAL && root.CC_LEGAL.arrivedSigned;
+      if (h.ok) items.push(...fromReviews(h.docs, arrived));
       else if (h.allowed === false && h.checked) notes.push('Legal review is not turned on for your login, so reviews of incoming documents waiting to be signed off are not listed. Ask Hemang to turn it on.');
       else if (h.err) notes.push(h.err);
       const li = dataOf('legal_items');
-      if (li.status === 'ok') items.push(...fromLegal(li.data, ticksOf(R.legal)));
+      if (li.status === 'ok') items.push(...fromLegal(li.data, ticksOf(R.legal), signedList(rowsOf('sign_docs'), rowsOf('sign_done'))));
       const RD = root.CC_ROLEDAY;
       const ld = RD && typeof RD.legalDay === 'function' ? RD.legalDay() : null;
-      if (ld && ld.status === 'ok') items.push(...fromSignatures(ld.L, today).filter((x) => x.kind !== 'contract' || ld.dealsOk));
+      if (ld && ld.status === 'ok') items.push(...fromSignatures(ld.L, today, ticksOf(R.legal)).filter((x) => x.kind !== 'contract' || ld.dealsOk));
       else if (ld && ld.status === 'loading') notes.push('Loading the Zoho Sign documents…');
     }
     /* Accounting: what falls due in the next few days */
@@ -638,7 +740,7 @@
   /* ---------- the card on My day ---------- */
   let lastModel = null;
   let mdSlot = null;
-  const kindLabel = (k) => ({ jira: 'Jira', whatsapp: 'WhatsApp', call: 'Calls', telegram: 'Telegram', email: 'Email', note: 'Notes', legal: 'Legal items', review: 'Reviews', signature: 'Signatures', contract: 'Contracts', bill: 'Bills', tax: 'Tax notices', finished: 'Finished?', month: 'Month-end' }[k] || k);
+  const kindLabel = (k) => ({ jira: 'Jira', whatsapp: 'WhatsApp', call: 'Calls', telegram: 'Telegram', email: 'Email', note: 'Notes', legal: 'Legal items', review: 'Reviews', signature: 'Signatures', lapsed: 'Expired', contract: 'Contracts', bill: 'Bills', tax: 'Tax notices', finished: 'Finished?', month: 'Month-end' }[k] || k);
   const drawTasks = (slot, roles) => {
     mdSlot = slot;
     const m = model(roles);

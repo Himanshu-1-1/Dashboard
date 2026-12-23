@@ -180,8 +180,10 @@ test('signDone: completed documents from e-signature notices, name and day only,
     { id: '3', kind: 'esign', subject: 'Completed: Please DocuSign: Kappa SOW.pdf', at: '2026-11-02T15:00:00Z' },
     { id: '4', kind: 'esign', subject: 'Tech Transpire requests you to sign Kappa SOW', at: '2026-11-01T15:00:00Z' },
     { id: '5', kind: 'finance', subject: 'Document Invoice 9 has been completed', at: '2026-11-03T15:00:00Z' },
+    { id: '6', kind: 'esign', subject: 'Mutual_NDA_-_Kappa_-_Us.pdf has been signed', at: '2026-10-11T15:26:45Z' },
+    { id: '7', kind: 'esign', subject: 'Kappa MSA has been signed by Lee', at: '2026-10-12T15:26:45Z' },
   ];
   const r = R.signDone(inbox);
-  assert.deepEqual(r.map((x) => [x.name, x.svc, x.day]), [['Kappa SOW.pdf', 'DocuSign', '2026-11-02'], ['20261016_Pi_Couriers_Services_Agreement_Final', 'Zoho Sign', '2026-10-20']]);
+  assert.deepEqual(r.map((x) => [x.name, x.svc, x.day]), [['Kappa SOW.pdf', 'DocuSign', '2026-11-02'], ['20261016_Pi_Couriers_Services_Agreement_Final', 'Zoho Sign', '2026-10-20'], ['Mutual_NDA_-_Kappa_-_Us.pdf', 'E-signature', '2026-10-11']]);
   assert.equal(JSON.stringify(r).includes('secret'), false);
 });

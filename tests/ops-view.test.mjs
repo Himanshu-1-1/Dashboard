@@ -110,11 +110,70 @@ test('legal work in one list: reviews waiting, open items, signatures to chase a
   assert.equal(O.whenOf(k['sign:s2'], TODAY), 'week');
   assert.equal(k['sign:s3'].prio, 'soon', 'out more than two weeks with no deadline: chase it');
   assert.equal(O.whenOf(k['sign:s4'], TODAY), 'backlog');
-  assert.match(k['lapsed:x1'].title, /^Expired: send Old NDA again/);
+  assert.equal(k.lapsed.title, '1 agreement expired, and nothing was sent again');
+  assert.equal(O.whenOf(k.lapsed, TODAY), 'backlog');
   assert.equal(k.nocontract.rows.length, 2);
   assert.match(k.nocontract.title, /^2 signed client deals have/);
   const g = O.groupItems([...rv, ...items, ...sg], TODAY);
   assert.deepEqual(g.today.map((x) => x.key), ['sign:s1', 'legal:mail:2:x', 'review:4']);
+});
+
+test('an item whose document has been signed since is done; one signed before, or of another kind, is not', () => {
+  const doc = (Name, contact, account, done, status = 'Signed') => ({ Name, zohosign__Contact: contact, zohosign__Account: account, zohosign__Date_Completed: done, zohosign__Document_Status: status });
+  const signed = O.signedList([
+    doc('Firm_LLC_MNDA', 'Nora Quillfeather', 'Harbor Pine Systems', '2026-12-22'),
+    doc('HPS SOW 001 - Phase 1 Review', 'Nora Quillfeather', 'Harbor Pine Systems', '2026-12-22'),
+    doc('Firm_LLC_MNDA', 'Ike Marrow', null, '2026-10-01'),
+    doc('2026 Referral Partner Agreement', 'Ola Brightwell', null, null, 'Out for Signature'),
+    doc('Firm_LLC_MNDA', 'Tess Alder', null, '2026-12-20'),
+    doc('Firm_LLC_MNDA', 'Tess Bramwell', null, null, 'Expired'),
+  ], [
+    { name: 'Us+Larkspur Data INC Affiliate Agreement', day: '2026-12-16', svc: 'Zoho Sign' },
+    { name: '20261016_Pine_Street_Couriers_Subscription_Agreement_Final', day: '2026-10-20', svc: 'Zoho Sign' },
+  ]);
+  const is = (document, party, day) => { const x = O.signedFor({ document, party, day }, signed); return x ? x.day : null; };
+  assert.equal(is('Mutual NDA (MNDA) for the platform build', 'Harbor Pine Systems (Nora Quillfeather)', '2026-12-18'), '2026-12-22', 'by the person and the kind');
+  assert.equal(is('Phase 1 SOW', 'Nora', '2026-12-21'), '2026-12-22', 'a first name only one signer carries');
+  assert.equal(is('MNDA', 'Nora (HPS)', '2026-12-22'), '2026-12-22', 'signed the day the item was raised');
+  assert.equal(is('MNDA', 'Tess', '2026-12-18'), null, 'two people share the first name');
+  assert.equal(is('HPS Master Services Agreement and Joinder', 'Harbor Pine Systems', '2026-12-18'), null, 'another kind of document');
+  assert.equal(is('MNDA and Master Services Agreement', 'Harbor Pine Systems', '2026-12-18'), null, 'every kind it names has to be signed');
+  assert.equal(is('MNDA', 'Ike Marrow', '2026-12-10'), null, 'signed long before this one was asked for');
+  assert.equal(is('Referral Partner Agreement', 'Ola Brightwell', '2026-12-10'), null, 'still out for signature');
+  assert.equal(is('Pine Street Couriers Subscription Agreement (Final, 20261016)', 'Pine Street Couriers', '2026-10-21'), '2026-10-20', 'by the document’s own name');
+  assert.equal(is('Larkspur agreement (from Mina)', 'Larkspur', '2026-12-14'), '2026-12-16', 'the service’s own notice carries the firm’s name');
+  assert.equal(is('Written agreement for the on-site work', 'Harbor Pine Systems', '2026-12-18'), null, 'no kind and no name: left open');
+  const rows = [{ key: 'legal:mail:9:a', src: 'email', at: '2026-12-18', kind: 'signature_requested', document: 'MNDA', party: 'Nora', action: 'Chase Nora to sign the MNDA', prio: 'urgent' }];
+  const [x] = O.fromLegal(rows, [], signed);
+  assert.deepEqual([x.done, x.doneHow, x.doneAt, x.signedVia], [true, 'signed', '2026-12-22', 'Zoho Sign']);
+  assert.equal(O.fromLegal(rows, [{ key: 'legal:mail:9:a', by: 'Vansh', at: '2026-12-19T10:00:00Z' }], signed)[0].doneHow, 'ticked', 'a tick keeps its own word');
+  assert.equal(O.fromLegal(rows, [])[0].done, false, 'with no signing records nothing is settled');
+});
+
+test('agreements that ran out are one line with its list; one let go leaves it, and can be put back', () => {
+  const L = { lapsed: [
+    { id: '11', name: 'Referral Partner Agreement', kind: 'Referral agreement', who: 'Ann', sent: '2026-12-02', state: 'expired' },
+    { id: '12', name: 'Firm_LLC_MNDA', kind: 'NDA', who: 'Bo', sent: '2026-12-01', state: 'expired' },
+    { id: '13', name: 'Firm_LLC_MNDA', kind: 'NDA', who: 'Cy', sent: '2026-11-01', state: 'declined' },
+  ] };
+  const all = O.fromSignatures(L, TODAY);
+  assert.equal(all.length, 1);
+  assert.equal(all[0].title, '2 agreements expired and 1 was declined, and nothing was sent again');
+  const after = O.fromSignatures(L, TODAY, [{ key: 'lapsed:12', by: 'Vansh', at: '2026-12-11T10:00:00Z' }]);
+  assert.deepEqual(after.map((x) => [x.key, x.done, x.title]), [['lapsed', false, '1 agreement expired and 1 was declined, and nothing was sent again'], ['lapsed:12', true, 'Let go: Firm_LLC_MNDA, Bo']]);
+  assert.equal(after[1].tick, 'legal', 'Undo puts it back');
+});
+
+test('a review of a document that came in already signed asks for no sign-off', () => {
+  const { arrivedSigned } = require('../artifact/legal.js');
+  const docs = [
+    { id: 1, source: 'auto', name: 'Document 2026_Pi_Couriers_Agreement_Final has been completed', created_at: '2026-12-09T16:00:00Z', score: 46 },
+    { id: 2, source: 'auto', name: 'Mutual_NDA_-_Kappa_-_Us.pdf has been signed', created_at: '2026-12-09T16:00:00Z', score: 69 },
+    { id: 3, source: 'auto', name: 'Completed: Please DocuSign: Kappa SOW.pdf', created_at: '2026-12-09T16:00:00Z', score: 69 },
+    { id: 4, source: 'auto', name: 'Kappa SOW has been signed by Lee and waits for you', created_at: '2026-12-09T16:00:00Z', score: 69 },
+    { id: 5, source: 'auto', name: 'Signed copy wanted: Kappa MSA', created_at: '2026-12-09T16:00:00Z', score: 69 },
+  ];
+  assert.deepEqual(O.fromReviews(docs, arrivedSigned).map((x) => x.docId), [4, 5]);
 });
 
 test('the finance mail: what to pay soonest first, what falls due on My day, and what was marked', () => {

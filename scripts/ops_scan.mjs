@@ -294,6 +294,8 @@ for (const m of [...inbox].sort((a, b) => str(b.at).localeCompare(str(a.at)))) {
   /* only what the reading of the mail called an agreement: an invoice with "Terms: Net 30" in it is not one */
   const r = readings.get(m.id);
   if (!r || !r.contract) continue;
+  /* already signed when it came in: nothing is left to ask for (legal.js arrivedSigned) */
+  if (L.arrivedSigned(m.subject)) continue;
   for (const a of R.contractAttachments(m)) docs.push({ m, a, key: R.docKey(a.text) });
 }
 const seenDoc = new Set();
