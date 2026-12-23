@@ -70,7 +70,7 @@ const other = GUIDE.LinkedIn;
    of them to the same checks a draft has to pass. `when` is what the records said. */
 export const EXAMPLES = {
   Email: [
-    { from: 'Mack', when: 'She sent the sample files and asked two questions. The records answer one of them, and a meeting is booked for January 8.', thread: true,
+    { from: 'Mack', when: 'She sent the sample files, asked for scanned PDFs and the weekly spreadsheet to come first, and had two questions. The records answer one of them. On the November 19 call our side said the test import would run on her own files at the meeting now booked for January 8.', thread: true,
       message: `Hi Dana,
 
 Thank you for sending the samples. The scanned PDFs and the weekly spreadsheet from your warehouse are the two formats the import will handle first, as you asked.
