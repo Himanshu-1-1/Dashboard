@@ -18,7 +18,7 @@ import { canLegal, LEGAL, MODES } from './legal.js';
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-export const HISTORY = { reviewMin: 50, reviewMax: 150000, perDay: 60, list: 500, srcKey: /^[A-Za-z0-9:_.|-]{6,120}$/, band: 40 };
+export const HISTORY = { reviewMin: 50, reviewMax: 250000, perDay: 60, list: 500, srcKey: /^[A-Za-z0-9:_.|-]{6,120}$/, band: 40 };
 export const AUTO_BY = 'Auto review';
 
 export class HistoryRefused extends Error {

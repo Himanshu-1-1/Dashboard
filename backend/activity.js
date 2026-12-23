@@ -145,7 +145,7 @@ export async function readActivity(env, now, who, params) {
     env.DB.prepare(`SELECT visit, user, day, at, kind, tab, section, ref, label FROM act_opens WHERE day BETWEEN ?1 AND ?2 ORDER BY at DESC LIMIT ${LIMIT.opens + 1}`).bind(from, to),
     env.DB.prepare(`SELECT id, at, day, user, kind, module, record, about, field, old, new, state, undo_of, undone_by FROM changes WHERE (day BETWEEN ?1 AND ?2) AND state != 'pending' ORDER BY at DESC LIMIT ${LIMIT.changes + 1}`).bind(from, to),
     env.DB.prepare(`SELECT zid, by, at, how FROM draft_log WHERE at >= ?1 AND at < ?2 ORDER BY at DESC LIMIT ${LIMIT.drafts + 1}`).bind(addDays(from, -1) + 'T00:00:00.000Z', addDays(to, 2) + 'T00:00:00.000Z'),
-    env.DB.prepare('SELECT user, day, kind, COUNT(*) AS n FROM asks WHERE day BETWEEN ?1 AND ?2 GROUP BY user, day, kind ORDER BY day DESC').bind(from, to),
+    env.DB.prepare("SELECT user, day, kind, COUNT(*) AS n FROM asks WHERE day BETWEEN ?1 AND ?2 AND kind != 'look' GROUP BY user, day, kind ORDER BY day DESC").bind(from, to),
     /* which logins are demo logins (a prospect each), removed ones included, so the log can set them apart */
     env.DB.prepare('SELECT u.name, r.roles FROM users u JOIN user_roles r ON r.user_id = u.id'),
   ]);

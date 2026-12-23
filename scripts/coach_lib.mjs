@@ -1,5 +1,5 @@
 // Shared by the two Sales process jobs (scripts/coach_research.mjs, scripts/call_scores.mjs): opening a sealed file with
-// MAIL_KEY, and one way of calling the Anthropic API with retries. Node standard library only (Node 20+ for fetch).
+// MAIL_KEY, and small helpers. Claude is called through scripts/claude_api.mjs. Node standard library only.
 import { constants, createDecipheriv, createHash, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,34 +33,3 @@ export function openFolder(dir) {
   }
   return out;
 }
-
-/* post(body) → the API's answer. Retries a busy or failing API; stops the run on a key, workspace or credit problem,
-   since no later call can succeed. A model that refuses the effort or thinking fields is asked the plain way. */
-export function makeApi() {
-  const apiKey = ENV.ANTHROPIC_API_KEY || '';
-  if (!apiKey) fail('ANTHROPIC_API_KEY is not set.');
-  const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
-  const stats = { calls: 0 };
-  async function post(body) {
-    stats.calls += 1;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) }, body: JSON.stringify(body) })
-        .catch((err) => ({ ok: false, status: 0, err }));
-      if (res.ok) return res.json();
-      const detail = res.status === 0 ? str(res.err && res.err.message) : (await res.text().catch(() => '')).slice(0, 500);
-      if (res.status === 401 || res.status === 403 || /api key|workspace|credit balance|permission/i.test(detail)) { const e = new Error(`Anthropic API ${res.status}: ${detail}`); e.fatal = true; throw e; }
-      if (!(res.status === 0 || res.status === 429 || res.status >= 500)) { const e = new Error(`Anthropic API ${res.status}: ${detail}`); e.status = res.status; e.detail = detail; throw e; }
-      await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
-    }
-    throw new Error('Anthropic API kept failing');
-  }
-  async function send(body) {
-    try { return await post(body); } catch (err) {
-      if (err.status === 400 && /effort|output_config|thinking/i.test(str(err.detail)) && (body.output_config || body.thinking)) { const { output_config: _o, thinking: _t, ...plain } = body; return post(plain); }
-      throw err;
-    }
-  }
-  return { send, stats };
-}
-export const textOf = (content) => (Array.isArray(content) ? content : []).filter((c) => c && c.type === 'text').map((c) => str(c.text)).join('');
-export const jsonIn = (text) => { const a = text.indexOf('{'); const b = text.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('the model returned no JSON'); return JSON.parse(text.slice(a, b + 1)); };

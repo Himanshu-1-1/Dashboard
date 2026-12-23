@@ -97,6 +97,7 @@ jobs:
           DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL }}
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           OPS_MODEL: ${{ vars.OPS_MODEL }}
+          LEGAL_MODEL: ${{ vars.LEGAL_MODEL }}  # the document reviews; the model Legal review uses when not set
           OPS_MAX_CALLS: ${{ vars.OPS_MAX_CALLS }}
           OPS_MAX_CALLS_DAY: ${{ vars.OPS_MAX_CALLS_DAY }}
           OPS_MAX_REVIEWS: ${{ vars.OPS_MAX_REVIEWS }}

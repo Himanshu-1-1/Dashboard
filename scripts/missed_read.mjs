@@ -19,12 +19,12 @@ import { constants, createDecipheriv, createHash, createPrivateKey, privateDecry
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { makeClaude } from './claude_api.mjs';
 import { matchPeople, OUR_REL, scrub, touchAll } from './feed_derive.mjs';
 
 const ENV = process.env;
 const MODEL = ENV.MISSED_READ_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
 const MAX_CALLS = Number(ENV.MISSED_READ_MAX_CALLS || 300); /* newest first; a backlog carries over */
-const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
 const PROMPT_V = 'm1';
 const HISTORY_CHARS = 14000; const ITEM_CHARS = 2000; const CALL_CHARS = 5000;
 const BACK_DAYS = 90; const B2B_TAG = 'May 2026 - 100 B2B';
@@ -45,8 +45,7 @@ const nowMs = now.getTime();
 
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/missed_read.mjs --zoho review.json --in sealed/ --out out/');
-const apiKey = ENV.ANTHROPIC_API_KEY || '';
-if (!apiKey) fail('ANTHROPIC_API_KEY is not set.');
+const claude = makeClaude({ model: MODEL, onFatal: fail });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -133,27 +132,8 @@ const histText = (p) => {
 };
 
 /* ---------- the model ---------- */
-let calls = 0; let failed = 0;
-async function ask(system, user) {
-  calls += 1;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
-      body: JSON.stringify({ model: MODEL, max_tokens: 2400, system, messages: [{ role: 'user', content: user }] }) }).catch((err) => ({ ok: false, status: 0, err }));
-    if (res.ok) {
-      const j = await res.json();
-      const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-      const a = text.indexOf('{'); const b = text.lastIndexOf('}');
-      if (a < 0 || b <= a) throw new Error('the model returned no JSON');
-      return JSON.parse(text.slice(a, b + 1));
-    }
-    const retry = res.status === 0 || res.status === 429 || res.status >= 500;
-    const detail = (await res.text().catch(() => '')).slice(0, 400);
-    if (res.status === 401 || res.status === 403 || /api key|workspace|credit balance|permission/i.test(detail)) fail(`Anthropic API ${res.status}, stopping the run: ${detail}`);
-    if (!retry) throw new Error(`Anthropic API ${res.status}: ${detail}`);
-    await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
-  }
-  throw new Error('Anthropic API kept failing');
-}
+let failed = 0;
+const ask = (system, user) => claude.json({ system, user, max: 6000, effort: 'medium' });
 const SYSTEM = `You help a small US consulting and delivery firm (Tech Transpire and True Lean Solutions, Akhani LLC: process, ERP and CRM, custom software, cloud and IT, data and AI, IT staffing) notice follow-ups it may be missing. You are given the recent records with one person who is not in either of its two outreach campaigns, and may not be in its CRM at all.
 First decide whether this is someone the team would want to answer or follow up with for business:
 - relevant: a client or someone at a client, a partner or someone who refers work, a prospect or someone who asked about our services, someone we met or promised something to, a candidate or contractor our team itself approached for a role we are filling.
@@ -206,7 +186,7 @@ await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.le
 
 const rows = [...cand.values()].map((p) => cache.get(p.key)).filter(Boolean).map(({ h, ...c }) => Object.assign({ kind_row: 'read', stale: h !== (cand.get(c.key) || {}).hh }, c));
 const pending = [...cand.values()].filter((p) => p.hist && (!cache.get(p.key) || cache.get(p.key).h !== p.hh)).length;
-const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: cand.size, read, pending, failed, calls, feed: true, relevant: rows.filter((r) => r.relevant).length };
+const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: cand.size, read, pending, failed, calls: claude.tally.calls, spend: claude.row(), feed: true, relevant: rows.filter((r) => r.relevant).length };
 writeOut([run, ...rows], [...cache.values()].filter((c) => cand.has(c.key)));
-console.log(`Missed follow-ups read: ${cand.size} people outside the drafts job; read ${read}, still waiting ${pending}, failed ${failed}, model calls ${calls}; ${run.relevant} judged worth a follow-up.`);
+console.log(`Missed follow-ups read: ${cand.size} people outside the drafts job; read ${read}, still waiting ${pending}, failed ${failed}; ${run.relevant} judged worth a follow-up. ${claude.line()}.`);
 if (failed && !read && work.length) process.exit(1);

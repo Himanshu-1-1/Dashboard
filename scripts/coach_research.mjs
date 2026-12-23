@@ -32,7 +32,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { ENV, arg, fail, jsonIn, makeApi, openFolder, str, textOf, warn } from './coach_lib.mjs';
+import { jsonIn, makeClaude, textOf } from './claude_api.mjs';
+import { ENV, arg, fail, openFolder, str, warn } from './coach_lib.mjs';
 
 const G = createRequire(import.meta.url)('../artifact/gaps-rules.js');
 const MODEL = ENV.COACH_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -89,7 +90,7 @@ Rules:
 Reply with JSON only:
 {"principles":[{"who":"","kind":"own|publication|study","person":false,"idea":"at most 45 words","how":"at most 30 words","fits":"partner|b2b|general","url":"https://..."}],"bench":[{"metric":"the key given","low":0,"high":0,"note":"at most 18 words: what was measured","url":"https://..."}]}`;
 
-const api = makeApi();
+const claude = makeClaude({ model: MODEL });
 let searches = 0; let failed = 0; let kept = 0; let offered = 0; let offRule = 0; let sameVoice = 0;
 const fresh = [];
 async function research(s) {
@@ -107,7 +108,7 @@ async function research(s) {
   const messages = [{ role: 'user', content: user }];
   const results = new Map(); let text = '';
   for (let turn = 0; turn < 4; turn += 1) {
-    const j = await api.send({ model: MODEL, max_tokens: 4000, system: SYSTEM, messages, tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: SEARCHES }], output_config: { effort: 'low' } });
+    const { data: j } = await claude.text({ system: SYSTEM, messages, max: 8000, effort: 'low', tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: SEARCHES }] });
     for (const c of j.content || []) if (c && c.type === 'web_search_tool_result' && Array.isArray(c.content)) for (const r of c.content) if (r && r.url) results.set(str(r.url), str(r.title));
     searches += Number((((j.usage || {}).server_tool_use) || {}).web_search_requests || 0);
     text += textOf(j.content);
@@ -128,7 +129,7 @@ async function research(s) {
 }
 
 const doneToday = () => [...syms.values()].filter((e) => e.last === today && G.researchAge(e, today) === 0).length;
-const stats = () => ({ researched: doneToday(), kept, failed, calls: api.stats.calls, searches, due: due.length, dropped, offered, off_rule: offRule, same_voice: sameVoice });
+const stats = () => ({ researched: doneToday(), kept, failed, calls: claude.tally.calls, searches, due: due.length, dropped, offered, off_rule: offRule, same_voice: sameVoice, spend: claude.row() });
 let stop = null;
 for (const s of work) {
   try {
@@ -148,5 +149,5 @@ const library = G.mergeLibrary(library0, fresh);
 write(runRow(stats()), library);
 const voiceCount = library.filter((e) => e.kind === 'principle').reduce((m, e) => m.set(G.voiceOf(e), (m.get(G.voiceOf(e)) || 0) + 1), new Map());
 const kinds = library.reduce((m, e) => { const k = (e.src && e.src.kind) || '?'; m[k] = (m[k] || 0) + 1; return m; }, {});
-console.log(`Sales research: ${G.SYMPTOMS.length} weak points, ${due.length} due, ${work.length} taken this run; ${doneToday()} researched today, ${kept} sourced points kept of ${offered} offered (${offRule} from a kind of source the rule does not keep, ${sameVoice} a second point from one voice), ${failed} failed; model calls ${api.stats.calls}, web searches ${searches}. Library: ${library.filter((e) => e.kind === 'principle').length} points, ${library.filter((e) => e.kind === 'bench').length} outside figures${dropped ? `; ${dropped} held before this run left (the source rule, or more than ${G.SET.perVoice} from one voice for a weak point)` : ''}. By kind of source: ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}. Voices: ${voiceCount.size} in all, the most from one ${Math.max(0, ...voiceCount.values())}.`);
+console.log(`Sales research: ${G.SYMPTOMS.length} weak points, ${due.length} due, ${work.length} taken this run; ${doneToday()} researched today, ${kept} sourced points kept of ${offered} offered (${offRule} from a kind of source the rule does not keep, ${sameVoice} a second point from one voice), ${failed} failed; ${claude.line()}, web searches ${searches}. Library: ${library.filter((e) => e.kind === 'principle').length} points, ${library.filter((e) => e.kind === 'bench').length} outside figures${dropped ? `; ${dropped} held before this run left (the source rule, or more than ${G.SET.perVoice} from one voice for a weak point)` : ''}. By kind of source: ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}. Voices: ${voiceCount.size} in all, the most from one ${Math.max(0, ...voiceCount.values())}.`);
 if (stop) fail('Stopping: ' + stop);

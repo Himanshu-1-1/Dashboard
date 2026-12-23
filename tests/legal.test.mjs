@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../backend/worker.js';
-import { RUBRIC as BACKEND_RUBRIC, systemPrompt, userMessage, tokensFrom } from '../backend/legal.js';
+import { LEGAL, RUBRIC as BACKEND_RUBRIC, systemPrompt, userMessage, tokensFrom } from '../backend/legal.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
 import { authFor, loginEnv, seedLogins } from './helpers/logins.mjs';
 
@@ -85,13 +85,13 @@ const REVIEW = `<review>
 <decision>Whether a twelve month Conversion Period is long enough for our sales cycle.</decision>
 </review>`;
 
-const sse = (text, { inTok = 9000, outTok = 2400, stop = 'end_turn', pieces = 7, end = true } = {}) => {
+const sse = (text, { inTok = 9000, outTok = 2400, stop = 'end_turn', why = null, model = 'claude-opus-5-6', pieces = 7, end = true } = {}) => {
   const ev = (o) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
-  let out = ev({ type: 'message_start', message: { id: 'msg_1', usage: { input_tokens: inTok, output_tokens: 1 } } }) + ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })
+  let out = ev({ type: 'message_start', message: { id: 'msg_1', model, usage: { input_tokens: inTok, output_tokens: 1 } } }) + ev({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })
     + ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Reading <finding> the clauses' } }) + ev({ type: 'ping' });
   const size = Math.ceil(text.length / pieces);
   for (let i = 0; i < text.length; i += size) out += ev({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: text.slice(i, i + size) } });
-  if (end) out += ev({ type: 'message_delta', delta: { stop_reason: stop }, usage: { output_tokens: outTok } }) + ev({ type: 'message_stop' });
+  if (end) out += ev({ type: 'message_delta', delta: { stop_reason: stop, ...(why ? { stop_details: { type: 'refusal', category: why } } : {}) }, usage: { output_tokens: outTok } }) + ev({ type: 'message_stop' });
   return out;
 };
 const streamOf = (s, chunk = 211) => new ReadableStream({ start(c) { const b = new TextEncoder().encode(s); for (let i = 0; i < b.length; i += chunk) c.enqueue(b.slice(i, i + chunk)); c.close(); } });
@@ -133,11 +133,15 @@ test('the review comes back as Claude’s own stream, and the page reads the who
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /event-stream/);
   assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN);
-  assert.deepEqual(JSON.parse(r.headers.get('x-cc-legal')), { used: 1, limit: 15, model: 'claude-sonnet-5-5' });
+  assert.deepEqual(JSON.parse(r.headers.get('x-cc-legal')), { used: 1, limit: 15, model: 'claude-opus-5-6' });
   const sent = calls[0].body;
   assert.equal(sent.stream, true);
-  assert.equal(sent.max_tokens, 20000);
+  assert.equal(sent.model, 'claude-opus-5-6');
+  assert.equal(sent.max_tokens, 40000);
   assert.deepEqual(sent.output_config, { effort: 'medium' });
+  assert.equal('thinking' in sent, false, 'Opus 5.6 refuses a request that sets thinking off');
+  assert.match(sent.system, /never shorten the review by leaving points out/);
+  assert.doesNotMatch(sent.system, /at most 30|up to six|up to five/, 'no cap on findings, strengths or decisions');
   assert.match(sent.system, /from Akhani LLC's side only/);
   assert.match(sent.system, /7\. Warranties, indemnity, liability, risk allocation: 12/);
   assert.match(sent.messages[0].content, /Sent to us by: Dana Reyes of Northwind Advisors/);
@@ -147,8 +151,9 @@ test('the review comes back as Claude’s own stream, and the page reads the who
   reader.end();
   assert.equal(reader.text, REVIEW, 'thinking and pings are not part of the text');
   assert.equal(reader.stop, 'end_turn'); assert.equal(reader.done, true);
+  assert.equal(L.modelName(reader.model), 'Claude Opus 5.6');
   await settle();
-  assert.deepEqual(await rows(), [{ user: 'Hemang', kind: 'legal', tokens_in: 9000, tokens_out: 2400, micro_usd: 9000 * 2 + 2400 * 10, ok: 1 }]);
+  assert.deepEqual(await rows(), [{ user: 'Hemang', kind: 'legal', tokens_in: 9000, tokens_out: 2400, micro_usd: 9000 * 4 + 2400 * 20, ok: 1 }], 'priced as Opus 5.6');
 });
 
 test('nothing of the document or the review is kept: the database holds one count row and no text', async () => {
@@ -189,7 +194,7 @@ test('a refusal or a broken stream is still counted, and a model that does not t
   assert.match(r.json.error, /busy right now/);
   assert.equal(a.calls.length, 2, 'asked twice before giving up');
   const est = Math.ceil(DOC.length / 3.2) + 2500;
-  assert.deepEqual(await a.rows(), [{ user: 'Hemang', kind: 'legal', tokens_in: est, tokens_out: 0, micro_usd: est * 2, ok: 0 }]);
+  assert.deepEqual(await a.rows(), [{ user: 'Hemang', kind: 'legal', tokens_in: est, tokens_out: 0, micro_usd: est * 4, ok: 0 }]);
 
   const b = setup();
   b.setReply(() => new Response(streamOf(sse(REVIEW.slice(0, 900), { end: false })), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
@@ -202,6 +207,33 @@ test('a refusal or a broken stream is still counted, and a model that does not t
   c.setReply((body) => (body.output_config ? new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'output_config: Extra inputs are not permitted' } }), { status: 400, headers: { 'content-type': 'application/json' } }) : new Response(streamOf(sse(REVIEW)), { status: 200, headers: { 'content-type': 'text/event-stream' } })));
   assert.equal((await c.call('POST', '/legal', { body: BODY })).status, 200);
   assert.equal(c.calls.length, 2); assert.equal(c.calls[1].body.output_config, undefined);
+});
+
+test('a review Claude declines says so, is costed, and is not counted as a finished one', async () => {
+  const { call, settle, rows, setReply } = setup();
+  setReply(() => new Response(streamOf(sse(REVIEW.slice(0, 700), { stop: 'refusal', why: 'reasoning_extraction', outTok: 300 })), { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+  const r = await call('POST', '/legal', { body: BODY });
+  const reader = L.streamReader(); reader.push(r.text); reader.end();
+  assert.equal(reader.stop, 'refusal');
+  assert.match(L.refusedLine(reader.why), /^Claude declined to go on with this review: its own safety rules stopped it \(the reason it gives: reasoning extraction\)\.$/);
+  assert.equal(L.parseReview(reader.text).complete, false, 'so it is shown and never kept as a finished review');
+  await settle();
+  const row = (await rows())[0];
+  assert.equal(row.ok, 0); assert.equal(row.tokens_out, 300); assert.equal(row.micro_usd, 9000 * 4 + 300 * 20);
+});
+
+test('an account that cannot use Opus 5.6 still gets its review, from Ask Claude’s model, and is told', async () => {
+  const { call, calls, settle, env, setReply } = setup();
+  setReply((body) => (body.model === 'claude-opus-5-6'
+    ? new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'claude-opus-5-6 requires a data retention period of 30 days.' } }), { status: 400, headers: { 'content-type': 'application/json' } })
+    : new Response(streamOf(sse(REVIEW, { model: body.model })), { status: 200, headers: { 'content-type': 'text/event-stream' } })));
+  const r = await call('POST', '/legal', { body: BODY });
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls.map((c) => c.body.model), ['claude-opus-5-6', 'claude-sonnet-5-5']);
+  assert.deepEqual(JSON.parse(r.headers.get('x-cc-legal')), { used: 1, limit: 15, model: 'claude-sonnet-5-5', fell: 'claude-opus-5-6' });
+  await settle();
+  const row = await env.DB.prepare('SELECT model, micro_usd, ok FROM asks').first();
+  assert.deepEqual([row.model, row.micro_usd, row.ok], ['claude-sonnet-5-5', 9000 * 2 + 2400 * 10, 1], 'costed as the model that wrote it');
 });
 
 test('the token count reads only the two ends of the stream', async () => {
@@ -225,6 +257,8 @@ test('the review is read as it arrives and when it is whole', () => {
   assert.equal(half.cats.size, 10);
   const r = L.parseReview('Here is the review.\n' + REVIEW);
   assert.equal(r.complete, true);
+  const many = L.parseReview(REVIEW.replace('<fairness>', Array.from({ length: 12 }, (_, i) => `<strength>Clause ${i} protects us.</strength>`).join('') + '<fairness>').replace('</review>', Array.from({ length: 9 }, (_, i) => `<decision>Choice ${i}.</decision>`).join('') + '</review>'));
+  assert.deepEqual([many.strengths.length, many.decisions.length], [13, 10], 'nothing is trimmed off the lists');
   assert.deepEqual([r.doc, r.findings.length, r.strengths.length, r.decisions.length], ['Referral partner agreement', 4, 1, 1]);
   assert.deepEqual(r.findings.map((f) => [f.severity, f.raise]), [['Critical', true], ['High', true], ['Medium', false], ['Low', false]]);
   assert.ok(!/—/.test(r.findings[0].problem), 'no long dashes in what Claude wrote');
@@ -472,9 +506,9 @@ test('a new version is checked against our asks on the version before: the raise
   ], 'findings not marked to raise are not asks');
   assert.match(asks[0].proposed, /^Each Party shall indemnify/);
   assert.deepEqual(L.severityCounts(r), { critical: 1, high: 1, medium: 1, low: 1 });
-  const many = { findings: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, title: 'T'.repeat(700), clause: 'C'.repeat(200), severity: i % 2 ? 'High' : 'Medium', raise: true, proposed: 'P'.repeat(900) })) };
+  const many = { findings: Array.from({ length: 80 }, (_, i) => ({ id: i + 1, title: 'T'.repeat(700), clause: 'C'.repeat(200), severity: i % 2 ? 'High' : 'Medium', raise: true, proposed: 'P'.repeat(900) })) };
   const clipped = L.prevAsks(many);
-  assert.equal(clipped.length, 30, 'at most thirty, which is what the backend accepts');
+  assert.equal(clipped.length, LEGAL.prev, 'at most what the backend accepts');
   assert.equal(clipped[0].severity, 'High');
   assert.deepEqual([clipped[0].title.length, clipped[0].clause.length, clipped[0].proposed.length], [600, 120, 600]);
   assert.deepEqual(L.prevAsks(null), []);

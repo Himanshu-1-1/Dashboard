@@ -1,0 +1,183 @@
+// One way for every job in GitHub Actions to call Claude (Dec 23, 2026; until then six scripts each had their own copy).
+// Node standard library only (Node 20+ for fetch).
+//
+//   const claude = makeClaude({ model, fallback, onFatal });
+//   const answer = await claude.json({ system, user, max: 8000, effort: 'medium' });
+//   console.log(claude.line());
+//
+// What it takes care of, so no job has to:
+//   - the effort level is always sent, never left to the model's default (Claude Sonnet 5.5 defaults to high, Opus 5.6 to
+//     medium), and no `thinking` field is: both models think as much as the effort allows, and Opus 5.6 refuses a request
+//     that tries to switch thinking off, which is what the old retry did;
+//   - an answer that ran out of room is asked for again at low effort with twice the limit, never handed back empty or
+//     half written;
+//   - an answer that does not parse as JSON is asked for once more with the rule restated. A raw line break inside a value
+//     is mended first, since it can only be part of the text; nothing else is guessed at;
+//   - a refusal (Claude's own safety rules stopped the answer) is an error of its own, counted and named, never read as an
+//     empty answer;
+//   - a busy or failing API is retried; a key, permission or credit problem stops the run, since every later call would
+//     fail the same way;
+//   - a model this account cannot use (Opus 5.6 needs 30 days of data retention) is replaced by `fallback` for the rest of
+//     the run, said once in the log and on the run row;
+//   - every token is counted by model and priced. The log line carries the counts (Actions logs of a public repo are
+//     public); what the run cost in dollars goes on its run row, which travels sealed.
+import { addUsage, cannotUse, costOf, noUsage, refusalOf, tokensIn, usageOf } from '../backend/models.js';
+
+const str = (v) => (v == null ? '' : String(v));
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+export const textOf = (content) => (Array.isArray(content) ? content : []).filter((c) => c && c.type === 'text').map((c) => str(c.text)).join('');
+
+/* Raw line breaks and tabs inside a JSON string, written as escapes. Everything outside strings is left alone. */
+function mendBreaks(s) {
+  let out = ''; let inStr = false; let esc = false;
+  for (const ch of s) {
+    if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+    if (esc) { out += ch; esc = false; continue; }
+    if (ch === '\\') { out += ch; esc = true; continue; }
+    if (ch === '"') { inStr = false; out += ch; continue; }
+    out += ch === '\n' ? '\\n' : ch === '\r' ? '' : ch === '\t' ? '\\t' : ch < ' ' ? ' ' : ch;
+  }
+  return out;
+}
+/* The JSON object in an answer: the first opening brace to the last closing one. */
+export function jsonIn(text) {
+  const t = str(text); const a = t.indexOf('{'); const b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('the model returned no JSON');
+  const body = t.slice(a, b + 1);
+  try { return JSON.parse(body); } catch (err) { return JSON.parse(mendBreaks(body)); }
+}
+const AGAIN = '\n\nYour last answer to this could not be read as JSON. Answer again with the whole JSON object and nothing else. Inside a value never use the double quote character, and write a line break as \\n.';
+
+export class Refused extends Error {
+  constructor(category) { super(`Claude declined to answer (stop reason refusal${category ? `, ${category}` : ''})`); this.refused = true; this.category = category; }
+}
+
+/* An event stream put back together: the text, how it ended and the token counts. */
+async function readStream(res) {
+  const out = { content: [], stop_reason: null, stop_details: null, usage: {}, model: null };
+  let text = ''; let buf = ''; let done = false; let failure = '';
+  const line = (l) => {
+    if (!l.startsWith('data:')) return;
+    let j; try { j = JSON.parse(l.slice(5)); } catch (err) { return; }
+    if (j.type === 'message_start' && j.message) { out.model = j.message.model || null; Object.assign(out.usage, j.message.usage); }
+    else if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text += str(j.delta.text);
+    else if (j.type === 'message_delta') {
+      if (j.delta && j.delta.stop_reason) out.stop_reason = j.delta.stop_reason;
+      out.stop_details = (j.delta && j.delta.stop_details) || j.stop_details || out.stop_details;
+      for (const [k, v] of Object.entries(j.usage || {})) if (v != null) out.usage[k] = v;
+    } else if (j.type === 'message_stop') done = true;
+    else if (j.type === 'error') failure = str(j.error && (j.error.type || j.error.message)) || 'error';
+  };
+  const dec = new TextDecoder();
+  for await (const chunk of res.body) {
+    buf += dec.decode(chunk, { stream: true });
+    let i; while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i).replace(/\r$/, '')); buf = buf.slice(i + 1); }
+  }
+  if (buf) line(buf);
+  if (!done) throw new Error(failure ? `the answer broke off (${failure})` : 'the answer broke off before its end');
+  out.content = [{ type: 'text', text }];
+  return out;
+}
+
+/* `onFatal(message)` ends the run where a job wants that; without it the error is thrown with `fatal` set. */
+export function makeClaude({ model, fallback = null, onFatal = null, env = process.env, api = null, log = console.log } = {}) {
+  const key = env.ANTHROPIC_API_KEY || '';
+  const url = api || env.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
+  const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...(env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': env.ANTHROPIC_WORKSPACE_ID } : {}) };
+  const tally = { calls: 0, again: 0, reworded: 0, refused: 0, fell: null };
+  const spent = new Map(); /* model -> usage */
+  const plain = new Set(); /* models that do not take the effort field */
+  const wait = Number(env.CLAUDE_RETRY_MS || 2000);
+  let now = model;
+  const fatal = (msg) => { if (onFatal) onFatal(msg); const e = new Error(msg); e.fatal = true; throw e; };
+  if (!key) fatal('ANTHROPIC_API_KEY is not set.');
+
+  /* One request, tried until it is answered. Only what a retry can fix is retried. */
+  async function post(body) {
+    tally.calls += 1;
+    let last = '';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) }).catch((err) => ({ ok: false, status: 0, err }));
+      if (res.ok) {
+        try {
+          const data = /event-stream/i.test(str(res.headers && res.headers.get('content-type'))) ? await readStream(res) : await res.json();
+          const m = str(data.model) || body.model;
+          if (!spent.has(m)) spent.set(m, noUsage());
+          addUsage(spent.get(m), usageOf(data.usage));
+          return data;
+        } catch (err) { last = str(err && err.message); }
+      } else {
+        const detail = res.status === 0 ? str(res.err && res.err.message) : (await res.text().catch(() => '')).slice(0, 600);
+        last = `${res.status || 'no answer'}: ${detail}`;
+        if (cannotUse(res.status, detail)) { const e = new Error(`Anthropic API ${last}`); e.model = true; throw e; }
+        if (res.status === 401 || res.status === 403 || /invalid x-api-key|api key|workspace|credit balance|billing|permission/i.test(detail)) fatal(`Anthropic API ${last}`);
+        if (!(res.status === 0 || res.status === 429 || res.status >= 500)) { const e = new Error(`Anthropic API ${last}`); e.status = res.status; e.detail = detail; throw e; }
+      }
+      const after = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+      await sleep(Number.isFinite(after) && after > 0 && after <= 60 ? after * 1000 : wait * 2 ** attempt);
+    }
+    throw new Error(`Anthropic API kept failing (${last.slice(0, 160)})`);
+  }
+
+  /* The model in use, with the effort where it takes one; the fallback from the first time it is needed. A long answer is
+     streamed, so the connection never sits silent for minutes; the answer is the same either way. */
+  async function send({ system, messages, max, effort, tools }) {
+    const body = () => ({ model: now, max_tokens: max, system, messages, ...(tools ? { tools } : {}), ...(plain.has(now) ? {} : { output_config: { effort } }), ...(max > 16000 && !tools ? { stream: true } : {}) });
+    for (;;) {
+      try { return await post(body()); } catch (err) {
+        if (err.model && fallback && now !== fallback) {
+          tally.fell = { from: now, to: fallback };
+          log(`::warning::This account cannot use ${now} (${str(err.message).replace(/[0-9a-f]{8}-[0-9a-f-]{20,}|(?:org|req|wrkspc)_\w+/gi, '…').slice(0, 300)}). The rest of this run uses ${fallback}. Opus 5.6 needs 30 days of data retention, set in the Claude Console.`);
+          now = fallback; continue;
+        }
+        if (err.model) fatal(err.message);
+        if (err.status === 400 && !plain.has(now) && /effort|output_config/i.test(str(err.detail))) { plain.add(now); continue; }
+        throw err;
+      }
+    }
+  }
+
+  /* The written answer. `messages` for a conversation, or `user` for a single request. */
+  async function text({ system, user, messages, max = 6000, effort = 'low', tools }) {
+    const ask = messages || [{ role: 'user', content: user }];
+    let data = await send({ system, messages: ask, max, effort, tools });
+    let r = refusalOf(data);
+    if (!r && data.stop_reason === 'max_tokens') {
+      tally.again += 1;
+      data = await send({ system, messages: ask, max: max * 2, effort: 'low', tools });
+      r = refusalOf(data);
+      if (!r && data.stop_reason === 'max_tokens') throw new Error(`the answer did not fit in ${max * 2} tokens`);
+    }
+    if (r) { tally.refused += 1; throw new Refused(r.category); }
+    const t = textOf(data.content);
+    if (!t.trim() && data.stop_reason !== 'pause_turn') throw new Error('the answer had no text');
+    return { text: t, data };
+  }
+  async function json(opts) {
+    const first = await text(opts);
+    try { return jsonIn(first.text); } catch (err) {
+      tally.reworded += 1;
+      const ask = opts.messages || [{ role: 'user', content: opts.user }];
+      const last = ask[ask.length - 1];
+      const again = typeof last.content === 'string' ? [...ask.slice(0, -1), { role: 'user', content: last.content + AGAIN }] : ask;
+      return jsonIn((await text({ ...opts, messages: again })).text);
+    }
+  }
+
+  const micro = () => [...spent].reduce((s, [m, u]) => s + costOf(m, u), 0);
+  const total = () => [...spent.values()].reduce((s, u) => addUsage(s, u), noUsage());
+  return {
+    text, json, tally,
+    get model() { return now; },
+    /* for the run row: what was used and what it cost, in dollars at list price */
+    row() {
+      const u = total();
+      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}) };
+    },
+    line() {
+      const u = total(); const k = (x) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : String(x));
+      const extra = [tally.again && `${tally.again} asked again after running out of room`, tally.reworded && `${tally.reworded} asked again because the answer did not parse`, tally.refused && `${tally.refused} declined by Claude`].filter(Boolean);
+      return `${tally.calls} model calls${extra.length ? ` (${extra.join(', ')})` : ''}, ${k(tokensIn(u))} tokens read, ${k(u.out)} written (${[...spent.keys()].join(', ') || now})`;
+    },
+  };
+}
