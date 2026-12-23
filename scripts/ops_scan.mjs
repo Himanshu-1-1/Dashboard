@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import * as R from './ops_rules.mjs';
+import { makeClaude } from './claude_api.mjs';
 import { normCo, rowsOf } from './feed_derive.mjs';
 import { systemPrompt, userMessage, LEGAL } from '../backend/legal.js';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
@@ -38,12 +39,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const L = createRequire(import.meta.url)('../artifact/legal.js');
 const ENV = process.env;
 const MODEL = ENV.OPS_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
+const REVIEW_MODEL = ENV.LEGAL_MODEL || LEGAL.model;
 const MAX_CALLS = Math.max(0, Number(ENV.OPS_MAX_CALLS || 40));
 const MAX_REVIEWS = Math.max(0, Number(ENV.OPS_MAX_REVIEWS || 2));
 /* a ceiling on a whole Central-time day, so a busy chat read again every hour cannot run up the bill */
 const MAX_CALLS_DAY = Math.max(0, Number(ENV.OPS_MAX_CALLS_DAY || 300));
 const MAX_REVIEWS_DAY = Math.max(0, Number(ENV.OPS_MAX_REVIEWS_DAY || 12));
-const API = ENV.OPS_API || 'https://api.anthropic.com/v1/messages';
 const BACKEND = (ENV.DASH_BACKEND_URL || 'https://dash-ask.tls-dashboard.workers.dev').replace(/\/+$/, '');
 const JIRA_SITE = ENV.JIRA_SITE || 'akhanitexas.atlassian.net';
 const JIRA_CLOUD = ENV.JIRA_CLOUD_ID || '7692c895-8657-45bb-904f-5d7092a4ac11';
@@ -63,8 +64,9 @@ const str = (v) => (v == null ? '' : String(v));
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 const teamPath = arg('team') || join(HERE, 'ops_team.json');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/ops_scan.mjs --zoho ops.json --in sealed/ --out out/');
-const apiKey = ENV.ANTHROPIC_API_KEY || '';
-if (!apiKey) fail('ANTHROPIC_API_KEY is not set.');
+/* The hourly reads, and the document reviews, which use the model Legal review itself uses (backend/legal.js). */
+const claude = makeClaude({ model: MODEL, onFatal: fail, api: ENV.OPS_API || null });
+const reviewer = makeClaude({ model: REVIEW_MODEL, fallback: MODEL, onFatal: fail, api: ENV.OPS_API || null });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -130,40 +132,9 @@ async function readJira() {
 }
 
 /* ---------- the model ---------- */
-let calls = 0; let failed = 0; let reviewCalls = 0;
-async function callModel(system, user, { max = 6000, effort = 'low', plain = false, direct = false } = {}) {
-  const extra = plain ? {} : { output_config: { effort }, ...(direct ? { thinking: { type: 'between_tools' } } : {}) };
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const res = await fetch(API, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
-      body: JSON.stringify({ model: MODEL, max_tokens: max, system, messages: [{ role: 'user', content: user }], ...extra }),
-    }).catch((err) => ({ ok: false, status: 0, err }));
-    if (res.ok) {
-      const j = await res.json();
-      const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-      /* an answer spent on thinking, asked again with the thinking off; the second request counts toward the cap too */
-      if (!text.trim() && j.stop_reason === 'max_tokens' && !direct && !plain) { calls += 1; return callModel(system, user, { max, effort: 'low', direct: true }); }
-      return text;
-    }
-    const detail = (await (res.text ? res.text() : Promise.resolve('')).catch(() => '')).slice(0, 400);
-    if (res.status === 401 || res.status === 403 || /api key|workspace|credit balance|permission/i.test(detail)) fail(`Anthropic API ${res.status}, stopping the run: ${detail}`);
-    if (res.status === 400 && !plain && /effort|output_config|thinking/i.test(detail)) return callModel(system, user, { max, plain: true });
-    if (!(res.status === 0 || res.status === 429 || res.status >= 500)) throw new Error(`Anthropic API ${res.status}: ${detail}`);
-    await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
-  }
-  throw new Error('Anthropic API kept failing');
-}
-const jsonOf = (text) => { const a = text.indexOf('{'); const b = text.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('no JSON in the answer'); return JSON.parse(text.slice(a, b + 1)); };
-/* One answer read as JSON; asked once more, with the rule restated, when it does not parse. */
-async function askJson(system, user) {
-  calls += 1;
-  const text = await callModel(system, user);
-  try { return jsonOf(text); } catch (err) {
-    calls += 1;
-    return jsonOf(await callModel(system + '\nYour last answer was not valid JSON. Reply with the JSON object only, and never use the double quote character inside a value.', user, { direct: true }));
-  }
-}
+let failed = 0; let reviewCalls = 0;
+/* One answer read as JSON; every request, a repeat included, counts toward the day's cap. */
+const askJson = (system, user) => claude.json({ system, user, max: 10000, effort: 'low' });
 
 const RULE = 'Reply with JSON only, and never use the double quote character inside a value.';
 const FIRM = 'a small US consulting firm (Akhani LLC, doing business as Tech Transpire and True Lean Solutions)';
@@ -239,6 +210,8 @@ async function runOne(j) {
   } catch (err) {
     failed += 1; streak += 1;
     warn(`${j.k.split(':')[0]} read failed: ${err.message}`);
+    /* what Claude declines it declines every hour: wait until the record changes instead of asking again */
+    if (err.refused) cache.set(j.k, { k: j.k, h: j.h, at: now.toISOString(), out: null, refused: true });
     if (streak >= 4 && !done) fail('four reads in a row failed before any succeeded; stopping the run.');
   }
 }
@@ -332,9 +305,9 @@ if (uniqueDocs.length) {
       reviewCalls += 1;
       let review = '';
       try {
-        review = await callModel(systemPrompt({ name: 'the automatic review of incoming documents' }, longToday, mode, { records: Boolean(records) }),
-          userMessage({ name: str(d.a.name) || R.scrubKeep(d.m.subject).slice(0, 120), from: r.party, mode, notes: `This document arrived by email on ${R.ctDay(d.m.at)} through ${service} and is reviewed automatically; a teammate will sign the review off.`, text, records }),
-          { max: LEGAL.maxTokens, effort: LEGAL.effort });
+        review = (await reviewer.text({ system: systemPrompt({ name: 'the automatic review of incoming documents' }, longToday, mode, { records: Boolean(records) }),
+          user: userMessage({ name: str(d.a.name) || R.scrubKeep(d.m.subject).slice(0, 120), from: r.party, mode, notes: `This document arrived by email on ${R.ctDay(d.m.at)} through ${service} and is reviewed automatically; a teammate will sign the review off.`, text, records }),
+          max: LEGAL.maxTokens, effort: LEGAL.effort })).text;
       } catch (err) { failed += 1; warn(`document review failed: ${err.message}`); continue; }
       const meta = R.reviewMeta(L, review);
       if (!meta.complete) { failed += 1; warn('a document review came back incomplete; it is tried again next run'); continue; }
@@ -358,8 +331,9 @@ const out = {
 const outHash = R.sha(out);
 const owners = {};
 out.ops_tasks.forEach((t) => { owners[t.owner] = (owners[t.owner] || 0) + 1; });
+const calls = claude.tally.calls;
 const run = {
-  kind: 'run', at: now.toISOString(), model: MODEL, calls, failed, pending, reviews: reviewsMade, reviews_waiting: Math.max(0, reviewsWaiting), review_note: reviewNote || undefined,
+  kind: 'run', at: now.toISOString(), model: MODEL, calls, spend: claude.row(), review_spend: reviewer.tally.calls ? reviewer.row() : undefined, failed, pending, reviews: reviewsMade, reviews_waiting: Math.max(0, reviewsWaiting), review_note: reviewNote || undefined,
   calls_today: Number(dayRow.calls || 0) + calls, calls_day_cap: MAX_CALLS_DAY,
   feed: Boolean((feed.items || []).length), inbox: inbox.length, jira: jira.status, jira_n: jira.issues.length, team: team.map((p) => p.slugs), owners,
 };
@@ -372,5 +346,5 @@ state.push({ k: '_day', day: today, calls: Number(dayRow.calls || 0) + calls, re
 writeFileSync(join(outDir, 'ops_state.json'), JSON.stringify(state));
 const changed = outHash !== prevOut || reviewsMade > 0;
 if (ENV.GITHUB_OUTPUT) appendFileSync(ENV.GITHUB_OUTPUT, `changed=${changed}\n`);
-console.log(`Ops scan: ${jobs.length} pieces (${todo.length} new or changed, ${pending} still waiting), ${calls} model calls, ${failed} failed; tasks ${out.ops_tasks.length} for ${Object.keys(owners).length} login names, Jira ${jira.status}; finance ${out.acct_inbox.length}; legal ${out.legal_items.length}; finished ${finished.length}; reviews made ${reviewsMade}, waiting ${Math.max(0, reviewsWaiting)}${reviewNote ? ` (${reviewNote})` : ''}; ${changed ? 'changed' : 'unchanged'}.`);
+console.log(`Ops scan: ${jobs.length} pieces (${todo.length} new or changed, ${pending} still waiting), ${failed} failed; tasks ${out.ops_tasks.length} for ${Object.keys(owners).length} login names, Jira ${jira.status}; finance ${out.acct_inbox.length}; legal ${out.legal_items.length}; finished ${finished.length}; reviews made ${reviewsMade}, waiting ${Math.max(0, reviewsWaiting)}${reviewNote ? ` (${reviewNote})` : ''}; ${changed ? 'changed' : 'unchanged'}. ${claude.line()}${reviewer.tally.calls ? `; reviews ${reviewer.line()}` : ''}.`);
 if (failed && !done && todo.length && !reviewsMade) process.exit(1);

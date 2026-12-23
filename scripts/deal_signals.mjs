@@ -26,6 +26,8 @@ import { constants, createDecipheriv, createHash, createPrivateKey, privateDecry
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { makeClaude } from './claude_api.mjs';
+import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
 const DAYS = Number(ENV.DEAL_SIGNALS_DAYS || 90);
@@ -33,7 +35,6 @@ const MODEL = ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
 const MAX_CALLS = Number(ENV.DEAL_SIGNALS_MAX_CALLS || 150); /* model calls per run; a backlog carries over to the next day */
 const CALL_CHARS = 60000; /* a transcript longer than this is cut; the summary always goes with it */
 const GROUP_CHARS = 30000; /* a person's small records are sent together up to this size */
-const API = ENV.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
 const PROMPT_V = 'v2'; /* bump to send everything again after a prompt change */
 const TEAM_FIRST = ['mack', 'hemang', 'shruti', 'himanshu', 'vansh', 'meera', 'pulkit', 'harsh', 'bilal', 'devjet'];
 const OPEN_STAGES_NOT = new Set(['closed', 'closed lost', 'closed lost to competition', 'closed won']);
@@ -49,7 +50,7 @@ const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
 const nameKey = (first, last) => { const f = norm(first).split(' ')[0]; const l = norm(last).split(' ').filter(Boolean).pop(); return f && l && f.length > 1 && l.length > 1 ? f + ' ' + l : null; };
 const lookupId = (v) => (v && typeof v === 'object' ? str(v.id) : str(v));
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : '');
-const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]');
+const scrub = noContacts;
 const today = new Date();
 const since = new Date(today.getTime() - DAYS * 86400000);
 const inWindow = (at) => { const t = new Date(at); return !Number.isNaN(t.getTime()) && t >= since && t <= new Date(today.getTime() + 86400000); };
@@ -57,8 +58,7 @@ const inWindow = (at) => { const t = new Date(at); return !Number.isNaN(t.getTim
 /* ---------- inputs ---------- */
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/deal_signals.mjs --zoho review.json --in sealed/ --out out/');
-const apiKey = ENV.ANTHROPIC_API_KEY || '';
-if (!apiKey) fail('ANTHROPIC_API_KEY is not set.');
+const claude = makeClaude({ model: MODEL, onFatal: fail });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -168,28 +168,9 @@ for (const e of zMeetings) {
 }
 
 /* ---------- the model ---------- */
-let calls = 0; let failed = 0;
-async function ask(system, user, maxTokens = 3000) {
-  calls += 1;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...(ENV.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': ENV.ANTHROPIC_WORKSPACE_ID } : {}) },
-      body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }) }).catch((err) => ({ ok: false, status: 0, err }));
-    if (res.ok) {
-      const j = await res.json();
-      const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
-      const m = text.match(/\{[\s\S]*\}/);
-      if (!m) throw new Error('the model returned no JSON');
-      return JSON.parse(m[0]);
-    }
-    const retry = res.status === 0 || res.status === 429 || res.status >= 500;
-    const detail = (await res.text().catch(() => '')).slice(0, 400);
-    /* a key or account problem fails every call the same way: stop the run instead of spending the whole batch on it */
-    if (res.status === 401 || res.status === 403 || /api key|workspace|credit balance|permission/i.test(detail)) fail(`Anthropic API ${res.status}, stopping the run: ${detail}`);
-    if (!retry) throw new Error(`Anthropic API ${res.status}: ${detail}`);
-    await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
-  }
-  throw new Error('Anthropic API kept failing');
-}
+let failed = 0;
+/* `max` bounds the thinking and the answer together; an answer that still runs out is asked for again (claude_api.mjs) */
+const ask = (system, user, max) => claude.json({ system, user, max, effort: 'medium' });
 
 const ABOUT = 'We are Tech Transpire and True Lean Solutions (Akhani LLC), a US consulting and delivery firm: process improvement, ERP and CRM work, '
   + 'custom apps and software, integrations, cloud and IT support, data and AI, fractional technology leadership, and IT staffing. '
@@ -238,7 +219,7 @@ let reviewed = 0; let streak = 0;
 /* keep a quarter of the calls for checking needs against deals, so a backlog day never leaves every need unchecked */
 const EXTRACT_CALLS = Math.max(1, Math.floor(MAX_CALLS * 0.75));
 for (const batch of batches) {
-  if (calls >= EXTRACT_CALLS) break;
+  if (claude.tally.calls >= EXTRACT_CALLS) break;
   const zids = [...new Set(batch.flatMap((u) => u.zids))];
   const open = batch.some((u) => u.open);
   const body = batch.map((u, i) => `<record id="r${i}" source="${u.src}" date="${str(u.at).slice(0, 10)}"${u.title ? ` title="${scrub(u.title).replace(/"/g, "'")}"` : ''}>\n${u.text}\n</record>`).join('\n\n');
@@ -246,7 +227,7 @@ for (const batch of batches) {
     + (open ? 'The call invite does not show who from the roster attended. Count only needs an outside person states on this call about their own work or company. Tie each to a roster person by the speaker names and what is said; if the speaker is not named, set "person" to null and give the speaker label. A named speaker who is not on the roster is out of scope: leave their needs out.\n' : 'Leave out any need that is not the roster person\'s own or their company\'s.\n')
     + '\n' + body;
   let out;
-  try { out = await ask(EXTRACT, user, 6000); streak = 0; } catch (err) {
+  try { out = await ask(EXTRACT, user, 12000); streak = 0; } catch (err) {
     failed += 1; streak += 1; warn(`review of ${batch.map((u) => u.key).join(', ')} failed: ${err.message}`);
     /* the same request rejected three times running is a problem with every request, not with these records */
     if (streak >= 3 && !reviewed) fail('three reviews in a row failed before any succeeded; stopping the run.');
@@ -297,9 +278,9 @@ for (const [zid, list] of byPerson) {
   let merged = groupCache.get(zid) && groupCache.get(zid).h === h ? groupCache.get(zid).out : null;
   if (!merged) {
     if (list.length === 1 && !pd.some(isOpen)) merged = [{ need: list[0].need, evidence: [list[0].id], covered_by: null, why: pd.length ? 'Only closed deals on record.' : 'No deal on them or their company.', confidence: list[0].conf }];
-    else if (calls < MAX_CALLS) {
+    else if (claude.tally.calls < MAX_CALLS) {
       try {
-        const out = await ask(CONSOLIDATE, `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}\n\n${JSON.stringify(input, null, 1)}`, 2000);
+        const out = await ask(CONSOLIDATE, `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}\n\n${JSON.stringify(input, null, 1)}`, 8000);
         merged = Array.isArray(out.needs) ? out.needs : [];
       } catch (err) { failed += 1; warn(`consolidating ${zid} failed: ${err.message}`); }
     }
@@ -325,13 +306,13 @@ for (const [zid, list] of byPerson) {
 unmatched.sort((a, b) => str(b.at).localeCompare(str(a.at)));
 rows.sort((a, b) => str(b.last).localeCompare(str(a.last)));
 
-const run = { kind: 'run', at: today.toISOString(), model: MODEL, days: DAYS, people: people.size, records: units.length, reviewed, pending, failed, calls,
+const run = { kind: 'run', at: today.toISOString(), model: MODEL, days: DAYS, people: people.size, records: units.length, reviewed, pending, failed, calls: claude.tally.calls, spend: claude.row(),
   needs: rows.length, open: rows.filter((r) => !r.covered).length, unmatched: unmatched.length, feed: Boolean(feed), summaries: ffsum.length > 0 };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'deal_signals.json'), JSON.stringify([run, ...rows, ...unmatched]));
 /* keep only what still falls in the window, so the cache never outgrows the review */
 const state = [...[...cache.values()].filter((c) => inWindow(c.at)), ...[...groupCache.values()].filter((g) => byPerson.has(g.zid))];
 writeFileSync(join(outDir, 'deal_signals_state.json'), JSON.stringify(state.length ? state : [{ kind: 'empty', at: today.toISOString() }]));
-console.log(`Deal signals: ${units.length} records in the last ${DAYS} days for ${people.size} people; reviewed ${reviewed}, still waiting ${pending}, failed ${failed}, model calls ${calls}. `
+console.log(`Deal signals: ${units.length} records in the last ${DAYS} days for ${people.size} people; reviewed ${reviewed}, still waiting ${pending}, failed ${failed}. ${claude.line()}. `
   + `${rows.length} needs (${run.open} with no open deal), ${unmatched.length} unmatched.`);
 if (failed && !reviewed) process.exit(1);

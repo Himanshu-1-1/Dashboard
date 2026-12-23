@@ -12,16 +12,20 @@
    The count in `asks` (who, when, kind "legal", tokens) is still what the daily limit and the monthly budget read.
    A new version of a reviewed document carries our earlier asks (`prev`), and the review says what happened to each.
    A teammate whose login holds all the data may send what we know about the sender (`records`).
+   Since Dec 23, 2026 (Hemang) a review runs on Claude Opus 5.6 and is asked for in full, with no cap on the number of
+   findings; LEGAL_MODEL changes the model. When the account cannot use that model, Ask Claude's own model writes the
+   review and the page says so.
    Who may use it: a login allowed Legal review on the Logins screen. Never the shared login or the deploy check.
    Not legal advice: the review is a first pass under this method, and the page says so. */
 
 import { isFull } from './scope.js';
+import { OPUS, cannotUse, costOf, priceOf, tokensIn as readTokens, usageOf } from './models.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n) : t; };
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 
-export const LEGAL = { minText: 200, maxText: 200000, name: 160, from: 80, org: 120, notes: 800, maxTokens: 20000, effort: 'medium', perDay: 15, records: 60000, prev: 30, prevField: 600 };
+export const LEGAL = { model: OPUS, minText: 200, maxText: 200000, name: 160, from: 80, org: 120, notes: 800, maxTokens: 40000, effort: 'medium', perDay: 15, records: 60000, prev: 60, prevField: 600 };
 const API = 'https://api.anthropic.com/v1/messages';
 
 export class LegalRefused extends Error {
@@ -69,6 +73,7 @@ Method (the firm's Contract Architect method):
 - ${ours
     ? 'Find what to fix before it goes out: protections a firm in our position would expect that are missing or weaker than they should be, loopholes the other party could use, vague duties or definitions, clauses that contradict each other, cross-references that point at the wrong clause, obligations we take on without need, a blank that would change what a clause means or leave a term open if nobody fills it, and terms so one-sided against the other party that a reasonable counterparty will refuse or redline them and slow the signing.'
     : 'Find what Akhani LLC should object to: obligations that are one-sided against us, uncapped or disproportionate exposure, vague duties we could not prove we met, rights we give away without need, deadlines or payment terms that work against us, clauses that contradict each other, and protections a party in our position would expect that are missing altogether.'}
+- Report every issue you find. Do not set yourself a word, page or item target. Keep each point tight, but never shorten the review by leaving points out: the reader uses it as the full record and will not re-read the document, so anything omitted is lost to them. Keep the summary lines short and let the findings run as long as the document needs.
 - Score the document as it stands for Akhani LLC on the rubric below. Never inflate a score. A low score is a correct answer when the document deserves it.${ours ? ' A category the document does not need to cover, given what kind of agreement it is, is not a deduction: say so on its line.' : ''}
 - Do not comment on formatting, and do not recommend routine review by a legal team.
 
@@ -110,12 +115,12 @@ Reply with exactly this structure and nothing before or after it:
 <reason>${ours ? '' : 'why this matters, written for the other party'}</reason>
 <proposed>the replacement or new wording</proposed>
 </finding>
-(one <finding> block for each issue, the most severe first, at most 30)
+(one <finding> block for each issue, the most severe first; as many as the document needs)
 <strength>a clause that protects us, with its reference, one line</strength>
-(up to six <strength> lines)
+(one <strength> line for each clause that protects us)
 <fairness>two or three sentences: ${ours ? 'whether it is balanced enough that a reasonable counterparty will sign it, and where they are most likely to push back' : 'whether obligations and protections are proportionate between the parties'}</fairness>
 <decision>a choice only our side can make before ${ours ? 'the document is used' : 'answering'}, one line</decision>
-(up to five <decision> lines, or none)${prev ? `
+(one <decision> line for each such choice, or none)${prev ? `
 <carried>
 <title>the earlier ask's title, exactly as given between the <earlier> tags</title>
 <outcome>accepted, partly or not</outcome>
@@ -161,14 +166,14 @@ export async function tokensFrom(stream) {
   const dec = (parts) => { const d = new TextDecoder(); return parts.map((p) => d.decode(p, { stream: true })).join(''); };
   const h = dec(head); const t = dec(tail);
   const one = (text, key) => { const m = new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(text); return m ? Number(m[1]) : 0; };
-  const tokensIn = one(h, 'input_tokens') + one(h, 'cache_creation_input_tokens') + one(h, 'cache_read_input_tokens');
   let tokensOut = 0;
   const re = /"output_tokens"\s*:\s*(\d+)/g; let m;
   const ended = /"type"\s*:\s*"message_delta"/.test(t);
   if (ended) { while ((m = re.exec(t))) tokensOut = Number(m[1]); }
   /* a stream that broke off before its last event: count what came through, on the high side */
   if (!ended) tokensOut = Math.ceil(total / 40);
-  return { tokensIn, tokensOut, ended, bytes: total };
+  const usage = usageOf({ input_tokens: one(h, 'input_tokens'), cache_creation_input_tokens: one(h, 'cache_creation_input_tokens'), cache_read_input_tokens: one(h, 'cache_read_input_tokens'), output_tokens: tokensOut });
+  return { usage, tokensIn: readTokens(usage), tokensOut, ended, refused: /"stop_reason"\s*:\s*"refusal"/.test(t), bytes: total };
 }
 
 const modelError = (status, data) => {
@@ -200,6 +205,7 @@ export async function legalReview(env, now, who, body, ctx, deps) {
   if (!env.ANTHROPIC_API_KEY) throw new LegalRefused(503, 'model', 'Legal review is not set up yet: the API key is missing.');
 
   const set = deps.set;
+  let model = str(env.LEGAL_MODEL) || LEGAL.model;
   let u; let mine;
   try {
     u = await deps.usage(env, who, now);
@@ -217,13 +223,13 @@ export async function legalReview(env, now, who, body, ctx, deps) {
   let rowId;
   try {
     const ins = await env.DB.prepare('INSERT INTO asks (at, day, month, user, kind, model, tokens_in, tokens_out, micro_usd, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, 0)')
-      .bind(now.toISOString(), u.day, u.month, who.name, 'legal', set.model, estIn, Math.round(estIn * set.priceIn)).run();
+      .bind(now.toISOString(), u.day, u.month, who.name, 'legal', model, estIn, Math.round(estIn * priceOf(model).in)).run();
     rowId = ins.meta.last_row_id;
   } catch (err) { throw new LegalRefused(503, 'busy', 'The usage log could not be written, so the review was not started. Try again.'); }
 
   const long = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }).format(now);
   const payload = (plain) => JSON.stringify({
-    model: set.model, max_tokens: LEGAL.maxTokens, stream: true, system: systemPrompt(who, long, body.mode, { prev: prevList.length > 0, records: Boolean(str(body.records).trim()) }),
+    model, max_tokens: LEGAL.maxTokens, stream: true, system: systemPrompt(who, long, body.mode, { prev: prevList.length > 0, records: Boolean(str(body.records).trim()) }),
     messages: [{ role: 'user', content: userMessage({ ...body, text, prev: prevList }) }],
     ...(plain ? {} : { output_config: { effort: LEGAL.effort } }),
   });
@@ -232,16 +238,27 @@ export async function legalReview(env, now, who, body, ctx, deps) {
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: payload(plain),
   }).catch(() => null);
-  let res = await send(false);
-  if (!res || res.status === 429 || res.status >= 500) {
-    await new Promise((r) => { setTimeout(r, 1500); });
-    res = await send(false);
-  }
-  if (res && res.status === 400) {
-    /* a model that does not take the effort field is asked the plain way */
+  /* Tried twice when Claude is busy; a model that does not take the effort field is asked the plain way. */
+  const attempt = async () => {
+    let r = await send(false);
+    if (!r || r.status === 429 || r.status >= 500) {
+      await new Promise((ok) => { setTimeout(ok, 1500); });
+      r = await send(false);
+    }
+    if (r && r.status === 400) {
+      let data = null;
+      try { data = await r.clone().json(); } catch (err) { data = null; }
+      if (/effort|output_config/i.test(JSON.stringify(data || {}))) r = await send(true);
+    }
+    return r;
+  };
+  let res = await attempt();
+  /* The account cannot use the review's own model: Ask Claude's model writes this one, and the page says so. */
+  let fell = null;
+  if (res && !res.ok && model !== set.model) {
     let data = null;
     try { data = await res.clone().json(); } catch (err) { data = null; }
-    if (/effort|output_config/i.test(JSON.stringify(data || {}))) res = await send(true);
+    if (cannotUse(res.status, data)) { fell = model; model = set.model; res = await attempt(); }
   }
   if (!res) throw new LegalRefused(502, 'model', 'Claude could not be reached. Try again in a moment.');
   if (!res.ok || !res.body) {
@@ -252,10 +269,10 @@ export async function legalReview(env, now, who, body, ctx, deps) {
 
   const [toPage, toCount] = res.body.tee();
   const book = tokensFrom(toCount).then(async (t) => {
-    const tokensIn = t.tokensIn || estIn;
+    if (!t.tokensIn) t.usage.in = estIn;
     try {
-      await env.DB.prepare('UPDATE asks SET tokens_in = ?1, tokens_out = ?2, micro_usd = ?3, ok = ?4 WHERE id = ?5')
-        .bind(tokensIn, t.tokensOut, Math.round(tokensIn * set.priceIn + t.tokensOut * set.priceOut), t.ended ? 1 : 0, rowId).run();
+      await env.DB.prepare('UPDATE asks SET tokens_in = ?1, tokens_out = ?2, micro_usd = ?3, ok = ?4, model = ?5 WHERE id = ?6')
+        .bind(readTokens(t.usage), t.tokensOut, costOf(model, t.usage), t.ended && !t.refused ? 1 : 0, model, rowId).run();
     } catch (err) { /* the estimate already stands */ }
   }).catch(() => null);
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(book);
@@ -264,7 +281,7 @@ export async function legalReview(env, now, who, body, ctx, deps) {
     status: 200,
     headers: {
       'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-      'x-cc-legal': JSON.stringify({ used: used + 1, limit, model: set.model }),
+      'x-cc-legal': JSON.stringify({ used: used + 1, limit, model, ...(fell ? { fell } : {}) }),
       ...deps.headers, ...(deps.headers && deps.headers['access-control-allow-origin'] ? { 'access-control-expose-headers': 'x-cc-legal' } : {}),
     },
   });

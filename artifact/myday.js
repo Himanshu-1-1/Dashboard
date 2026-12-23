@@ -338,7 +338,7 @@
        data-sent: this row already carries "I sent it" */
     const ta = el('textarea', 'cc-fu-ta cc-md-ta');
     ta.value = (d.subject ? 'Subject: ' + d.subject + '\n\n' : '') + str(d.message);
-    ta.rows = Math.min(10, Math.max(3, Math.ceil(ta.value.length / 80) + 1));
+    ta.rows = Math.min(18, Math.max(3, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1)));
     ta.setAttribute('aria-label', `${KIND[d.kind] || 'Suggested message'} for ${r.name}, editable`);
     ta.dataset.zid = r.zid;
     ta.dataset.sent = '1';
@@ -409,11 +409,11 @@
   }
 
   /* ---------- gather ---------- */
-  const gather = () => {
+  const gather = (withFn) => {
     const now = Date.now();
     const b2b = root.CC_FOLLOW_VIEW && typeof root.CC_FOLLOW_VIEW.people === 'function' ? root.CC_FOLLOW_VIEW.people() : null;
     let fnModel = null;
-    if (st.fnAsked && root.CC_FN_DAY) { try { fnModel = root.CC_FN_DAY.model(); } catch (err) { fnModel = null; } }
+    if ((st.fnAsked || withFn) && root.CC_FN_DAY) { try { fnModel = root.CC_FN_DAY.model(); } catch (err) { fnModel = null; } }
     const fn = fnModel && fnModel.queue ? { commits: fnModel.queue.commits, moves: fnModel.queue.moves, fixes: fnModel.queue.fixes } : null;
     const N = root.CC_NOTES;
     const noteRows = rowsOf('contact_notes');
@@ -428,6 +428,12 @@
     const today = ctDay(now);
     const meetings = up ? up.rows.filter((r) => r.day === today) : null;
     return { now, today, b2b, fn, fnModel, notes, queue, toMark, meetings, people: people() };
+  };
+  /* Everyone's day, whoever is picked on the tab: Ask Claude reads the same lists (ask-data.js, ask.js). */
+  api.everyone = () => {
+    const g = gather(true);
+    if (!g.b2b && !rowsOf('qa_contact_rows')) return null;
+    return dayOf({ owner: '', b2b: g.b2b, fn: g.fn, notes: g.notes, queue: g.queue, toMark: g.toMark, meetings: g.meetings, people: g.people, now: g.now });
   };
 
   /* ---------- draw ---------- */

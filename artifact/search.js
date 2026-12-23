@@ -798,7 +798,7 @@
       const body = el('div', 'cc-fd-draftbody');
       const ta = el('textarea', 'cc-fd-text-area cc-fu-ta');
       ta.value = (ai.subject ? 'Subject: ' + ai.subject + '\n\n' : '') + String(ai.message || '');
-      ta.rows = Math.min(14, Math.max(3, Math.ceil(ta.value.length / 80) + 2));
+      ta.rows = Math.min(18, Math.max(3, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1)));
       ta.setAttribute('aria-label', `${KIND[ai.kind] || 'Suggested message'} for ${z.name}, editable`);
       ta.dataset.zid = String(b.id);
       ta.dataset.sent = '1'; /* this fold has its own "I sent it" slot */

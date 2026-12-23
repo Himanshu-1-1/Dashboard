@@ -14,8 +14,11 @@
 //                match, so a partner who joins from an address Zoho does not hold still has their recording.
 //   calInPerson  person-days with a meeting on a team calendar whose title says it is in person.
 //   mailDays     person-days on which our side sent that person a worded email.
+//   feedTies     the bot's records this file tied to a Zoho Contact that the bot itself had not (by address, by name, or
+//                a second copy): ids only, so the page can put someone's whole history together (artifact/ask-data.js).
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
+import { noContacts } from './scrub_rules.mjs';
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -25,7 +28,7 @@ export const normName = (v) => str(v).toLowerCase().normalize('NFD').replace(/[Ì
 export const normCo = (v) => normName(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const EMAIL_RE = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
 const isEmail = (v) => EMAIL_RE.test(str(v).trim());
-export const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
+export const scrub = (t) => noContacts(t).replace(/\s+/g, ' ').trim();
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : str(v));
 const CT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
 /* The Central-time day of a moment, as YYYY-MM-DD; null when it is not a time. */
@@ -424,8 +427,10 @@ export function mailDays(feed, match, nowMs, opts = {}) {
 }
 
 /* Everything the build adds to the locked data from the feed. */
+export const feedTies = (match) => [...match].filter(([, m]) => m.by !== 'bot').map(([p, m]) => ({ p, z: m.zid }));
+
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
-  return { cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
+  return { feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
     call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

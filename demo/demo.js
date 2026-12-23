@@ -276,13 +276,22 @@
   const items = () => { try { return window.CC_NOTES ? window.CC_NOTES.actionItems(rows('contact_notes')) : []; } catch (err) { return []; } };
   const list = (arr, fmt, n) => arr.slice(0, n || 3).map((x, i) => `${i + 1}. ${fmt(x)}`).join('\n');
   const ANSWERS = [
-    [/message first|owe a reply|who do we owe/i, () => {
+    [/today[’']s meetings/i, () => {
+      const U = window.CC_UPCOMING; const all = U && typeof U.build === 'function' ? U.build().rows : [];
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+      const m = all.filter((r) => r.day === today);
+      if (!m.length) return 'Nothing is on the calendar today. Meetings today and coming up on the B2B tab lists the next seven days, each with its brief.';
+      const brief = new Map(rows('meet_briefs').filter((b) => b.kind_row === 'brief').map((b) => [String(b.zid), b]));
+      const at = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+      return `${m.length} ${m.length === 1 ? 'meeting' : 'meetings'} today, Central time:\n${list(m, (r) => { const b = brief.get(String(r.id)); const n = (r.z && r.z.name) || r.name || 'A guest'; return `${at(r.t)}, ${n}${r.z && r.z.account ? ' (' + r.z.account + ')' : ''}: ${b ? `${b.stage}. ${b.ask}` : 'no brief yet.'}`; }, 5)}\nMeeting brief on each row opens the whole brief: how to open, what to lead with and what is still owed.`;
+    }],
+    [/message first|owe a reply|who do (we|i) owe/i, () => {
       const z = people();
       const owed = items().filter((it) => it.direction === 'ours' && it.priority !== 'watching').sort((a, b) => String(b.on).localeCompare(String(a.on)));
       if (!owed.length) return 'Nobody is waiting on us right now. Start with the top of Follow up in this order on the B2B tab.';
       return `Start with the people who are waiting on us. Each one asked for something and nothing has gone back yet:\n${list(owed, (it) => { const p = z.get(String(it.contactId)); return `${p ? p.name : it.name || 'A partner'}${p && p.account ? ' (' + p.account + ')' : ''}: ${it.next.replace(/\s*[A-Z][a-z]+ is waiting on us\.?/, '')} Raised ${dayF(it.on)}.`; }, 4)}\nAfter those, work down Follow up in this order: replies owed come first there too, then the score.`;
     }],
-    [/going quiet|cooling/i, () => {
+    [/gone quiet|going quiet|cooling/i, () => {
       const m = rows('mtg_people').filter((p) => p.priority === '1' && p.last && !p.next && (Date.now() - Date.parse(p.last)) / 864e5 > 25);
       if (!m.length) return 'No Priority 1 partner has gone more than 25 days without a meeting, and each has something booked or recent.';
       return `${m.length} Priority 1 partners have had no meeting for more than 25 days and nothing booked. The longest quiet first:\n${list(m.sort((a, b) => Date.parse(a.last) - Date.parse(b.last)), (p) => `${p.name}${p.account ? ' (' + p.account + ')' : ''}: last met ${dayF(p.last)}.`, 4)}\nA short note referencing what you discussed last time usually restarts these.`;
@@ -299,14 +308,15 @@
       const sig = rows('deal_signals').filter((r) => r.kind === 'need' && !r.covered);
       const z = people();
       const parts = [];
-      if (docs.length) parts.push(`Agreements out for signature: ${docs.slice(0, 4).map((d) => d.name || d.party || 'a partner').join(', ')}.`);
+      if (docs.length) parts.push(`Agreements out for signature: ${docs.slice(0, 4).map((d) => `${d.partner || 'a partner'}${d.account ? ' (' + d.account + ')' : ''}`).join(', ')}.`);
       if (sig.length) parts.push(`Needs voiced with no open deal yet:\n${list(sig, (r) => `${(z.get(String(r.zid)) || {}).name || 'A contact'}: ${r.need}.`, 4)}`);
       return parts.join('\n') || 'Nothing is waiting on a signature right now.';
     }],
     [/stale|not moved/i, () => {
-      const d = rows('deals_tagged').filter((x) => !/Closed/.test(x.stage || x.Stage || '') && x.modified && (Date.now() - Date.parse(x.modified)) / 864e5 >= 14);
+      const d = rows('deals_tagged').filter((x) => !/closed|completed|settled/i.test(x.stage || '') && x.updated && (Date.now() - Date.parse(x.updated)) / 864e5 >= 14)
+        .sort((a, b) => Date.parse(a.updated) - Date.parse(b.updated));
       if (!d.length) return 'Every open deal has moved in the last two weeks.';
-      return `${d.length} open deals have not moved in 14 days or more:\n${list(d, (x) => `${x.name}: at ${x.stage}${x.next_step ? ', next step: ' + x.next_step : ''}.`, 5)}`;
+      return `${d.length} open deals have not moved in 14 days or more:\n${list(d, (x) => `${x.deal}: at ${x.stage}, last changed ${dayF(x.updated)}${x.next_step ? '. Next step: ' + x.next_step : ''}.`, 5)}`;
     }],
     [/90-day|target/i, () => {
       const c = rows('c90')[0] || (window.dash && window.dash.data('c90').data) || null;
@@ -315,7 +325,7 @@
     }],
     [/missing an amount|referrer/i, () => {
       const d = rows('rb_rows').filter((x) => !/Closed Lost/.test(x.stage || '') && (x.amount == null));
-      return d.length ? `${d.length} client deals have no amount yet:\n${list(d, (x) => `${x.name} (${x.stage}).`, 5)}\nAdd the amount so the pipeline total and the 90-day path stay honest.` : 'Every open client deal has an amount.';
+      return d.length ? `${d.length} client deals have no amount yet:\n${list(d, (x) => `${x.deal} (${x.stage}).`, 5)}\nAdd the amount so the pipeline total and the 90-day path stay honest.` : 'Every open client deal has an amount.';
     }],
     [/summar/i, () => 'This screen ranks who to contact and why, from every channel your team uses: replies owed first, then the people whose last conversation left a step for us, then the warmest relationships with nothing booked. Every number opens the people behind it.'],
   ];

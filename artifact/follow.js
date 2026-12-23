@@ -192,11 +192,11 @@
     const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
     const h = el('p', 'cc-fu-dhead'); h.append(el('b', null, KIND[d.kind] || 'Suggested message'), document.createTextNode(` · ${d.channel} from ${d.from}`));
     const ta = el('textarea', 'cc-fu-ta'); ta.value = (d.subject ? 'Subject: ' + d.subject + '\n\n' : '') + str(d.message);
-    ta.rows = Math.min(10, Math.max(3, Math.ceil(ta.value.length / 80) + 1)); ta.setAttribute('aria-label', `${KIND[d.kind] || 'Suggested message'} for ${r.name}, editable`);
+    ta.rows = Math.min(18, Math.max(3, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1))); ta.setAttribute('aria-label', `${KIND[d.kind] || 'Suggested message'} for ${r.name}, editable`);
     ta.dataset.zid = r.id; /* Ask Claude (ask.js) revises the draft for this contact */
     const cp = btn('cc-chip', 'Copy', () => { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); });
     box.append(h, ta, cp);
-    if (d.words) box.append(el('p', 'cc-b2-insight', `Length: about ${d.words} words, because ${str(d.words_basis)}.`));
+    if (d.words && d.channel !== 'Email') box.append(el('p', 'cc-b2-insight', `Length: about ${d.words} words, because ${str(d.words_basis)}.`));
     if (d.basis) box.append(el('p', 'cc-b2-insight', 'Based on: ' + d.basis));
     if (d.caution) box.append(el('p', 'cc-b2-insight cc-fu-warn', 'Check first: ' + d.caution));
     const drafted = F.ms(d.at);

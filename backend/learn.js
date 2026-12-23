@@ -1,7 +1,8 @@
 /* What the suggested messages learn from (Hemang, Dec 17, 2026).
 
    Three things live here, and the daily drafts job (scripts/fn_drafts.mjs) reads all three through GET /learn/export
-   with its own proof (backend/logins.js isJob):
+   with its own proof (backend/logins.js isJob), together with the marks that change what a draft may say: a message
+   marked as sent, and a meeting the team says did or did not take place (backend/marks.js):
 
    1. What a teammate pasted when they marked a message sent. "I sent it" (backend/marks.js) holds who, the day and
       the channel. Since Dec 17, 2026 the teammate may also paste the words, so the next draft is compared with what
@@ -131,5 +132,8 @@ export async function exportLearn(env, now, days) {
   }
   const e = await env.DB.prepare("SELECT zid, text, by, at, how FROM draft_log WHERE at >= ?1 AND how IN ('hand', 'claude') AND text <> '' ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
   const edits = (e.results || []).map((r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), how: str(r.how) }));
-  return { ok: true, now: now.toISOString(), days: n, words, edits, switches: await listSwitches(env) };
+  /* ids, days, a channel and a teammate's name; a sent mark for the days asked for, a meeting mark for as long as it stands */
+  const m = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE kind IN ('meeting_void', 'meeting_held') OR (kind = 'sent' AND at >= ?1) ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
+  const marks = (m.results || []).map((r) => ({ kind: str(r.kind), ref: str(r.ref), by: str(r.by), at: str(r.at), note: r.kind === 'sent' ? str(r.note) : '' }));
+  return { ok: true, now: now.toISOString(), days: n, words, edits, marks, switches: await listSwitches(env) };
 }

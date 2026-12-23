@@ -22,7 +22,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { ENV, arg, fail, jsonIn, makeApi, openFolder, sha, str, textOf, warn } from './coach_lib.mjs';
+import { makeClaude } from './claude_api.mjs';
+import { ENV, arg, fail, openFolder, sha, str, warn } from './coach_lib.mjs';
 import { matchPeople, OUR_REL, scrub } from './feed_derive.mjs';
 
 const G = createRequire(import.meta.url)('../artifact/gaps-rules.js');
@@ -105,17 +106,12 @@ The reply must parse as JSON: inside a copied sentence write a single quote wher
 Reply with JSON only:
 {"kind":"discovery|partner|follow_up|proposal|closing|delivery|internal|other","items":{"opened":{"met":false,"quote":""},"problem":{"met":false,"quote":""},"impact":{"met":false,"quote":""},"ask":{"met":false,"quote":""},"next":{"met":false,"quote":""},"objection":{"raised":false,"met":false,"quote":""}},"best":"","fix":""}`;
 
-const api = makeApi();
+const claude = makeClaude({ model: MODEL });
 let read = 0; let failed = 0; let stop = null;
 const clip = (s) => (s.length <= HEAD + TAIL ? s : s.slice(0, HEAD) + '\n[the middle of the call is left out for length]\n' + s.slice(-TAIL));
 async function readOne(c) {
   const user = `Our side: ${ourNames.join(', ') || 'not named'}.\nCall title: ${scrub(str(c.it.title)).slice(0, 120) || 'none'}\nLength: about ${c.mins} minutes.\n\nTranscript:\n${clip(c.clean)}`;
-  const body = { model: MODEL, max_tokens: 3000, system: SYSTEM, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } };
-  let j = await api.send(body);
-  let text = textOf(j.content);
-  /* the thinking can use the whole limit on a long call: ask once more with it off rather than hand back nothing */
-  if (!text.trim() && j.stop_reason === 'max_tokens') { j = await api.send({ ...body, output_config: undefined, thinking: { type: 'between_tools' } }); text = textOf(j.content); }
-  const answer = jsonIn(text);
+  const answer = await claude.json({ system: SYSTEM, user, max: 6000, effort: 'low' });
   const s = G.scoreCall(answer, c.clean, c.t, c.mins);
   held.set(c.h, {
     kind_row: 'call', id: sha('call|' + str(c.it.id)), h: c.h, at: c.it.at, day: c.day, mins: c.mins, title: scrub(str(c.it.title)).slice(0, 100), who: c.who,
@@ -126,7 +122,7 @@ async function readOne(c) {
 }
 const queue = work.slice(0, Math.max(0, MAX_CALLS));
 const PARALLEL = Math.max(1, Number(ENV.CALL_SCORES_PARALLEL || 4));
-const stats = () => ({ calls: held.size, read, pending: Math.max(0, work.length - read - failed), failed, model_calls: api.stats.calls, feed: true, labeled: cand.filter((c) => c.t.readable).length, in_window: cand.length });
+const stats = () => ({ calls: held.size, read, pending: Math.max(0, work.length - read - failed), failed, model_calls: claude.tally.calls, feed: true, spend: claude.row(), labeled: cand.filter((c) => c.t.readable).length, in_window: cand.length });
 await Promise.all(Array.from({ length: PARALLEL }, async () => {
   while (queue.length && !stop) {
     const c = queue.shift();
@@ -140,6 +136,6 @@ await Promise.all(Array.from({ length: PARALLEL }, async () => {
 }));
 write(runRow(stats()));
 const rows = [...held.values()];
-console.log(`Call scoring: ${cand.length} recorded calls with someone outside the team in the last ${CALL_DAYS} days (${cand.filter((c) => c.t.readable).length} with speaker names the parser could read); read ${read} this run, ${Math.max(0, work.length - read - failed)} still waiting, ${failed} failed, model calls ${api.stats.calls}. Held: ${rows.length} calls, ${rows.filter((c) => c.sales).length} sales calls, ${rows.filter((c) => c.score != null).length} scored.`);
+console.log(`Call scoring: ${cand.length} recorded calls with someone outside the team in the last ${CALL_DAYS} days (${cand.filter((c) => c.t.readable).length} with speaker names the parser could read); read ${read} this run, ${Math.max(0, work.length - read - failed)} still waiting, ${failed} failed. ${claude.line()}. Held: ${rows.length} calls, ${rows.filter((c) => c.sales).length} sales calls, ${rows.filter((c) => c.score != null).length} scored.`);
 if (stop) fail('Stopping: ' + stop);
 if (failed && !read && work.length) process.exit(1);

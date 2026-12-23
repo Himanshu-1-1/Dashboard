@@ -80,8 +80,9 @@ jobs:
           if git fetch --depth=1 origin signals-snapshot 2>/dev/null && git cat-file -e "FETCH_HEAD:state.sealed.json" 2>/dev/null; then
             git show "FETCH_HEAD:state.sealed.json" > "$in/state.sealed.json"
           fi
-          # the suggested messages also read Mack's and Shruti's reviewed LinkedIn conversations, and their own last run
-          for b in lidm shruti; do
+          # the suggested messages also read Mack's and Shruti's reviewed LinkedIn conversations, what each company does
+          # (firms) and what companies told us about themselves (partners), and their own last run
+          for b in lidm shruti firms partners; do
             if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
               git show "FETCH_HEAD:$b.sealed.json" > "$in/$b.sealed.json"
             fi
@@ -111,8 +112,10 @@ jobs:
       # Suggested messages (scripts/fn_drafts.mjs): for every Founder Network person, every B2B partner at Priority 1, 3 or
       # 99 and, since Dec 17, 2026, every other contact with a conversation on record: where things stand, the next
       # message, and how they reacted. The same step compares earlier drafts with what our side then sent and keeps what
-      # that teaches (scripts/draft_learn.mjs); it asks the backend, with the job's own proof, for the words teammates
-      # pasted, the edits they saved and what is switched off. Its own budgets (FN_DRAFTS_MAX_CALLS, default 1,500
+      # that teaches (scripts/draft_learn.mjs); it asks the backend, with the job's own proof, for the marks and the words
+      # teammates pasted, the edits they saved and what is switched off. Since Dec 23, 2026 each draft is written from
+      # today's date and the facts our systems hold (scripts/draft_facts.mjs), and is read in code before it is kept
+      # (scripts/draft_check.mjs). Its own budgets (FN_DRAFTS_MAX_CALLS, default 1,500
       # drafts; DRAFT_LEARN_MAX_CALLS, default 150 comparisons); a failure here never stops the deal review.
       - name: Draft suggested messages
         id: drafts
@@ -125,6 +128,7 @@ jobs:
           DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
           FN_DRAFTS_MODEL: ${{ vars.FN_DRAFTS_MODEL }}
           FN_DRAFTS_MAX_CALLS: ${{ vars.FN_DRAFTS_MAX_CALLS }}
+          FN_DRAFTS_FIRST_RUN: ${{ vars.FN_DRAFTS_FIRST_RUN }}  # drafts in the first run after a prompt change, 40 when not set
           DRAFT_LEARN_MAX_CALLS: ${{ vars.DRAFT_LEARN_MAX_CALLS }}
           DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL }}
         run: node scripts/fn_drafts.mjs --zoho "$RUNNER_TEMP/review.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/drafts"

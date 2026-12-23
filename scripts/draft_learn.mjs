@@ -14,6 +14,15 @@
 // closing question, how specific it is) belongs to the situation, so those can only become a rule for that kind of
 // situation, whoever writes.
 //
+// Dec 23, 2026 (Hemang asked for better email drafts, so the first six days of learning were read): 85 messages had been
+// compared, and nearly all of the 16 rules in force came from two holiday messages sent to dozens of people on LinkedIn.
+// Those rules then shaped emails. So since then:
+//   - a message sent in the same words to several people teaches nothing (the names are taken out before the words are
+//     compared, which is what had hidden them), neither here nor as a note about the person;
+//   - what emails teach and what chat messages teach are kept apart (KINDS ends in _email for email);
+//   - a comparison counts toward a rule only when the draft was written with the instructions still in use (`pv`), since a
+//     change to an older kind of draft says nothing about the new one. It stays in the weekly numbers.
+//
 // Node standard library only.
 import { createHash } from 'node:crypto';
 
@@ -28,7 +37,7 @@ export const SET = {
   reverseMin: 3, /* a rule lapses when the team undoes it this many times */
   maxRules: 20,
   notesPerPerson: 4, noteDays: 365,
-  examples: 3, exMin: 40, exMax: 900, exDays: 240, massTo: 3,
+  examples: 3, exMin: 40, exMax: 900, exMaxEmail: 1800, exDays: 240, massTo: 3, answeredDays: 14,
   lenClip: [0.6, 1.4],
   pairsKeepDays: 400,
   minSentWords: 4,
@@ -65,8 +74,20 @@ const SIGN_WORD = /^(thanks(?: so much| a lot| again)?|thank you(?: so much| aga
 /* "Thanks, Mack" on one line: a sign-off word, then a name */
 const SIGN_INLINE = { exec: (line) => { const m = /^([A-Za-z ]{3,24})[,!]\s+(.+)$/.exec(str(line).trim()); return m && SIGN_WORD.test(m[1].trim()) && NAME_LINE.test(m[2].trim()) ? [m[0], m[1].trim(), m[2].trim()] : null; }, test: (line) => Boolean(SIGN_INLINE.exec(line)) };
 const NAME_LINE = /^[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,2}$/;
+/* Where an email stops being the message: a quoted older mail, a meeting's join block, a phone's tag line, a picture in
+   a signature. Everything from the first of them on is not something the sender wrote for this message. */
+const TAIL = [
+  /^\s*-{2,}\s*(?:original message|forwarded message)\s*-{2,}/i, /^\s*from:\s.+/i, /^\s*on .{6,120}\bwrote:\s*$/i, /^\s*_{8,}\s*$/,
+  /^\s*(?:microsoft teams|join the meeting now|join (?:zoom|teams) meeting|meeting id:)/i, /^\s*(?:get outlook for|sent from my|sent via)\b/i,
+  /^\s*(?:\[(?:image|cid|inline image)[^\]]*\]|<image[^>]*>)\s*$/i,
+];
+export const cutTail = (text) => {
+  const lines = str(text).split('\n');
+  const i = lines.findIndex((l, n) => n > 0 && TAIL.some((re) => re.test(l)));
+  return (i > 0 ? lines.slice(0, i) : lines).join('\n').trim();
+};
 export function stripSignature(text) {
-  const lines = bodyOf(text).split('\n');
+  const lines = cutTail(bodyOf(text)).split('\n');
   for (let i = 0; i < lines.length; i += 1) {
     const l = lines[i].trim();
     if (SIGN_INLINE.test(l)) return lines.slice(0, i + 1).join('\n').trim();
@@ -138,7 +159,7 @@ export const TAGS = {
   question: { label: 'Ends on a question', text: 'End on one direct question.', opp: 'no_question', layer: 'situation' },
   more_specific: { label: 'More specific', text: 'Name the concrete thing from the last exchange instead of speaking generally.', model: true, layer: 'situation' },
   less_context: { label: 'Less recap', text: 'Skip the recap of what was said before; get to the point.', model: true, layer: 'situation' },
-  softer_ask: { label: 'Lighter ask', text: 'Make the ask lighter and optional.', model: true, opp: 'firmer_ask', layer: 'situation' },
+  softer_ask: { label: 'Lighter ask', text: 'Ask for less: one easy question, or none. Never say how short their answer can be.', model: true, opp: 'firmer_ask', layer: 'situation' },
   firmer_ask: { label: 'Firmer ask', text: 'Make the ask direct, with one specific next step.', model: true, opp: 'softer_ask', layer: 'situation' },
 };
 for (const [k, text] of Object.entries(GREETS)) TAGS['greet:' + k] = { label: 'Greeting: ' + (k === 'none' ? 'none' : k === 'name' ? 'first name' : k[0].toUpperCase() + k.slice(1)), text, family: 'greet', layer: 'voice' };
@@ -194,9 +215,10 @@ export function pairUp({ drafts = [], sent = [], theirs = [], seen = new Set() }
 
 /* ---------- the kind of situation a rule can belong to ---------- */
 export const CLASSES = { client: 'Clients', partner: 'B2B partners', network: 'Founder Network', other: 'Other contacts' };
-export const KINDS = { reply: 'replies', follow_up: 'follow-ups', reconnect: 'reconnects' };
+export const KINDS = { reply: 'replies', follow_up: 'follow-ups', reconnect: 'reconnects', reply_email: 'replies by email', follow_up_email: 'follow-ups by email', reconnect_email: 'reconnects by email' };
 export const classOf = (p) => (/\bclient\b/i.test(str(p && p.rel)) ? 'client' : p && p.b2b ? 'partner' : /founder network/i.test(str(p && p.rel)) ? 'network' : 'other');
-export const sitOf = (p, kind) => `${classOf(p)}.${KINDS[kind] ? kind : 'reconnect'}`;
+/* What emails teach stays with emails: a one-line ask that lands on LinkedIn makes a curt email. */
+export const sitOf = (p, kind, ch) => `${classOf(p)}.${KINDS[kind] ? kind : 'reconnect'}${ch === 'Email' && !/_email$/.test(str(kind)) ? '_email' : ''}`;
 export const sitLabel = (cls) => { const [c, k] = str(cls).split('.'); return `${CLASSES[c] || 'Contacts'}, ${KINDS[k] || 'messages'}`; };
 
 /* ---------- rules from the comparisons ----------
@@ -224,9 +246,10 @@ export function parseKey(key) {
 }
 const inScope = (k, p) => (k.scope === 'sender' ? p.by === k.by && p.dby === k.by && p.ch === k.ch : p.cls === k.cls);
 
-export function rulesFrom(pairs, held = {}, off = new Set(), nowMs = Date.now()) {
+/* `pv`: the version of the instructions in use; a comparison with a draft from before them supports no rule. */
+export function rulesFrom(pairs, held = {}, off = new Set(), nowMs = Date.now(), pv = null) {
   const since = nowMs - SET.windowDays * DAY;
-  const win = (pairs || []).filter((p) => p && Number.isFinite(p.t) && p.t >= since && p.t <= nowMs);
+  const win = (pairs || []).filter((p) => p && Number.isFinite(p.t) && p.t >= since && p.t <= nowMs && (!pv || p.pv === pv));
   const compared = win.filter((p) => p.outcome !== 'different');
   const found = new Map();
   const consider = (k, all) => {
@@ -313,23 +336,35 @@ export function weekStats(pairs, nowMs = Date.now(), weeks = 8) {
 }
 
 /* ---------- real messages as models ----------
-   `corpus`: our side's own messages to people ({zid, by, ch, t, text, kind, cls, name, company}). The three closest
-   to the draft being written, by the same teammate where there are enough: same channel, same kind of message, same
-   kind of person, newer first. Never one to this person (their history already holds it), never a message that went
-   to several people in the same words, never one too short or too long to teach anything. */
-const opening = (text) => tokens(text).slice(0, 10).join(' ');
+   `corpus`: our side's own messages to people ({zid, by, ch, t, text, kind, cls, name, company, won}). The three closest
+   to the draft being written, by the same teammate where there are enough: the same channel, the same kind of message,
+   the same kind of person, one that got an answer (`won`) before one that did not, newer first. An email is modeled on
+   emails alone and a chat message on chat messages. Never one to this person (their history already holds it), never a
+   message that went to several people in the same words, never one too short or too long to teach anything. */
+const GREETING = new Set(['hi', 'hey', 'hello', 'dear', 'good', 'morning', 'afternoon', 'evening', 'everyone', 'all', 'team']);
+/* The first ten words of a message with its greeting and the person's own name taken out, so the same message to ten
+   people reads as one message. Under six words it is an everyday phrase, not a mailing. */
+export const openingOf = (c) => {
+  const own = new Set([...wordsOf(c.name), ...wordsOf(c.company)].map((w) => norm(w)).filter(Boolean));
+  const ws = tokens(stripSignature(c.text)).filter((w) => !own.has(norm(w)));
+  while (ws.length && GREETING.has(ws[0])) ws.shift();
+  return ws.length < 6 ? '' : ws.slice(0, 10).join(' ');
+};
 export function massOpenings(corpus) {
   const by = new Map();
-  for (const c of corpus || []) { const k = opening(c.text); if (!k) continue; if (!by.has(k)) by.set(k, new Set()); by.get(k).add(str(c.zid)); }
+  for (const c of corpus || []) { const k = openingOf(c); if (!k) continue; if (!by.has(k)) by.set(k, new Set()); by.get(k).add(str(c.zid)); }
   return new Set([...by].filter(([, z]) => z.size >= SET.massTo).map(([k]) => k));
 }
+export const isMass = (c, mass) => { const k = openingOf(c); return Boolean(k && mass && mass.has(k)); };
 export function pickExamples(corpus, want, nowMs = Date.now(), mass = null) {
   const skip = mass || massOpenings(corpus);
-  const fit = (corpus || []).filter((c) => c && str(c.zid) !== str(want.zid) && Number.isFinite(c.t) && nowMs - c.t <= SET.exDays * DAY
-    && bodyOf(c.text).length >= SET.exMin && bodyOf(c.text).length <= SET.exMax && !skip.has(opening(c.text)));
+  const mail = want.ch === 'Email';
+  const fit = (corpus || []).filter((c) => { const n = c ? bodyOf(c.text).length : 0; return c && str(c.zid) !== str(want.zid) && Number.isFinite(c.t) && nowMs - c.t <= SET.exDays * DAY
+    && (c.ch === 'Email') === mail && n >= SET.exMin && n <= (mail ? SET.exMaxEmail : SET.exMax) && !isMass(c, skip); });
   const mine = fit.filter((c) => c.by === want.by);
   const pool = mine.length >= 2 ? mine : [];
-  const score = (c) => (c.ch === want.ch ? 3 : 0) + (c.kind === want.kind ? 2 : 0) + (c.cls === want.cls ? 2 : 0) + Math.max(0, 1 - (nowMs - c.t) / (SET.exDays * DAY));
+  const plain = (cls) => str(cls).replace(/_email$/, '');
+  const score = (c) => (c.ch === want.ch ? 3 : 0) + (c.kind === want.kind ? 2 : 0) + (plain(c.cls) === plain(want.cls) ? 2 : 0) + (c.won ? 2 : 0) + Math.max(0, 1 - (nowMs - c.t) / (SET.exDays * DAY));
   const out = []; const seenPeople = new Set();
   for (const c of pool.sort((a, b) => score(b) - score(a) || b.t - a.t)) {
     if (seenPeople.has(str(c.zid))) continue; /* three different people, so no one conversation sets the pattern */

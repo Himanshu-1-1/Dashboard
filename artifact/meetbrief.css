@@ -15,12 +15,14 @@
 .cc-mb-rows > dt, .cc-mb-rows > dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--color-border-line); }
 .cc-mb-rows > dt { padding-right: 14px; font-size: 13px; font-weight: 600; line-height: 1.45; }
 .cc-mb-rows > dd { display: grid; gap: 4px; font-size: 14px; line-height: 1.5; min-width: 0; }
+.cc-mb-rows > dd > .cc-mb-p + .cc-mb-p, .cc-mb-rows > dd > .cc-mb-p + .cc-mb-list, .cc-mb-rows > dd > .cc-mb-list + .cc-mb-p { margin-top: 5px; }
 .cc-mb-p { margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
 .cc-mb-meta { display: block; font-size: 12px; line-height: 1.4; color: var(--color-fg-muted); }
 .cc-mb-none { color: var(--color-fg-muted); font-size: 13px; }
 
 /* something to say aloud */
-.cc-mb-say { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--color-fg); font-size: 15.5px; line-height: 1.45; max-width: 66ch; overflow-wrap: anywhere; }
+.cc-mb-say { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--color-fg); font-size: 15.5px; line-height: 1.45; max-width: 66ch; overflow-wrap: anywhere; display: grid; gap: 6px; }
+.cc-mb-say p { margin: 0; }
 .cc-mb-say q { quotes: "“" "”"; }
 .cc-mb-qs q { quotes: "“" "”"; }
 
@@ -29,7 +31,7 @@
 .cc-mb-pill-inferred { border-color: var(--color-warn); background: color-mix(in oklab, var(--color-warn) 14%, var(--color-panel)); }
 .cc-mb-pill-overdue { border-color: var(--color-bad); background: color-mix(in oklab, var(--color-bad) 14%, var(--color-panel)); }
 
-.cc-mb-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+.cc-mb-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
 
 .cc-mb-fold { border-top: 1px solid var(--color-border-line); padding-top: 8px; }
 .cc-mb-rows + .cc-mb-fold, .cc-mb-fold + .cc-mb-fold { border-top: 0; padding-top: 0; }

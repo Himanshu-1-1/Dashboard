@@ -13,6 +13,7 @@
 // Nothing here calls a model or the network. Node standard library only.
 import { createHash } from 'node:crypto';
 import { personSlug } from '../backend/scope.js';
+import { keepFacts, noLinks, noMarks, numberFor } from './scrub_rules.mjs';
 
 export { personSlug };
 const DAY = 864e5;
@@ -23,8 +24,8 @@ export const sha = (v, n = 16) => createHash('sha256').update(typeof v === 'stri
 export const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"')
   .replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 /* Links, addresses and long digit runs (phone and account numbers) out; dates, amounts and short numbers stay. */
-export const scrubKeep = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
-  .replace(/\+?\d(?:[\s().-]?\d){8,}/g, '[number]').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+export const scrubKeep = (t) => keepFacts(noLinks(noMarks(t)), (s) => s.replace(/\+?\(?\d(?:[\s().\-\u2010-\u2015\u2212]{0,2}\d){8,}/g, numberFor))
+  .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 const looksNumber = (s) => /^\+?[\d\s().-]{7,}$/.test(str(s).trim());
 /* A WhatsApp chat is named by its group name; a direct chat may be named by a phone number, which never goes out. */
 export const chatLabel = (name) => (!str(name).trim() || looksNumber(name) ? 'a direct chat' : scrubKeep(name).slice(0, 80));

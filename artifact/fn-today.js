@@ -1457,7 +1457,7 @@
     const h = el('p', 'cc-ft-aihead'); h.append(el('b', null, KIND_LABEL[dr.kind] || 'Suggested message'), document.createTextNode(` · ${dr.channel} from ${dr.from}`));
     if (dr.fromWhy) h.title = 'From ' + dr.from + ': ' + dr.fromWhy;
     d.append(h);
-    const ta = el('textarea', 'cc-ft-ta'); ta.value = (dr.subject ? 'Subject: ' + dr.subject + '\n\n' : '') + dr.message; ta.rows = Math.min(10, Math.max(4, Math.ceil(ta.value.length / 80) + 1)); ta.setAttribute('aria-label', (KIND_LABEL[dr.kind] || 'Suggested message') + ', editable');
+    const ta = el('textarea', 'cc-ft-ta'); ta.value = (dr.subject ? 'Subject: ' + dr.subject + '\n\n' : '') + dr.message; ta.rows = Math.min(18, Math.max(4, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1))); ta.setAttribute('aria-label', (KIND_LABEL[dr.kind] || 'Suggested message') + ', editable');
     const cp = btn('cc-chip', 'Copy', () => { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); });
     if (dr.zid) ta.dataset.zid = String(dr.zid); /* Ask Claude (ask.js) revises the draft for this contact */
     d.append(ta);

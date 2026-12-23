@@ -41,7 +41,7 @@
   /* Claude's event stream, fed in whatever pieces the network delivers. Only the written text is kept. */
   function streamReader() {
     let buf = '';
-    const st = { text: '', error: '', stop: '', done: false };
+    const st = { text: '', error: '', stop: '', why: '', model: '', done: false };
     const line = (l) => {
       if (!l.startsWith('data:')) return;
       const raw = l.slice(5).trim();
@@ -50,7 +50,13 @@
       try { j = JSON.parse(raw); } catch (err) { return; }
       if (!j || typeof j !== 'object') return;
       if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') st.text += str(j.delta.text);
-      else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) st.stop = str(j.delta.stop_reason);
+      else if (j.type === 'message_start' && j.message) st.model = str(j.message.model);
+      else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) {
+        st.stop = str(j.delta.stop_reason);
+        /* a refusal: Claude's own safety rules stopped the review, with the kind of reason when it gives one */
+        const d = j.delta.stop_details || j.stop_details;
+        if (st.stop === 'refusal' && d) st.why = str(d.category).replace(/[^a-z_ -]/gi, '').replace(/_/g, ' ').slice(0, 40);
+      }
       else if (j.type === 'message_stop') st.done = true;
       else if (j.type === 'error') st.error = (j.error && str(j.error.message)) || 'Claude stopped with an error.';
     };
@@ -62,6 +68,10 @@
     st.end = () => { if (buf) line(buf.replace(/\r$/, '')); buf = ''; };
     return st;
   }
+
+  const refusedLine = (why) => `Claude declined to go on with this review: its own safety rules stopped it${why ? ` (the reason it gives: ${why})` : ''}.`;
+  /* claude-opus-5-6 -> Claude Opus 5.6 */
+  const modelName = (id) => { const m = /^claude-([a-z]+)-(\d+)-(\d{1,2})(?:-\d{8})?$/.exec(str(id)); return m ? `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : str(id) || 'Claude'; };
 
   const tagOf = (s, name) => { const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(s); return m ? m[1].trim() : ''; };
   const allOf = (s, name) => { const re = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'gi'); const out = []; let m; while ((m = re.exec(s))) { const v = m[1].trim(); if (v) out.push(v); } return out; };
@@ -115,9 +125,9 @@
     return {
       doc: noDashes(tagOf(rest, 'doc')), parties: noDashes(tagOf(rest, 'parties')), side: noDashes(tagOf(rest, 'side')), status: noDashes(tagOf(rest, 'status')),
       cats, findings,
-      strengths: allOf(rest, 'strength').map(noDashes).slice(0, 8),
+      strengths: allOf(rest, 'strength').map(noDashes),
       fairness: noDashes(tagOf(rest, 'fairness')),
-      decisions: allOf(rest, 'decision').map(noDashes).filter((d) => !/^none\.?$/i.test(d)).slice(0, 6),
+      decisions: allOf(rest, 'decision').map(noDashes).filter((d) => !/^none\.?$/i.test(d)),
       carried,
       complete: /<\/review>/i.test(t),
     };
@@ -162,7 +172,7 @@
      A line the agreement does not contain must never go to the other side unless a person ticks it. */
   const picksOf = (review) => new Set(review.findings.filter((f) => f.raise && f.found !== false).map((f) => f.id));
   /* What a new version is checked against: our asks on the version before, the most serious first. */
-  const prevAsks = (review) => bySeverity(((review && review.findings) || []).filter((f) => f.raise)).slice(0, 30)
+  const prevAsks = (review) => bySeverity(((review && review.findings) || []).filter((f) => f.raise)).slice(0, 60)
     .map((f) => ({ title: f.title.slice(0, 600), clause: f.clause.slice(0, 120), severity: f.severity, proposed: f.proposed.slice(0, 600) }));
   /* the counts kept beside a review in the history */
   const severityCounts = (review) => {
@@ -294,7 +304,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
 </body></html>`;
   }
 
-  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, prevAsks, severityCounts, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest, OUTCOME };
+  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, refusedLine, modelName, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, prevAsks, severityCounts, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest, OUTCOME };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root) return;
   root.CC_LEGAL = rules;
@@ -683,6 +693,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     }
     if (r.fairness) verdict.append(block('Fairness', el('p', null, r.fairness)));
     if (r.decisions.length) { const ul = el('ul', 'cc-lg-list'); r.decisions.forEach((d) => ul.append(el('li', null, d))); verdict.append(block('For us to decide first', ul)); }
+    if (!live && S.refused) verdict.append(el('p', 'cc-lg-flag', `${refusedLine(S.refused.why)} What is shown is what had been written, and it is not the whole review.`));
     if (!live && S.cut) verdict.append(el('p', 'cc-lg-flag', 'The review reached its length limit before it finished. What is shown is complete as far as it goes; review the rest of the document as a second part.'));
     if (!live && S.stopped) verdict.append(el('p', 'cc-lg-flag', 'You stopped the review before it finished. What is shown is what had been written.'));
   }
@@ -795,7 +806,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
 
   function wipe() {
     if (S.running) return;
-    S.review = null; S.raw = ''; S.doc = ''; S.notes = ''; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = {};
+    S.review = null; S.raw = ''; S.doc = ''; S.notes = ''; S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.refused = null; S.stopped = false; S.meta = {};
     S.versionOf = null; S.stored = null; S.saved = null; S.saveErr = ''; S.senderZid = ''; S.senderName = ''; S.sendRecords = true; S.recordsFor = ''; S.asked = null;
     [text, notes, fName.i, fFrom.i, fOrg.i].forEach((n) => { n.value = ''; });
     orgTyped = false;
@@ -844,7 +855,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     const doc = text.value.replace(/\r\n?/g, '\n').trim();
     if (doc.length < LIMITS.minText) { say('Paste the whole document: that is too short to review.', 'bad'); return; }
     if (doc.length > LIMITS.maxText) { say('The document is too long for one review. Split it in two.', 'bad'); return; }
-    S.review = null; S.raw = ''; S.doc = doc; S.notes = notes.value.trim(); S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.stopped = false; S.meta = metaNow();
+    S.review = null; S.raw = ''; S.doc = doc; S.notes = notes.value.trim(); S.picks = new Set(); S.email = null; S.emailEdited = false; S.cut = false; S.refused = null; S.stopped = false; S.meta = metaNow();
     S.stored = null; S.saved = null; S.saveErr = '';
     /* the document this is a new version of, with our asks on the version before, fixed for this run */
     S.asked = S.versionOf ? { id: S.versionOf.id, n: S.versionOf.n, prev: S.versionOf.prev.slice() } : null;
@@ -855,7 +866,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     S.recordsFor = '';
     if (S.mode === 'theirs' && S.sendRecords && canRecords()) {
       say(`Gathering what we hold on ${S.senderName}…`);
-      try { const pack = await root.CC_ASK.personPack(S.senderZid); records = pack && pack.text ? str(pack.text).slice(0, 58000) : ''; } catch (err) { records = ''; }
+      try { const pack = await root.CC_ASK.personPack(S.senderZid, 58000); records = pack && pack.text ? str(pack.text) : ''; } catch (err) { records = ''; }
       if (records) S.recordsFor = S.senderName;
     }
     say(`Sending the document to Claude${S.recordsFor ? `, with what we hold on ${S.recordsFor}` : ''}…`);
@@ -899,12 +910,13 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     S.raw = reader.text;
     S.review = verify(parseReview(reader.text), S.doc);
     S.cut = reader.stop === 'max_tokens' && !S.review.complete;
+    S.refused = reader.stop === 'refusal' ? { why: reader.why } : null;
     const got = S.review.findings.length || [...S.review.cats.keys()].length;
     busy(false);
     if (!got) {
       S.review = null;
       result.hidden = true;
-      say(failed || (S.stopped ? 'Stopped before anything was written.' : 'Claude did not return a review this time. Try again.'), 'bad');
+      say(failed || (S.stopped ? 'Stopped before anything was written.' : S.refused ? `${refusedLine(S.refused.why)} There is no review to show.` : 'Claude did not return a review this time. Try again.'), 'bad');
       return;
     }
     S.picks = picksOf(S.review);
@@ -912,8 +924,9 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     draw(false);
     const unchecked = S.review.findings.filter((f) => f.found === false).length;
     const left = S.left && Number.isFinite(S.left.used) ? ` Review ${intF(S.left.used)} of ${intF(S.left.limit)} for you today.` : '';
-    const head = failed ? `${failed} What had been written is shown below.` : `Review finished: ${intF(S.review.findings.length)} ${S.review.findings.length === 1 ? 'finding' : 'findings'}.${unchecked ? ` ${intF(unchecked)} ${unchecked === 1 ? 'quote was' : 'quotes were'} not found word for word and ${unchecked === 1 ? 'is' : 'are'} marked.` : ''}${left}`;
-    say(head, failed ? 'bad' : unchecked ? 'warn' : 'ok');
+    const by = S.left && S.left.fell ? ` Written by ${modelName(S.left.model)}: this Claude account cannot use ${modelName(S.left.fell)} yet. Tell Hemang.` : '';
+    const head = failed ? `${failed} What had been written is shown below.` : S.refused ? `${refusedLine(S.refused.why)} What had been written is shown below.` : `Review finished: ${intF(S.review.findings.length)} ${S.review.findings.length === 1 ? 'finding' : 'findings'}.${unchecked ? ` ${intF(unchecked)} ${unchecked === 1 ? 'quote was' : 'quotes were'} not found word for word and ${unchecked === 1 ? 'is' : 'are'} marked.` : ''}${left}${by}`;
+    say(head, failed || S.refused ? 'bad' : unchecked || by ? 'warn' : 'ok');
     verdict.scrollIntoView({ block: 'start', behavior: root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     /* a finished review goes into the history; a review cut short is shown but not kept */
     if (S.review.complete) {
@@ -1038,7 +1051,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     S.raw = v.review; S.doc = v.text; S.notes = v.notes;
     S.review = verify(parseReview(v.review), v.text);
     S.meta = { mode: modeOf(j.doc.mode), name: v.name || j.doc.name, from: v.from, org: v.org, by: v.source === 'auto' ? '' : v.created_by, when: dateF(v.created_at) };
-    S.picks = picksOf(S.review); S.cut = false; S.stopped = false; S.saved = null; S.saveErr = '';
+    S.picks = picksOf(S.review); S.cut = false; S.refused = null; S.stopped = false; S.saved = null; S.saveErr = '';
     buildEmail();
     draw(false);
     if (!quiet) { say(''); storedHead.scrollIntoView({ block: 'start', behavior: root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }

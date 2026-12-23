@@ -1,7 +1,7 @@
 // Rules for the meeting briefs (scripts/meeting_brief_rules.mjs), on synthetic rows only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { STALE_DAYS, bookingDomain, clean, freezeUsed, groupActions, heldDays, isTheMeetingItself, mergeMeetings, pickTarget, saysInPerson, validateActions, validateBrief, validateResearch, windowOf } from '../scripts/meeting_brief_rules.mjs';
+import { STALE_DAYS, bookingDomain, clean, freezeUsed, groupActions, heldDays, isTheMeetingItself, mergeMeetings, oneLine, pickTarget, prose, saysInPerson, scrub, validateActions, validateBrief, validateResearch, windowOf } from '../scripts/meeting_brief_rules.mjs';
 
 const T = (iso) => Date.parse(iso);
 const NOW = T('2026-12-09T15:00:00Z'); /* Wed, Dec 9, 2026, 9:00 AM Central */
@@ -112,7 +112,7 @@ test('a brief keeps "stated" and personal notes only from their own words', () =
   assert.ok(!/@|555/.test(b.who), 'no address or phone number');
   assert.equal(b.why.kind, 'inferred', 'our own note cannot make it stated');
   assert.deepEqual(b.detail.personal.map((p) => p.text), ['Just back from a trip to India'], 'only from their words, never health, never our note or a third party');
-  assert.equal(b.detail.questions.length, 3);
+  assert.equal(b.detail.questions.length, 4, 'every question it asked');
   assert.equal(validateBrief({ why: { kind: 'stated', text: 'x', src: ['r2'] }, who: 'w' }, ctx()).why.kind, 'stated');
   assert.equal(validateBrief({ stage: 'x' }, ctx()), null, 'an answer with neither who nor an opening is not a brief');
   assert.equal(clean('a–b [link] c', 50), 'a, b c');
@@ -205,4 +205,18 @@ test('turning up to the meeting the brief is for is not an action item', () => {
   ], c);
   assert.ok(!out.some((a) => /^Join/.test(a.text)));
   assert.ok(out.some((a) => a.text === 'Send the MNDA to Pat'));
+});
+
+test('a part of a brief keeps its paragraphs and lists, whatever its length; an action stays one line', () => {
+  const long = 'Pat runs the plant side and has done so for nine years. '.repeat(60).trim();
+  assert.equal(prose(long), long);
+  assert.equal(prose('First.\r\n\r\n\r\n• one\n* two\n- three\n\n**Last** \u2014 a word'), 'First.\n\n- one\n- two\n- three\n\nLast, a word');
+  assert.equal(prose('Open 9\u20135, call +1 555 010 0199 or see https://x.example/a'), 'Open 9 to 5, call or see');
+  assert.equal(oneLine('- Send the plan\n- and the budget'), 'Send the plan and the budget');
+});
+
+test('a day written 2026-11-20 is a day, not a phone number', () => {
+  assert.equal(scrub('Sent 2026-11-20, due 2026-12-09 14:00, call 555-010-0199'), 'Sent 2026-11-20, due 2026-12-09 14:00, call [number]');
+  assert.equal(scrub('Call 2026-12-09 555 010 0199'), 'Call 2026-12-09 [number]');
+  assert.equal(scrub('9999-99-99 99'), '[number]', 'only a real day');
 });

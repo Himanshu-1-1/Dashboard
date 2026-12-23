@@ -2,6 +2,7 @@
 // keep, and when a brief is frozen as the one used for a meeting. No network, no files, no clock of its own, so the Node
 // tests (tests/meeting-briefs.test.mjs) run them on synthetic rows.
 import { createHash } from 'node:crypto';
+import { noContacts } from './scrub_rules.mjs';
 
 export const CT = 'America/Chicago';
 export const TEAM = ['Mack', 'Hemang', 'Shruti', 'Himanshu', 'Vansh'];
@@ -16,9 +17,18 @@ export const STALE_DAYS = 45; /* an open item this far past its due date is clea
 export const str = (v) => (v == null ? '' : String(v));
 export const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, 16);
 export const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-/* Links, addresses and phone numbers never reach the model or the page. */
-export const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]');
-/* The house voice has no long dashes; the page shows plain text. */
+/* Links, addresses and phone numbers never reach the model or the page; dates and ranges of years do (scrub_rules.mjs). */
+export const scrub = noContacts;
+/* A part of a brief as it was written (Hemang, Dec 23, 2026: a meeting brief has no word limits). Paragraphs and list
+   lines stay, long dashes go, and nothing is cut: SANE is far past anything a brief needs and only stops a runaway
+   answer from filling the page. */
+export const SANE = 20000;
+export const prose = (t) => scrub(str(t)).replace(/\r\n?/g, '\n').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^[ \t]*[—–•*-][ \t]+/gm, '- ')
+  .replace(/(\d)[ \t]*[—–][ \t]*(?=\d)/g, '$1 to ').replace(/[ \t]*[—–][ \t]*/g, ', ').replace(/\[(link|email|number)\]/g, '')
+  .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, SANE);
+/* the same, for something that reads as one line: an action, a question, a note */
+export const oneLine = (t) => prose(t).replace(/^- /, '').replace(/\s*\n\s*(?:- )?/g, ' ').trim();
+/* A calendar title or a place, for a row of the page: one line, cut. The house voice has no long dashes. */
 export const clean = (t, n) => scrub(str(t)).replace(/\s*[—–]\s*/g, ', ').replace(/\[(link|email|number)\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 export const ctDay = (t) => { const d = new Date(t); return Number.isFinite(d.getTime()) ? d.toLocaleDateString('en-CA', { timeZone: CT }) : ''; };
 export const dayMs = (day) => Date.parse(day + 'T12:00:00Z');
@@ -98,8 +108,8 @@ export function bookingDomain(description) {
 /* A personal note is kept only from the person's own words to us (their message or a call with them), and never on
    health, money, legal or family trouble, whatever the model returned. */
 const PERSONAL_BAN = /\b(cancer|diagnos\w*|surgery|hospital\w*|illness|ill|sick\w*|disease|therapy|medical|medication|divorc\w*|lawsuit|sued|debt\w*|bankrupt\w*|salary|loan|visa|immigration|green card|died|death|funeral|passed away|bereave\w*|pregnan\w*|miscarr\w*|arrest\w*|rehab)\b/i;
-const CAP = { stage: 170, who: 380, last_told: 340, why: 320, why_ask: 220, open: 380, lead: 400, validate: 260, ask: 340, outcome: 260, attention: 300,
-  person: 440, personal: 220, company: 440, ecosystem: 380, priority: 380, fit: 440, mutual: 380, question: 240, proof: 280, gap: 180, action: 240, action_why: 220 };
+/* How many rows a list may hold. Set far above what a brief needs, for the same reason as SANE. */
+const MOST = { open: 40, done: 20, personal: 12, questions: 15, gaps: 15, sources: 8 };
 const ids = (v) => [...new Set([].concat(v == null ? [] : v).map((x) => str(x).trim()).filter(Boolean))];
 const int = (v, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
 
@@ -136,7 +146,7 @@ export function validateActions(list, ctx) {
   };
   for (const a of Array.isArray(list) ? list : []) {
     if (!a || typeof a !== 'object') continue;
-    const text = clean(a.text, CAP.action);
+    const text = oneLine(a.text);
     const key = norm(text);
     if (!text || seen.has(key)) continue;
     const src = ids(a.src).filter((id) => ctx.cands.has(id) || ctx.records.has(id));
@@ -153,19 +163,19 @@ export function validateActions(list, ctx) {
     src.forEach((id) => cited.add(id));
     out.push({ text, state: done ? 'done' : 'open', owner: ownerOf(a.owner, cands), due: done ? null : due,
       done_on: done ? ((doneCand && doneCand.done_on) || (evRec && evRec.day) || null) : null,
-      v, f, i, score: v + f + i, why: clean(a.why, CAP.action_why), src, evidence: done ? ev : [] });
+      v, f, i, score: v + f + i, why: oneLine(a.why), src, evidence: done ? ev : [] });
   }
   /* An agreed commitment stays visible whatever the model made of it: an open Zoho task or an open promise the bot
      found that no action cites is added as it is recorded, unscored. */
   for (const [id, c] of ctx.cands) {
     if (cited.has(id) || c.status !== 'open' || !(c.kind === 'task' || c.kind === 'commitment')) continue;
-    const text = clean(c.text, CAP.action);
+    const text = oneLine(c.text);
     if (!text || seen.has(norm(text))) continue;
     seen.add(norm(text));
     out.push({ text, state: 'open', owner: c.owner || '', due: c.due || null, done_on: null, v: null, f: null, i: null, score: null, why: '', src: [id], evidence: [] });
   }
-  const open = out.filter((a) => a.state === 'open').slice(0, 10);
-  const done = out.filter((a) => a.state === 'done').slice(0, 5);
+  const open = out.filter((a) => a.state === 'open').slice(0, MOST.open);
+  const done = out.filter((a) => a.state === 'done').slice(0, MOST.done);
   return [...open, ...done];
 }
 
@@ -197,31 +207,31 @@ export function validateBrief(out, ctx) {
   const stated = str(why.kind) === 'stated' && whySrc.some(theirs);
   const personal = [];
   for (const p of Array.isArray(d.personal) ? d.personal : []) {
-    const text = clean(p && p.text, CAP.personal);
+    const text = oneLine(p && p.text);
     const src = recs(p && p.src).filter(theirs);
-    if (!text || !src.length || PERSONAL_BAN.test(text) || personal.length >= 4) continue;
+    if (!text || !src.length || PERSONAL_BAN.test(text) || personal.length >= MOST.personal) continue;
     personal.push({ text, src: src.slice(0, 2) });
   }
   const brief = {
-    stage: clean(out.stage, CAP.stage),
-    who: clean(out.who, CAP.who),
-    last_told: clean(out.last_told, CAP.last_told),
-    why: { kind: stated ? 'stated' : 'inferred', text: clean(why.text, CAP.why), ask: clean(why.ask, CAP.why_ask), src: whySrc.slice(0, 3) },
-    open: clean(out.open, CAP.open),
-    lead: clean(out.lead, CAP.lead),
-    validate: clean(out.validate, CAP.validate),
-    ask: clean(out.ask, CAP.ask),
-    outcome: clean(out.outcome, CAP.outcome),
-    attention: clean(out.attention, CAP.attention),
+    stage: prose(out.stage),
+    who: prose(out.who),
+    last_told: prose(out.last_told),
+    why: { kind: stated ? 'stated' : 'inferred', text: prose(why.text), ask: prose(why.ask), src: whySrc.slice(0, 6) },
+    open: prose(out.open),
+    lead: prose(out.lead),
+    validate: prose(out.validate),
+    ask: prose(out.ask),
+    outcome: prose(out.outcome),
+    attention: prose(out.attention),
     detail: {
-      person: clean(d.person, CAP.person), personal,
-      company: clean(d.company, CAP.company), ecosystem: clean(d.ecosystem, CAP.ecosystem), priority: clean(d.priority, CAP.priority),
-      fit: clean(d.fit, CAP.fit), mutual: clean(d.mutual, CAP.mutual),
-      questions: (Array.isArray(d.questions) ? d.questions : []).map((q) => clean(q, CAP.question)).filter(Boolean).slice(0, 3),
-      proof: clean(d.proof, CAP.proof),
+      person: prose(d.person), personal,
+      company: prose(d.company), ecosystem: prose(d.ecosystem), priority: prose(d.priority),
+      fit: prose(d.fit), mutual: prose(d.mutual),
+      questions: (Array.isArray(d.questions) ? d.questions : []).map(oneLine).filter(Boolean).slice(0, MOST.questions),
+      proof: prose(d.proof),
     },
     actions: validateActions(out.actions, ctx),
-    gaps: (Array.isArray(out.gaps) ? out.gaps : []).map((g) => clean(g, CAP.gap)).filter(Boolean).slice(0, 5),
+    gaps: (Array.isArray(out.gaps) ? out.gaps : []).map(oneLine).filter(Boolean).slice(0, MOST.gaps),
   };
   if (!brief.who && !brief.open) return null;
   return brief;
@@ -234,11 +244,10 @@ export function validateResearch(out, urls) {
   const sources = [];
   for (const s of Array.isArray(out.sources) ? out.sources : []) {
     const url = str(s && s.url).trim();
-    if (!/^https:\/\//i.test(url) || !ok.has(url) || sources.some((x) => x.url === url) || sources.length >= 4) continue;
+    if (!/^https:\/\//i.test(url) || !ok.has(url) || sources.some((x) => x.url === url) || sources.length >= MOST.sources) continue;
     sources.push({ title: str(s.title).replace(/\s+/g, ' ').trim().slice(0, 90) || new URL(url).hostname, url });
   }
-  const text = (v, n) => str(v).replace(/\s*[—–]\s*/g, ', ').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '').replace(/\+?\d[\d\s().-]{7,}\d/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
-  const r = { found: out.found === true && sources.length > 0, what: text(out.what, 420), products: text(out.products, 360), customers: text(out.customers, 360), news: text(out.news, 300), person: text(out.person, 300), sources };
+  const r = { found: out.found === true && sources.length > 0, what: prose(out.what), products: prose(out.products), customers: prose(out.customers), news: prose(out.news), person: prose(out.person), sources };
   if (!r.found) return { found: false, what: '', products: '', customers: '', news: '', person: '', sources: [] };
   return r;
 }

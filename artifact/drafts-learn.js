@@ -48,6 +48,12 @@
       return { side: 'wait', head: 'Waiting until ' + dayWords(sit.wait_until, t), text: 'They asked us to come back then' + (sit.wait_quote ? `: “${clip(sit.wait_quote, 160)}”` : '.'), until: sit.wait_until };
     }
     const th = ball.theirs || null; const ou = ball.ours || null;
+    /* A booked meeting is the next step, unless something they wrote still waits for an answer (Dec 23, 2026: the job now
+       reads the calendars, and a draft before a meeting is written about it). */
+    const bk = dayOf((sit.booked || {}).at);
+    if (bk && bk >= t && !(ball.side === 'them' && /answer/.test(str(d.purpose)))) {
+      return { side: 'wait', head: 'Meeting booked for ' + dayWords(bk, t), text: /^meeting/.test(str(d.purpose)) ? 'This message is about it.' : 'That is the next step with them.', until: bk };
+    }
     if (ball.side === 'them' && th) {
       const said = `They wrote last, ${dayWords(th.at, t)}${th.ch ? ' on ' + th.ch : ''}${th.text ? `: “${clip(th.text, 160)}”` : '.'}`;
       return { side: 'ours', head: d.kind === 'reply' ? 'Our move: a reply' : 'Our move', text: said };

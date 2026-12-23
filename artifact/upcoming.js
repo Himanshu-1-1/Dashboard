@@ -15,7 +15,7 @@
    The name opens the person's brief, where the next step, the meeting brief and Ask Claude are; the icons
    beside it (rowlinks.js) open LinkedIn and Zoho. Times are Central, with India time in the tooltip.
    A person with a written meeting brief (dataset `meet_briefs`, shown by meetbrief.js) has a Meeting brief button on
-   the row: it opens the three-minute brief under the row, and Open the full brief there goes to the person's brief.
+   the row: it opens the brief under the row, and Open the full brief there goes to the person's brief.
    Not seen: a Zoho Meeting with nobody linked, a meeting whose only guests the bot labels personal, and one booked
    through the other side's calendar link until it reaches a team calendar. The card says so.
    Mounts first on B2B Today, under the training playbook link. Read-only. */
@@ -274,7 +274,7 @@
           const bb = el('button', 'cc-up-briefbtn', shown ? 'Hide the meeting brief' : 'Meeting brief');
           bb.type = 'button';
           bb.setAttribute('aria-expanded', String(shown));
-          bb.title = 'The three-minute brief for this meeting: who they are, what we last told them, how to open and what to ask for';
+          bb.title = 'The brief for this meeting: who they are, what we last told them, how to open and what to ask for';
           bb.addEventListener('click', () => { if (st.briefs.has(key)) st.briefs.delete(key); else st.briefs.add(key); render(); });
           who.append(bb);
         } else if (r.brief) who.append(el('span', 'cc-up-sub cc-up-ready', 'Meeting brief on file'));

@@ -22,7 +22,7 @@
 .cc-ask-scope, .cc-ask-foot { margin: 0; font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); }
 .cc-ask-log { display: grid; gap: 10px; max-height: 46vh; overflow: auto; }
 .cc-ask-log:empty { display: none; }
-.cc-ask-q { margin: 0; justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: var(--color-fg); color: var(--color-bg); font-size: 14px; }
+.cc-ask-q { margin: 0; justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: var(--color-fg); color: var(--color-bg); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-ask-a { display: grid; gap: 8px; padding: 12px 14px; border-radius: 2px 12px 12px 12px; background: var(--color-bg); border: 1px solid var(--color-border-line); font-size: 14px; line-height: 1.5; }
 .cc-ask-a p, .cc-ask-a ul { margin: 0; }
 .cc-ask-a ul { padding-left: 18px; display: grid; gap: 4px; }
@@ -48,6 +48,11 @@
   padding: 10px 18px; border-radius: 10px; border: 1px solid var(--color-fg); background: var(--color-fg); color: var(--color-bg);
 }
 .cc-ask-send:disabled, .cc-ask-go:disabled, .cc-ask-in:disabled, .cc-ask-change:disabled { opacity: .55; cursor: progress; }
+
+/* what Claude looked up for an answer */
+.cc-ask-read { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); }
+.cc-ask-read summary { cursor: pointer; width: fit-content; }
+.cc-ask-read ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; overflow-wrap: anywhere; }
 
 /* in the contact brief */
 .cc-ask-brief { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); }

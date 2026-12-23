@@ -8,9 +8,8 @@ preview_urls = false
 [vars]
 ASK_MODEL = "claude-sonnet-5-5"
 ASK_PER_DAY = "100"
+# Ask Claude and Legal review together, costed at each model's own price (backend/models.js holds the prices).
 ASK_MONTHLY_CAP_USD = "50"
-ASK_PRICE_IN = "2"
-ASK_PRICE_OUT = "10"
 ASK_ORIGINS = "https://himanshu-1-1.github.io"
 # Who may change Zoho, use legal review, read the activity log or manage logins is kept with each login (backend/logins.js)
 # and changed on the dashboard's Logins screen. The shared passcode, while it is open, can only look.
@@ -25,8 +24,10 @@ REFRESH_WORKFLOW = "refresh.yml"
 REFRESH_MIN_GAP = "5"
 # How many days the activity log is kept.
 ACTIVITY_KEEP_DAYS = "90"
-# How many legal reviews a person may run a Central-time day.
+# How many legal reviews a person may run a Central-time day, and the model that writes them. When the account cannot
+# use that model (Opus 5.6 needs 30 days of data retention), ASK_MODEL writes the review and the page says so.
 LEGAL_PER_DAY = "15"
+LEGAL_MODEL = "claude-opus-5-6"
 
 # Cloudflare's timer (backend/timer.js): every 5 minutes it starts the GitHub jobs whose slot this is, since GitHub
 # starts scheduled runs late or not at all. Needs REFRESH_GH_TOKEN. GitHub's own schedules stay on as a backup.
