@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { LISTS, LOOKUPS, LOOK_MAX } from '../backend/lookups.js';
 
 const require = createRequire(import.meta.url);
-const { create, tidy, termsOf, SET } = require('../artifact/ask-data.js');
+const { create, tidy, blank, termsOf, SET } = require('../artifact/ask-data.js');
 const NOTES = require('../artifact/notes-engine.js');
 
 const NOW = Date.parse('2026-12-23T16:00:00Z');
@@ -151,6 +151,23 @@ test('an address, a phone number, a join link and a passcode never leave the pag
   assert.equal(tidy('Read https://ours.example/zoom-guide first'), 'Read https://ours.example/zoom-guide first');
   assert.equal(tidy('https://ours.example/call?tel=214-555-0188&id=2026-12-20'), 'https://ours.example/call?tel=[number]&id=2026-12-20');
   assert.equal(tidy('Meeting ID: 234 567 890 12 3 Passcode: aB3xY9 See you on the 4th'), 'Meeting ID: [removed] Passcode: [removed] See you on the 4th');
+});
+
+test('a link is cleaned of what it carries: a dial-in page, a number, an address, a PIN or a sign-in token', () => {
+  assert.equal(tidy('More numbers: https://tel.meet/abc-defg-hij?pin=1234567890123&hs=1 and https://dialin.teams.microsoft.com/8b1c?id=555010199 or us02web.zoom.us/u/kd2x'), 'More numbers: [meeting link] and [meeting link] or [meeting link]');
+  assert.equal(tidy('https://wa.me/12145550188?text=hi https://api.whatsapp.com/send?phone=%2B12145550188&text=hi'), 'https://wa.me/[number]?text=hi https://api.whatsapp.com/send?phone=[number]&text=hi');
+  assert.equal(tidy('https://files.example/get?id=7&token=ab12cd&x=1 https://ours.example/in?u=pat%40northfen.example'), 'https://files.example/get?id=7&token=[removed]&x=1 https://ours.example/in?u=[email]');
+  assert.equal(tidy('https://safe.example/?url=https%3A%2F%2Fours.example%2Fopen%3Fpwd%3Dab12cd%26page%3D2&z=1'), 'https://safe.example/?url=https%3A%2F%2Fours.example%2Fopen%3Fpwd%3D[removed]%26page%3D2&z=1', 'inside a wrapped link too');
+  assert.equal(tidy('https://docs.example/document/d/1AbC/edit?usp=sharing#heading=h.2 and https://video.example/watch?v=x1y2'), 'https://docs.example/document/d/1AbC/edit?usp=sharing#heading=h.2 and https://video.example/watch?v=x1y2', 'an ordinary link stays whole');
+  assert.equal(tidy('Access code: 1234567 Meeting number (access code): 2345 678 9012 Your sign-in code is 482913.'), 'Access code: [removed] Meeting number (access code): [removed] Your sign-in code is [removed]');
+});
+
+test('blank: the screen and the lists lose addresses and numbers, and keep every figure', () => {
+  const screen = 'Partner | Never Met | Met Once | Twice\nEveryone | 56 | 16 | 11\nTotals 56 16 11 4 6 93 8 2026 120 450\n$5,200 of $82,500 | 6.3% | 37 working days | 2026-12-20\n1,106 people, 2,784 rows, 105,731 items';
+  assert.equal(blank(screen), screen);
+  assert.equal(blank('Same phone | (214) 555-0188 | 214.555.0188 | 214 555 0188 | 2145550188 | +91 98765 00000'), 'Same phone | [number] | [number] | [number] | [number] | [number]');
+  assert.equal(blank('Shared email | pat@northfen.example | Join https://teams.microsoft.com/l/meetup-join/19%3a | Passcode: aB3xY9 now'), 'Shared email | [email] | Join [meeting link] | Passcode: [removed] now');
+  assert.equal(blank('[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z'), '[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z', 'a record id and a time stay');
 });
 
 test('a sender on record only under a phone number or an address is never named by it', async () => {

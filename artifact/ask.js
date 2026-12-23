@@ -90,10 +90,13 @@
      lookups, answers in one round. `say` tells the person what is being read. */
   const ROUNDS_MOST = 8;
   const lookups = () => window.CC_ASK_DATA || null;
+  /* An address, a phone number, a join link or a passcode is blanked in whatever a question starts from: a record comes
+     blanked already, the lists and the screen do not. */
+  const hide = (t) => { const D = window.CC_ASK_DATA; return D && D.blank ? D.blank(t) : str(t); };
   const converse = async (body, say) => {
-    const D = lookups(); const steps = []; const read = [];
+    const D = lookups(); const steps = []; const read = []; const ask = Object.assign({}, body, { context: hide(body.context) });
     for (let i = 0; i < ROUNDS_MOST; i += 1) {
-      const j = await api('POST', '/ask', D ? Object.assign({}, body, { lookups: true, steps }) : body);
+      const j = await api('POST', '/ask', D ? Object.assign({}, ask, { lookups: true, steps }) : ask);
       lastUsage = j.usage || lastUsage;
       if (!j.look || !D) return Object.assign({ read }, j);
       const results = [];
@@ -146,7 +149,8 @@
   const screenText = (id, cap) => {
     const sec = document.getElementById(id);
     if (!sec) return '';
-    const t = str(sec.innerText).split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter((l, i, a) => l || (i > 0 && a[i - 1])).join('\n').trim();
+    /* the cells of a table row stay apart (a | b | c), so Claude can tell which column a figure is in */
+    const t = str(sec.innerText).split('\n').map((l) => l.replace(/ *\t[ \t]*/g, ' | ').replace(/ +/g, ' ').replace(/^[ |]+|[ |]+$/g, '')).filter((l, i, a) => l || (i > 0 && a[i - 1])).join('\n').trim();
     return t.length > cap ? t.slice(0, cap) + '\n(the rest of the screen is left out for length)' : t;
   };
   const fit = (headLines, rowLines, tail, cap) => {
