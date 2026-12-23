@@ -123,6 +123,14 @@ test('a bare second contact stands for the one the team works with, only when no
   assert.deepEqual(same(main, r('2', { priority: '5' })), [], 'two worked records are left alone');
   assert.deepEqual(same(r('1'), r('2')), [], 'two bare ones as well');
   assert.deepEqual(same({ ...main, name: 'Jordan' }, r('2', { name: 'Jordan' })), [], 'a first name is no name to go by');
+  /* what a booking files: a first name and an address, months after the real contact was made */
+  const booking = (mail, o = {}) => r('2', { name: 'Jordan', mails: [mail], made: '2026-12-21T10:00:00Z', ...o });
+  assert.deepEqual(same({ ...main, mails: ['jordan@valeworks.example', 'jv@home.example'] }, booking('jv@home.example')), ['2>1'], 'the same address is enough on its own');
+  assert.deepEqual(same(main, booking('jordan.vale@home.example')), ['2>1'], 'the address spells the last name of the one Jordan we work with');
+  assert.deepEqual(same(main, r('4', { core: true, name: 'Jordan Vale', slug: 'other-vale' }), booking('jordan.vale@home.example')), [], 'two people it could be');
+  assert.deepEqual(same(main, booking('jordan@home.example')), [], 'an address that says no more than the name');
+  assert.deepEqual(same(main, booking('jordan.vale@home.example', { priority: '3' })), [], 'a contact the team works with stands for itself');
+  assert.deepEqual(same({ ...main, name: 'Jordan Li' }, booking('jordan.li@home.example')), [], 'three letters are too few to go by');
 });
 
 test('they are called what they sign, then what we call them, then the first word of their first name', () => {

@@ -46,3 +46,29 @@ Rules:
 - One line per block, every block in your file, valid JSON on each line. When done, check the line count matches the
   number of `###` blocks and that every line parses.
 - Reply with: blocks labeled, counts by status, how many reply_needed.
+
+## For the LinkedIn refresh pack (since Dec 23, 2026)
+
+The pack (`scripts/li_pack.py`) covers both exports, Mack's and Shruti's, and names people by profile address instead of a
+Zoho id. The statuses and the rules above hold, with THEM and US for the two sides.
+
+**A label** (`lix_labels.json`), for every conversation where they wrote since the last review:
+
+    {"w": "mack"|"shruti", "s": "<address>", "last": "<the thread's last time, copied exactly>", "status": "...", "reply_needed": true|false, "met_on": "YYYY-MM-DD"|null, "note": "...", "respond": "..."}
+
+`respond`, only for Shruti's: how to answer, at most 15 words; empty when nothing is owed.
+
+**A grade** (`lix_grades.json`), for every new connection, and again for anyone whose job changed enough to matter
+(`"re": true`). Only the title and the company decide it, plus the conversation when there is one:
+
+    {"w": "...", "s": "...", "fit": "A", "type": "...", "client": false, "why": "...", "refer": "...", "ind": "..."}
+
+- `fit`, as a referral partner: **A** runs or speaks for a firm whose clients are business owners or IT buyers; **B** has
+  that reach but is not the owner, or the firm's focus is unclear; **C** works in-house, delivers the work personally,
+  serves consumers, or is a buyer; **X** no title or company, retired, a student, or not a prospect.
+- `type`: IT_SERVICES, ERP_CRM, AGENCY, STAFFING, MGMT_CONSULT, FRACTIONAL, ADVISOR_FIN (accountants, lawyers, wealth),
+  COACH, SALES_BD, VENDOR_ALLIANCE, INVESTOR, ENTERPRISE_EXEC, EMPLOYEE.
+- `client`: true when they could buy from us themselves (they run or head technology or operations somewhere we serve).
+- `why`: at most 20 words, only what the title and the company show. `refer`: who they could send us, only with A or B.
+- `ind`: the employer's industry for Find a resource (tech, prof, fin, health, mfg, logi, re, retail, media, edu, gov, np,
+  energy, indep), left out when it is not clear.

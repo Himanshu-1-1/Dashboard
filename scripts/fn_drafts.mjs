@@ -205,8 +205,9 @@ const person = (z, core) => ({ core, b2b: tagged(z.Tag, B2B_TAG), zid: str(z.id)
    theirs (scripts/draft_facts.mjs samePeople). When the worked one gets no draft, its copy gets none either. */
 const campaign = new Set([...fnRows, ...b2bRows].map((z) => str(z.id)));
 const FREE_MAIL = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|rediffmail|comcast|att|verizon|sbcglobal|zoho)\./;
-const domainsOf = (z) => [z.Email, z.Personal_Email, z.Additional_Email_1, z.Additional_Email_2].map((e) => str(e).toLowerCase().split('@')[1] || '').filter((d) => d && !FREE_MAIL.test(d));
-const twin = F.samePeople(everyone.map((z) => ({ zid: str(z.id), name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`, core: campaign.has(str(z.id)), priority: str(z.Priority) || (out9(z) ? 'out' : ''), rel: [].concat(z.Relationship_Type || []).join(', '), slug: slugOf(z.LinkedIn), company: lookupName(z.Account_Name), domains: domainsOf(z), made: z.Created_Time })));
+const mailsOf = (z) => [z.Email, z.Personal_Email, z.Additional_Email_1, z.Additional_Email_2].map((e) => str(e).toLowerCase().trim()).filter((e) => e.includes('@'));
+const domainsOf = (z) => mailsOf(z).map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
+const twin = F.samePeople(everyone.map((z) => ({ zid: str(z.id), name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`, core: campaign.has(str(z.id)), priority: str(z.Priority) || (out9(z) ? 'out' : ''), rel: [].concat(z.Relationship_Type || []).join(', '), slug: slugOf(z.LinkedIn), company: lookupName(z.Account_Name), mails: mailsOf(z), domains: domainsOf(z), made: z.Created_Time })));
 const canon = (v) => twin.get(str(v)) || str(v);
 const repoint = (rows, key) => { for (const r of rows || []) { const v = r && r[key]; const id = lookupId(v); if (twin.has(id)) r[key] = v && typeof v === 'object' ? { ...v, id: twin.get(id) } : twin.get(id); } };
 if (twin.size) {
@@ -731,7 +732,7 @@ for (const p of people.values()) {
   const expect = F.KIND_OF[purpose.k] || 'follow_up'; const cls = L.sitOf(p, expect, s.channel);
   const mine = L.rulesFor(rules, { by: s.from, ch: s.channel, cls });
   Object.assign(p, { s, st, facts, purpose, thread, hist, rev, len, hh: sha(input), pnotes, expect, cls, mine, reviewed: Boolean((lm && (lm.last_in || lm.last_out)) || (ls && ls.last)), theyWrote: Boolean(lm && lm.last_in) });
-  if (!c || !c.message || c.h !== p.hh) { work.push(p); continue; }
+  if (!c || !c.message || c.h !== p.hh || (c.channel === 'Email' && !str(c.subject))) { work.push(p); continue; } /* an email with no subject is not finished */
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
@@ -797,12 +798,18 @@ async function draftOne(p) {
     checks.checked += 1; left = d.message ? faults(d) : [];
     if (left.length) {
       checks.sent_back += 1; for (const f of left) checks.found[f.k] = (checks.found[f.k] || 0) + 1;
+      /* a new version is kept only when it is better: fewer faults, and none of the kind that must not reach the person */
+      const weigh = (xs) => xs.reduce((n, f) => n + (f.hard ? 10 : 1), 0);
+      const better = (next) => { if (!next.message) return; const l = faults(next); if (weigh(l) < weigh(left)) { d = next; left = l; } };
       try {
-        const again = await claude.json({ system, user: (examples.length ? request : userText(p, examples)) + C.fixRequest(left, d), max: 6000, effort: 'medium' });
-        const d2 = read({ ...again, same_thread: d.inThread ? 'yes' : 'no' }); const left2 = d2.message ? faults(d2) : null;
-        /* kept only when it is better: fewer faults, and none of the kind that must not reach the person */
-        const weigh = (xs) => xs.reduce((n, f) => n + (f.hard ? 10 : 1), 0);
-        if (left2 && weigh(left2) < weigh(left)) { d = d2; left = left2; }
+        if (!left.every(C.aboutSubject)) {
+          const again = await claude.json({ system, user: (examples.length ? request : userText(p, examples)) + C.fixRequest(left, d), max: 6000, effort: 'medium' });
+          better(read({ ...again, same_thread: d.inThread ? 'yes' : 'no' }));
+        }
+        if (left.some(C.aboutSubject)) {
+          const r = read(await claude.json({ system: C.SUBJECT_SYSTEM, user: C.subjectRequest(d.message, p.thread && p.thread.subject), max: 2000, effort: 'low' }));
+          better({ ...d, subject: r.subject, inThread: r.inThread });
+        }
       } catch (err) { if (err.fatal) throw err; warn(`the second look at the draft for ${p.zid} failed: ${err.message}`); }
       for (const f of left) checks.left[f.k] = (checks.left[f.k] || 0) + 1;
     }

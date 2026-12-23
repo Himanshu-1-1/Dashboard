@@ -10,7 +10,7 @@
 // The first forty drafts written with those checks were read one by one the same day. What they still let through is
 // checked here too: "today's meeting" read a day later, a sender named in their own email, an amount nobody had put to the
 // person, and a check line that doubted what the message had just said (four in five of them did).
-import { LINKS } from '../backend/voice.mjs';
+import { LINKS, SUBJECT_RULE } from '../backend/voice.mjs';
 import { similarity, stripSignature, tokens } from './draft_learn.mjs';
 
 const str = (v) => (v == null ? '' : String(v));
@@ -186,7 +186,9 @@ export function problems(c) {
   const a = { Email: 'an email', LinkedIn: 'a LinkedIn message', WhatsApp: 'a WhatsApp message', Text: 'a text message' }[c.channel] || 'a chat message';
   if (words > most) add('long', `It runs ${words} words, which is too long for ${a}. Keep what matters to them and cut the rest.`);
   if (email) {
-    if (!c.inThread && (!str(c.subject).trim() || GENERIC_SUBJECT.test(str(c.subject).trim()))) add('subject', str(c.subject).trim() ? `The subject "${quote(c.subject)}" could be on any email. Name what this one is about in 3 to 9 words.` : 'The subject is empty. Name what this email is about in 3 to 9 words.');
+    const subject = str(c.subject).trim();
+    if (!c.inThread && !subject) add('no_subject', 'The subject is empty. Name what this email is about in 3 to 9 words.');
+    else if (!c.inThread && GENERIC_SUBJECT.test(subject)) add('subject', `The subject "${quote(subject)}" could be on any email. Name what this one is about in 3 to 9 words.`);
     if (words < 15) add('short', 'It is too short to be an email. Say what this is about and what happens next, in full sentences.');
     if (!c.free && !greetingOf(message)) add('greeting', 'It has no greeting line.');
     const hi = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\s+([^,\n!:]{2,40})[,!:]/i.exec(message);
@@ -201,10 +203,19 @@ export function problems(c) {
 export function fixRequest(list, was) {
   return `\n\n<your_last_version>\n${str(was.subject) ? `Subject: ${was.subject}\n\n` : ''}${was.message}\n</your_last_version>\n\nThat version cannot go out as it stands:\n${list.map((p) => `- ${p.say}`).join('\n')}\n\nWrite the message again with each of these put right, and keep everything about it that was good. For this answer reply with JSON holding only these keys: {"subject":"","message":"","offer_quote":"","check":""}. Write line breaks as \\n and never use the double quote character inside a value.`;
 }
+/* A missing or empty-handed subject is asked for on its own, and the message stays as it is. */
+export const aboutSubject = (f) => f.k === 'subject' || f.k === 'no_subject';
+export const SUBJECT_SYSTEM = `You write the subject line of one email that a teammate is about to send. It names only what the email itself says.
+${SUBJECT_RULE}
+Plain US English, no dashes, and a date as a date (January 8), never as today or tomorrow.
+Reply with JSON only, with no double quote character inside a value: {"same_thread":"yes|no","subject":""}`;
+export function subjectRequest(message, thread) {
+  return `<email>\n${message}\n</email>\n\n${thread ? `The latest email thread with this person is titled "${thread}". When this email continues that subject, answer same_thread with yes and leave the subject empty. Otherwise answer no and write` : 'Answer same_thread with no and write'} the subject.`;
+}
 const TOLD = {
   placeholder: 'a gap is still marked in the text', link: 'it holds a link nobody has checked', contact: 'it holds an address or a number nobody has checked', filing: 'it uses one of our internal labels',
   relative: 'it names a day without its date', date: 'it names a date that is not on record', time: 'it names a time nobody has checked', offer: 'it offers something the records do not show we promised', not_met: 'it thanks them for a meeting that is not on record',
-  amount: 'it names an amount that is not on record',
+  amount: 'it names an amount that is not on record', no_subject: 'it still needs a subject line',
 };
 /* One line for the "Check first" under a draft, for the faults a sender has to know about; the rest are style. */
 export function tellSender(list) {

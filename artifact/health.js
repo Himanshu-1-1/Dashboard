@@ -81,9 +81,10 @@
         'Follow-up counts, action items, the contact brief', 'The bot files a note after its approval in Telegram'));
       const pend = notes.filter((r) => r.Pending);
       if (pend.length) {
-        const s = timed('pending', `Notes awaiting approval (${pend.length})`, sealedAt('pending.sealed.json') || newest(pend, (r) => r.Created_Time), LIMITS.pendingH, now,
-          'Counted as follow-ups, marked awaiting approval', 'A one-time snapshot of the bot’s approval queue; it is not refreshed until someone retakes it');
-        out.push(s);
+        /* since Dec 23, 2026 the feed can carry the queue itself; before that it was a snapshot taken by hand */
+        const live = build.some((b) => b && b.file === 'cos.sealed.json' && Array.isArray(b.datasets) && b.datasets.includes('cos_pending'));
+        out.push(timed('pending', `Notes awaiting approval (${pend.length})`, live ? sealedAt('cos.sealed.json') : sealedAt('pending.sealed.json') || newest(pend, (r) => r.Created_Time), live ? LIMITS.feedH : LIMITS.pendingH, now,
+          'Counted as follow-ups, marked awaiting approval', live ? 'The bot’s own approval queue, sent hourly with the feed' : 'A one-time snapshot of the bot’s approval queue; it is not refreshed until someone retakes it'));
       }
     }
     if (has('wa_threads')) out.push(timed('wa', 'WhatsApp notes', newest(rows('wa_threads'), (r) => r.last), LIMITS.waH, now, 'Follow up in this order, WhatsApp follow-ups', 'The bot writes a day note per chat, every 2 hours'));
@@ -97,14 +98,14 @@
 
     if (has('ts_run')) out.push(timed('timestation', 'TimeStation', ms((runOf('ts_run') || {}).at), LIMITS.timestationH, now, 'Payroll hours, hours by client, the TimeStation check', 'A job on GitHub, every hour'));
     if (has('pay_import')) { const imp = runOf('pay_import') || {}; out.push(dated('pay-sheet', 'Accounting sheet: pay terms and payments', str(imp.sheet_modified || imp.at).slice(0, 10) || null, LIMITS.paySheetDays, now, 'Payroll', 'Imported by hand from the 2026 TT & TLS Accounting sheet')); }
-    if (has('li_dm')) out.push(dated('li-dm', 'LinkedIn export: Mack’s reviewed conversations', newestDay(rows('li_dm'), (r) => r.as_of), LIMITS.messagesDays, now, 'LinkedIn replies owed, two-way conversations', 'Mack downloads an export by hand'));
+    if (has('li_dm')) out.push(dated('li-dm', 'LinkedIn export: Mack’s reviewed conversations', newestDay(rows('li_dm'), (r) => r.as_of), LIMITS.messagesDays, now, 'LinkedIn replies owed, two-way conversations', 'Mack downloads an export, then the LinkedIn refresh runs'));
     const exp = new Map();
     for (const id of ['li_invites', 'li_twoway']) for (const r of rows(id)) if (r && r.kind === 'export' && r.who && r.as_of) { const k = str(r.who).toLowerCase(); const d = str(r.as_of).slice(0, 10); if (!exp.has(k) || d > exp.get(k)) exp.set(k, d); }
     for (const [who, day] of [...exp].sort()) out.push(dated(`li-exp-${who}`, `LinkedIn export: ${WHO[who] || cap(who)}’s messages and pending requests`, day, LIMITS.messagesDays, now, 'Pending requests check, two-way conversations', `${WHO[who] || cap(who)} downloads an export by hand`));
-    if (has('mack_network')) out.push(dated('net-mack', 'LinkedIn export: Mack’s connections', newestDay(rows('mack_network'), (r) => r.export_date), LIMITS.networkDays, now, 'Mack’s Network, the connections target, Founder Network', 'Mack downloads an export by hand'));
-    if (has('shruti_network')) out.push(dated('net-shruti', 'LinkedIn export: Shruti’s connections and conversations', newestDay(rows('shruti_network'), (r) => r.export_date), LIMITS.networkDays, now, 'Mack’s Network, two-way conversations', 'Shruti downloads an export by hand'));
+    if (has('mack_network')) out.push(dated('net-mack', 'LinkedIn export: Mack’s connections', newestDay(rows('mack_network'), (r) => r.export_date), LIMITS.networkDays, now, 'Mack’s Network, the connections target, Founder Network', 'Mack downloads an export, then the LinkedIn refresh runs'));
+    if (has('shruti_network')) out.push(dated('net-shruti', 'LinkedIn export: Shruti’s connections and conversations', newestDay(rows('shruti_network'), (r) => r.export_date), LIMITS.networkDays, now, 'Mack’s Network, two-way conversations', 'Shruti downloads an export, then the LinkedIn refresh runs'));
     const resExp = newestDay(rows('res_people').filter((r) => r && r.kind === 'export'), (r) => r.as_of);
-    if (has('res_people')) out.push(dated('res', 'Find a resource: the people list', resExp, LIMITS.networkDays, now, 'Find a resource', 'Rebuilt by hand from both LinkedIn exports and the capability map'));
+    if (has('res_people')) out.push(dated('res', 'Find a resource: the people list', resExp, LIMITS.networkDays, now, 'Find a resource', 'The LinkedIn refresh, from both exports; a new capability map by hand'));
     return out;
   }
 

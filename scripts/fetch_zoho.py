@@ -510,6 +510,18 @@ def ops_queries():
     }
 
 
+def linkedin_queries():
+    """Datasets for the LinkedIn refresh (scripts/li_refresh.mjs, Dec 23, 2026), fetched with --set linkedin.
+
+    Every contact, to tell which one a LinkedIn connection is and which campaign they are in, and every company with its
+    tags, to know which ones we are trying to reach. No email address or phone number, and never published on its own.
+    """
+    return {
+        "li_people": {"sql": "select First_Name, Last_Name, Account_Name, Relationship_Type, Contact_Types, Tag, LinkedIn from Contacts where id is not null order by id asc", "paged": True},
+        "li_accounts": {"sql": "select Account_Name, Tag from Accounts where id is not null order by id asc", "paged": True},
+    }
+
+
 def run_query(api_domain, token, sql, paged):
     if not paged:
         rows, _ = coql(api_domain, token, sql)
@@ -614,11 +626,12 @@ def fetch_site_advisors():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="site/data.js", help="where to write the data file")
-    parser.add_argument("--set", default="site", choices=["site", "review", "briefs", "ops"],
+    parser.add_argument("--set", default="site", choices=["site", "review", "briefs", "ops", "linkedin"],
                         help="site: every dataset the page reads; review: only what the deal-signal review reads; "
-                             "briefs: only what the meeting briefs read; ops: only what the hourly ops job reads")
+                             "briefs: only what the meeting briefs read; ops: only what the hourly ops job reads; "
+                             "linkedin: only what the LinkedIn refresh reads")
     args = parser.parse_args()
-    queries = {"review": review_queries, "briefs": brief_queries, "ops": ops_queries}[args.set]() if args.set != "site" else QUERIES
+    queries = {"review": review_queries, "briefs": brief_queries, "ops": ops_queries, "linkedin": linkedin_queries}[args.set]() if args.set != "site" else QUERIES
 
     accounts_url = env("ZOHO_ACCOUNTS_URL", "https://accounts.zoho.com").rstrip("/")
     api_domain = env("ZOHO_API_DOMAIN", "https://www.zohoapis.com").rstrip("/")
@@ -642,7 +655,7 @@ def main():
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}
         print(f"{name}: {len(rows)} rows{' (cut short)' if cut else ''}")
 
-    if args.set != "ops":  # the hourly ops job does not read WhatsApp notes from Zoho
+    if args.set not in ("ops", "linkedin"):  # neither job reads WhatsApp notes from Zoho
         try:
             wa_notes, _ = run_query(api_domain, token, WA_QUERY, True)
             wa_st = {}
