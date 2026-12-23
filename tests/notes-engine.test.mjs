@@ -584,6 +584,14 @@ test('a call moved to the note’s own day is on, not missed (Dec 17, 2026)', ()
   assert.equal(N.namesDay('at 12:11 pm', '2026-12-11'), false, 'a time is not a day');
 });
 
+test('a note that says our side was on a call with them is a call, not a message of theirs (Dec 23, 2026)', () => {
+  assert.equal(N.kindOf('Dec 7, 2026: Our side was on a WhatsApp call with Dana Reyes, which had run 4 minutes when the screenshot was taken.'), 'meeting');
+  assert.equal(N.kindOf('Dec 7, 2026: Mack and Shruti were on a call with Dana Reyes about the rollout.'), 'meeting');
+  /* asking for one, or their own words about one, is not */
+  assert.equal(N.kindOf('Dec 7, 2026: Dana Reyes asked for a call with our side next week.'), 'theirs');
+  assert.equal(N.kindOf('Dec 7, 2026: Our side asked Dana Reyes for a call next week.'), 'sent');
+});
+
 test('the newest day each side wrote, per contact', () => {
   const notes = [
     xrow('l1', 'Oct 1, 2026: Exact messages:\nOur side (Oct 1): "Hi Pat, following up."\nLogged from a shared screenshot.', '2026-10-01T10:00:00-05:00', '9'),

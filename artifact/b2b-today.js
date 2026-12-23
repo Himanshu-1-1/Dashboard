@@ -483,7 +483,7 @@
         }
         if (p.status === 'said_yes' && !metSince) {
           out.push({ ...base, key: 'LIyes|' + p.id, order: 4, type: 'Meeting ask', sop: 4, action: 'Book the meeting they agreed to',
-            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`Said yes on LinkedIn${inDay ? ' on ' + inDay : ''}; nothing booked since`), late: p.last_in ? ago(p.last_in) : 0,
+            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`Said yes on LinkedIn${inDay ? ' on ' + new Date(inDay + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(inDay.slice(0, 4) === String(new Date().getUTCFullYear()) ? {} : { year: 'numeric' }) }) : ''}; nothing booked since`), late: p.last_in ? ago(p.last_in) : 0,
             done: 'A meeting is booked', record: 'Log the meeting in Zoho linked to the contact' });
         }
         const fix = (action, whyNow) => out.push({ ...base, key: 'LIfix|' + p.id + '|' + action, order: CLOSE_ORDER, type: 'Update Zoho', sop: 3, action,

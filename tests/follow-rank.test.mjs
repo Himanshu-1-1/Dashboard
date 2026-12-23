@@ -130,6 +130,9 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   assert.equal(r.band, 'Resting');
   assert.equal(r.reach.wait, true);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
+  /* the next move is theirs though no day is named */
+  for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['I wanted to circle back on the proposal', 'We launched in January 2020', 'Can we connect next week?', 'I am free after the holidays, let me know a time']) assert.equal(F.saysLater(t), false, t);
 });
 
@@ -199,6 +202,43 @@ test('a Reply row stands for a message that waits on us now, whatever the source
   assert.equal(r.late, 3);
   assert.equal(r.why, 'Met 2 times');
   assert.equal(q.done.length, 0);
+});
+
+test('a thank-you for an introduction that greets someone else is theirs to answer, not ours', () => {
+  const team = ['Mack', 'Shruti'];
+  const both = 'Thanks Mack, I appreciate the introduction. Dana, great to connect. Would a quick call in January work for you?';
+  assert.equal(F.toOther(both, team), true);
+  assert.equal(F.toOther('Thank you for the intro, Mack! Hi Dana, nice to meet you. Here is my calendar.', team), true);
+  /* the other way round: someone else introduced them to us */
+  assert.equal(F.toOther('Thanks for the introduction, Dana. Mack, great to meet you. Are you free on Tuesday?', team), false);
+  assert.equal(F.toOther('Thanks Mack, I appreciate the introduction. When can we talk?', team), false);
+  assert.equal(F.toOther('Dana, great to connect with you last week', team), false);
+  /* without the team's names nothing is taken for somebody else's */
+  assert.equal(F.toOther(both, []), false);
+});
+
+test('the same message from two sources is read once, from the one with a clock', () => {
+  const words = 'Thanks Mack, I appreciate the introduction. Dana, great to connect. Would a quick call in January work for you?';
+  const exact = { t: at(6, 17), ch: 'LinkedIn', text: words, v: 'no' };
+  const note = Object.assign(day(6), { ch: 'LinkedIn', text: words });
+  assert.equal(state({ theirs: [note] }), 'owed', 'the note alone cannot tell who it was for');
+  assert.equal(state({ theirs: [exact, note] }), 'asks nothing back');
+  /* the same few words weeks apart are two messages */
+  assert.equal(state({ theirs: [{ t: at(1, 9) - 20 * 864e5, ch: 'Chat', text: 'Any news on this?', v: 'no' }, Object.assign(day(6), { ch: 'Chat', text: 'Any news on this?' })] }), 'owed');
+});
+
+test('a review that read the conversation outranks one of ours known only by the day', () => {
+  const review = { t: at(4, 16), ch: 'LinkedIn', need: true, upto: at(7, 0), note: 'Open to a call; not answered' };
+  const words = { t: at(4, 16) + 5e3, ch: 'LinkedIn', text: 'Happy to compare notes on a call' };
+  const ours = Object.assign(day(4), { ch: 'LinkedIn', by: 'Mack' });
+  const w = F.waitingOn({ theirs: [review, words], ours: [ours] }, NOW);
+  assert.equal(w.state, 'owed');
+  assert.equal(w.msg.text, 'Happy to compare notes on a call', 'and the row shows their own words, not our note about them');
+  assert.equal(w.msg.need, true);
+  assert.equal(state({ theirs: [review, words], ours: [Object.assign({}, ours, { after: true })] }), 'answered', 'a note shows ours came after theirs');
+  assert.equal(state({ theirs: [review, words], ours: [Object.assign({}, ours, { mark: true })] }), 'answered', 'a teammate marked it sent');
+  assert.equal(state({ theirs: [review, words], ours: [Object.assign(day(5), { ch: 'LinkedIn' })] }), 'answered', 'a later day answers it');
+  assert.equal(state({ theirs: [words], ours: [ours] }), 'answered', 'with no review the day decides');
 });
 
 test('replies stand in the order they came, to the hour, and a message of ours from the same day says so', () => {

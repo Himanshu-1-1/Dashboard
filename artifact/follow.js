@@ -104,10 +104,11 @@
      the export it was read from. */
   const reach = (last, asOf) => { const a = F.ms(isDay(asOf) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(F.ms(last) + near36, Number.isFinite(a) ? a : Infinity); };
   /* One of ours with only a day on it is left out when a source with a clock saw the same teammate on that channel that
-     day: "somewhere on the 20th" would otherwise hide their answer from later on the 20th. */
+     day: "somewhere on the 20th" would otherwise hide their answer from later on the 20th. A screenshot that does not name
+     its app may be any channel's. One a note shows coming after theirs, or a teammate marked sent, always stands. */
   const clocked = (list) => {
     const exact = list.filter((e) => !e.day);
-    return list.filter((e) => !e.day || !exact.some((x) => x.ch === e.ch && F.onDay(x.t, e.day) && (!x.by || !e.by || x.by === e.by)));
+    return list.filter((e) => !e.day || e.after || e.mark || !exact.some((x) => (x.ch === e.ch || e.ch === 'Chat') && F.onDay(x.t, e.day) && (!x.by || !e.by || x.by === e.by)));
   };
   const newestOf = (list) => list.reduce((a, b) => (!a || b.t > a.t ? b : a), null);
   let memo = null;
@@ -127,7 +128,7 @@
     const mn = new Map(); for (const r of mnR || []) { const s = slugOf(r.url); if (s) mn.set(s, r); }
     const intros = new Map(); for (const r of inR || []) { const k = str(r.Introduced_By_Contact_id); if (k) intros.set(k, (intros.get(k) || 0) + 1); }
     const clientAcct = new Set((dealR || []).filter((d) => d.kind === 'Client' && d.account_id).map((d) => str(d.account_id)));
-    const N = window.CC_NOTES;
+    const N = window.CC_NOTES; const TEAM = N && N.DEFAULTS ? N.DEFAULTS.team : [];
     const notes = new Map();
     if (N && notesR) for (const r of notesR) { if (!N.isBotNote(r)) continue; const n = N.parseNote(r); if (!n.contactId || !n.on) continue; const k = str(n.contactId); if (!notes.has(k)) notes.set(k, []); notes.get(k).push(n); }
     const wa = F.waIndex(waR || []);
@@ -143,7 +144,7 @@
       const id = str(p.id); const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {}; const tc = touch.get('z:' + id) || null;
       const slug = q.li_slug || null;
       const sdm = slug && sn.get(slug) ? parse(sn.get(slug).dm) : null;
-      let ours = []; const theirs = [];
+      let ours = []; const theirs = []; const settled = [];
       const send = (at, ch, who, more) => put(ours, at, ch, ch + (who ? ` (${who})` : ''), Object.assign({ by: who || '' }, more));
       const get = (at, ch, more) => put(theirs, at, ch, ch, more);
 
@@ -162,21 +163,24 @@
         const known = n.exact && n.messages ? n.messages.filter((x) => !x.unknown) : [];
         const onOf = (x) => x.on || n.on;
         known.forEach((x, i) => {
-          if (x.ours) send(onOf(x), ch, 'note', { by: /^our side$/i.test(str(x.sender)) ? '' : str(x.sender).split(' ')[0], before: known.slice(i + 1).some((y) => !y.ours && onOf(y) === onOf(x)) });
-          else get(onOf(x), ch, { text: str(x.text), label: `${ch} (note)` });
+          const theirsOn = (list) => list.some((y) => !y.ours && onOf(y) === onOf(x));
+          if (x.ours) {
+            const before = theirsOn(known.slice(i + 1));
+            send(onOf(x), ch, 'note', { by: boxName(x.signed) || (/^our side$/i.test(str(x.sender)) ? '' : str(x.sender).split(' ')[0]), before, after: !before && theirsOn(known.slice(0, i)) });
+          } else get(onOf(x), ch, { text: str(x.text), label: `${ch} (note)`, v: F.toOther(x.text, TEAM) ? 'no' : undefined });
         });
         /* a note whose senders are all unknown (a cropped screenshot) says nothing per message: it counts by the note's
            own kind on its own day, so a reply it may hold is never dropped */
         if (!known.length) {
           if (['sent', 'first', 'followup'].includes(n.kind)) send(n.on, ch, 'note', { by: '' });
           else if (n.kind === 'theirs') get(n.on, ch, { note: N.previewOf ? N.previewOf(n) : '', label: `${ch} (note)` });
+          else if (n.kind === 'meeting') settled.push({ t: F.ms(n.on), day: n.on }); /* "Our side was on a call with ..." */
         }
       }
       (wa.ours.get(id) || []).slice(0, 3).forEach((x) => send(x.raw, 'WhatsApp', x.by));
       (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined }));
-      (SENT ? SENT.of(id) : []).forEach((x) => send(x.exact ? x.t : x.day, x.channel, x.by, { label: `${x.channel} (${x.by}, marked sent)` }));
+      (SENT ? SENT.of(id) : []).forEach((x) => send(x.exact ? x.t : x.day, x.channel, x.by, { label: `${x.channel} (${x.by}, marked sent)`, mark: true }));
 
-      const settled = [];
       if (tc) {
         [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v }); });
         Object.entries(tc.quiet || {}).forEach(([ch, at]) => get(at, ch, { v: 'no' }));

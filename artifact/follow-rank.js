@@ -65,7 +65,7 @@
      Each message is { t, day, before, ch, by, label, text, v, need, note }:
        t        when. `day` too where a source gives the day and no hour (a conversation note, an export's row): the message
                 then stands anywhere in that Central-time day, ours after theirs, unless `before` says they answered it the
-                same day
+                same day. `after`: a note shows ours came after theirs that day; `mark`: a teammate marked it sent
        text     the words, where a source holds them; `v` how the build read all of them (feed_derive.mjs): 'yes', 'no', 'later'
        need     what the review of a LinkedIn conversation says of its last message: an answer is wanted, or none is, and
                 then nothing before it in that conversation is owed either (`upto`: how far the review reaches)
@@ -86,16 +86,22 @@
   /* a source's day is Central time, or the plain date of an export, which is UTC */
   const onDay = (t, day) => ctDay(t) === day || new Date(t).toISOString().slice(0, 10) === day;
   const sameCh = (a, b) => a.ch === b.ch || a.ch === 'Chat' || b.ch === 'Chat';
+  const bare = (t) => str(t).toLowerCase().replace(/\[(?:link|email|number)\]|https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  const sameWords = (a, b) => { const x = bare(a); const y = bare(b); return x.length >= 40 && y.length >= 40 ? x.slice(0, 40) === y.slice(0, 40) : x.length >= 8 && x === y; };
   function waitingOn(x, now) {
     const near = SET.sameHours * H;
     const all = (x.theirs || []).filter((e) => e && Number.isFinite(e.t)).map((e) => ({ e, v: verdictOf(e) }));
     const cleared = new Map();
     for (const r of all) if (r.e.need === false && r.e.upto) cleared.set(r.e.ch, Math.max(cleared.get(r.e.ch) || 0, r.e.upto));
     for (const r of all) if (r.e.need == null && r.e.t <= (cleared.get(r.e.ch) || 0)) r.v = 'no';
-    const read = all.filter((r) => r.v);
+    /* the same words from a source with a clock: one message, read from there, whatever the other copy reads as */
+    const clocked = all.filter((r) => !r.e.day && str(r.e.text).trim());
+    for (const r of all) if (r.e.day && clocked.some((o) => Math.abs(o.e.t - r.e.t) <= near && sameWords(o.e.text, r.e.text))) r.copy = true;
+    const read = all.filter((r) => r.v && !r.copy);
     /* A date with no words behind it takes the reading of the message whose words are known beside it. Where it is only a
        day, it is that message, seen by a source with no clock, and is left out. */
     const list = all.filter((r) => {
+      if (r.copy) return false;
       if (r.v) return !r.e.day || !read.some((o) => o !== r && !o.e.day && sameCh(o.e, r.e) && o.v === r.v && onDay(o.e.t, r.e.day));
       const k = read.filter((o) => sameCh(o.e, r.e) && Math.abs(o.e.t - r.e.t) <= near).sort((a, b) => Math.abs(a.e.t - r.e.t) - Math.abs(b.e.t - r.e.t))[0];
       if (k && r.e.day) return false;
@@ -105,15 +111,23 @@
     }).sort((a, b) => b.e.t - a.e.t);
     const real = list.find((r) => r.v !== 'no');
     if (!real) return { state: 'none', msg: null, why: list.length ? 'asks nothing back' : 'nothing from them' };
-    const m = real.e;
+    let m = real.e;
+    /* the review of the conversation has its own row for this message, and another source may hold the words */
+    const beside = (e) => e !== m && sameCh(e, m) && (e.day || m.day ? dayOf(e) === dayOf(m) : Math.abs(e.t - m.t) <= H / 6);
+    const asked = m.need === true || all.some((r) => r.e.need === true && beside(r.e));
+    const words = str(m.text).trim() ? null : all.find((r) => str(r.e.text).trim() && r.v !== 'no' && beside(r.e));
+    if (words || (asked && m.need !== true)) m = Object.assign({}, m, words ? { text: words.e.text } : {}, asked ? { need: true } : {});
     const none = (why) => ({ state: 'none', msg: m, why });
-    if ((x.ours || []).some((o) => o && Number.isFinite(o.t) && endOf(o) >= startOf(m))) return none('answered');
+    /* A review that read the whole conversation says an answer is wanted: one of ours known only by that same day came
+       before their message, not after it, unless a note shows the order or a teammate marked it sent. */
+    const before = (o) => asked && o.day && !o.after && !o.mark && sameCh(o, m) && (m.day ? o.day === m.day : onDay(m.t, o.day));
+    if ((x.ours || []).some((o) => o && Number.isFinite(o.t) && endOf(o) >= startOf(m) && !before(o))) return none('answered');
     if ((x.settled || []).some((w) => w && Number.isFinite(w.t) && startOf(w) > startOf(m) && w.t <= now)) return none('met or spoke since');
     const b = x.booked || {};
     if (b.next > now && b.invited >= m.t) return none('a meeting was arranged after it');
     const age = (now - m.t) / D;
     if (real.v === 'later') return age <= SET.laterDays ? { state: 'later', msg: m, why: 'they will come back to it' } : none('they said later');
-    if (age > (m.need === true ? SET.askedDays : SET.replyDays)) return none('too long ago');
+    if (age > (asked ? SET.askedDays : SET.replyDays)) return none('too long ago');
     return { state: 'owed', msg: m, why: '' };
   }
 
@@ -232,10 +246,30 @@
      chasing us ("wanted to circle back on the proposal"): it takes a promise or a proposal to do it later. */
   const PUT_OFF_RE = /\b(?:after the (?:holidays?|new year|break)|in the new year|(?:when|once|till|until|after) (?:i|we)(?:['’]m| am|['’]re| are| get| come| return)? ?(?:back|return)|back from (?:my |our |the |a )?(?:vacation|holidays?|leave|trip|travels?))\b/i;
   const DEFER_RE = /\b(?:(?:i|we)(?:['’]ll| will| can)|let(?:['’]s| us| me)|please|you can|feel free to|happy to|(?:great|good|nice|better) to) (?:[\w'’]+ ){0,3}?(?:circle back|touch base|reach out|check (?:back )?in|follow up|reconnect|regroup|connect|catch up|talk|speak|meet|revisit|pick (?:this|it|things) (?:back )?up)\b[^.!\n]{0,40}\b(?:after|once i|when i(?:['’]m| am| get)|next (?:month|quarter|year)|in (?:a few|a couple|20\d\d|january|february|march|april|q[1-4])|early (?:january|february|next|in)|(?:mid|late)[- ](?:january|february|march)|(?:the )?new year)\b/i;
+  /* The next move is theirs, with no day named: "I'll have to let you know", "let me check with my partner and get back to
+     you", "I will be checking your portal". Short, and asking for nothing of ours. */
+  const PROMISE_RE = /\b(?:(?:i|we)(?:['’]ll| will| shall) (?:(?:have|need) to )?(?:let you know|(?:get|come|circle) back (?:to|with) you|get back (?:soon|shortly|once)|be in touch|revert|follow up with you|reach (?:back )?out to you|keep you posted|(?:be )?(?:check|review|go|look)(?:ing)? (?:it|this|that|these|them|the|your|at|into|over|through|out|with|and)|(?:take|have|give it) a look)|let me (?:check|review|think|confirm|discuss (?:it|this|with)|talk to|speak (?:to|with)|look (?:at|into|over|through)|get back|run (?:it|this) by|see (?:if|what|when|how)))\b/i;
+  const WANTS_RE = /\b(?:(?:i|we) (?:need|want|require|(?:would|['’]d) (?:like|love|want)|are waiting|am waiting)|waiting (?:for|on) you|asap|urgent(?:ly)?|by (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|eod|end of day))\b/i;
   const OFFER_RE = /\b(?:i(?:['’]m| am) (?:free|available|open)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|let (?:me|us) know(?!\s+(?:if|of|should)\b)|calendly|pick (?:a )?(?:time|day)|send (?:me|us|over))\b/i;
   function saysLater(text) {
     const t = str(text).trim();
-    return Boolean(t) && !/\?/.test(t) && t.split(/\s+/).length <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t)) && !OFFER_RE.test(t);
+    if (!t || /\?/.test(t) || OFFER_RE.test(t)) return false;
+    const n = t.split(/\s+/).length;
+    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t));
+  }
+  /* "Thanks Mack, I appreciate the introduction. Deepak, great to connect. Would a call in January work for you?" goes to
+     the person we introduced them to, in a conversation we are on: nothing in it is ours to answer. It opens on a thank-you
+     for an introduction, and then greets someone by name who is not one of ours (`team`: first names). */
+  const FOR_INTRO_RE = /\b(?:thanks?|thank you|thx|appreciate|grateful)\b[^.!?\n]{0,80}\b(?:intro(?:duction|ductions|s|ducing)?|connecting (?:us|me)|connect(?:ion)?)\b/i;
+  const GREETS_RE = /(?:^|[.!\n]\s*)(?:(?:[Hh]i|[Hh]ello|[Hh]ey|[Aa]nd)\s+)?(\p{Lu}[\p{L}'’-]+)\s*[,:!–—-]+\s*(?:[Ii]t(?:['’]s| is) )?(?:[Aa]n? )?(?:absolute |real |so |very |really )?(?:[Gg]reat|[Nn]ice|[Gg]ood|[Ll]ovely|[Pp]leasure|[Hh]appy|[Gg]lad|[Pp]leased|[Ee]xcited|[Ll]ooking forward|[Ww]onderful) (?:to (?:be (?:connected|introduced)|(?:e-?)?meet(?:ing)?|connect(?:ing)?|speak(?:ing)?|mak(?:e|ing) your|get(?:ting)? to know)|(?:e-?)?meeting|connecting)\b/gu;
+  const NO_NAME_RE = /^(?:thanks?|yes|yeah|yep|sure|great|good|nice|happy|absolutely|definitely|certainly|likewise|also|well|so|okay|ok|perfect|awesome|cool|wonderful|excellent|hopefully|finally|again|and|but|all|both|everyone|team|folks|morning|afternoon|evening|cheers|regards|best|sincerely)$/i;
+  function toOther(text, team) {
+    const t = str(text); const intro = FOR_INTRO_RE.exec(t);
+    if (!intro || intro.index > 160) return false;
+    const own = new Set((team || []).map((x) => str(x).trim().split(/\s+/)[0].toLowerCase()).filter(Boolean));
+    let last = null; GREETS_RE.lastIndex = 0;
+    for (let m = GREETS_RE.exec(t); m; m = GREETS_RE.exec(t)) if (m.index + m[0].length > intro.index + intro[0].length && !NO_NAME_RE.test(m[1])) last = m[1].toLowerCase();
+    return Boolean(last && own.size && !own.has(last));
   }
 
   /* A community or committee group is filed on the people in it: what is said there is not said to each of them. */
@@ -338,14 +372,15 @@
       if (r.state === 'owed') { if (!hold || !/^Declined/.test(w.reaction.label) || m.need === true) open.push(hold ? Object.assign(row, { why_now: `${row.why_now} They sounded unhappy or declined, so read it before you answer.` }) : row); }
       else if (r.why === 'answered' && o && dayOf(o) === today && (now - m.t) / D <= SET.laterDays) done.push(Object.assign(row, { wa: via(o) }));
     }
-    /* meetings they already agreed to, then the follow-up order's own score, so the same names do not stand first for weeks */
-    const agreed = (a) => (a.li && a.type === 'Meeting ask' ? 0 : 1);
+    /* meetings they agreed to lately, then the follow-up order's own score, so the same names do not stand first for weeks */
+    const agreed = (a) => (a.li && a.type === 'Meeting ask' && (a.late || 0) <= SET.askedDays ? 0 : 1);
     const since = (a) => (a.in_at ? ms(a.in_at) : 9e15); /* two that have waited as many days: the earlier message first */
     const by = (a, b) => a.order - b.order || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || since(a) - since(b) || str(a.name).localeCompare(str(b.name));
-    return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by) };
+    const seen = new Set(); /* two asks of one person rest as one */
+    return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by).filter((a) => !seen.has(str(a.id)) && seen.add(str(a.id))) };
   }
 
-  const api = { SET, isAck, saysLater, verdictOf, waitingOn, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { SET, isAck, saysLater, toOther, verdictOf, waitingOn, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

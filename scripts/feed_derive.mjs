@@ -27,7 +27,7 @@ import { stripSignature } from './mail_words.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 /* whether a message asks anything back is one rule, the page's own (artifact/follow-rank.js) */
-const { isAck, saysLater } = createRequire(import.meta.url)('../artifact/follow-rank.js');
+const { isAck, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -196,7 +196,7 @@ const CALLED_OFF = /^\s*(?:declined|cancell?ed(?: event)?|appointment cancell?ed
 
 /* What one message of theirs wants from us, read from all of its words: 'yes' an answer, 'later' they will come back to it
    themselves, 'no' nothing (a thank-you, a wish, a file with no words). */
-const askOf = (words) => (saysLater(words) ? 'later' : isAck(words) ? 'no' : 'yes');
+const askOf = (words, team) => (toOther(words, team) ? 'no' : saysLater(words) ? 'later' : isAck(words) ? 'no' : 'yes');
 
 export function touchAll(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY; const fresh = (opts.freshDays ?? 45) * DAY;
@@ -204,6 +204,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
   const first = (pid) => (pid === NOBODY ? '' : str((person.get(pid) || {}).name).split(' ')[0]); /* a LinkedIn chat whose account is not known names nobody */
   const meetTitles = meetTitleSet(feed);
+  const team = [...person.values()].filter((p) => OUR_REL.has(p.rel)).map((p) => str(p.name));
   const S = new Map();
   const get = (pid) => {
     const p = person.get(pid); if (!p || OUR_REL.has(p.rel)) return null;
@@ -237,7 +238,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
       if (!text || it.auto) continue; /* an acceptance or an attachment with no words is contact, nothing to answer */
       const s = get(sender); if (!s) continue;
       const words = mail ? stripSignature(text) : text;
-      const v = askOf(words);
+      const v = askOf(words, team);
       const e = { at: it.at, ch, text: scrub(words).slice(0, 240), v };
       if (!s.in || e.at > s.in.at) s.in = e;
       if (v === 'no') { if (!s.quiet[ch] || e.at > s.quiet[ch]) s.quiet[ch] = e.at; } else if (!s.ask || e.at > s.ask.at) s.ask = e;

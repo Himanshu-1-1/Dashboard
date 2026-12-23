@@ -125,6 +125,14 @@ test('touchAll: what their newest message asks, the question behind a thank-you,
   assert.deepEqual([by['p:r1'].in.v, by['p:r1'].ask], ['no', null]);
 });
 
+test('touchAll: thanking us for an introduction while greeting the other person asks us nothing', () => {
+  const li = (id, d, from, text) => ({ id, src: 'linkedin', at: at(d), p: [[from, 'sender'], ['me', 'to']], text });
+  const words = 'Thanks Mack, I appreciate the introduction. Dana, great to connect. Would a quick call in January work for you?';
+  const feed = { people, commitments: [], meetings: [], items: [li('q1', 5, 'a1', words), li('q2', 5, 'e1', words.replace('Dana', 'Shruti')), li('q3', 6, 'b1', 'I’ll have to let you know, I am traveling')] };
+  const by = Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, x.in.v]));
+  assert.deepEqual([by['z:100'], by['z:104'], by['z:101']], ['no', 'yes', 'later'], 'one of ours greeted by name is asked');
+});
+
 test('touchAll: an invitation says when a meeting was arranged and is a message from nobody; a crowd, a webinar and an empty call are not contact', () => {
   const inv = (id, d, title, by, to, o) => Object.assign({ id, src: 'm365_mail', at: at(d), title, text: '', p: [[by, 'sender'], [to, 'to']] }, o);
   const lines = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: hello, line ${i}`).join('\n');
