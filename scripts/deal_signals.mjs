@@ -38,7 +38,8 @@ const CALL_CHARS = 60000; /* a transcript longer than this is cut; the summary a
 const GROUP_CHARS = 30000; /* a person's small records are sent together up to this size */
 const PROMPT_V = 'v2'; /* bump to send everything again after a prompt change */
 const TEAM_FIRST = ['mack', 'hemang', 'shruti', 'himanshu', 'vansh', 'meera', 'pulkit', 'harsh', 'bilal', 'devjet'];
-const OPEN_STAGES_NOT = new Set(['closed', 'closed lost', 'closed lost to competition', 'closed won']);
+const OPEN_STAGES_NOT = new Set(['closed', 'closed lost', 'closed lost to competition', 'closed won',
+  'work completed', 'amount settled', 'closed completed', 'settled up', 'negotiation/review']);
 const NOT_CLIENT_TYPES = /referral partner|platform provider/i;
 const EXCLUDE_SRC = /neo ?sapien/i;
 
@@ -189,7 +190,7 @@ For each need return: "unit" (the record id it came from), "person" (the roster 
 Reply with JSON only, in the form {"needs":[...]}, and {"needs":[]} when there are none. Never invent or reword a quote.`;
 const CONSOLIDATE = `${ABOUT}
 You get the needs found for one person over the last ${DAYS} days and every deal in our CRM on them or their company.
-Merge needs that are the same piece of work into one. For each distinct need say whether an OPEN deal (a stage other than Closed, Closed Won, Closed Lost or Closed Lost to Competition) already covers that same work.
+Merge needs that are the same piece of work into one. For each distinct need say whether an OPEN deal (a stage other than Closed, Work Completed, Amount Settled, Closed Lost or Closed Lost to Competition) already covers that same work.
 A deal covers a need only when it is for that work; a deal for something else, a partner or referral agreement, or a closed deal never covers it (say so in "why" when a closed deal was for it).
 Reply with JSON only: {"needs":[{"need":"at most 15 words","evidence":["need ids"],"covered_by":"deal id or null","why":"one short sentence","confidence":"high|medium|low"}]}.`;
 
