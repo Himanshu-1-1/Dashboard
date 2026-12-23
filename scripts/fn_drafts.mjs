@@ -82,7 +82,9 @@ import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
+import { joinOnly } from './mail_words.mjs';
 import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
+import { groupName, tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { addDays, MERGE_MS, scrub } from './meeting_brief_rules.mjs';
 import { idHash } from './ops_rules.mjs';
 import * as P from './provider_read.mjs';
@@ -168,7 +170,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (opened.lazy && opened.lazy.cos_feed) {
     /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
     const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+    if (r.split.messages) console.log(splitLine(r.split));
+    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
+    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
   }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.li_dm)) liDm = d.li_dm;
@@ -270,21 +274,23 @@ for (const it of (feed && feed.items) || []) {
     }
     continue;
   }
-  if (outside.length > MAX_OUTSIDE) continue;
+  if (outside.length > MAX_OUTSIDE || it.crowd) continue; /* a mailing, or a community group they happen to be in */
   /* the words this person wrote for this message: no quoted older mail, no meeting's join block, no phone's tag line */
   const body = it.src === 'm365_mail' ? L.cutTail(str(it.text)) : str(it.text).trim();
   if (!body) continue; /* an acceptance or an attachment with no words is contact, not a message to answer */
   /* a notice a system sent is not a message, and the facts carry the meeting; an email of ours with a meeting's join block
      under it is one, so it is judged by its own words */
-  if (it.src === 'm365_mail' && (fromUs ? isAutoMail(it.title, body, meetTitles) : /^\s*(?:automatic reply|out of office)\b/i.test(str(it.title)))) continue;
-  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', body].filter(Boolean).join('\n').trim();
+  if (it.src === 'm365_mail' && (it.auto || (fromUs && isAutoMail(it.title, body, meetTitles)))) continue;
+  const link = it.src === 'm365_mail' && joinOnly(body); /* it answered them, and it is no sample of anybody's writing */
+  const inGroup = it.src === 'whatsapp' ? groupName(it, feed.chat_names) : '';
+  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', (inGroup ? `[group "${inGroup}"] ` : '') + (link ? '(A link to a call, with nothing written.)' : body)].filter(Boolean).join('\n').trim();
   for (const z of theirs) {
     const who = sender ? (fromUs ? 'us' : (zOf(sender[0]) === z ? 'them' : 'other')) : 'other';
     /* one copy of an email reaches the feed from every team mailbox it went to */
     const k = it.src === 'm365_mail' ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
     if (seenMsg.has(k)) continue;
     seenMsg.add(k);
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body, exact: it.src !== 'linkedin' });
+    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}) });
   }
 }
 /* The bot's conversation notes, read by the page's own engine: a note of exact messages gives one record per message

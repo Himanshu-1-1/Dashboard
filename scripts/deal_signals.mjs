@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
+import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
@@ -87,7 +88,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (opened.lazy && opened.lazy.cos_feed) {
     /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
     const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+    if (r.split.messages) console.log(splitLine(r.split));
+    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
+    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
   }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.deal_signals_state)) prevState = d.deal_signals_state;
@@ -144,13 +147,14 @@ for (const it of (feed && feed.items) || []) {
     continue;
   }
   if (it.src === 'm365_mail' || it.src === 'whatsapp' || it.src === 'telegram' || it.src === 'linkedin') {
+    if (it.auto) continue; /* a notice their calendar or mailbox sent */
     const sender = parts.find((x) => x[1] === 'sender');
     const from = sender ? zOf(sender[0]) : null;
     const label = { m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram', linkedin: 'LinkedIn' }[it.src];
     if (from) { addUnit({ key: 'feed:' + it.id, kind: 'msg', src: label, at: it.at, title: str(it.title), link: str(it.link), zids: [from], open: false, text: body.slice(0, 8000) }); continue; }
     /* the team's own chats naming a founder in full: what we know about their needs, never contact */
-    if ((it.src === 'telegram' || it.src === 'whatsapp') && !mine.length) {
-      const n = named(it.text);
+    if ((it.src === 'telegram' || it.src === 'whatsapp') && (!mine.length || (it.src === 'whatsapp' && sender && isTeam(sender[0])))) {
+      const n = named(it.text).filter((p) => !mine.includes(p.zid)); /* whoever the message went to is not named in it, they are being written to */
       if (n.length && n.length < 4) addUnit({ key: 'feed:' + it.id, kind: 'mention', src: label + ' (team chat)', at: it.at, title: str(it.chat), link: '', zids: n.map((p) => p.zid), open: false, text: str(it.text).slice(0, 4000) });
     }
   }

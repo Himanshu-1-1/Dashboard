@@ -589,7 +589,7 @@
     const fl = d.follow || [];
     const person = (p, detail, day) => ({ id: str(p.id), name: p.name, account: p.account || '', owner: p.owner || p.assigned || '', detail, day: day || '' });
     const leaks = [
-      leak('reply', 'reply.speed', 'Replies waiting on us', fl.filter((p) => p.band === 'Reply owed').map((p) => person(p, 'They wrote last' + (p.theirsLabel ? ' on ' + p.theirsLabel : ''), ctDay(p.lastTheirs))), 'Partners at Priority 1, 3 or 99 whose message is newer than anything from us.'),
+      leak('reply', 'reply.speed', 'Replies waiting on us', fl.filter((p) => p.band === 'Reply owed').map((p) => { const m = (p.reply && p.reply.msg) || { t: p.lastTheirs, label: p.theirsLabel }; return person(p, 'They wrote' + (m.label ? ' on ' + m.label : ''), ctDay(m.t)); }), 'Partners at Priority 1, 3 or 99 whose latest message that asks for something has no answer on any channel, no call and no meeting after it.'),
       leak('never', 'outreach.volume', 'Never written to', fl.filter((p) => !p.lastOurs && p.band !== 'Hold').map((p) => person(p, 'Nothing from us on any channel the dashboard reads')), 'Partners at Priority 1, 3 or 99 our side has never written to.'),
       leak('again', 'meeting.next', 'Met, nothing booked since', plan.filter((p) => p.group === 'again').map((p) => person(p, `Last met ${p.since} days ago`, p.last)), 'Priority 1 partners last met 30 or more days ago with no meeting booked.'),
       leak('out', 'partner.sign', 'Agreements out for signature', out.map((a) => agr(a, a.sent, a.days_left != null ? (a.days_left < 0 ? `Deadline passed ${-a.days_left} days ago` : `${a.days_left} days to the deadline`) : 'Out for signature')), 'Referral agreements sent and not signed yet.'),

@@ -141,6 +141,7 @@
       const ch = FEED_CH[it.src]; if (!ch) continue;
       const day = dayOf(it.at); if (!day) continue;
       if (!newest || day > newest) newest = day;
+      if (it.crowd) continue; /* a community group (feed_tidy.mjs): what is said there is said to nobody in particular */
       const parts = Array.isArray(it.p) ? it.p : [];
       const mine = parts.map(([pid, role]) => [zOf(pid), role]).filter((x) => x[0]);
       if (mine.length) {
@@ -148,7 +149,11 @@
         const fromUs = sender ? ours(sender[0]) : false;
         for (const [zid, role] of mine) {
           if (it.src === 'fireflies') push(touches, zid, { day, ch: ch[0], dir: 'both', kind: 'call', src: 'Fireflies' });
-          else if (role === 'sender') push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: (it.src === 'm365_mail' && !String(it.text || '').trim()) ? 'both' : 'in', kind: (it.src === 'm365_mail' && !String(it.text || '').trim()) ? 'response' : ch[1], src: 'Chief of Staff' });
+          else if (role === 'sender') {
+            /* an accepted invitation, an automatic reply or a file with no words is contact, nothing to answer */
+            const quiet = it.auto || (it.src === 'm365_mail' && !String(it.text || '').trim());
+            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ch[1], src: 'Chief of Staff' });
+          }
           else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }
         continue;
@@ -200,6 +205,9 @@
     return out.filter(Boolean);
   };
 
+  /* what counts as a courtesy and which WhatsApp group is a community are one rule, the follow-up order's */
+  const FR = () => (root && root.CC_FOLLOW) || (typeof globalThis !== 'undefined' && globalThis.CC_FOLLOW) || null;
+
   function indexes(d, notesApi) {
     const by = (rows, key) => { const m = new Map(); for (const r of rows || []) { const k = str(key(r)); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
     const notesRows = d.contact_notes || [];
@@ -218,10 +226,14 @@
       dealsByAccount: by((d.deals || []).filter((r) => !OWN_CO.test(str(r.Account_Name && r.Account_Name.name ? r.Account_Name.name : r.Account_Name))), (r) => r.Account_Name_id || (r.Account_Name && r.Account_Name.id)),
       accountOf: accountIndex(d),
       site: siteIndex(d.site_advisors),
-      wa: by((d.wa_threads || []).filter((r) => !r.internal), (r) => r.zid),
+      wa: by((d.wa_threads || []).filter((r) => !r.internal && !(FR() && FR().crowdThread(r))), (r) => r.zid),
+      /* the build's own reading of their newest messages: which ask for something, which are a courtesy (feed_derive.mjs) */
+      touch: new Map((d.touch_all || []).filter((r) => r.zid).map((r) => [str(r.zid), r])),
       drafts: new Map((d.fn_drafts || []).filter((r) => r.kind_row === 'draft' && r.zid).map((r) => [str(r.zid), r])),
       /* messages a teammate marked as sent on a channel nothing here reads (marks.js; the view passes them in) */
       sent: by(d.sent_marks, (r) => r.zid),
+      /* and messages of theirs a teammate said need no answer (marks.js, follow-rank.js `closedIndex`) */
+      closed: FR() && FR().closedIndex ? FR().closedIndex(d.closed_marks) : new Map(),
     };
   }
   const OWN_CO = /tech ?transpire|true ?lean/i;
@@ -273,8 +285,7 @@
       for (const th of (X.wa && X.wa.get(zid)) || []) for (const m of th.msgs || []) {
         if (m.side !== 'ours' && m.side !== 'theirs') continue;
         const exact = /T/.test(str(m.at));
-        const FR = (root && root.CC_FOLLOW) || (typeof globalThis !== 'undefined' && globalThis.CC_FOLLOW) || null;
-        const ack = m.side === 'theirs' && Boolean(FR && FR.isAck(m.t));
+        const ack = m.side === 'theirs' && Boolean(FR() && FR().isAck(m.t));
         add(exact ? ctDay(m.at) : str(m.at).slice(0, 10), 'WhatsApp', m.side === 'ours' ? 'out' : 'in', ack ? 'ack' : 'msg', 'WhatsApp note', exact ? m.at : null);
       }
       for (const m of (X.sent && X.sent.get(zid)) || []) add(str(m.day), str(m.channel || 'Other'), 'out', 'msg', 'Marked sent by ' + str(m.by), m.exact ? new Date(m.t).toISOString() : null);
@@ -296,8 +307,29 @@
     for (const x of t) {
       const k = x.day + '|' + x.ch + '|' + x.dir;
       const was = byKey.get(k);
-      if (!was) byKey.set(k, x);
+      /* a thank-you the same day neither hides what they asked nor moves its hour */
+      if (!was || (was.kind === 'ack' && x.kind !== 'ack')) byKey.set(k, x);
+      else if (x.kind === 'ack' && was.kind !== 'ack') continue;
       else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }));
+    }
+    /* A thank-you, a wish or "I will come back to you" is contact and nothing to answer, on any channel (Dec 23, 2026):
+       the build read the words of their newest messages (touch_all). An export's row holds the plain UTC date of the same
+       message, which can be the day after. */
+    const tc = zid && X.touch ? X.touch.get(zid) : null;
+    if (tc) {
+      const heard = [tc.in, tc.ask].filter((e) => e && e.v);
+      const asked = heard.find((e) => e.v === 'yes') || null;
+      const keys = (e) => [...new Set([ctDay(e.at), str(e.at).slice(0, 10)])].map((x) => x + '|' + e.ch + '|in');
+      const asks = new Set(asked ? keys(asked) : []);
+      for (const e of [...heard.filter((x) => x.v !== 'yes'), ...Object.entries(tc.quiet || {}).map(([ch, when]) => ({ ch, at: when }))]) {
+        keys(e).forEach((k, i) => {
+          const x = byKey.get(k);
+          if (x && !asks.has(k) && (i === 0 || !/T/.test(str(x.at)))) byKey.set(k, Object.assign({}, x, { kind: 'ack' }));
+        });
+      }
+      /* with both on one day, the touch stands at the hour they asked */
+      const k = asked ? keys(asked)[0] : null; const x = k ? byKey.get(k) : null;
+      if (x && tms(x) > Date.parse(asked.at)) byKey.set(k, Object.assign({}, x, { at: asked.at }));
     }
     return [...byKey.values()].sort((a, b) => b.day.localeCompare(a.day) || ((Number.isFinite(tms(b)) ? tms(b) : -1) - (Number.isFinite(tms(a)) ? tms(a) : -1)));
   }
@@ -447,11 +479,15 @@
     const waitDay = dr && dr.sit && /^\d{4}-\d{2}-\d{2}$/.test(str(dr.sit.wait_until)) ? str(dr.sit.wait_until) : '';
     const wroteSince = Boolean(newestMsg && newestMsg.dir === 'in' && dr && (newestMsg.at ? Date.parse(newestMsg.at) > Date.parse(dr.at) : newestMsg.day > str(dr.at).slice(0, 10)));
     const waiting = waitDay && waitDay > today && !wroteSince ? { until: Date.parse(waitDay + 'T06:00:00Z'), ch: 'wait', day: waitDay } : null;
+    /* A teammate said it needs no answer: that message and what came before it, never what they write next. An export's row
+       holds the plain UTC date, which can be the day after the one the mark names. */
+    const shut = (zid && X.closed && X.closed.get(zid)) || [];
+    const noAnswer = (day, at) => { const clock = /T/.test(str(at)); return shut.some((c) => (clock ? c.day > day || (c.day === day && !(Date.parse(at) > c.t)) : daysBetween(c.day, day) <= 1 && !(Number.isFinite(c.t) && day > ctDay(new Date(c.t))))); };
     let owed = null;
-    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
+    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !noAnswer(newestMsg.day, newestMsg.at) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
     if (!owed && noteItem) owed = { who: noteItem.direction === 'ours' ? 'ours' : 'theirs', why: 'Conversation note: ' + str(noteItem.next), note: noteItem, day: noteItem.on };
-    const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done') || null;
+    const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done' && !(a.due && noAnswer(str(a.due), null))) || null;
 
     const pr = str(f.priority);
     const cadence = SET.cadence[pr] || SET.cadence[''];
@@ -544,9 +580,9 @@
     /* commitments: something we owe, oldest first */
     if (r.owed && r.owed.who === 'ours' && !r.owed.note) {
       const n = daysBetween(r.owed.day, today);
-      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src] });
+      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src], skip: r.zid ? `reply:z:${r.zid}:${r.owed.day}` : null });
     } else if (r.liOwed) {
-      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'] });
+      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'], skip: r.zid && r.liOwed.due ? `reply:z:${r.zid}:${r.liOwed.due}` : null });
     }
     /* The notes engine names its priorities in lower case (urgent, soon). This test compared them capitalized until
        Dec 10, 2026, so a step a note says we owe never reached the queue. */
@@ -1128,7 +1164,7 @@
     const introducers = [...nodes.values()].filter((n) => n.out.length).map((n) => ({ ...n, reach: down(n.id).size })).sort((a, b) => b.reach - a.reach || b.out.length - a.out.length || a.name.localeCompare(b.name));
     return { nodes: [...nodes.values()], edges, roots, introducers, longest, down, up, branch, byId: nodes };
   }
-  const api = { reviewOf, wantOf, introGraph, mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
+  const api = { reviewOf, wantOf, introGraph, mainRoleOf, rtList, tgNameParts, tgCandidates, SCOPES, roleHint, SET, STAGES, STAGE_RULE, LEVERAGE, ROLES, ROLE_ORDER, rolesOf, rolesLine, siteIndex, stepInOf, signalIndex, dealSignalsOf, suggestions, ownerKeyOf, build, readFounder, indexes, feedIndex, ourCallActions, nameKeyOf, touchesOf, warmthOf, actionsOf, queueOf, weekMeasures, paceOf, healthOf, weekdaysBetween, mondayOf, addDays, ctDay, slugOf };
   root.FN_TODAY = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1140,11 +1176,13 @@
   const sec = document.getElementById('fn');
   if (!T || !E || !sec || typeof dash === 'undefined') return;
   const NOTES = () => window.CC_NOTES || null;
+  /* messages a teammate said need no answer (marks.js) */
+  const closedMarks = () => (window.CC_MARKS && typeof window.CC_MARKS.list === 'function' ? window.CC_MARKS.list('missed_skip') : []);
   const str = (v) => (v == null ? '' : String(v)); /* the rules' helper is not in this scope; the possible-deals row needs it */
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const IDS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook',
-    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts', 'fn_tg_matches', 'wa_threads'];
+    'cos_digest', 'contact_notes', 'ff_summaries', 'meetings', 'li_twoway', 'introductions', 'rb_rows', 'site_advisors', 'deal_signals', 'fn_drafts', 'fn_tg_matches', 'wa_threads', 'touch_all'];
   const TICK_KEY = 'cc-fn-today-ticks-v1';
   const OWNER_KEY = 'cc-fn-today-owner-v1';
   const ROLE_KEY = 'cc-fn-today-role-v1';
@@ -1602,6 +1640,7 @@
       const sg = btn('cc-ft-sug', KIND_LABEL[ai.kind] || 'Suggested message', () => { if (!st.rowsOpen.has(key)) ex.click(); const t = more.querySelector('.cc-ft-ai textarea'); if (t) t.focus(); }, `${ai.channel} from ${ai.from}, drafted from their history`);
       right.append(sg);
     }
+    if (a.skip) { const na = el('span', 'cc-ft-noans'); na.dataset.noreply = a.skip; right.append(na); } /* marks.js mounts "No answer needed" */
     right.append(ex);
     li.append(cb, n, main, right);
     return li;
@@ -1655,7 +1694,7 @@
       const today = E.ctDay(new Date());
       const key = [base, feedObj, window.CC_SENT ? window.CC_SENT.rev() : 0, today, NOTES()];
       if (dayMemo.key && dayMemo.key.every((x, i) => x === key[i])) return dayMemo.model;
-      const model = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: window.CC_SENT ? window.CC_SENT.all() : [] }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner: '', role: '', scope: 'fn' });
+      const model = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: window.CC_SENT ? window.CC_SENT.all() : [], closed_marks: closedMarks() }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner: '', role: '', scope: 'fn' });
       dayMemo = { key, model };
       return model;
     },
@@ -1671,7 +1710,7 @@
     const today = E.ctDay(new Date());
     loadFeed();
     const sentMarks = window.CC_SENT ? window.CC_SENT.all() : [];
-    const m = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: sentMarks }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner, role, scope });
+    const m = T.build({ model: base.model, d: Object.assign({}, base.d, { sent_marks: sentMarks, closed_marks: closedMarks() }, feedObj ? { cos_feed: feedObj } : null), today, E, notesApi: NOTES(), owner, role, scope });
     publishReview(m.review, m.feed.loaded);
     window.CC_FN_MODEL = m; /* Ask Claude (ask.js) reads the people and next moves from here */
     introducedBy = new Map();

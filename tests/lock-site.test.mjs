@@ -258,6 +258,42 @@ test('what waits for approval: the feed’s own list stands over the snapshot ta
   assert.notEqual((await build({ 'cos.sealed.json': { y: [2] }, 'pending.sealed.json': { y: [3] } })).run.status, 0);
 });
 
+test('who wrote what is put in one shape before anything is counted, and the feed’s email lists lose the mail a calendar sent (Dec 23, 2026)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'locktidy-'));
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
+  const rows = (list) => ({ status: 'success', data: { data: list, info: { count: list.length, more_records: false } } });
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify({ datasets: { qa_contacts: rows([{ id: '100', Full_Name: 'Ana Reyes', Tag: ['May 2026 - 100 B2B'] }, { id: '101', Full_Name: 'Ben Ode', Tag: ['May 2026 - 100 B2B'] }]) } }) + ';');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const mail = (id, n, p, title, text) => ({ id, src: 'm365_mail', at: day(n), title, text, p });
+  const feed = { people: [{ id: 'me', name: 'Mack', rel: 'self' }, { id: 'a', name: 'Ana Reyes', rel: 'partner', zoho_id: '100' }, { id: 'b', name: 'Ben Ode', rel: 'partner', zoho_id: '101' }], meetings: [], commitments: [], items: [
+    mail('4', 1, [['a', 'sender'], ['me', 'to']], 'Accepted: Sync', 'Ana Reyes has accepted this invitation.'),
+    mail('3', 2, [['me', 'from'], ['a', 'to']], 'Re: Pricing', 'Here it is'),
+    mail('2', 3, [['a', 'sender'], ['me', 'to']], 'Pricing', 'Can you send the pricing?'),
+    mail('1', 4, [['b', 'sender'], ['me', 'to']], 'Accepted: Sync', 'Ben Ode has accepted this invitation.'),
+  ] };
+  const was = (id, last_in) => ({ Zoho_Id: id, n_in: 2, n_out: 0, last_in, last_out: null, last_out_by: null, bounced: false });
+  sealTo(join(dir, 'cos.sealed.json'), { datasets: { b2b_mail: [was('100', day(1)), was('101', day(4))], b2b_mail_weeks: [] }, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
+  const run = await runLock(dir, {});
+  assert.equal(run.status, 0, run.stderr);
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const bundle = await openData(dataKeyFor(ROOT, 1), l);
+  const d = bundle.__SEALED__.datasets;
+  const sec = (v) => String(v).slice(0, 19) + 'Z';
+  assert.deepEqual(d.b2b_mail.map((r) => [r.Zoho_Id, r.n_in, r.n_out]), [['100', 1, 1], ['101', 0, 0]]);
+  assert.deepEqual([d.b2b_mail[1].last_in, d.b2b_mail[1].last_out], [null, null]);
+  assert.equal(d.b2b_mail[0].last_in, sec(feed.items[2].at));
+  assert.equal(d.b2b_mail[0].last_out, sec(feed.items[1].at));
+  const ana = d.touch_all.find((r) => r.zid === '100');
+  assert.deepEqual([ana.in.at, ana.in.v, ana.out.at], [feed.items[2].at, 'yes', feed.items[1].at]);
+  /* the page downloads the same history the lists were counted from */
+  const whole = await openFile(dataKeyFor(ROOT, 1), dir, bundle.__LAZY__.cos_feed);
+  assert.deepEqual(whole.items.map((i) => i.text), ['', 'Here it is', 'Can you send the pricing?', '']);
+  assert.deepEqual(whole.items[1].p, [['me', 'sender'], ['a', 'to']]);
+  assert.match(run.stdout, /Email with B2B prospects: 2 of 2 rows/);
+  assert.doesNotMatch(run.stdout, /Ana|Ben/, 'the log is public');
+  rmSync(dir, { recursive: true, force: true });
+});
+
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
    them out of the whole data and gives each person a part of their own, under a key only their login is handed,
    listed under a name made from that key. */

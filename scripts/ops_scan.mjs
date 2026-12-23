@@ -33,6 +33,7 @@ import * as R from './ops_rules.mjs';
 import { makeClaude } from './claude_api.mjs';
 import { normCo, rowsOf } from './feed_derive.mjs';
 import { splitChats, splitLine } from './li_chat.mjs';
+import { tidyFeed, tidyLine } from './feed_tidy.mjs';
 import { systemPrompt, userMessage, LEGAL } from '../backend/legal.js';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 
@@ -94,7 +95,9 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (opened.lazy && opened.lazy.cos_feed) {
     /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
     const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
-    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+    if (r.split.messages) console.log(splitLine(r.split));
+    /* and every item says who sent it and who it went to in one way, with the mail a calendar sends in someone's name told apart (scripts/feed_tidy.mjs) */
+    const t = tidyFeed(r.feed); feed = t.feed; if (t.feed !== r.feed) console.log(tidyLine(t.tidy));
   }
   if (Array.isArray((opened.datasets || {}).inbox_mail)) inbox = opened.datasets.inbox_mail;
   if (Array.isArray((opened.datasets || {}).ops_state)) prevState = opened.datasets.ops_state;

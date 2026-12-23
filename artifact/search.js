@@ -18,11 +18,9 @@
   const PAGE = 12;
   /* Fewer notes than feed conversations at a time: each one carries a paragraph of narrative. */
   const NOTE_PAGE = 5;
-  /* A reply is still worth owing inside this many days; after that it's a follow-up, not a reply. */
-  const REPLY_DAYS = 30;
   const QUIET_DAYS = 30;
-  const SRC = { telegram: 'Telegram', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
-  const SRC_ORDER = ['telegram', 'whatsapp', 'm365_mail', 'fireflies', 'zoho_activity', 'recording'];
+  const SRC = { telegram: 'Telegram', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
+  const SRC_ORDER = ['telegram', 'whatsapp', 'linkedin', 'm365_mail', 'fireflies', 'zoho_activity', 'recording'];
   const CAMP = { rp: 'B2B', icp: 'ICP', fn: 'Founder Network', mc: 'Medical Courier', none: '' };
   /* someone in the B2B campaign who is also Founder Network is labelled as both (Hemang, Dec 10, 2026) */
   const campText = (r) => { const c = (r && r.camps) || []; return c.includes('rp') && c.includes('fn') ? 'B2B and Founder Network' : CAMP[r && r.camp] || ''; };
@@ -241,7 +239,7 @@
        Dec 7, 2026: 24 messages on record, and the brief said no conversation). */
     if (!b.li) {
       const d = okRows('li_dm').find((r) => String(r.contact_id) === id && Number(r.msgs) > 0);
-      if (d) b.li = { last_in: d.last_in, last_out: d.last_out, reply_needed: Boolean(d.reply_needed), note: d.note || '', label: `${intF(d.msgs)} messages with Mack (${intF(d.theirs)} from them)`, mack: true };
+      if (d) b.li = { last_in: d.last_in, last_out: d.last_out, reply_needed: Boolean(d.reply_needed), reviewed: Boolean(d.reviewed && d.status), as_of: d.as_of || null, note: d.note || '', label: `${intF(d.msgs)} messages with Mack (${intF(d.theirs)} from them)`, mack: true };
     }
     b.brief = okRows('b2b_briefs').find((x) => String(x.zoho_id) === id) || null;
     b.note = noteFor(id);
@@ -290,8 +288,9 @@
     b.fromThem = (it) => p && senderOf(it) === p.id;
     b.fromUs = (it) => ourIds.has(senderOf(it));
     /* An email with no text kept is a meeting response or an attachment-only send ("Accepted: TT & Aaron sync",
-       checked in Outlook Dec 7, 2026): contact, but nothing to answer. */
-    const says = (it) => !(it.src === 'm365_mail' && !String(it.text || '').trim());
+       checked in Outlook Dec 7, 2026): contact, but nothing to answer. Nor is a notice a system sent, or what was said to
+       a whole community group (feed_tidy.mjs). */
+    const says = (it) => !it.auto && !it.crowd && !(it.src === 'm365_mail' && !String(it.text || '').trim());
     b.lastIn = b.items.find((it) => it.src !== 'zoho_activity' && b.fromThem(it) && says(it)) || null;
     b.lastOut = b.items.find((it) => it.src !== 'zoho_activity' && it.src !== 'fireflies' && b.fromUs(it)) || null;
     const mails = b.items.filter((it) => it.src === 'm365_mail');
@@ -299,18 +298,46 @@
     b.mailOut = mails.find(b.fromUs) || null;
     b.lastAny = b.items[0] || null;
 
-    /* Who owes whom a reply, newest first. */
-    const waits = [];
-    if (b.mail && b.mail.status === 'They wrote last' && b.mail.last_in && agoDays(b.mail.last_in) <= REPLY_DAYS) waits.push({ ch: 'email', at: b.mail.last_in });
-    if (b.li && b.li.reply_needed && b.li.last_in && agoDays(b.li.last_in) <= 120) waits.push({ ch: 'LinkedIn message', at: b.li.last_in });
-    if (b.lastIn && agoDays(b.lastIn.at) <= REPLY_DAYS && b.lastIn.src !== 'zoho_activity' && !(b.lastOut && String(b.lastOut.at) > String(b.lastIn.at))) waits.push({ ch: SRC[b.lastIn.src] === 'Email' ? 'email' : `${SRC[b.lastIn.src] || b.lastIn.src} message`, at: b.lastIn.at });
-    waits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     /* A teammate marked a message as sent on a channel nothing here reads (marks.js): whatever came before it is answered. */
-    b.sent = (window.CC_SENT ? window.CC_SENT.of(b.id)[0] : null) || null;
-    const answered = (w) => Boolean(b.sent && b.sent.t > Date.parse(w.at));
-    while (waits.length && answered(waits[0])) waits.shift();
-    b.reply = !b.next && waits.length && (!b.last || ctDay(waits[0].at) > b.last) ? waits[0] : null;
+    const marked = window.CC_SENT ? window.CC_SENT.of(b.id) : [];
+    b.sent = marked[0] || null;
+    b.reply = replyOwed(b, says, marked);
     return b;
+  };
+
+  /* Whether a message of theirs waits on us. For a B2B partner it is the answer Today's queue uses (follow.js); for everyone
+     else the same rule (follow-rank.js `waitingOn`) over what this brief holds, so a thank-you or an accepted invitation is
+     never a reply owed here either (Dec 23, 2026). */
+  const CH_WORD = { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Telegram: 'Telegram message', Text: 'text' };
+  const replyOwed = (b, says, marked) => {
+    const F = window.CC_FOLLOW; const FV = window.CC_FOLLOW_VIEW;
+    if (!F || typeof F.waitingOn !== 'function') return null;
+    const known = FV && typeof FV.who === 'function' ? FV.who() : null;
+    const row = known ? known.get(b.id) : null;
+    let w = row ? (row.reach.wait ? null : row.reply) : null;
+    if (!row) {
+      const theirs = []; const ours = [];
+      const put = (arr, at, ch, more) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push(Object.assign({ t, ch }, /^\d{4}-\d\d-\d\d$/.test(String(at)) ? { day: String(at) } : {}, more)); };
+      /* the build reads every message once, with its signature and its thread cut away, and says which one asks for
+         something: only a build without that list falls back to the words the conversation history holds */
+      const touch = okRows('touch_all'); const settled = b.days.map((d) => ({ t: F.ms(d.day), day: d.day }));
+      const tc = touch.find((r) => String(r.zid || '') === b.id) || null;
+      if (tc) {
+        [tc.in, tc.ask].forEach((e) => { if (e) put(theirs, e.at, e.ch, { text: e.text, v: e.v }); });
+        Object.entries(tc.quiet || {}).forEach(([ch, at]) => put(theirs, at, ch, { v: 'no' }));
+        if (tc.out) put(ours, tc.out.at, tc.out.ch);
+        const V = window.CC_MEET_VOID;
+        [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(b.id, F.ctDay(t), how))) settled.push({ t }); });
+      }
+      if (!touch.length) b.items.filter((it) => SRC[it.src] && it.src !== 'zoho_activity' && it.src !== 'fireflies').slice(0, 40).forEach((it) => {
+        if (b.fromThem(it)) { if (says(it)) put(theirs, it.at, SRC[it.src], it.src === 'm365_mail' ? {} : { text: it.text }); } else if (b.fromUs(it) && !it.crowd) put(ours, it.at, SRC[it.src]);
+      });
+      if (b.li) { put(ours, b.li.last_out, 'LinkedIn'); put(theirs, b.li.last_in, 'LinkedIn', b.li.reviewed ? { need: b.li.reply_needed, upto: F.ms(b.li.as_of), note: b.li.note } : {}); }
+      marked.forEach((m) => put(ours, m.exact ? m.t : m.day, m.channel));
+      w = F.waitingOn({ theirs, ours, settled, booked: { next: F.ms(b.next), invited: tc ? F.ms(tc.inv) : NaN },
+        closed: F.closedIndex && window.CC_MARKS ? F.closedIndex(window.CC_MARKS.list('missed_skip')).get(b.id) || [] : [] }, Date.now());
+    }
+    return w && w.state === 'owed' ? { ch: CH_WORD[w.msg.ch] || 'message', at: new Date(w.msg.t).toISOString(), skip: F.closedRef ? F.closedRef(b.id, w.msg) : null } : null;
   };
 
   /* The one next step, first match wins — the same order the B2B Today plan uses, widened to contacts outside B2B. */
@@ -779,6 +806,8 @@
     const step = stepFor(b);
     const next = el('section', 'cc-fd-next cc-fd-' + step.tone);
     next.append(el('span', 'cc-fd-lab', 'Action items'), el('p', 'cc-fd-steptext', step.text));
+    /* "No answer needed" (marks.js) mounts here: the same mark Today's queue uses */
+    if (b.reply && b.reply.skip && /^Reply to their /.test(step.text)) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = b.reply.skip; next.append(na); }
     if (b.note && b.note.next && step.text === clip(b.note.next, 130) && b.note.on) {
       const age = Math.round((dayMs(todayCT()) - dayMs(b.note.on)) / 864e5);
       if (age > 14) next.append(el('p', 'cc-fd-stale', `Written from the conversation of ${dayF(b.note.on)}, ${intF(age)} days ago. Check it still stands before acting on it.`));

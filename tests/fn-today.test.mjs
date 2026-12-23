@@ -490,6 +490,65 @@ test('a WhatsApp thank-you after our message is contact, never a reply owed; a q
   assert.equal(ask.owed.ch, 'WhatsApp');
 });
 
+/* Dec 23, 2026: the build reads the words of their newest messages (touch_all), so a courtesy waits on nobody on any channel. */
+const heard = (row) => ({ touch: new Map([['1', Object.assign({ zid: '1', in: null, ask: null, quiet: {}, out: null }, row)]]) });
+const feedX = (items, over = {}) => X(Object.assign({ feed: T.feedIndex({ people: [{ id: 'us', rel: 'self', name: 'Mack' }, { id: 'pat', zoho_id: '1', rel: 'partner', name: 'Pat Doe' }], items, commitments: [] }, [{ zid: '1', keys: ['pat doe'] }]) }, over));
+const mailIt = (id, at, by, o) => Object.assign({ id, src: 'm365_mail', at, title: 'Pricing', text: 'words', p: by === 'us' ? [['us', 'sender'], ['pat', 'to']] : [['pat', 'sender'], ['us', 'to']] }, o);
+
+test('a thank-you by email is contact and no reply owed; the question before it still is', () => {
+  const thanks = { at: '2026-12-04T21:00:00Z', ch: 'Email', text: 'Thank you', v: 'no' };
+  const only = T.readFounder(founder(), feedX([mailIt('1', thanks.at, 'pat')], heard({ in: thanks, quiet: { Email: thanks.at } })), E, TODAY);
+  assert.equal(only.owed, null);
+  assert.equal(only.lastTouch.day, '2026-12-04');
+  assert.equal(T.readFounder(founder(), feedX([mailIt('1', thanks.at, 'pat')]), E, TODAY).owed.who, 'ours', 'a build without the reading goes by the date, as before');
+  const ask = { at: '2026-12-04T19:00:00Z', ch: 'Email', text: 'Can you send the pricing?', v: 'yes' };
+  const both = [mailIt('1', ask.at, 'pat'), mailIt('3', thanks.at, 'pat')];
+  const row = heard({ in: thanks, ask, quiet: { Email: thanks.at } });
+  assert.equal(T.readFounder(founder(), feedX(both, row), E, TODAY).owed.ch, 'Email', 'they asked and thanked us the same day');
+  const between = T.readFounder(founder(), feedX([...both, mailIt('2', '2026-12-04T20:00:00Z', 'us')], row), E, TODAY);
+  assert.ok(!(between.owed && between.owed.who === 'ours'), 'asked at 1 PM, answered at 2, thanked at 3');
+});
+
+test('an export holds the UTC day of a message the bot read the evening before; one courtesy, not a message to answer', () => {
+  const at = '2026-12-05T02:30:00Z'; /* 8:30 PM Central on the 4th */
+  const x = (over) => X(Object.assign({ twoway: new Map([['pat-doe', [{ slug: 'pat-doe', last_in: '2026-12-05', last_out: '2026-12-01' }]]]) }, over));
+  const f = founder({ linkedin: 'https://www.linkedin.com/in/pat-doe' });
+  assert.equal(T.readFounder(f, x(), E, TODAY).owed.who, 'ours');
+  assert.equal(T.readFounder(f, x(heard({ in: { at, ch: 'LinkedIn', text: 'Likewise', v: 'no' }, quiet: { LinkedIn: at } })), E, TODAY).owed, null);
+});
+
+test('"I will reach out in January", an accepted invitation, an automatic reply and a community group are nothing to answer', () => {
+  const later = { at: '2026-12-04T21:00:00Z', ch: 'Email', text: 'I will reach out in early January', v: 'later' };
+  assert.equal(T.readFounder(founder(), feedX([mailIt('1', later.at, 'pat')], heard({ in: later })), E, TODAY).owed, null);
+  assert.equal(T.readFounder(founder(), feedX([mailIt('1', later.at, 'pat', { title: 'Accepted: Sync', text: '' })]), E, TODAY).owed, null);
+  assert.equal(T.readFounder(founder(), feedX([mailIt('1', later.at, 'pat', { title: 'Automatic reply: Pricing', auto: true })]), E, TODAY).owed, null);
+  const group = T.readFounder(founder(), feedX([{ id: '1', src: 'whatsapp', at: later.at, crowd: true, text: 'Who is coming?', p: [['pat', 'sender']] }]), E, TODAY);
+  assert.equal(group.owed, null);
+  assert.equal(group.lastTouch, null, 'what they say to a whole community is not contact with us');
+  const wa = (o) => T.indexes({ wa_threads: [Object.assign({ zid: '1', group: true, msgs: [{ at: later.at, side: 'theirs', t: 'Who is coming?' }] }, o)] }, null).wa;
+  assert.equal(wa({ ours_n: 1, theirs_n: 1, other_n: 30 }).size, 0);
+  assert.equal(wa({ ours_n: 5, theirs_n: 4, other_n: 3 }).size, 1);
+});
+
+test('a message a teammate says needs no answer is not owed; what they write after the mark is', () => {
+  const closed = (at) => ({ closed: new Map([['1', [{ day: '2026-12-04', t: Date.parse(at), by: 'Mack' }]]]) });
+  const ask = [mailIt('1', '2026-12-04T19:00:00Z', 'pat')];
+  assert.equal(T.readFounder(founder(), feedX(ask), E, TODAY).owed.who, 'ours');
+  assert.equal(T.readFounder(founder(), feedX(ask, closed('2026-12-04T22:00:00Z')), E, TODAY).owed, null);
+  assert.equal(T.readFounder(founder(), feedX([...ask, mailIt('2', '2026-12-04T23:00:00Z', 'pat')], closed('2026-12-04T22:00:00Z')), E, TODAY).owed.who, 'ours', 'written an hour after the mark');
+  /* an export's row holds the UTC day of the same evening message, the day after the one the mark names */
+  const x = (over) => X(Object.assign({ twoway: new Map([['pat-doe', [{ slug: 'pat-doe', last_in: '2026-12-05', last_out: '2026-12-01' }]]]) }, over));
+  const f = founder({ linkedin: 'https://www.linkedin.com/in/pat-doe' });
+  assert.equal(T.readFounder(f, x(), E, TODAY).owed.who, 'ours');
+  assert.equal(T.readFounder(f, x(closed('2026-12-05T18:00:00Z')), E, TODAY).owed, null);
+  /* the reviewed LinkedIn reply goes with it */
+  const li = founder({ actions: [{ kind: 'reply', status: 'Overdue', due: '2026-12-04', owner: 'Mack', text: 'They wrote' }] });
+  assert.ok(T.readFounder(li, X(), E, TODAY).liOwed);
+  assert.equal(T.readFounder(li, X(closed('2026-12-05T18:00:00Z')), E, TODAY).liOwed, null);
+  /* `indexes` reads the marks as they are kept */
+  assert.equal(T.indexes({ closed_marks: [{ ref: 'reply:z:100001:2026-12-04', at: '2026-12-04T22:00:00Z', by: 'Mack' }] }, null).closed.get('100001')[0].day, '2026-12-04');
+});
+
 test('a message a teammate marked as sent is a touch from our side and answers a reply owed', () => {
   const dg = new Map([['1', { last: { m365_mail: { at: '2026-12-03T15:00:00Z', dir: 'inbound' } } }]]);
   const owed = T.readFounder(founder(), X({ digest: dg }), E, TODAY);

@@ -6,8 +6,11 @@
 //                so his meeting showed nowhere.)
 //   calAll       every meeting on a team calendar with someone from outside, one row per meeting however many mailboxes
 //                hold a copy, with who is on it, whether it is an internal or a recurring call, and no join link.
-//   touchAll     per person: the last worded message from them, the last from our side, the last call or meeting held,
-//                the next one booked, and what our side promised them that the bot still shows open.
+//   touchAll     per person: the last worded message from them and the last that asks something back, the last from our
+//                side, the last call or meeting held, the next one booked and when it was arranged, and what our side
+//                promised them that the bot still shows open.
+//   mailSides    per Zoho Contact: real emails each way and the last of each. An answer to an invitation, an automatic
+//                reply and a notice a system sent are none of them.
 //   callSolo     person-days whose only recording is short and has one voice on it that is not the guest's: nobody
 //                came, so the meeting did not take place (Hemang, Dec 17, 2026).
 //   callDays     person-days with a recorded call of five minutes or more that the person was on, by this file's own
@@ -18,8 +21,13 @@
 //                a second copy): ids only, so the page can put someone's whole history together (artifact/ask-data.js).
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
+import { createRequire } from 'node:module';
 import { NOBODY } from './li_chat.mjs';
+import { stripSignature } from './mail_words.mjs';
 import { noContacts } from './scrub_rules.mjs';
+
+/* whether a message asks anything back is one rule, the page's own (artifact/follow-rank.js) */
+const { isAck, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -50,7 +58,7 @@ const CANCEL_RE = /^\s*cancell?ed:\s*/i;
 const INTERNAL_RE = /^\s*internal\b|\b(?:stand-?up|team sync|internal (?:call|meeting|review|sync))\b/i;
 const titleKey = (t) => str(t).replace(CANCEL_RE, '').replace(/^\s*(?:fw|fwd|re):\s*/i, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/* A name to show for someone the bot knows only by an address: "sanket at iconflux.com", never the address itself. */
+/* A name to show for someone the bot knows only by an address: "dana at northquay.com", never the address itself. */
 export function showName(p) {
   const n = str(p && p.name).trim();
   if (!isEmail(n)) return n || 'Someone';
@@ -181,18 +189,30 @@ export function calAll(feed, match, nowMs, opts = {}) {
 }
 
 const CH = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' };
+const MAX_MET = 6;
+/* mail a calendar sends about a meeting: one is on, or it is off */
+const ARRANGED = /^\s*(?:accepted|tentative(?:ly accepted)?|(?:updated )?invitation|new time propos(?:ed|al))\s*:/i;
+const CALLED_OFF = /^\s*(?:declined|cancell?ed(?: event)?|appointment cancell?ed)\b/i;
+
+/* What one message of theirs wants from us, read from all of its words: 'yes' an answer, 'later' they will come back to it
+   themselves, 'no' nothing (a thank-you, a wish, a file with no words). */
+const askOf = (words, team) => (toOther(words, team) ? 'no' : saysLater(words) ? 'later' : isAck(words) ? 'no' : 'yes');
 
 export function touchAll(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY; const fresh = (opts.freshDays ?? 45) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
-  const first = (pid) => (pid === NOBODY ? '' : str((person.get(pid) || {}).name).split(' ')[0]); /* a LinkedIn chat whose account is not known names nobody */
+  /* a teammate's first name; a shared mailbox by its short name, never its address; nobody for a LinkedIn chat whose
+     account is not known */
+  const first = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return pid === NOBODY ? '' : isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0]; };
+  const meetTitles = meetTitleSet(feed);
+  const team = [...person.values()].filter((p) => OUR_REL.has(p.rel)).map((p) => str(p.name));
   const S = new Map();
   const get = (pid) => {
     const p = person.get(pid); if (!p || OUR_REL.has(p.rel)) return null;
     const m = match.get(pid); const key = m ? 'z:' + m.zid : 'p:' + pid;
     let s = S.get(key);
-    if (!s) { s = { key, ...personRow(p, m), in: null, out: null, call: null, held: null, next: null, promises: [] }; S.set(key, s); }
+    if (!s) { s = { key, ...personRow(p, m), in: null, ask: null, quiet: {}, out: null, inv: null, call: null, held: null, next: null, promises: [] }; S.set(key, s); }
     return s;
   };
   const itemById = new Map();
@@ -202,19 +222,30 @@ export function touchAll(feed, match, nowMs, opts = {}) {
     const parts = Array.isArray(it.p) ? it.p : [];
     if (it.src === 'fireflies') {
       if (t > nowMs) continue;
-      for (const [pid] of parts) { const s = get(pid); if (s && (!s.call || it.at > s.call)) s.call = it.at; }
+      const guests = guestsOf(it, person);
+      if (!guests.length || guests.length > MAX_MET) continue; /* a webinar is not a call with each guest */
+      if (saidEmpty(it, guests, person) || ((callMinutes(it) || 0) < SOLO_MAX_MIN && oneVoiceOf(it, guests, person))) continue; /* nobody came */
+      for (const pid of guests) { const s = get(pid); if (s && (!s.call || it.at > s.call)) s.call = it.at; }
       continue;
     }
-    const ch = CH[it.src]; if (!ch) continue;
+    const ch = CH[it.src]; if (!ch || it.crowd) continue; /* a community group is not a conversation with each member */
     const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null; if (!sender) continue;
     const outside = [...new Set(parts.filter(([pid]) => !ours(pid)).map((x) => x[0]))];
     if (outside.length > 3) continue; /* a group thread is not a message to each person on it */
+    const mail = it.src === 'm365_mail'; const text = str(it.text).trim();
+    /* an invitation, an acceptance or a booking notice, whoever's calendar sent it: when a meeting was arranged */
+    const arranged = mail && !CALLED_OFF.test(str(it.title)) && (ARRANGED.test(str(it.title)) || (ours(sender) && isNoticeMail(it.title, text, meetTitles)));
+    if (arranged) for (const pid of ours(sender) ? outside : [sender]) { const s = get(pid); if (s && (!s.inv || it.at > s.inv)) s.inv = it.at; }
     if (!ours(sender)) {
-      const text = str(it.text).trim();
-      if (!text) continue; /* an acceptance or an attachment with no words is contact, nothing to answer */
-      const s = get(sender);
-      if (s && (!s.in || it.at > s.in.at)) s.in = { at: it.at, ch, text: scrub(text).slice(0, 240) };
+      if (!text || it.auto) continue; /* an acceptance or an attachment with no words is contact, nothing to answer */
+      const s = get(sender); if (!s) continue;
+      const words = mail ? stripSignature(text) : text;
+      const v = askOf(words, team);
+      const e = { at: it.at, ch, text: scrub(words).slice(0, 240), v };
+      if (!s.in || e.at > s.in.at) s.in = e;
+      if (v === 'no') { if (!s.quiet[ch] || e.at > s.quiet[ch]) s.quiet[ch] = e.at; } else if (!s.ask || e.at > s.ask.at) s.ask = e;
     } else {
+      if (mail && (it.auto || CALLED_OFF.test(str(it.title)) || ARRANGED.test(str(it.title)) || isNoticeMail(it.title, text, meetTitles))) continue; /* a system wrote it in our name */
       for (const pid of outside) { const s = get(pid); if (s && (!s.out || it.at > s.out.at)) s.out = { at: it.at, ch, by: first(sender) }; }
     }
   }
@@ -222,7 +253,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
     const t = Date.parse(m.at); if (!Number.isFinite(t)) continue;
     if (m.cancelled === true || m.cancelled === 'true' || CANCEL_RE.test(str(m.title))) continue;
     const pids = [...new Set((m.p || []).map((x) => (Array.isArray(x) ? x[0] : x)).filter((pid) => person.has(pid) && !ours(pid)))];
-    if (!pids.length || pids.length > 6) continue; /* a party or a webinar is not a meeting with each guest */
+    if (!pids.length || pids.length > MAX_MET) continue; /* a party or a webinar is not a meeting with each guest */
     for (const pid of pids) {
       const s = get(pid); if (!s) continue;
       if (t > nowMs) { if (!s.next || m.at < s.next) s.next = m.at; } else if (!s.held || m.at > s.held) s.held = m.at;
@@ -240,6 +271,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   for (const s of S.values()) {
     const last = Math.max(Date.parse((s.in || {}).at) || 0, Date.parse((s.out || {}).at) || 0, Date.parse(s.call) || 0, Date.parse(s.held) || 0);
     const recent = Math.max(Date.parse((s.in || {}).at) || 0, Date.parse(s.call) || 0, Date.parse(s.held) || 0);
+    if (s.ask && s.in && s.ask.at === s.in.at) s.ask = null; /* the newest message is the one that asks */
     if (s.zid ? (nowMs - last <= keep || s.next || s.promises.length) : (nowMs - recent <= fresh || s.promises.length)) rows.push(s);
   }
   rows.sort((a, b) => a.key.localeCompare(b.key));
@@ -400,10 +432,66 @@ const mailTitle = (t) => str(t).replace(CAL_REPLY, '').replace(/\s+/g, ' ').trim
    from our side is such a notice and not a message a person wrote. Shared with the drafts job (scripts/fn_drafts.mjs),
    which must not learn a teammate's voice from a booking service. */
 export const meetTitleSet = (feed) => new Set(((feed && feed.meetings) || []).map((m) => mailTitle(m.title)).filter(Boolean));
-export function isAutoMail(title, text, meetTitles) {
+/* The same without the words: a file our side sent with nothing written is still something we sent them. */
+/* A reply or a forward is a person's own, even when all it carries is a call link pasted under the thread. */
+const PERSON_TITLE = /^\s*(?:re|fwd?)\s*:/i;
+export function isNoticeMail(title, text, meetTitles) {
   const body = str(text).trim(); const t = str(title);
-  return !body || INVITE_RE.test(body) || AUTO_TEXT.test(body) || AUTO_TITLE.test(t) || Boolean(t && meetTitles && meetTitles.has(mailTitle(t)));
+  if (PERSON_TITLE.test(t)) return false;
+  return INVITE_RE.test(body) || AUTO_TEXT.test(body) || AUTO_TITLE.test(t) || Boolean(t && meetTitles && meetTitles.has(mailTitle(t)));
 }
+export const isAutoMail = (title, text, meetTitles) => !str(text).trim() || isNoticeMail(title, text, meetTitles);
+/* ---------- real emails each way ----------
+   Dec 23, 2026: the laptop feed counts every mail a person's address sends as an email from them, so an accepted invitation
+   read as a message waiting on our reply, although the Email card has always said that meeting responses and automatic
+   replies do not count. Counted here from the bot's history once it has been tidied (scripts/feed_tidy.mjs): theirs are
+   mails with words of their own, ours are mails a person sent, a file with nothing written included. Every team mailbox a
+   mail reached holds a copy, so the same words (or, with none, the same subject) from the same sender on the same day are
+   one. `only` is the set of Zoho Contacts to count. Ids, days, counts and our own mailbox's short name only. */
+export function mailSides(feed, match, nowMs, only = null) {
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
+  const boxOf = (pid) => (/^[a-z]+/.exec(normName(str((person.get(pid) || {}).name).split('@')[0])) || [])[0] || null;
+  const meetTitles = meetTitleSet(feed);
+  const out = new Map(); const weeks = new Map();
+  const get = (zid) => { if (!out.has(zid)) out.set(zid, { zid, n_in: 0, n_out: 0, last_in: null, last_out: null, last_out_by: null, seen: new Set() }); return out.get(zid); };
+  const week = (iso) => { const d = new Date(ctDay(iso) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  for (const it of (feed && feed.items) || []) {
+    if (it.src !== 'm365_mail') continue;
+    const t = Date.parse(it.at); if (!Number.isFinite(t) || t > nowMs) continue;
+    const parts = Array.isArray(it.p) ? it.p : [];
+    const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null; if (!sender) continue;
+    const mine = ours(sender); const text = str(it.text).trim();
+    const to = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))];
+    const zids = [...new Set((mine ? to : [sender]).map((pid) => match.get(pid)).filter(Boolean).map((m) => str(m.zid)))].filter((z) => !only || only.has(z));
+    for (const zid of zids) {
+      const s = get(zid); /* someone whose every mail is a notice stands here with nothing counted */
+      const real = mine ? !it.auto && !CALLED_OFF.test(str(it.title)) && !ARRANGED.test(str(it.title)) && !isNoticeMail(it.title, text, meetTitles) : Boolean(text) && !it.auto;
+      if (!real) continue;
+      const copy = `${sender}|${ctDay(t)}|${(text || 'title:' + str(it.title)).slice(0, 160).replace(/\s+/g, ' ').toLowerCase()}`;
+      const w = week(it.at); if (!weeks.has(w)) weeks.set(w, { week: w, sent: new Set(), received: new Set(), people: new Set() });
+      if (mine) { weeks.get(w).sent.add(copy); weeks.get(w).people.add(zid); } else weeks.get(w).received.add(copy);
+      if (!s.seen.has(copy)) { s.seen.add(copy); if (mine) s.n_out += 1; else s.n_in += 1; }
+      const at = `${new Date(t).toISOString().slice(0, 19)}Z`;
+      if (mine) { if (!s.last_out || at > s.last_out) { s.last_out = at; s.last_out_by = boxOf(sender); } } else if (!s.last_in || at > s.last_in) s.last_in = at;
+    }
+  }
+  return { people: new Map([...out].map(([zid, { seen, ...r }]) => [zid, r])), weeks: new Map([...weeks].map(([w, x]) => [w, { week: w, sent: x.sent.size, received: x.received.size, people: x.people }])) };
+}
+
+/* The feed's own two email lists with those counts put in. Someone the bot's history holds no mail with keeps their row. */
+export function correctMail(rows, weekRows, sides) {
+  let changed = 0;
+  const people = (rows || []).map((r) => {
+    const s = sides.people.get(str(r.Zoho_Id)); if (!s) return r;
+    const n = { ...r, n_in: s.n_in, n_out: s.n_out, last_in: s.last_in, last_out: s.last_out, last_out_by: s.last_out ? s.last_out_by || r.last_out_by || null : null };
+    if (n.last_in !== r.last_in || n.last_out !== r.last_out) changed += 1;
+    return n;
+  });
+  const weeks = (weekRows || []).map((r) => { const s = sides.weeks.get(str(r.week)); return { ...r, sent: s ? s.sent : 0, received: s ? s.received : 0, people_sent: s ? s.people.size : 0, _people: s ? [...s.people] : [] }; });
+  return { rows: people, weeks, changed };
+}
+
 export function mailDays(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -444,6 +532,6 @@ export const feedTies = (match) => [...match].filter(([, m]) => m.by !== 'bot').
 
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
-  return { feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
+  return { match, feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
     call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

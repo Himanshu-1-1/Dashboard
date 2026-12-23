@@ -174,6 +174,26 @@ test('blank: the screen and the lists lose addresses and numbers, and keep every
   assert.equal(blank('[6988700000000000010] n:6988700000000000011 2026-12-20T10:00:00Z'), '[6988700000000000010] n:6988700000000000011 2026-12-20T10:00:00Z', 'a record id and a time stay');
 });
 
+test('the tidied history: an answer to an invitation is said only when a person wrote in it, and our half of a WhatsApp chat is said once', async () => {
+  const { tidyFeed } = await import('../scripts/feed_tidy.mjs');
+  const item = (id, at, p, o) => ({ id, src: 'm365_mail', at, title: 'x', text: '', p, ...o });
+  const raw = { ...FEED, meetings: [...FEED.meetings, { id: 'g9', at: '2027-01-08T16:00:00Z', title: 'Yard walk', p: [['p1', 'to']] }], items: [
+    item('a3', '2026-12-23T12:00:00Z', [['p1', 'from'], ['m1', 'to']], { title: 'Automatic reply: Rollout plan', text: 'I am on a boat until Monday.' }),
+    item('a2', '2026-12-22T21:00:00Z', [['p1', 'from'], ['m1', 'to']], { title: 'Accepted: Yard walk', text: 'Patrice Lindqvist has accepted this invitation.\n\nYard walk\nWhen\nFri Jan 8' }),
+    item('a1', '2026-12-22T20:00:00Z', [['p1', 'from'], ['m1', 'to']], { title: 'Tentative: Yard walk', text: 'Could we start an hour later?' }),
+    { id: 'w9', src: 'whatsapp', at: '2026-12-22T18:00:00Z', ck: 'c1', chat: '91@c.us', p: [['m1', 'sender']], text: 'Bringing the scanner on Friday.' },
+    ...FEED.items,
+  ] };
+  const thread = { zid: PAT, thread: 'th9', one: true, last_ours: '2026-12-22T18:00:00Z', msgs: [{ at: '2026-12-22T18:00:00Z', exact: true, side: 'ours', by: 'Mack', t: 'Bringing the scanner on Friday.' }] };
+  const t = (await make({ feed: tidyFeed(raw).feed, data: { wa_threads: [thread] } }).record(PAT)).text;
+  assert.equal(t.split('Bringing the scanner on Friday.').length - 1, 1, 'in the bot’s history and in its WhatsApp note, said once');
+  assert.match(t, /WhatsApp, from our side \(Mack\): Bringing the scanner on Friday\./);
+  assert.match(t, /Email, from them \| Tentative: Yard walk: Could we start an hour later\?/);
+  assert.ok(!t.includes('has accepted this invitation'));
+  assert.match(t, /Email \(a booking or calendar notice, sent automatically\), from them \| Automatic reply: Rollout plan/);
+  assert.match(t, /Last message from them: 2026-12-22 by Email\. Last message from us: 2026-12-22 by WhatsApp \(Mack\)/);
+});
+
 test('a sender on record only under a phone number or an address is never named by it', async () => {
   const thread = { zid: DEE, thread: 'th1', one: true, last_ours: '2026-12-21T10:00:00Z', last_ours_by: '+91 98765 00000', last_theirs: '2026-12-20T10:00:00Z',
     msgs: [{ at: '2026-12-21T10:00:00Z', exact: true, side: 'ours', by: '+91 98765 00000', t: 'We can start in January.' }, { at: '2026-12-20T10:00:00Z', exact: true, side: 'theirs', by: 'Dorothea Quillby', t: 'When could you start?' }] };

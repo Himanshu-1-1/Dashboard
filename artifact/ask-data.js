@@ -35,6 +35,9 @@
      the rule of scripts/feed_derive.mjs, isAutoMail, on the words left once a meeting's join block is cut. */
   const AUTO_TITLE = /^\s*(?:\d+\s*-?\s*min(?:ute)?s?\b|reminder\s*:|invoice\s*-|your appointment\b|automatic reply\b|out of office\b|(?:canceled|cancelled|accepted|declined|tentative(?:ly accepted)?|new time proposed)\s*:)/i;
   const AUTO_TEXT = /^(?:customer info\b|_{8,})/i;
+  /* The build leaves only the words a person added to their answer to an invitation (scripts/feed_tidy.mjs), so an answer
+     with words in it is something they said. */
+  const ANSWER = /^\s*(?:accepted|declined|tentative(?:ly accepted)?|new time propos(?:ed|al))\s*:/i;
   const JOIN_BLOCK = /(?:_{8,}|Microsoft Teams (?:meeting|Need help)|Join Zoom Meeting|Join with Google Meet)[\s\S]*$/i;
   const mailTitle = (t) => str(t).replace(/^\s*(?:canceled|cancelled|accepted|declined|tentative(?:ly accepted)?|updated|new time proposed)\s*:\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -233,7 +236,13 @@
       const n = s.feed.chat_names[it.ck] || s.feed.chat_names[it.chat] || '';
       return isGroup(it) ? line(n, 60) || 'a group' : '';
     };
-    const isNotice = (s, it) => it.src === 'm365_mail' && (AUTO_TITLE.test(str(it.title)) || AUTO_TEXT.test(str(it.text).trim()) || (str(it.text).trim() && !str(it.text).replace(JOIN_BLOCK, '').trim()) || s.titles.has(mailTitle(it.title)));
+    const isNotice = (s, it) => {
+      if (it.src !== 'm365_mail') return false;
+      const text = str(it.text).trim(); const title = str(it.title);
+      if (it.auto) return true;
+      if (text && ANSWER.test(title)) return !text.replace(JOIN_BLOCK, '').trim();
+      return AUTO_TITLE.test(title) || AUTO_TEXT.test(text) || Boolean(text && !text.replace(JOIN_BLOCK, '').trim()) || s.titles.has(mailTitle(title));
+    };
     const bodyOf = (it) => str(it.text) || (Array.isArray(it.img) ? it.img.map((i) => str(i && i.text)).filter(Boolean).map((t) => 'Image: ' + t).join('\n') : '');
     const sourceIs = (e, src) => ({ email: e.ch === 'Email', whatsapp: e.ch === 'WhatsApp', linkedin: e.ch === 'LinkedIn', telegram: e.ch === 'Telegram', call: e.side === 'call', note: e.id.startsWith('n:') }[src] || false);
     const nameOf = (s, pid) => (s.reg.ours.has(pid) ? s.reg.ours.get(pid) : (s.reg.ofPid.get(pid) || {}).name || '');
@@ -842,7 +851,7 @@
       follow_ups: (s, q) => {
         const list = view('followUps'); if (!list) return { missing: 'The B2B follow-up order is not part of what this login opens, or has not loaded yet.' };
         const L = list.map((r) => ({ r, p: s.reg.byId.get(str(r.id)) || null })).filter((x) => q.ok({ p: x.p, company: x.r.account, owner: x.r.owner, ids: [str(x.r.id)] }));
-        return { lines: L.map(({ r }) => `- ${r.name} [${r.id}]${r.account ? ', ' + one(r.account) : ''} | P${r.priority} | ${r.owner || 'nobody'} | ${r.band}${r.band === 'Ready' ? `, score ${r.score}` : ''} | ${r.reach ? r.reach.why : ''}${r.lastTheirs ? ` | they last wrote ${dayOf(r.lastTheirs)}` : ''}${r.reaction && r.reaction.label ? ` | reaction ${r.reaction.label}` : ''}${r.business && r.business.reasons && r.business.reasons.length ? ` | ${r.business.reasons.join(', ')}` : ''}${r.nextMeeting ? ` | next meeting ${dayOf(r.nextMeeting)}` : ''}`), note: 'B2B partners at Priority 1, 3 and 99 in the order to write to them: a reply owed, ready, booked, resting (we wrote in the last day or they asked us to wait), then on hold.' };
+        return { lines: L.map(({ r }) => `- ${r.name} [${r.id}]${r.account ? ', ' + one(r.account) : ''} | P${r.priority} | ${r.owner || 'nobody'} | ${r.band}${r.band === 'Ready' ? `, score ${r.score}` : ''} | ${r.reach ? r.reach.why : ''}${r.reply && r.reply.state === 'owed' && r.reply.msg ? ` | waiting on us since ${dayOf(r.reply.msg.t)} by ${r.reply.msg.ch}${r.reply.msg.text || r.reply.msg.note ? `: “${line(r.reply.msg.text || r.reply.msg.note, 240)}”` : ''}` : ''}${r.lastTheirs ? ` | they last wrote ${dayOf(r.lastTheirs)}` : ''}${r.reaction && r.reaction.label ? ` | reaction ${r.reaction.label}` : ''}${r.business && r.business.reasons && r.business.reasons.length ? ` | ${r.business.reasons.join(', ')}` : ''}${r.nextMeeting ? ` | next meeting ${dayOf(r.nextMeeting)}` : ''}`), note: 'B2B partners at Priority 1, 3 and 99 in the order to write to them: a reply owed, ready, booked, resting (we wrote in the last day or they asked us to wait), then on hold.' };
       },
       possible_deals: (s, q) => {
         const list = rows('deal_signals').filter((r) => (r.kind === 'need' ? !r.covered : r.kind === 'unmatched')).map((r) => ({ r, p: s.reg.byId.get(str(r.zid)) || null })).filter((x) => q.ok({ p: x.p, company: x.r.company, ids: [str(x.r.zid)] })).sort((a, b) => str(b.r.last || b.r.at).localeCompare(str(a.r.last || a.r.at)));

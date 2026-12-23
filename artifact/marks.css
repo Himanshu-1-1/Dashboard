@@ -26,6 +26,10 @@
 .cc-sent-day { font: inherit; font-size: var(--cds-font-size-caption, 12px); padding: 2px 6px; border-radius: 6px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); }
 .cc-sent-cancel { border-style: dashed; color: var(--color-fg-muted); }
 .cc-fd-sentslot { display: inline-flex; }
+/* "No answer needed": a message a teammate says nobody has to answer. */
+.cc-noans { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--cds-font-size-caption, 12px); }
+.cc-noans-slot { display: block; margin-top: 6px; }
+.cc-noans-slot:empty, .cc-noans:empty { display: none; }
 
 /* the words that were sent, pasted with "I sent it" (optional; for the daily drafts to learn from) */
 .cc-sent-wform { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; width: 100%; max-width: 78ch; margin: 4px 0 2px; }

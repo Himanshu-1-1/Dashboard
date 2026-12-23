@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, calInPerson, callDays, callSolo, ctDay, deriveAll, mailDays, matchPeople, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
+import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetTitleSet, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
+import { tidyFeed } from '../scripts/feed_tidy.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const at = (d, h = '15:00') => `2026-12-${String(d).padStart(2, '0')}T${h}:00.000Z`;
@@ -104,28 +105,133 @@ test('touchAll: who wrote last, calls, meetings and promises, never a group thre
   assert.equal(by['p:g0'], undefined, 'a group message and a party make no row');
 });
 
+test('touchAll: what their newest message asks, the question behind a thank-you, and a courtesy per channel', () => {
+  const mail = (d, h, by, text, o) => Object.assign({ id: `m${d}${h}`, src: 'm365_mail', at: at(d, h), title: 'Pricing', p: by === 'me' ? [['me', 'sender'], ['a1', 'to']] : [[by, 'sender'], ['me', 'to']], text }, o);
+  const feed = { people, meetings: [], commitments: [], items: [
+    mail(1, '15:00', 'a1', 'Can you send the pricing?\n\nThanks,\nAna Ruiz\nDirector, Northwind LLC\nShall we build your next site?'),
+    { id: 'w1', src: 'whatsapp', at: at(3), p: [['a1', 'sender']], text: 'Thank you!' },
+    mail(4, '15:00', 'a2', 'Much appreciated.\n\nBest regards,\nAna'),
+    { id: 'l1', src: 'linkedin', at: at(2), p: [['e1', 'sender'], ['me', 'to']], text: 'I will reach out in early January to set something up.' },
+    { id: 'l2', src: 'linkedin', at: at(2), p: [['r1', 'sender'], ['me', 'to']], text: 'Likewise' },
+  ] };
+  const by = Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, x]));
+  const ana = by['z:100'];
+  assert.deepEqual([ana.in.at, ana.in.ch, ana.in.v], [at(4), 'Email', 'no'], 'both of her records are one person');
+  assert.deepEqual([ana.ask.at, ana.ask.v], [at(1), 'yes']);
+  assert.doesNotMatch(ana.ask.text, /next site/, 'a line in a signature is not something she asked');
+  assert.deepEqual(ana.quiet, { WhatsApp: at(3), Email: at(4) });
+  assert.equal(by['z:104'].in.v, 'later');
+  assert.equal(by['z:104'].ask, null, 'the newest message is the one that asks: it is said once');
+  assert.deepEqual([by['p:r1'].in.v, by['p:r1'].ask], ['no', null]);
+});
+
+test('touchAll: thanking us for an introduction while greeting the other person asks us nothing', () => {
+  const li = (id, d, from, text) => ({ id, src: 'linkedin', at: at(d), p: [[from, 'sender'], ['me', 'to']], text });
+  const words = 'Thanks Mack, I appreciate the introduction. Dana, great to connect. Would a quick call in January work for you?';
+  const feed = { people, commitments: [], meetings: [], items: [li('q1', 5, 'a1', words), li('q2', 5, 'e1', words.replace('Dana', 'Shruti')), li('q3', 6, 'b1', 'I’ll have to let you know, I am traveling')] };
+  const by = Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, x.in.v]));
+  assert.deepEqual([by['z:100'], by['z:104'], by['z:101']], ['no', 'yes', 'later'], 'one of ours greeted by name is asked');
+});
+
+test('touchAll: an invitation says when a meeting was arranged and is a message from nobody; a crowd, a webinar and an empty call are not contact', () => {
+  const inv = (id, d, title, by, to, o) => Object.assign({ id, src: 'm365_mail', at: at(d), title, text: '', p: [[by, 'sender'], [to, 'to']] }, o);
+  const lines = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: hello, line ${i}`).join('\n');
+  const feed = { people, commitments: [], meetings: [
+    { id: 'm1', box: 'mack@us.test', title: 'Partner sync', at: at(14), p: ['a1'], external: true },
+  ], items: [
+    inv('1', 5, 'Partner sync', 'me', 'a1', { text: 'Join the meeting' }), /* our calendar's invitation, under the meeting's own title */
+    inv('2', 6, 'Accepted: Partner sync', 'a1', 'me'),
+    inv('3', 7, 'Declined: Coffee', 'e1', 'me'),
+    inv('4', 8, 'Canceled: Coffee', 'me', 'e1', { text: 'Not needed any more' }),
+    inv('5', 8, 'Automatic reply: Pricing', 'r1', 'me', { text: 'I am away, can it wait?', auto: true }),
+    { id: '6', src: 'whatsapp', at: at(9), crowd: true, p: [['r1', 'sender']], text: 'Who is coming to the meetup?' },
+    { id: '7', src: 'fireflies', at: at(9), end: at(9, '16:00'), p: [...Array.from({ length: 7 }, (_, i) => ['g' + i, 'attendee']), ['r1', 'attendee'], ['me', 'attendee']], text: lines('Host', 40) },
+    { id: '8', src: 'fireflies', at: at(9, '17:00'), end: at(9, '17:08'), p: [['r1', 'attendee'], ['me', 'attendee']], text: lines('Mack Akhani', 20) },
+    { id: '9', src: 'm365_mail', at: at(3), title: 'Deck', text: '', p: [['me', 'sender'], ['r1', 'to']] }, /* a file with nothing written is still something we sent */
+  ] };
+  const by = Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, x]));
+  const ana = by['z:100'];
+  assert.deepEqual([ana.in, ana.out, ana.inv, ana.next], [null, null, at(6), at(14)]);
+  assert.equal(by['z:104'], undefined, 'a declined coffee and its cancellation leave no contact');
+  assert.equal(by['p:r1'], undefined, 'an automatic reply, a community group, a webinar and a call nobody joined are no recent contact');
+  const kept = touchAll(feed, matchPeople(feed, contacts), NOW, { freshDays: 1000, days: 1000 });
+  assert.equal(kept.some((x) => x.key === 'p:r1' && x.call), false);
+});
+
+test('mailSides: real emails each way, a copy in every mailbox counted once, and the lists it corrects', () => {
+  const m = (id, d, by, to, title, text, o) => Object.assign({ id, src: 'm365_mail', at: at(d, (o && o.h) || '15:00'), title, text, p: [[by, 'sender'], ...to.map((t) => [t, 'to'])] }, o);
+  const feed = { people: people.map((p) => (p.id === 'tm' ? { ...p, name: 'shruti@us.test' } : p)), meetings: [{ id: 'k', title: 'Partner sync', at: at(9), p: ['a1'] }], items: [
+    m('1', 1, 'a1', ['me'], 'Pricing', 'Can you send the pricing?'),
+    m('2', 1, 'a1', ['tm'], 'Pricing', 'Can you send the pricing?', { h: '15:02' }), /* the copy in another mailbox */
+    m('3', 2, 'tm', ['a1'], 'Re: Pricing', 'Attached.'),
+    m('4', 3, 'tm', ['a1'], 'Deck', ''), /* a file with no words is still sent */
+    m('5', 4, 'me', ['a1'], 'Partner sync', 'Join the meeting'), /* our calendar */
+    m('6', 5, 'a1', ['me'], 'Accepted: Partner sync', ''),
+    m('7', 6, 'a1', ['me'], 'Automatic reply: Deck', 'I am away', { auto: true }),
+    m('8', 6, 'b1', ['me'], 'Accepted: Partner sync', ''), /* someone whose only mail is an answer to an invitation */
+    m('9', 7, 'e1', ['me'], 'Hello', 'Not asked for'),
+  ] };
+  const s = mailSides(feed, matchPeople(feed, contacts), NOW, new Set(['100', '101']));
+  assert.deepEqual(s.people.get('100'), { zid: '100', n_in: 1, n_out: 2, last_in: '2026-12-01T15:02:00Z', last_out: '2026-12-03T15:00:00Z', last_out_by: 'shruti' });
+  assert.deepEqual(s.people.get('101'), { zid: '101', n_in: 0, n_out: 0, last_in: null, last_out: null, last_out_by: null });
+  assert.equal(s.people.has('104'), false, 'only the Contacts asked for');
+  assert.deepEqual([...s.weeks.get('2026-11-30').people], ['100']);
+  assert.deepEqual([s.weeks.get('2026-11-30').sent, s.weeks.get('2026-11-30').received], [2, 1]);
+  const rows = [
+    { Zoho_Id: '100', n_in: 4, n_out: 3, last_in: '2026-12-06T15:00:00Z', last_out: '2026-12-04T15:00:00Z', last_out_by: 'mack', bounced: false },
+    { Zoho_Id: '101', n_in: 1, n_out: 0, last_in: '2026-12-06T15:00:00Z', last_out: null, last_out_by: null },
+    { Zoho_Id: '999', n_in: 2, n_out: 0, last_in: '2026-12-06T15:00:00Z', last_out: null, last_out_by: null }, /* not in the bot's history */
+  ];
+  const c = correctMail(rows, [{ week: '2026-11-30', sent: 9, received: 9, people_sent: 9, _people: ['x'] }, { week: '2026-11-23', sent: 1, received: 1, people_sent: 1, _people: ['x'] }], s);
+  assert.deepEqual(c.rows[0], { ...rows[0], n_in: 1, n_out: 2, last_in: '2026-12-01T15:02:00Z', last_out: '2026-12-03T15:00:00Z', last_out_by: 'shruti' });
+  assert.deepEqual([c.rows[1].n_in, c.rows[1].last_in], [0, null]);
+  assert.equal(c.rows[2], rows[2]);
+  assert.deepEqual(c.weeks, [{ week: '2026-11-30', sent: 2, received: 1, people_sent: 1, _people: ['100'] }, { week: '2026-11-23', sent: 0, received: 0, people_sent: 0, _people: [] }]);
+  assert.equal(c.changed, 2);
+});
+
+test('a notice and a mail with nothing written are told apart', () => {
+  const titles = meetTitleSet({ meetings: [{ title: 'Partner sync' }] });
+  assert.equal(isNoticeMail('Deck', '', titles), false);
+  assert.equal(isAutoMail('Deck', '', titles), true);
+  assert.equal(isNoticeMail('Updated: Partner sync', 'words', titles), isAutoMail('Updated: Partner sync', 'words', titles));
+  assert.equal(isNoticeMail('Partner sync', 'Join', titles), true);
+});
+
+test('the tidied history says who we answered: a reply the bot filed under another role, and one on WhatsApp', () => {
+  const raw = { people, meetings: [], commitments: [], items: [
+    { id: '1', src: 'm365_mail', at: at(1), title: 'Pricing', text: 'Can you send the pricing?', p: [['a1', 'from'], ['me', 'to']] },
+    { id: '2', src: 'm365_mail', at: at(2), title: 'Re: Pricing', text: 'Here it is', p: [['a1', 'to'], ['me', 'from']] },
+    { id: '3', src: 'whatsapp', at: at(3), chat: '1@s.whatsapp.net', ck: 'k', text: 'When do we start?', p: [['r1', 'sender']] },
+    { id: '4', src: 'whatsapp', at: at(4), chat: '1@s.whatsapp.net', ck: 'k', text: 'Monday', p: [['tm', 'sender']] },
+  ] };
+  const read = (feed) => Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, [x.in && x.in.at, x.out && x.out.at]]));
+  assert.deepEqual(read(raw), { 'p:r1': [at(3), null] }, 'as the bot files it, nobody wrote the emails and our answer went to no one');
+  assert.deepEqual(read(tidyFeed(raw).feed), { 'p:r1': [at(3), at(4)], 'z:100': [at(1), at(2)] });
+});
+
 test('deriveAll and the small helpers', () => {
   const d = deriveAll({ people, items: [], meetings: [], commitments: [] }, contacts, NOW);
   assert.deepEqual(d.cal_all, []);
   assert.deepEqual(d.touch_all, []);
   assert.equal(d.matched.email, 2);
-  assert.equal(showName({ name: 'sanket.t@iconflux.test' }), 'Sanket at iconflux.test');
+  assert.equal(showName({ name: 'dana.t@northquay.test' }), 'Dana at northquay.test');
   assert.deepEqual(rowsOf({ data: { data: [{ id: 1 }] } }), [{ id: 1 }]);
   assert.deepEqual(rowsOf(null), []);
 });
 
 test('the bot\u2019s second copy of a person, under an address, is the same person only on a shared meeting at their company', () => {
   const contacts = [
-    { id: '1', Full_Name: 'Katrina Lieber', Email: 'katrina@3ssuccess.example', Account_Name: { name: '3S Success Consulting' } },
-    { id: '2', Full_Name: 'Hernan Squizziato', Email: null, Account_Name: { name: 'Quantivex' } },
-    { id: '3', Full_Name: 'Hugo Other', Email: null, Account_Name: { name: 'Quantivex' } },
+    { id: '1', Full_Name: 'Dalia Reston', Email: 'dalia@northquay.example', Account_Name: { name: 'North Quay Consulting' } },
+    { id: '2', Full_Name: 'Viktor Sandoval', Email: null, Account_Name: { name: 'Brightmoor' } },
+    { id: '3', Full_Name: 'Vera Other', Email: null, Account_Name: { name: 'Brightmoor' } },
   ];
   const feed = { people: [
     { id: 'me', name: 'Mack', rel: 'self' },
-    { id: 'a', name: 'Katrina Lieber', rel: 'partner', zoho_id: '1' }, { id: 'a2', name: 'klieber@3s-success.com', rel: 'unknown', zoho_lead: 'L1' },
-    { id: 'b', name: 'Hernan Squizziato', rel: 'partner', zoho_id: '2' }, { id: 'b2', name: 'h@quantivex.com', rel: 'unknown' },
-    { id: 'c', name: 'jane@quantivex.com', rel: 'unknown' }, { id: 'd', name: 'klieber@gmail.com', rel: 'unknown' }, { id: 'e', name: 'klieber@othercorp.com', rel: 'unknown' },
-    { id: 'f', name: 'h@quantivex.com', rel: 'unknown' }, { id: 'g', name: 'Hugo Other', rel: 'partner', zoho_id: '3' },
+    { id: 'a', name: 'Dalia Reston', rel: 'partner', zoho_id: '1' }, { id: 'a2', name: 'dreston@north-quay.com', rel: 'unknown', zoho_lead: 'L1' },
+    { id: 'b', name: 'Viktor Sandoval', rel: 'partner', zoho_id: '2' }, { id: 'b2', name: 'v@brightmoor.com', rel: 'unknown' },
+    { id: 'c', name: 'jane@brightmoor.com', rel: 'unknown' }, { id: 'd', name: 'dreston@gmail.com', rel: 'unknown' }, { id: 'e', name: 'dreston@othercorp.com', rel: 'unknown' },
+    { id: 'f', name: 'v@brightmoor.com', rel: 'unknown' }, { id: 'g', name: 'Vera Other', rel: 'partner', zoho_id: '3' },
   ], meetings: [
     { id: 'm1', at: '2026-12-10T15:30:00Z', p: ['a', 'a2', 'd', 'e'] },
     { id: 'm2', at: '2026-12-10T16:00:00Z', p: ['b', 'b2', 'c'] },
@@ -271,8 +377,9 @@ test('mailDays: a worded email from our side to at most three outside people, by
     sys('n4', 'Intro call', '________________________________________________ Join on your computer'),
     sys('n5', 'Reminder: Your appointment at 3 PM', 'See you then.'),
     sys('n6', 'Re: In person meeting with Acme', 'Thank you for hosting us today.'),
+    sys('n7', 'RE: Pricing', '________________________________________________\nMicrosoft Teams meeting\nJoin the meeting now'),
   ] };
-  assert.deepEqual(mailDays(auto, matchPeople({ people }, contacts), NOW), [{ zid: '100', day: '2026-12-08', n: 1, by: 'Shruti' }]);
+  assert.deepEqual(mailDays(auto, matchPeople({ people }, contacts), NOW), [{ zid: '100', day: '2026-12-08', n: 2, by: 'Shruti' }], 'a call link pasted into a reply is a person writing too');
   /* a shared mailbox the bot knows only by its address reads by its short name, never the address */
   const shared = [...people, { id: 'box', name: 'info@ourfirm.example', rel: 'internal' }];
   const one = mailDays({ people: shared, items: [mail('s1', 8, '15:00', 'box', ['a1'], 'A note from the shared mailbox.')] }, matchPeople({ people: shared }, contacts), NOW);
