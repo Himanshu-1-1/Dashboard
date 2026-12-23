@@ -238,7 +238,7 @@ for (const n of parsedNotes) {
   const p = people.get(str(n.contactId)); if (!p || !n.on) continue;
   const noteMate = (/(\w+)'s LinkedIn/i.exec(str(n.source)) || [])[1] || '';
   if (n.exact && Array.isArray(n.messages) && n.messages.length) {
-    const ch = n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot';
+    const ch = n.app || 'Chat screenshot';
     for (const m of n.messages) {
       const on = m.on || n.on; const key = msgKey(p.zid, on, m.text);
       if (!str(m.text).trim() || seenMsg.has(key)) continue;

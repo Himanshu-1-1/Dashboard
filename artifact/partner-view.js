@@ -350,7 +350,7 @@
         if (eng && notes.length) {
           try {
             const n = eng.timelineFor(notes, k)[0];
-            if (n && n.on) c.push({ t: instant(n.on), ch: n.channel === 'linkedin' ? 'LinkedIn' : n.channel === 'screenshot' ? 'Screenshot' : 'Note', gist: eng.previewOf(n), pending: notes.some((r) => String(r.id) === String(n.id) && r.Pending) });
+            if (n && n.on) c.push({ t: instant(n.on), ch: n.app || (n.channel === 'screenshot' ? 'Screenshot' : 'Note'), gist: eng.previewOf(n), pending: notes.some((r) => String(r.id) === String(n.id) && r.Pending) });
           } catch (err) { /* a malformed note leaves the other sources standing */ }
         }
         const pid = pvFeed.state === 'ok' ? pvFeed.byZoho.get(k) : null;

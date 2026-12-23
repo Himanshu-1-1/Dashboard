@@ -343,9 +343,10 @@ test('a text message is a channel of its own, and a screenshot of a chat decides
 
 test('people are called by one name, and a draft nobody sent is not handed to the writer', async () => {
   assert.ok(asked.some((a) => a.first === 'Jordan') && !asked.some((a) => a.first === 'Jordan Lee'));
-  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-23T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots, meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, nell, remy], state: day1.later.state });
+  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-23T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots.map((n) => ({ ...n, Note_Content: n.Note_Content.replace('a shared screenshot', 'a shared WhatsApp screenshot') })), meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, nell, remy], state: day1.later.state });
   const next = await run('2026-12-24T16:00:00Z');
   assert.equal(next.code, 0, next.log);
+  assert.equal(of(next, 3026).channel, 'WhatsApp', 'once the note says which app the screenshot shows, the message goes there');
   const l = request('Lee');
   assert.match(l, /Any news on the third carrier\?/);
   assert.ok(!/earlier_drafts|drafted 2026-12-23/.test(l));

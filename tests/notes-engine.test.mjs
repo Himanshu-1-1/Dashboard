@@ -401,6 +401,10 @@ test('exact messages: the log line is our last message in the note, else theirs 
   const theirs = N.parseNote(xrow('2', 'Dec 2, 2026: [Reply] Exact messages:\nPat Example (Dec 2, 4:02 PM): "Thanks, got it."\nLogged from a shared screenshot.'));
   assert.equal(theirs.logLine, 'Pat Example: Thanks, got it.'); assert.equal(theirs.logOurs, false);
   assert.equal(theirs.next, null, 'no next step: the last line is just the source'); assert.equal(theirs.channel, 'screenshot');
+  /* a screenshot that says which app it shows */
+  const from = (src) => N.parseNote(xrow('9', `Dec 2, 2026: Exact messages:\nPat Example (Dec 2): "Sounds good."\nLogged from ${src}. Next: We owe Pat the plan.`));
+  assert.deepEqual(['a shared WhatsApp screenshot', 'a shared text message screenshot', 'a shared LinkedIn screenshot', 'a shared screenshot'].map((x) => [from(x).channel, N.channelLabel(from(x))]), [['whatsapp', 'WhatsApp'], ['text', 'Text message'], ['linkedin', 'LinkedIn'], ['screenshot', 'Screenshot']]);
+  assert.equal(from('a shared WhatsApp screenshot').next, 'We owe Pat the plan.');
   assert.equal(theirs.kind, 'theirs'); assert.deepEqual(theirs.ourDays, []);
   const shot = N.parseNote(xrow('3', 'Dec 2, 2026: [Reach out] Exact messages:\nOur side (Dec 2): "Hello Pat."\nLogged from a shared screenshot. Next: Waiting on Pat to reply.'));
   assert.equal(shot.messages[0].ours, true, '“Our side” is ours'); assert.equal(shot.logLine, 'Hello Pat.'); assert.equal(shot.direction, 'theirs');

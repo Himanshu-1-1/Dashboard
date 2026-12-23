@@ -292,13 +292,13 @@ const botNotes = notes.map((r) => ({ ...r, Parent_Id_id: lookupId(r.Parent_Id) }
 const missedOn = new Map(); /* contact id -> days a note shows a meeting did not take place */
 /* the same message can sit in a note from the LinkedIn inbox and in one from a screenshot: the one that says which app it
    came from is read first, so it is the copy that is kept */
-const fromInbox = (n) => (n.channel === 'linkedin' ? 0 : 1);
-for (const n of botNotes.map((r) => NOTES.parseNote(r)).sort((a, b) => fromInbox(a) - fromInbox(b))) {
+const NOTE_CH = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', text: 'Text' };
+for (const n of botNotes.map((r) => NOTES.parseNote(r)).sort((a, b) => (NOTE_CH[a.channel] ? 0 : 1) - (NOTE_CH[b.channel] ? 0 : 1))) {
   const p = people.get(str(n.contactId)); if (!p || !n.on) continue;
   for (const d of NOTES.missedDays(n)) { if (!missedOn.has(p.zid)) missedOn.set(p.zid, new Set()); missedOn.get(p.zid).add(d); }
   const noteMate = (/(\w+)'s LinkedIn/i.exec(str(n.source)) || [])[1] || '';
   if (n.exact && Array.isArray(n.messages) && n.messages.length) {
-    const ch = n.channel === 'linkedin' ? 'LinkedIn' : 'Chat screenshot';
+    const ch = NOTE_CH[n.channel] || 'Chat screenshot';
     for (const m of n.messages) {
       const on = m.on || n.on;
       if (!str(m.text).trim() || seenNear(p.zid, on, m.text)) continue;

@@ -79,6 +79,14 @@ test('the one line per person comes from the message, not from the top of the bl
   assert.deepEqual(digestLines(null, feed).digest, []);
 });
 
+test('a block that says whose account it is, and by which clock, is taken at its word', () => {
+  const at = (top) => splitChats(feedOf([chat('X', '2026-12-11T20:00:00.000Z', 'P-LUIS', `Chat with: Luis Ortega\n${top}\nDate: 2026-12-10\nMe: Would next month suit you better? (5:13 PM)`)])).feed.items[0];
+  assert.deepEqual([senderOf(at('Account: Shruti (times in Asia/Kolkata)')), at('Account: Shruti (times in Asia/Kolkata)').at], ['P-SHRUTI', '2026-12-10T11:43:00.000Z']);
+  assert.deepEqual([senderOf(at('Account: mack')), at('Account: mack').at], ['P-MACK', '2026-12-10T23:13:00.000Z']);
+  assert.equal(at('Account: Mack (times in Nowhere/Land)').at, '2026-12-10T23:13:00.000Z', 'a clock nobody knows is ignored');
+  assert.equal(parseChat('Chat with: Luis Ortega\nDate: 2026-12-10\nMe: Account: Mack is the name on it (5:13 PM)').account, '', 'only at the top of the block');
+});
+
 test('a message seen in two scans is kept once, and a promise tied to the dropped copy follows it', () => {
   const text = 'Chat with: Dana Reyes\nDate: 2026-12-08\nMe: I will send the outline this week. (10:29 AM)';
   const { feed, split } = splitChats(feedOf([chat('NEW', '2026-12-09T17:00:00.000Z', 'P-DANA', text), chat('OLD', '2026-12-08T17:08:00.000Z', 'P-DANA', text)], { commitments: [{ id: 'c1', iid: 'OLD', text: 'send the outline' }] }));

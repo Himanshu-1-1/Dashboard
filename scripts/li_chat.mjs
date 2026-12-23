@@ -25,16 +25,18 @@ const HEAD = /^\s*Chat with:[ \t]*(.*)$/i;
 const DATE = /^\s*Date:\s*(\d{4}-\d\d-\d\d)\s*$/;
 const HEADLINE = /^\s*LinkedIn headline of [^:\n]{1,200}:\s*(.*)$/i;
 const GROUP = /^\s*LinkedIn group conversation\b/i;
+/* asked of the bot's builder in scripts/cos_note_contract.md: whose inbox "Me" is, and the clock its times are in */
+const ACCOUNT = /^\s*Account:\s*(\p{L}+)\b(?:.*\btimes in ([A-Za-z]+(?:\/[A-Za-z_]+)+)\b)?/iu;
 const STAMP = /\s*\((\d{1,2}):(\d\d)\s*([AP])\.?\s?M\.?\)\s*$/i;
 const SPEAKER = /^(\p{Lu}[^:\n]{0,79}?):[ \t]+(?=\S)/u;
 
-/* Returns { name, headline, group, messages: [{ who: 'me' | 'them' | 'other', name, day, clock: [h, m] | null, text }] },
+/* Returns { name, headline, group, account, tz, messages: [{ who: 'me' | 'them' | 'other', name, day, clock: [h, m] | null, text }] },
    or null when the text is not such a block. A message runs over several lines until its time closes it. */
 export function parseChat(text) {
   const lines = str(text).replace(/\r\n?/g, '\n').split('\n');
   const head = HEAD.exec(lines[0] || '');
   if (!head) return null;
-  const out = { name: head[1].trim(), headline: '', group: false, messages: [] };
+  const out = { name: head[1].trim(), headline: '', group: false, account: '', tz: '', messages: [] };
   let day = null; let cur = null;
   const close = () => {
     if (!cur) return;
@@ -51,6 +53,8 @@ export function parseChat(text) {
     if (!cur && !out.messages.length) {
       const h = HEADLINE.exec(l);
       if (h) { out.headline = h[1].trim(); continue; }
+      const a = ACCOUNT.exec(l);
+      if (a) { out.account = a[1][0].toUpperCase() + a[1].slice(1).toLowerCase(); out.tz = a[2] || ''; continue; }
     }
     const ended = !cur || STAMP.test(cur.lines.join('\n'));
     if (ended && GROUP.test(l)) { close(); out.group = true; continue; }
@@ -67,7 +71,8 @@ export function parseChat(text) {
 /* ---------- when each message was written ----------
    The block gives a day and a clock time with no time zone: it is whatever the scanned browser showed. One of the two
    machines is in Texas and one in India, so the times are read as Central, and as India time when Central would put a
-   message after the scan that found it. The scan's own time is the ceiling either way, and the order in the block stands. */
+   message after the scan that found it. A block that names its clock is read by it. The scan's own time is the ceiling
+   either way, and the order in the block stands. */
 const clocks = new Map();
 const clockOf = (tz) => { if (!clocks.has(tz)) clocks.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })); return clocks.get(tz); };
 const offsetAt = (ms, tz) => {
@@ -81,11 +86,13 @@ export function localMs(day, h, m, tz) {
 }
 const CT = 'America/Chicago'; const IST = 'Asia/Kolkata';
 const SLACK = 10 * 60e3;
-export function timesOf(messages, scannedMs) {
+const knownClock = (tz) => { try { clockOf(tz); return Boolean(tz); } catch { return false; } };
+export function timesOf(messages, scannedMs, tz = '') {
   const read = (tz) => messages.map((m) => (m.day && m.clock ? localMs(m.day, m.clock[0], m.clock[1], tz) : NaN));
   const fits = (ts) => ts.every((t) => !Number.isFinite(t) || t <= scannedMs + SLACK);
-  let at = read(CT);
-  if (!fits(at)) { const ist = read(IST); if (fits(ist)) at = ist; }
+  const named = tz && knownClock(tz);
+  let at = read(named ? tz : CT);
+  if (!named && !fits(at)) { const ist = read(IST); if (fits(ist)) at = ist; }
   let last = NaN;
   const out = at.map((t, i) => {
     const m = messages[i];
@@ -122,6 +129,7 @@ export function accountsFrom(notes, nonZoho) {
   return { byContact, byName };
 }
 function accountOf(chat, person, known, team) {
+  if (chat.account) return chat.account;
   const mine = chat.messages.filter((m) => m.who === 'me').map((m) => m.text);
   const noted = known.byContact.get(str(person && person.zoho_id)) || [];
   for (const t of mine) {
@@ -174,7 +182,7 @@ export function splitChats(feed, opts = {}) {
     const who = accountOf(chat, person.get(pid), known, team);
     const mine = team.get(norm(who)) || null;
     if (!mine) { if (chat.messages.some((m) => m.who === 'me')) split.whose_unknown += 1; }
-    const scanned = Date.parse(it.at); const times = timesOf(chat.messages, Number.isFinite(scanned) ? scanned : Date.now());
+    const scanned = Date.parse(it.at); const times = timesOf(chat.messages, Number.isFinite(scanned) ? scanned : Date.now(), chat.tz);
     const fresh = [];
     chat.messages.forEach((m, i) => {
       const key = [pid, m.who, m.name, m.day || '', norm(m.text).slice(0, 160)].join('|');
