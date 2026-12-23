@@ -362,8 +362,16 @@
     if (p.account) { const w = el('span'); w.append(b, el('span', 'cc-act-dim', ' · ' + p.account)); return w; }
     return b;
   };
+  /* a change on a deal or a company names that record and opens it, never a person who does not exist under its id */
+  const recordNode = (module, id) => {
+    const rows = (ds) => { try { const d = window.dash.data(ds); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : []; } catch (err) { return []; } };
+    const r = module === 'Deals' ? rows('deals_tagged').find((x) => str(x.id) === str(id)) : rows('qa_account_rows').find((x) => str(x.id) === str(id));
+    const a = el('a', 'cc-act-link', (r && str(r.deal || r.name || r.account)) || (module === 'Deals' ? 'A deal' : 'A company'));
+    a.href = `${ZOHO}${module === 'Deals' ? 'Potentials' : 'Accounts'}/${id}`; a.target = '_blank'; a.rel = 'noopener';
+    return a;
+  };
   const placeF = (v) => [v.city, v.region, v.country].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || 'Not known';
-  const FIELD = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status' };
+  const FIELD = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Amount: 'Amount', Next_Step: 'Next step', Partner_Tier: 'Partner Tier', Tag: 'B2B tag' };
   const valF = (v) => (v == null || v === '' ? 'empty' : Array.isArray(v) ? (v.length ? v.join(', ') : 'empty') : typeof v === 'object' ? str(v.name || v.Deal_Name || 'set') : str(v));
   const changeF = (c) => (c.kind === 'deal_create' ? 'Deal created: ' + valF(c.new) : c.kind === 'contact_create' ? 'Contact added: ' + [c.new && c.new.first, c.new && c.new.last].filter(Boolean).join(' ') : c.kind === 'contact_link' ? (c.undo_of != null ? 'Undo: ' : '') + 'Linked to ' + (c.about || 'a contact') + ': ' + Object.keys((c.undo_of != null ? c.old : c.new) || {}).join(', ') : `${c.undo_of != null ? 'Undo: ' : ''}${FIELD[c.field] || c.field}: ${valF(c.old)} → ${valF(c.new)}`);
   const HOW = { hand: 'Edited the suggested message by hand', claude: 'Had Claude revise the suggested message', discard: 'Discarded the edited message' };
@@ -515,7 +523,7 @@
 
     /* changed */
     const acts = [
-      ...d.changes.filter(mine).map((c) => ({ at: c.at, user: c.user, kind: 'Zoho', zid: c.module === 'Contacts' ? c.record : c.about, what: changeF(c), state: c.state === 'failed' ? 'Did not go through' : c.undone_by != null ? 'Undone later' : 'Done', bad: c.state === 'failed' })),
+      ...d.changes.filter(mine).map((c) => ({ at: c.at, user: c.user, kind: 'Zoho', zid: c.module === 'Contacts' ? c.record : c.about, rec: ['Deals', 'Accounts'].includes(c.module) && c.record ? { m: c.module, id: c.record } : null, what: changeF(c), state: c.state === 'failed' ? 'Did not go through' : c.undone_by != null ? 'Undone later' : 'Done', bad: c.state === 'failed' })),
       ...d.drafts.filter(mine).map((c) => ({ at: c.at, user: c.user, kind: 'Message', zid: c.zid, what: HOW[c.how] || 'Changed the suggested message', state: 'Saved', bad: false })),
     ].sort((a, b) => (a.at < b.at ? 1 : -1));
     const asks = d.asks.filter(mine);
@@ -526,7 +534,7 @@
       const cap = capped('acts', acts, 20, draw);
       cb.append(table([{ text: 'When' }, { text: 'Who' }, { text: 'Where' }, { text: 'Person' }, { text: 'What' }, { text: 'Result' }], cap.rows.map((a) => {
         const st = el('span', a.bad ? 'cc-act-bad' : null, a.state);
-        return { cells: [stampF(a.at), personF(a.user), a.kind, a.zid ? personNode(a.zid, people) : '–', a.what, st] };
+        return { cells: [stampF(a.at), personF(a.user), a.kind, a.rec ? recordNode(a.rec.m, a.rec.id) : a.zid ? personNode(a.zid, people) : '–', a.what, st] };
       })));
       if (cap.foot) cb.append(cap.foot);
     }

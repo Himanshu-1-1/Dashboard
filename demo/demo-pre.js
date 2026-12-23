@@ -59,9 +59,9 @@
     priority: ['1', '3', '5', '9', '11', '99'], li: ['Requested', 'Connected', 'Email Required'], assigned: ['Mack', 'Shruti', 'Hemang'],
     roles: ['Founder Network', 'Client', 'Referral Partner', 'Platform Provider', 'Employee/Contractor', 'Advisor', 'Private Advisor', 'Introducer', 'Personal'],
     deal_types: ['Fixed Bid', 'Time & Material', 'SaaS', 'Placement Fee', 'Platform Solutions', 'Reseller/ Referral Partner', 'Platform Provider Agreement'],
-    branding: ['Brightwater'], deal_stage: 'Identify', stage_moves: { 'Work Completed': ['Closed'] },
+    branding: ['Brightwater'], deal_stage: 'Identify', stage_moves: { 'Work Completed': ['Closed'] }, tier: ['Premium', 'Second tier', 'Pursue', 'Not a platform provider'], next_max: 100,
   };
-  const KIND = { contact_priority: ['Contacts', 'Priority'], contact_li: ['Contacts', 'LI_Connect'], contact_assigned: ['Contacts', 'Assigned'], contact_roles: ['Contacts', 'Relationship_Type'], task_done: ['Tasks', 'Status'], task_due: ['Tasks', 'Due_Date'], meeting_done: ['Events', 'Meeting_Status'], deal_stage: ['Deals', 'Stage'], deal_create: ['Deals', 'create'] };
+  const KIND = { contact_priority: ['Contacts', 'Priority'], contact_li: ['Contacts', 'LI_Connect'], contact_assigned: ['Contacts', 'Assigned'], contact_roles: ['Contacts', 'Relationship_Type'], task_done: ['Tasks', 'Status'], task_due: ['Tasks', 'Due_Date'], meeting_done: ['Events', 'Meeting_Status'], deal_stage: ['Deals', 'Stage'], deal_amount: ['Deals', 'Amount'], deal_next: ['Deals', 'Next_Step'], account_tier: ['Accounts', 'Partner_Tier'], contact_b2b: ['Contacts', 'Tag'], deal_create: ['Deals', 'create'] };
   const me = () => (window.__DEMO_USER__ || {}).name || 'Mack';
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const no = (msg) => json(403, { ok: false, code: 'demo', error: msg || 'That part needs your own build. Book a walkthrough to see it on your data.' });

@@ -910,8 +910,8 @@
       targets: () => {
         const lines = []; const c = rows('c90')[0] || null;
         if (c && c.target) {
-          lines.push(`90-day target, ${c.from} to ${c.to}: $${intF(c.revenue)} closed of $${intF(c.target.revenue)}; $${intF(c.openValue)} in ${plural(Number(c.openCount || 0), 'open client deal')} (an amount nobody entered counts as nothing).`);
-          (c.tracks || []).forEach((t) => lines.push(`- ${t.label}: $${intF(t.revenue)} closed${t.target && t.target.revenue ? ` of $${intF(t.target.revenue)}` : ', no target'}; ${plural(Number(t.closed || 0), 'deal')} closed${t.target && t.target.closed ? ` of ${t.target.closed}` : ''}; $${intF(t.openValue)} open in ${plural(Number(t.openCount || 0), 'deal')}.`));
+          lines.push(`90-day target, ${c.from} to ${c.to}: $${intF(c.revenue)} closed of $${intF(c.target.revenue)}; $${intF(c.openValue)} in ${plural(Number(c.openCount || 0), 'client deal')} being worked on (an amount nobody entered counts as nothing)${Number(c.holdCount || 0) ? `; another $${intF(c.holdValue)} in ${plural(Number(c.holdCount), 'deal')} on Hold, which nobody is working` : ''}.`);
+          (c.tracks || []).forEach((t) => lines.push(`- ${t.label}: $${intF(t.revenue)} closed${t.target && t.target.revenue ? ` of $${intF(t.target.revenue)}` : ', no target'}; ${plural(Number(t.closed || 0), 'deal')} closed${t.target && t.target.closed ? ` of ${t.target.closed}` : ''}; $${intF(t.openValue)} open in ${plural(Number(t.openCount || 0), 'deal')}${Number(t.holdCount || 0) ? `, and ${t.holdCount} on Hold` : ''}.`));
         }
         const g = str(view('gaps')); if (g) lines.push(...g.split('\n').filter((l) => l.trim()));
         return lines.length ? { lines, note: 'The dashboard’s own figures.' } : { missing: 'The targets are not part of what this login opens, or have not loaded yet.' };

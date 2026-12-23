@@ -92,7 +92,7 @@
 
   dash.calc('c90', {
     title: '90-day sales campaign against target',
-    description: 'The TLS Sales Campaign Goal sheet (Nov 1, 2026 to Jan 31, 2027; $82,500 across Referral Business $60,000 and Founder Network $22,500, $27,500 a month) measured against Zoho. Each client deal (rb_rows: every Deal Type except Reseller/ Referral Partner and Platform Provider Agreement) goes in one track by its referrer: Founder Network when the referring contact’s Relationship Type is Founder Network, Referral Business when any other referrer is recorded, Direct when none is. Revenue is the Amount of deals at stage Closed whose effective won date falls in the window; that date is Zoho’s Closing Date where it holds one, otherwise the moment the deal entered the Closed stage in Zoho’s own Stage History (module DealHistory), which no later edit to the deal moves, and only as a last resort the last-changed date. Deals closed counts the same deals, including those with no Amount, so revenue is a floor. Deals logged counts deals Zoho created in the window, whatever stage they are at now. Open pipeline is every client deal still open, whenever it was created. Pace compares each target with the share of the window’s weekdays that have passed, in Central time.',
+    description: 'The TLS Sales Campaign Goal sheet (Nov 1, 2026 to Jan 31, 2027; $82,500 across Referral Business $60,000 and Founder Network $22,500, $27,500 a month) measured against Zoho. Each client deal (rb_rows: every Deal Type except Reseller/ Referral Partner and Platform Provider Agreement) goes in one track by its referrer: Founder Network when the referring contact’s Relationship Type is Founder Network, Referral Business when any other referrer is recorded, Direct when none is. Revenue is the Amount of deals at stage Closed whose effective won date falls in the window; that date is Zoho’s Closing Date where it holds one, otherwise the moment the deal entered the Closed stage in Zoho’s own Stage History (module DealHistory), which no later edit to the deal moves, and only as a last resort the last-changed date. Deals closed counts the same deals, including those with no Amount, so revenue is a floor. Deals logged counts deals Zoho created in the window, whatever stage they are at now. Open pipeline is every client deal still being worked on, whenever it was created; a deal at Hold is counted apart (hold) and never as money that can close (Dec 24, 2026: $238,000 of the $264,650 open that day was on Hold). Pace compares each target with the share of the window’s weekdays that have passed, in Central time.',
     inputs: ['rb_rows'],
     fn: (rb_rows) => {
       const today = todayCT();
@@ -102,18 +102,21 @@
 
       const won = rb_rows.filter((d) => d.status === 'won' && inWin(d.won_on));
       const made = rb_rows.filter((d) => inWin(d.created));
-      const open = rb_rows.filter((d) => d.status === 'open');
+      /* On Hold is not being worked on, so it never reads as money that can close; it stands on its own line. */
+      const open = rb_rows.filter((d) => d.status === 'open' && d.stage !== 'Hold');
+      const hold = rb_rows.filter((d) => d.status === 'open' && d.stage === 'Hold');
 
       const tracks = TRACKS.map((t) => {
         const mine = (list) => list.filter((d) => trackOf(d) === t.key);
         const w = mine(won);
         const made2 = mine(made);
         const o = mine(open);
+        const h = mine(hold);
         return {
           key: t.key, label: t.label, tone: t.tone, target: t.target, why: TRACK_WHY[t.key],
           revenue: sumAmount(w), closed: w.length, logged: made2.length,
           noAmount: w.filter((d) => !(d.amount > 0)).length,
-          openCount: o.length, openValue: sumAmount(o),
+          openCount: o.length, openValue: sumAmount(o), holdCount: h.length, holdValue: sumAmount(h),
           /* What this track still needs, and whether its own open deals could supply it. Judging the campaign on an
              even weekday pace would be meaningless on a six-deal target: one deal swings it either way. Coverage is
              the question that has an answer — is the money to hit this number already in the pipeline.
@@ -125,7 +128,7 @@
           state: !t.target.revenue ? 'none'
             : sumAmount(w) >= t.target.revenue ? 'met'
               : sumAmount(o) >= t.target.revenue - sumAmount(w) ? 'reachable' : 'short',
-          wonDeals: w, madeDeals: made2, openDeals: o,
+          wonDeals: w, madeDeals: made2, openDeals: o, holdDeals: h,
         };
       });
 
@@ -157,8 +160,8 @@
         target: TOTAL_TARGET,
         revenue: sumAmount(won), closed: won.length, logged: made.length,
         noAmount: won.filter((d) => !(d.amount > 0)).length,
-        openCount: open.length, openValue: sumAmount(open),
-        wonDeals: won, madeDeals: made, openDeals: open,
+        openCount: open.length, openValue: sumAmount(open), holdCount: hold.length, holdValue: sumAmount(hold),
+        wonDeals: won, madeDeals: made, openDeals: open, holdDeals: hold,
         /* The campaign as a whole, by the same three states the bars use, so the top bar cannot drift from them.
            It can read reachable while the verdict reads At risk, and both are true: the total gap is covered by the
            open pipeline, but most of that pipeline is Direct and neither campaign track can reach its own number. */
@@ -411,6 +414,7 @@
         t.madeDeals.length ? () => showDeals(t.label + ' — logged in the window', t.madeDeals, t.why) : null));
       facts.append(metric('Open pipeline', moneyF(t.openValue), null,
         t.openDeals.length ? () => showDeals(t.label + ' — open deals', t.openDeals, t.why) : null, 'money'));
+      if (t.holdCount) facts.append(metric('On Hold', moneyF(t.holdValue), null, () => showDeals(t.label + ' — deals on Hold', t.holdDeals, 'Not being worked on, so not counted in what can close.'), 'money'));
       row.append(facts);
 
       if (t.gap > 0) {
@@ -604,6 +608,8 @@
         '), which counts toward the total but neither track.');
       line(...parts);
     }
+    if (m.holdCount) line(el('strong', null, 'On Hold: '), fig('span', 'cc-c90-inline', moneyF(m.holdValue) + ' in ' + intF(m.holdCount) + ' ' + plural(m.holdCount, 'deal', 'deals'),
+      () => showDeals('Client deals on Hold', m.holdDeals, 'Nobody is working these, so they are not counted in what can close. Revive one by moving it off Hold in Zoho, or close it.')), ', not counted above.');
     const md = dash.data('c90_meetings');
     if (md.status === 'ok') {
       const all = md.data || [];
@@ -665,9 +671,9 @@
         m.wonDeals.length ? () => showDeals('Closed in the campaign window', m.wonDeals,
           'Every client deal at stage Closed whose won date falls between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + '.') : null),
       stat('Still to close', moneyF(left), 'of the ' + moneyF(m.target.revenue) + ' target'),
-      stat('Open pipeline', moneyF(m.openValue), intF(m.openCount) + ' open ' + plural(m.openCount, 'deal', 'deals') + ' it could come from', null,
+      stat('Open pipeline', moneyF(m.openValue), intF(m.openCount) + ' ' + plural(m.openCount, 'deal', 'deals') + ' being worked on' + (m.holdCount ? '; ' + intF(m.holdCount) + ' more on Hold' : ''), null,
         m.openDeals.length ? () => showDeals('Open client deals', m.openDeals,
-          'Every client deal still open, whenever it was created. This is where the remaining ' + moneyF(left) + ' has to come from.') : null),
+          'Every client deal being worked on, whenever it was created. This is where the remaining ' + moneyF(left) + ' has to come from. Deals on Hold are listed apart.') : null),
       stat('Deals logged', intF(m.logged), 'of ' + intF(m.target.logged) + ' target', m.logged >= m.target.logged ? 'good' : null,
         m.madeDeals.length ? () => showDeals('Deals logged in the campaign window', m.madeDeals,
           'Client deals Zoho created between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + ', whatever stage they are at now.') : null),

@@ -32,6 +32,8 @@ export const FIELDS = {
   /* Partner Tier on Accounts (Hemang, Dec 18, 2026): Mack's own judgment of a platform provider, set by anyone who may
      change Zoho; the dashboard only suggests. */
   tier: ['Premium', 'Second tier', 'Pursue', 'Not a platform provider'],
+  /* Next Step on a deal holds 100 characters in Zoho (its field settings, read Dec 24, 2026); a longer one is refused. */
+  nextMax: 100,
 };
 const STAGE_CANON = { 'negotiation/review': 'Closed', closed: 'Closed', 'closed completed': 'Work Completed', 'work completed': 'Work Completed', 'settled up': 'Amount Settled', 'amount settled': 'Amount Settled' };
 const STAGE_ALIAS = { 'Work Completed': 'Closed Completed', Closed: 'Negotiation/Review', 'Amount Settled': 'Settled Up' };
@@ -74,6 +76,19 @@ const KINDS = {
     if (cur === want || (F.stageMoves[want] || []).includes(cur)) return;
     throw new ChangeRefused(409, 'stage', cur ? `That deal is at ${cur} in Zoho, so it cannot be set to ${want} from here.` : `That deal has no stage in Zoho, so it cannot be set to ${want} from here.`, { current: cur });
   } },
+  /* A deal's Amount and Next Step (Hemang, Dec 24, 2026): on that day 18 of the 23 client deals being worked on had
+     neither, so nothing could say what the pipeline was worth. Empty clears the field. */
+  deal_amount: { module: 'Deals', field: 'Amount', label: 'Amount', num: true, value: (v) => {
+    if (v == null || v === '') return null;
+    const n = typeof v === 'number' ? v : NaN;
+    if (!Number.isFinite(n) || n <= 0 || n > 50000000) throw new ChangeRefused(400, 'bad', 'Enter an amount in dollars above 0, or leave it empty to clear it.');
+    return Math.round(n * 100) / 100;
+  } },
+  deal_next: { module: 'Deals', field: 'Next_Step', label: 'Next Step', words: true, value: (v, F) => {
+    const s = str(v).replace(/\s+/g, ' ').trim();
+    if (s.length > F.nextMax) throw new ChangeRefused(400, 'bad', `Next Step holds ${F.nextMax} characters in Zoho; that one has ${s.length}.`);
+    return s || null;
+  } },
 };
 /* Add to B2B (Hemang, Dec 17, 2026): the B2B tag added to a Founder Network contact, beside Founder Network and every
    other tag, which Zoho's tag call never touches. Undo takes that one tag off again. Owner and Priority stay as they are. */
@@ -97,6 +112,9 @@ const norm = (spec, v, env) => {
   if (spec.tag) return Array.isArray(v) ? tagNames(v).includes(b2bTagOf(env || {})) : v === true;
   if (spec.multi) return (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(str).filter(Boolean).sort();
   if (spec.canon) return spec.canon(v);
+  /* Zoho answers an empty Amount as null or 0; both mean nobody has entered one */
+  if (spec.num) { const n = v == null || v === '' ? 0 : Number(v); return Number.isFinite(n) && n !== 0 ? Math.round(n * 100) / 100 : null; }
+  if (spec.words) return str(v).replace(/\s+/g, ' ').trim() || null;
   return v == null || v === '' ? null : str(v);
 };
 /* One field written to Zoho. A field whose values Zoho may also know by another name (Stage) is tried once more by
@@ -261,7 +279,7 @@ async function createDeal(env, now, who, value, key) {
   const account = str(v.account_id); const contact = v.contact_id == null || v.contact_id === '' ? null : str(v.contact_id);
   if (!ZID_RE.test(account)) throw new ChangeRefused(400, 'bad', 'A deal needs the company’s Account in Zoho.');
   if (contact && !ZID_RE.test(contact)) throw new ChangeRefused(400, 'bad', 'The contact is not readable.');
-  const nextStep = text(v.next_step, 255, 'The next step'); const description = str(v.description).trim();
+  const nextStep = text(v.next_step, F.nextMax, 'The next step'); const description = str(v.description).trim();
   if (description.length > 2000) throw new ChangeRefused(400, 'bad', 'The description is too long.');
   const twin = await env.DB.prepare("SELECT id, record, new FROM changes WHERE kind = 'deal_create' AND state IN ('done', 'pending') AND at >= ?1 ORDER BY id DESC LIMIT 200").bind(new Date(now.getTime() - 86400000).toISOString()).all();
   const dup = (twin.results || []).find((r) => { try { const n = JSON.parse(r.new); return str(n.account_id) === account && str(n.name).toLowerCase() === name.toLowerCase(); } catch (err) { return false; } });
@@ -357,7 +375,7 @@ export async function listChanges(env, now, since) {
   return out;
 }
 
-export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier, new_priority: NEW_PRIORITY }; };
+export const changeOptions = (env) => { const F = fieldsFor(env); return { priority: F.priority, li: F.li, assigned: F.assigned, roles: F.roles, deal_types: F.dealTypes, branding: F.branding, deal_stage: F.dealStage, stage_moves: F.stageMoves, b2b_tag: b2bTagOf(env), tier: F.tier, new_priority: NEW_PRIORITY, next_max: F.nextMax }; };
 
 /* ---------- ask GitHub to rebuild the site, at most once every few minutes ---------- */
 export async function maybeRebuild(env, now, changed) {

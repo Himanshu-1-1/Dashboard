@@ -1586,7 +1586,7 @@
     const ev = n ? n.ev || [] : [];
     return Object.assign(base, {
       name: cut(`${r.company || r.name}: ${n ? n.need : 'new opportunity'}`, 120),
-      next: n ? cut('Follow up on: ' + n.need, 200) : '',
+      next: n ? cut('Follow up on: ' + n.need, 100) : '', /* Next Step holds 100 characters in Zoho */
       description: [`From Founder Network Today, ${today}: a need found by the daily review of what they said.`, n ? 'Need: ' + n.need : '',
         ...ev.slice(0, 3).map((e) => `${e.src}, ${dayF(E.ctDay(e.at))}${e.speaker ? ', ' + e.speaker : ''}: "${e.quote}"`)].filter(Boolean).join('\n'),
     });
@@ -2484,8 +2484,8 @@
 
     /* possible deals not in Zoho: needs from the daily review, each with their own words */
     const dc0 = card('ft-deals', 'Possible deals not in Zoho', [
-      'Needs these people voiced or implied in the last 90 days that no open deal in Zoho covers. A Claude review reads, once a day, the Fireflies calls and summaries they were on, their own emails and messages in the Chief of Staff feed, the team’s Telegram when it names them in full, the conversation notes and Zoho meeting descriptions. It counts a need they asked for and one only implied (work done by hand or in spreadsheets, something too slow, a system they struggle with, a role they cannot fill), and leaves out what we pitched, offers to refer or sell to us, and small talk.',
-      'Every line quotes their own words, and a quote the review could not find in the record is dropped. A need counts as covered only when an open deal on them or their company is for that same work; a partner agreement deal never covers a client need. New deals go in at Identify.',
+      'Needs these people voiced or implied in the last 90 days that no deal in Zoho covers. A Claude review reads, once a day, the Fireflies calls and summaries they were on, their own emails and messages in the Chief of Staff feed, the team’s Telegram when it names them in full, the conversation notes and Zoho meeting descriptions. It counts a need they asked for and one only implied (work done by hand or in spreadsheets, something too slow, a system they struggle with, a role they cannot fill), and leaves out what we pitched, offers to refer or sell to us, and small talk.',
+      'Every line quotes their own words, and a quote the review could not find in the record is dropped. A need counts as covered only when a deal on them or their company is for that same work: an open one, or a signed one we are still delivering; a partner agreement deal never covers a client need. New deals go in at Identify.',
       'A call where Fireflies joined late or ran on our own bridge has no invite to say who was there, so the review goes by the speaker names and what is said; a need it cannot tie to anyone is listed under the table with the call, for you to place.']);
     const run = m.signalsRun;
     if (!run) dc0.append(el('p', 'cc-ft-sub', 'The daily review has not run in this build. It runs in GitHub (Deal signals review) once the ANTHROPIC_API_KEY secret is added.'));
@@ -2521,11 +2521,11 @@
         dc0.append(dw);
         if (m.dealsToCreate.length > 8) dc0.append(btn('cc-chip', st.pickOpen === 'deals' ? 'Show 8' : `Show all ${m.dealsToCreate.length}`, () => { st.pickOpen = st.pickOpen === 'deals' ? null : 'deals'; draw(); }));
         dc0.append(bookmarkHelp());
-      } else dc0.append(el('p', 'cc-ft-sub', 'Nothing for this role: no need found in the last 90 days is without an open deal.'));
+      } else dc0.append(el('p', 'cc-ft-sub', 'Nothing for this role: no need found in the last 90 days is without a deal.'));
       if (m.dealsCovered.length) {
         const ul = el('ul', 'cc-ft-plain');
         for (const x of m.dealsCovered) { const li = el('li'); li.append(el('b', null, x.r.name), document.createTextNode(`: ${x.sig.need}. Covered by `)); const l = el('a', null, x.sig.covered.name || 'a deal'); l.href = ZOHO + 'Potentials/' + x.sig.covered.id; l.target = '_blank'; l.rel = 'noopener'; li.append(l, document.createTextNode(` (${x.sig.covered.stage})`)); ul.append(li); }
-        dc0.append(fold(`Needs an open deal already covers (${m.dealsCovered.length})`, ul));
+        dc0.append(fold(`Needs a deal already covers (${m.dealsCovered.length})`, ul));
       }
       const um = (owner === '' || owner == null) && !role ? m.signalsUnmatched : [];
       if (um.length) {

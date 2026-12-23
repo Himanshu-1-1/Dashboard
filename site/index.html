@@ -825,8 +825,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   const canonWon = (s) => WON_KEY[String(s || '').trim().toLowerCase()] || s;
   const WON_LATER = { includes: (s) => Boolean(WON_KEY[String(s || '').trim().toLowerCase()]) };
   const isWonStage = (s) => s === 'Closed' || WON_LATER.includes(s);
-  const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
-  const withRows = (ds, rows) => (Array.isArray(ds) ? rows : { ...ds, data: { ...ds.data, data: rows } });
+  /* the fetch writes { data: { data: rows } }, the demo's firm { data: rows }, a sealed file the rows alone */
+  const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && Array.isArray(ds.data) ? ds.data : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
+  const withRows = (ds, rows) => (Array.isArray(ds) ? rows : Array.isArray(ds.data) ? { ...ds, data: rows } : { ...ds, data: { ...ds.data, data: rows } });
   const foldWonStages = (out, from) => {
     Object.keys(out).forEach((id) => {
       const rows = rowsIn(out[id]);
@@ -1398,6 +1399,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <link rel="stylesheet" href="ask.css">
   <link rel="stylesheet" href="missed.css">
   <link rel="stylesheet" href="zoho-change.css">
+  <link rel="stylesheet" href="deal-edit.css">
   <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="drafts-learn.css">
   <link rel="stylesheet" href="activity.css">
@@ -4034,11 +4036,12 @@ dash.calc('attention', {
     return id && /^\d+$/.test(String(id)) ? ZOHO_ORG + module + '/' + id : null;
   };
   const partnerLink = (r) => (r.contact_id ? ['Contacts', 'contact_id'] : ['Accounts', 'account_id']);
-  const fmt = (v, kind) => {
+  const fmt = (v, kind, r) => {
     /* A deal with no Amount in Zoho says so and asks for it, rather than showing a dash or a $0 that reads as a real
        zero (Hemang, Nov 10, 2026). 0 counts as missing: `deals_tagged` stores Amount as 0 when the field is empty,
-       and no deal here is genuinely worth nothing. Checked before the blank test so null reaches this branch. */
-    if (kind === 'deal_amount') return v == null || v === '' || Number(v) === 0 ? 'Enter amount in CRM' : moneyF(v);
+       and no deal here is genuinely worth nothing. Checked before the blank test so null reaches this branch. A
+       partner's or platform provider's own agreement carries no amount, so none is asked for (Dec 24, 2026). */
+    if (kind === 'deal_amount') return v == null || v === '' || Number(v) === 0 ? (r && (r.kind === 'Partnership' || r.kind === 'Platform provider') ? '—' : 'Enter amount in CRM') : moneyF(v);
     if (v == null || v === '') return '—';
     if (kind === 'pct') return pctF(v);
     if (kind === 'money') return moneyF(v);
@@ -5716,7 +5719,7 @@ dash.calc('attention', {
         const tr = el('tr');
         tr.dataset.key = r[spec.rowKey];
         spec.cols.forEach(([f, , kind, narrow, num, link]) => {
-          const text = fmt(r[f], kind);
+          const text = fmt(r[f], kind, r);
           const href = link && text !== '—' ? zohoUrl(link, r) : null;
           if (!href) { tr.append(el('td', cls(num, narrow), text)); return; }
           const td = el('td', cls(num, narrow));
@@ -5815,7 +5818,7 @@ dash.calc('attention', {
       for (const th of heads) {
         const f = th.dataset.field;
         const td = document.createElement('td');
-        const text = fmt(r[f], (opts.fmt || {})[f]);
+        const text = fmt(r[f], (opts.fmt || {})[f], r);
         const url = (opts.links || {})[f] ? zohoUrl(opts.links[f], r) : null;
         if (url && r[f]) { const a = document.createElement('a'); a.className = 'cc-zlink'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; td.append(a); } else td.textContent = text;
         const c = [th.classList.contains('cc-num') ? 'cc-num' : '', th.classList.contains('cc-hide-narrow') ? 'cc-hide-narrow' : '', th.dataset.cellClass || ''].filter(Boolean).join(' ');
@@ -7503,6 +7506,7 @@ dash.calc('attention', {
 <script src="ask-data.js"></script>
 <script src="ask.js"></script>
 <script src="zoho-change.js"></script>
+<script src="deal-edit.js"></script>
 <script src="marks.js"></script>
 <script src="drafts-learn.js"></script>
 <script src="target.js"></script>

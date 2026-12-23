@@ -177,6 +177,36 @@ test('roles, owner, task and meeting changes each write one field, and clearing 
   assert.ok(seen.puts.every((p) => Object.keys(p.row).length === 2 && p.row.id === p.id));
 });
 
+test('a deal’s Amount and Next Step are each written on their own, empty reads the same as Zoho’s 0, and undo puts them back', async () => {
+  const D1 = '5000000000000000401';
+  const { zoho, seen, call, log } = setup();
+  zoho.Deals[D1] = { id: D1, Amount: 0, Next_Step: null, Stage: 'Discovery' };
+  let r = await call('POST', '/changes', { body: { kind: 'deal_amount', id: D1, value: 12500.5, expect: null } });
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.json.change.old, r.json.change.new, r.json.change.field, r.json.change.record], [null, 12500.5, 'Amount', D1]);
+  assert.deepEqual(seen.puts.at(-1), { mod: 'Deals', id: D1, row: { id: D1, Amount: 12500.5 } });
+  r = await call('POST', '/changes', { body: { kind: 'deal_next', id: D1, value: '  Send the revised\n scope  ', expect: '' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen.puts.at(-1).row, { id: D1, Next_Step: 'Send the revised scope' });
+  /* the page showed another amount than Zoho holds: nothing is written */
+  r = await call('POST', '/changes', { body: { kind: 'deal_amount', id: D1, value: 9000, expect: 5000 } });
+  assert.deepEqual([r.status, r.json.code, r.json.current], [409, 'moved', 12500.5]);
+  /* not amounts, and a step longer than the field holds */
+  for (const value of [0, -5, '12,000', 6e7]) assert.equal((await call('POST', '/changes', { body: { kind: 'deal_amount', id: D1, value } })).status, 400);
+  r = await call('POST', '/changes', { body: { kind: 'deal_next', id: D1, value: 'x'.repeat(101) } });
+  assert.equal(r.status, 400); assert.match(r.json.error, /100 characters/);
+  /* undo, then clearing one */
+  const amt = log().find((c) => c.field === 'Amount');
+  r = await call('POST', '/changes/undo', { body: { id: amt.id } });
+  assert.equal(r.status, 200); assert.equal(zoho.Deals[D1].Amount, null);
+  r = await call('POST', '/changes', { body: { kind: 'deal_next', id: D1, value: null, expect: 'Send the revised scope' } });
+  assert.equal(r.status, 200); assert.equal(zoho.Deals[D1].Next_Step, null);
+  assert.equal((await call('POST', '/changes', { user: 'Devjet', body: { kind: 'deal_amount', id: D1, value: 5 } })).status, 403);
+  r = await call('GET', '/changes');
+  assert.equal(r.json.options.next_max, 100);
+  assert.equal(r.json.changes.filter((c) => c.kind === 'deal_amount').length, 2);
+});
+
 test('undo writes the old value back once, and refuses when Zoho has moved on', async () => {
   const { zoho, call, log } = setup();
   const a = await call('POST', '/changes', { body: { kind: 'task_done', id: T1 } });

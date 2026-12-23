@@ -1,0 +1,28 @@
+/* Setting a deal's Amount and Next Step (deal-edit.js). The dialog wears zoho-change.css; what is new here is the pencil
+   beside a deal's name, the "Set amount" cell and the two fields. */
+.cc-de-pen {
+  appearance: none; border: 0; background: none; padding: 0; margin-left: 4px; width: 22px; height: 22px; border-radius: 5px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: -5px; color: var(--color-fg-muted);
+}
+.cc-de-pen svg { width: 14px; height: 14px; display: block; }
+.cc-de-pen:hover { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 8%, transparent); }
+.cc-de-pen:focus-visible, .cc-de-set:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.cc-de-set {
+  appearance: none; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; white-space: nowrap;
+}
+.cc-de-set:hover { text-decoration-color: currentColor; }
+/* what Zoho holds now, on a deal changed since the page was built; its own class, since zoho-change.js clears its marks by person */
+.cc-de-mark {
+  display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--color-ok); color: var(--color-ok);
+  font-size: var(--cds-font-size-caption, 12px); font-weight: 400; vertical-align: middle; cursor: help;
+}
+.cc-de-form { gap: 14px; }
+.cc-de-field { display: grid; gap: 4px; }
+.cc-de-field > label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: var(--cds-font-weight-medium, 500); }
+.cc-de-field .cc-zc-in { font-size: 16px; padding: 9px 12px; }
+.cc-de-field .cc-zc-in[aria-invalid="true"] { border-color: var(--color-bad); }
+.cc-de-left { font-weight: 400; }
+.cc-de-undos { display: inline-flex; gap: 14px; }
+@media (max-width: 720px) { .cc-de-pen { width: 32px; height: 32px; vertical-align: -10px; } .cc-de-pen svg { width: 17px; height: 17px; } .cc-de-set { padding: 6px 0; } }
+@media print { .cc-de-pen, .cc-de-mark { display: none; } }
