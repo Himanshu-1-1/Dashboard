@@ -217,6 +217,17 @@
   /* ---------- Link to an existing contact (Hemang, Dec 22, 2026) ----------
      Pick the Zoho contact this person already is; the backend writes their LinkedIn profile so the bot matches them
      on its next run, and their email and phone only into fields that are empty. Nothing is overwritten. */
+  /* The contact's Zoho name is not the person's name (a booking wrote "- Mentoring Session" into the last name, say). */
+  const nameOdd = (c, r) => { const a = nkey(c.name); const b = nkey(r.name); return Boolean(a && b && a !== b); };
+  /* Someone the bot listed whose LinkedIn profile Zoho already holds: they are in Zoho, under a name the bot could not
+     match (Hemang hit it on Dec 22, 2026: a booking had written the meeting's title into the last name). */
+  const zohoByProfile = (r) => {
+    const p = profileOf(r); if (!p) return null;
+    const m = p.url.match(/\/in\/([^/?#]+)/i); if (!m) return null;
+    let sl = m[1]; try { sl = decodeURIComponent(sl); } catch (err) { /* as is */ }
+    sl = sl.toLowerCase();
+    return (dataOf('qa_contact_rows') || []).find((c) => str(c.li_slug).toLowerCase() === sl) || null;
+  };
   const canLink = () => { const z = zc(); return Boolean(z && typeof z.can === 'function' && z.can() && typeof z.linkContact === 'function'); };
   const openLink = (key) => {
     const r = rowOf(key);
@@ -263,7 +274,9 @@
       planOf(c).forEach(([k, v, w]) => { const tr = el('tr'); tr.append(el('th', null, k), el('td', null, v), el('td', 'cc-nz-dim', w)); t.append(tr); });
       const a = el('a', null, 'Open ' + c.name + ' in Zoho'); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer';
       plan.replaceChildren(el('p', null, `Writes onto ${c.name}${c.account ? ' (' + c.account + ')' : ''}:`), t, a);
-      go.disabled = !(p || email || phone);
+      const todo = planOf(c).filter(([, , w]) => !/^(nothing to write|already on the contact)/.test(w));
+      go.disabled = !todo.length;
+      if (!todo.length) plan.append(el('p', 'cc-nz-dim', `${c.name} already holds everything there is to write, so there is nothing to link.${nameOdd(c, r) ? ` The bot did not match them because Zoho's name reads “${c.name}”: correct the name in Zoho to “${r.name}” and the bot matches them on its next run.` : ''}`));
     };
     const draw = () => {
       const t = fold(q.value);
@@ -316,6 +329,12 @@
     const td = el('td', 'cc-nz-act');
     const done = st.added.get(r.key);
     const lk = st.linked.get(r.key);
+    const inZ = !lk && !done ? zohoByProfile(r) : null;
+    if (inZ) {
+      const a = el('a', null, 'In Zoho as ' + inZ.name); a.href = ZOHO + 'Contacts/' + inZ.id; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      td.append(a, el('span', 'cc-nz-dim', nameOdd(inZ, r) ? ` (the same LinkedIn profile, but Zoho's name reads differently: correct it in Zoho to “${r.name}” so the bot matches them)` : ' (same LinkedIn profile; the bot will match them on its next run)'));
+      return td;
+    }
     if (lk) { const a = el('a', null, 'Linked to ' + lk.name); a.href = ZOHO + 'Contacts/' + lk.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a); return td; }
     if (done) { const a = el('a', null, 'Added to Zoho'); a.href = ZOHO + 'Contacts/' + str(done.id); a.target = '_blank'; a.rel = 'noopener noreferrer'; td.append(a); return td; }
     if (r.reason === 'ambiguous_same_name' || r.reason === 'name_differs') {
@@ -374,7 +393,10 @@
     }
     toggle.hidden = false;
     const gone = rows.filter(dismissed);
-    const people = rows.filter((r) => r.reason !== 'company_page' && !dismissed(r));
+    /* Linked by the page itself: the LinkedIn profile is already on a Zoho contact (Hemang, Dec 22, 2026: "if the same
+       LinkedIn is present, why is it shown to me?"). They leave the list and the counts, and sit in a fold. */
+    const known = rows.filter((r) => !dismissed(r) && r.reason !== 'company_page' && zohoByProfile(r));
+    const people = rows.filter((r) => r.reason !== 'company_page' && !dismissed(r) && !zohoByProfile(r));
     const pages = rows.filter((r) => r.reason === 'company_page' && !dismissed(r));
     const owed = people.filter((r) => r.category !== 'teammate' && needsReply(r)).length;
     const asOf = rows.map((r) => r.as_of).filter(Boolean).sort().pop();
@@ -410,6 +432,14 @@
       const d = el('details', 'cc-nz-pages');
       d.append(el('summary', null, `Company pages (${intF(pages.length)}): usually not a lead`));
       const w = el('div', 'cc-nz-wrap'); w.append(table(pages.sort(byNewestIn))); d.append(w);
+      parts.push(d);
+    }
+    if (known.length) {
+      const d = el('details', 'cc-nz-pages');
+      d.append(el('summary', null, `Already in Zoho by LinkedIn profile (${intF(known.length)})`));
+      const ul = el('ul', 'cc-mk-list');
+      known.forEach((r) => { const c = zohoByProfile(r); const li = el('li'); const a = el('a', null, c.name); a.href = ZOHO + 'Contacts/' + c.id; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(el('b', null, r.name), document.createTextNode(' is '), a, el('span', 'cc-nz-dim', nameOdd(c, r) ? ` in Zoho. The bot looks people up by name, and Zoho has it differently: correct the name there to “${r.name}” and they stop coming back.` : ' in Zoho.')); ul.append(li); });
+      d.append(el('p', 'cc-nz-dim', 'Their LinkedIn profile, from Mack’s or Shruti’s export, is already on a Zoho contact, so they are left off the list above and its counts.'), ul);
       parts.push(d);
     }
     if (gone.length) {
