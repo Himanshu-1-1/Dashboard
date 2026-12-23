@@ -75,7 +75,7 @@ test('whose account it was: the notes first, then the list of people not in Zoho
   /* nothing to go by: ours, by nobody in particular, and never theirs */
   const { feed, split } = splitChats(feedOf([chat('X', '2026-12-10T23:13:00.000Z', 'P-LUIS', mine)]));
   assert.equal(senderOf(feed.items[0]), NOBODY);
-  assert.equal(feed.people.find((p) => p.id === NOBODY).rel, 'internal');
+  assert.equal(feed.people.find((p) => p.id === NOBODY).rel, 'self', 'ours, and in no list of people');
   assert.deepEqual(feed.people.find((p) => p.id === NOBODY).ids, []);
   assert.equal(split.whose_unknown, 1);
   assert.equal(accountsFrom([{ Note_Content: 'no source', Parent_Id: { id: 'Z1' } }]).byContact.size, 0);

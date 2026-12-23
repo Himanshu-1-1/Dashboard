@@ -6,6 +6,10 @@
 // time for a call nobody had looked up, a thank-you for a meeting that had not happened, a promise of a document nobody
 // had offered. A message with one of them goes back to the model once with the faults named; whatever is still there after
 // that is told to the person sending it, never hidden.
+//
+// The first forty drafts written with those checks were read one by one the same day. What they still let through is
+// checked here too: "today's meeting" read a day later, a sender named in their own email, an amount nobody had put to the
+// person, and a check line that doubted what the message had just said (four in five of them did).
 import { LINKS } from '../backend/voice.mjs';
 import { similarity, stripSignature, tokens } from './draft_learn.mjs';
 
@@ -40,8 +44,39 @@ export function timesNamed(text) {
 }
 const WD = 'monday|tuesday|wednesday|thursday|friday|saturday|sunday';
 /* A day that means something else by the time the message is sent. A weekday beside its date is fine. */
-const RELATIVE = new RegExp(`\\b(?:tomorrow|yesterday|tonight|(?:this|earlier this|later this) (?:morning|afternoon|evening|week|weekend)|(?:next|last|this past|this coming|the coming) (?:week|weekend|month|${WD})|earlier today|later today|(?:${WD})(?!,?\\s+(?:the\\s+)?(?:\\d|(?:${MON})\\b)))\\b`, 'i');
+const RELATIVE = new RegExp(`\\b(?:tomorrow|yesterday|tonight|last night|(?:this|earlier this|later this) (?:morning|afternoon|evening|week|weekend)|(?:next|last|this past|this coming|the coming) (?:week|weekend|month|${WD})|earlier today|later today|(?:${WD})(?!,?\\s+(?:the\\s+)?(?:\\d|(?:${MON})\\b)))\\b`, 'i');
+/* "today" beside the thing that happens or happened that day; on its own ("nothing to add today") it stays true. */
+const EVENT = 'call|meeting|demo|check[- ]in|session|invite|appointment|talk(?:ing)?|speak(?:ing)?|spoke|met|meet|see(?:ing)? you|connect(?:ing)?';
+const TODAY = new RegExp(`\\btoday(?:'|’)s\\b|\\b(?:by|until|before|from) today\\b|\\btime today\\b|\\btoday (?:at|from|around)\\b|\\b(?:${EVENT})\\b[^.?!\\n]{0,40}\\btoday\\b|\\btoday\\b[^.?!\\n]{0,40}(?:\\b(?:call|meeting|demo|check[- ]in|session)\\b|\\b\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b)`, 'i');
 const DATED_BEFORE = new RegExp(`(?:${MON})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*\\(?$`, 'i'); /* "January 8 (Thursday)" */
+
+/* ---------- amounts ---------- */
+const MULT = { k: 1e3, m: 1e6, mm: 1e6, million: 1e6, thousand: 1e3 };
+const MONEY = /\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k|mm?|million|thousand)?\b|\b(\d[\d,]*(?:\.\d+)?)\s?(k|million|thousand)?\s?(?:dollars|usd)\b|\b(\d+(?:\.\d+)?)\s?(?:%|percent\b)/gi;
+/* The money and the percentages a text names: [{ said: "$65", n: 65 }]. */
+export function amountsNamed(text) {
+  return [...str(text).matchAll(MONEY)].map((x) => ({ said: x[0].trim(), n: Number(str(x[1] || x[3] || x[5]).replace(/,/g, '')) * (MULT[str(x[2] || x[4]).toLowerCase()] || 1) })).filter((x) => Number.isFinite(x.n));
+}
+/* Every number a text holds, written any way, so "65 an hour" in a call covers "$65" in the message. */
+const numbersIn = (text) => new Set([...str(text).matchAll(/(\d[\d,]*(?:\.\d+)?)\s?(k|mm?|million|thousand)?\b/gi)].map((x) => Number(x[1].replace(/,/g, '')) * (MULT[str(x[2]).toLowerCase()] || 1)));
+/* What the sender is told when a message puts a figure to someone: only a person can say it is final. */
+export function moneyLine(message) {
+  const said = [...new Set(amountsNamed(message).map((x) => x.said))];
+  return said.length ? `It gives ${said.length === 1 ? 'a figure' : 'figures'} (${said.slice(0, 3).join(', ')}): make sure ${said.length === 1 ? 'it is' : 'they are'} final.` : '';
+}
+
+/* ---------- the check line ----------
+   It is for what only the sender can settle: a question of theirs that nothing on record answers, a file to attach, a
+   choice the message leaves open. A line that doubts the message itself means the message says too much. */
+const DOUBT = /\b(?:confirm|verify|double[- ]?check|make sure|be sure|check (?:that|whether|if|the)|reword|adjust (?:it|this|the)|change (?:it )?to|still (?:fits?|holds?|stands?|applies)|not sure|unsure|unclear|uncertain|may (?:be|have|not)|might (?:be|have|not)|could be (?:wrong|out of date)|left (?:it|this|that) out|(?:is|was|are|were) not (?:shown|on record|in the records?)|(?:records?|history|notes?) (?:do|does|did) not (?:say|show))\b/i;
+const ASKED = /\b(?:(?:he|she|they) (?:also )?(?:asked|asks|wants? to know)|nothing on record answers|your (?:call|choice)|you decide|choose)\b/i;
+const HARD_DOUBT = /\b(?:confirm|verify|double[- ]?check|make sure|reword)\b/i;
+const HANDS_OVER = /\b(?:attach(?:ed|ment)?|paste|add the (?:link|file|document))\b/i;
+/* A sentence that names a file to attach is set aside first, so it neither counts as a doubt nor excuses one beside it. */
+export const doubts = (check) => {
+  const rest = str(check).split(/(?<=[.;!?])\s+/).filter((s) => s.trim() && !HANDS_OVER.test(s)).join(' ');
+  return HARD_DOUBT.test(rest) || (DOUBT.test(rest) && !ASKED.test(rest));
+};
 
 /* ---------- wording ---------- */
 /* Telling them how little they may write back. */
@@ -81,7 +116,8 @@ function openingOf(body) {
    `c`: { message, subject, channel, from (the teammate), known (they have written to us or met us), met (a meeting or
    call with them is on record), records (everything the model was shown: facts, history), ours (our last message to them),
    offerOk (the offer's own sentence was found in the records), free (a learned rule or a note sets the greeting or the
-   sign-off), inThread (the subject is the thread's) }.
+   sign-off), inThread (the subject is the thread's), check (the line written for the sender), to (the name they go by),
+   written (the records without what was only said on a call or noted by us, for the amounts) }.
    Returns [{ k, say, hard }]: `say` tells the model, and `hard` marks what must never reach the person as it is. */
 export function problems(c) {
   const out = []; const add = (k, say, hard = false) => { if (!out.some((p) => p.k === k)) out.push({ k, say, hard }); };
@@ -100,16 +136,31 @@ export function problems(c) {
   if (filed) add('filing', `It uses our own filing words, "${quote(filed[0])}". They mean nothing to the person and must never be said to them.`, true);
   const formula = FORMULA.map((re) => re.exec(body)).find(Boolean);
   if (formula) add('formula', `It tells them how short their answer can be: "${quote(formula[0])}". Take that out: ask the question or say the next step, and stop.`);
-  for (const x of body.matchAll(new RegExp(RELATIVE.source, 'gi'))) {
-    if (DATED_BEFORE.test(body.slice(0, x.index))) continue;
-    add('relative', `"${quote(x[0])}" will mean another day by the time this is sent. Write the date itself, or say it without a day.`);
-    break;
+  const dayText = `${c.inThread ? '' : str(c.subject)}\n${body}`;
+  for (const re of [RELATIVE, TODAY]) {
+    for (const x of dayText.matchAll(new RegExp(re.source, 'gi'))) {
+      if (DATED_BEFORE.test(dayText.slice(0, x.index))) continue;
+      add('relative', `"${quote(x[0])}" will mean another day by the time this is sent. Write the date itself, or say it without a day.`);
+      break;
+    }
   }
   const known = daysNamed(records);
-  const newDay = [...daysNamed(body.replace(URL_RE, ' '))].find((d) => !known.has(d));
+  const newDay = [...daysNamed(dayText.replace(URL_RE, ' '))].find((d) => !known.has(d));
   if (newDay) add('date', `It names a date that is in none of the records (month and day ${newDay.replace('-', '/')}). Use only dates the records hold.`);
   const clock = timesNamed(records);
-  if ([...timesNamed(body)].some((t) => !clock.has(t))) add('time', 'It names a time of day that is in none of the records. Nobody has checked a calendar: leave the time out.');
+  if ([...timesNamed(dayText)].some((t) => !clock.has(t))) add('time', 'It names a time of day that is in none of the records. Nobody has checked a calendar: leave the time out.');
+  const figures = numbersIn(records);
+  const named = amountsNamed(message); const made = named.find((x) => !figures.has(x.n));
+  const written = c.written == null ? null : numbersIn(c.written); const heard = written && named.find((x) => !written.has(x.n));
+  if (made) add('amount', `It names an amount that is in none of the records: "${quote(made.said)}". Never work out or guess a price, a rate or a share. Leave it out.`, true);
+  else if (heard) add('amount_heard', `It puts "${quote(heard.said)}" in writing, and that figure was only said on a call or noted by us. Refer to what was discussed with no figure.`);
+  if (str(c.from)) {
+    /* the sender's own name belongs in the sign-off, and in the one line of a first note that says who is writing */
+    const own = new RegExp(`(?<!\\b(?:i(?:'|’)?m|i am|this is|my name is|it(?:'|’)?s) )\\b${str(c.from)}\\b`, 'i');
+    const inside = body.trim().replace(new RegExp(`[\\s,.!-]*\\b${str(c.from)}\\b[\\w .'’-]{0,24}$`, 'i'), '').replace(/\S+@\S+/g, ' ').replace(URL_RE, ' ');
+    if (own.test(inside)) add('own_name', `It names the sender, ${c.from}, inside the message. The sender is "I" and the team is "we".`);
+  }
+  if (doubts(c.check)) add('doubt', `Your check line doubts the message: "${str(c.check).replace(/\s+/g, ' ').trim().slice(0, 240)}". The sender cannot look that up. Take whatever it doubts out of the message, or say it only as far as the records carry it. Then leave the check line empty, unless they asked something nothing on record answers, a file has to be attached, or the message leaves a choice only the sender can make.`);
   if (c.known && US_FIRST.test(openingOf(body))) add('us_first', `It opens on us: "${quote(openingOf(body))}". They know who we are. Open on them: what they said, asked or are working on.`);
   const filler = FILLER.exec(body);
   if (filler) add('filler', `"${quote(filler[0])}" says nothing. Start with the reason for writing.`);
@@ -119,11 +170,14 @@ export function problems(c) {
   if (str(c.ours).trim() && tokens(c.ours).length >= 6 && similarity(body, stripSignature(c.ours)) >= 0.75) add('repeat', 'It says almost word for word what our side last sent them. Continue from that message instead.');
   const words = tokens(body).length;
   const most = email ? 260 : c.channel === 'LinkedIn' ? 95 : 70;
-  if (words > most) add('long', `It runs ${words} words, which is too long for ${email ? 'an email' : c.channel === 'WhatsApp' ? 'a WhatsApp message' : 'a LinkedIn message'}. Keep what matters to them and cut the rest.`);
+  const a = { Email: 'an email', LinkedIn: 'a LinkedIn message', WhatsApp: 'a WhatsApp message', Text: 'a text message' }[c.channel] || 'a chat message';
+  if (words > most) add('long', `It runs ${words} words, which is too long for ${a}. Keep what matters to them and cut the rest.`);
   if (email) {
     if (!c.inThread && (!str(c.subject).trim() || GENERIC_SUBJECT.test(str(c.subject).trim()))) add('subject', str(c.subject).trim() ? `The subject "${quote(c.subject)}" could be on any email. Name what this one is about in 3 to 9 words.` : 'The subject is empty. Name what this email is about in 3 to 9 words.');
     if (words < 15) add('short', 'It is too short to be an email. Say what this is about and what happens next, in full sentences.');
     if (!c.free && !greetingOf(message)) add('greeting', 'It has no greeting line.');
+    const hi = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\s+([^,\n!:]{2,40})[,!:]/i.exec(message);
+    if (!c.free && str(c.to) && hi && hi[1].trim().toLowerCase() !== str(c.to).trim().toLowerCase()) add('name', `It greets them as "${quote(hi[1].trim())}". They go by ${str(c.to).trim()}.`);
     const last = message.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
     if (!c.free && str(c.from) && !new RegExp(`\\b${str(c.from)}\\b`, 'i').test(last)) add('signoff', `It does not end on the sender's own name, ${c.from}.`);
   }
@@ -137,6 +191,7 @@ export function fixRequest(list, was) {
 const TOLD = {
   placeholder: 'a gap is still marked in the text', link: 'it holds a link nobody has checked', contact: 'it holds an address or a number nobody has checked', filing: 'it uses one of our internal labels',
   relative: 'it names a day without its date', date: 'it names a date that is not on record', time: 'it names a time nobody has checked', offer: 'it offers something the records do not show we promised', not_met: 'it thanks them for a meeting that is not on record',
+  amount: 'it names an amount that is not on record',
 };
 /* One line for the "Check first" under a draft, for the faults a sender has to know about; the rest are style. */
 export function tellSender(list) {

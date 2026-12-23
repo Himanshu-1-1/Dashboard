@@ -27,6 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
+import { NOBODY, splitChats, splitLine } from './li_chat.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
@@ -82,7 +83,11 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
-  if (opened.lazy && opened.lazy.cos_feed) feed = JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8'));
+  if (opened.lazy && opened.lazy.cos_feed) {
+    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
+    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+  }
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.deal_signals_state)) prevState = d.deal_signals_state;
 }
@@ -111,7 +116,7 @@ function named(text) {
 const fPeople = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
 const isTeam = (pid) => { const p = fPeople.get(pid); return Boolean(p && (p.rel === 'internal' || p.rel === 'self')); };
 const teamNames = new Set(TEAM_FIRST);
-for (const p of fPeople.values()) if (p.rel === 'internal' || p.rel === 'self') { const k = norm(p.name).split(' ')[0]; if (k) teamNames.add(k); }
+for (const p of fPeople.values()) if (p.id !== NOBODY && (p.rel === 'internal' || p.rel === 'self')) { const k = norm(p.name).split(' ')[0]; if (k) teamNames.add(k); }
 const zOf = (pid) => { const p = fPeople.get(pid); const z = p && p.zoho_id ? str(p.zoho_id) : ''; return people.has(z) ? z : null; };
 
 const units = []; /* {key, kind, src, at, title, link, zids[], open (true: speaker may be unknown), text} */

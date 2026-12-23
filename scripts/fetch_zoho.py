@@ -448,7 +448,9 @@ def review_queries(days=120):
         # campaigns). Addresses are used only for that match; they never go into a prompt or a published row.
         # Since Dec 17, 2026 the suggested messages (scripts/fn_drafts.mjs) are written for every contact with a
         # conversation on record, so this also carries who owns them and their LinkedIn profile.
-        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Additional_Email_1, Additional_Email_2, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where id is not null order by id asc", "paged": True},
+        # The day a contact was made tells a second, bare contact of someone the team already works with from a namesake
+        # (Dec 23, 2026, scripts/draft_facts.mjs samePeople).
+        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Additional_Email_1, Additional_Email_2, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, Created_Time from Contacts where id is not null order by id asc", "paged": True},
         # Company size where Zoho records it (Dec 18, 2026): what a person delivers is written to their Account only when
         # they run it or it is very small (scripts/provider_read.mjs runsFirm), since a consultant's Account is often
         # their employer.

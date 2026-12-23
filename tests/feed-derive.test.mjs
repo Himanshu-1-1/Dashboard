@@ -170,6 +170,24 @@ test('callSolo: a short recording with one voice that is not the guest is a day 
   assert.equal(ctDay('2026-12-16T03:30:00Z'), '2026-12-15', 'a late evening in Central time is still that day');
 });
 
+test('callSolo and callDays: the call’s own summary says nobody came, however long our side talked on the open line', () => {
+  const said = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: line ${i}`).join('\n');
+  const call = (id, d, title, p, text, sum) => ({ id, src: 'fireflies', at: at(d), end: new Date(Date.parse(at(d)) + 40 * 60000).toISOString(), title, p, text, sum });
+  const ours = said('Hemang D', 30) + '\n' + said('Tech Transpire', 30);
+  const feed = { people, items: [
+    call('s1', 8, '30-Min Meeting with Ana', [['a1', 'attendee']], ours, 'The 30-minute meeting with Ana did not happen as planned: she was a no-show, and a call to her went to voicemail.'),
+    call('s2', 7, '30-Min Meeting with Bo', [['b1', 'attendee']], ours, 'Internal call: a new teammate was welcomed, and the rest was a planning session.'),
+    /* the guest is heard on it: the summary is about somebody else */
+    call('s3', 6, 'Intro call', [['a1', 'attendee']], ours + '\n' + said('Ana Ruiz', 10), 'Pat never joined, so Ana and our side went through the plan.'),
+    /* an internal meeting a guest was invited to is still a meeting */
+    call('s4', 5, 'Daily Sales Standup', [['e1', 'attendee']], ours, 'Internal discussion of the week’s follow-ups.'),
+    /* an ordinary call with nobody labeled as the guest */
+    call('s5', 4, 'Project review', [['e1', 'attendee']], ours, 'The team went through the open items with the client.'),
+  ] };
+  const m = matchPeople({ people }, contacts);
+  assert.deepEqual(callSolo(feed, m).map((r) => `${r.zid}|${r.day}`), ['101|2026-12-07', '100|2026-12-08']);
+  assert.deepEqual(callDays(feed, m, NOW).map((r) => `${r.zid}|${r.day}`), ['104|2026-12-04', '104|2026-12-05', '100|2026-12-06']);
+});
 test('callDays: a recorded call counts for everyone on it the build can match, whatever address they joined from', () => {
   const lines = (who, n) => Array.from({ length: n }, (_, i) => `[00:0${i % 10}] ${who}: line ${i}`).join('\n');
   const call = (id, d, h, mins, p, text, sum) => ({ id, src: 'fireflies', at: at(d, h), end: new Date(Date.parse(at(d, h)) + mins * 60000).toISOString(), p, text, sum });

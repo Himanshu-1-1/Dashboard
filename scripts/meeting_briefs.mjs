@@ -43,6 +43,7 @@ import { VOICE } from '../backend/voice.mjs';
 import { jsonIn, makeClaude, textOf } from './claude_api.mjs';
 import { AHEAD_DAYS, KEEP_DAYS, STALE_DAYS, TEAM, addDays, bookingDomain, clean, ctDay, dayMs, freezeUsed, heldDays, mergeMeetings, norm, pickTarget, scrub, sha, str, validateBrief, validateResearch, windowOf } from './meeting_brief_rules.mjs';
 import { matchPeople, showName } from './feed_derive.mjs';
+import { splitChats, splitLine } from './li_chat.mjs';
 
 const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
 const ENV = process.env;
@@ -106,7 +107,11 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
-  if (opened.lazy && opened.lazy.cos_feed) feed = JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8'));
+  if (opened.lazy && opened.lazy.cos_feed) {
+    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
+    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: noteRows, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+  }
   if (Array.isArray(d.b2b_cal)) b2bCal = d.b2b_cal;
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.li_dm)) liDm = d.li_dm;
@@ -119,7 +124,7 @@ if (!feed) warn('No Chief of Staff feed (cos.sealed.json): briefs see only Zoho,
 const byZid = new Map(contacts.map((z) => [str(z.id), z]));
 const fPeople = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
 const ourSide = (pid) => { const p = fPeople.get(pid); return Boolean(p && (p.rel === 'internal' || p.rel === 'self')); };
-const ourName = (pid) => { const p = fPeople.get(pid); const n = str(p && p.name).split(' ')[0]; return TEAM.find((t) => t.toLowerCase() === n.toLowerCase()) || n || 'Our side'; };
+const ourName = (pid) => { const p = fPeople.get(pid); const n = str(p && p.name).split(' ')[0]; return TEAM.find((t) => t.toLowerCase() === n.toLowerCase()) || (n === 'Our' ? '' : n) || 'Our side'; };
 /* Which Zoho Contact a person in the feed is: the bot's own link, else an exact email address or an exact name at the same
    company (scripts/feed_derive.mjs; Dec 10, 2026: the bot held one partner twice and his invite sat on the record with no
    link, so he had no brief). Someone on a team calendar who is no Zoho Contact gets a brief too, under the key p:<their id

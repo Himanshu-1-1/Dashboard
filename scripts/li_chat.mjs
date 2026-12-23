@@ -146,6 +146,7 @@ function accountOf(chat, person, known, team) {
    `opts.notes`: the bot's conversation notes as Zoho returns them; `opts.nonZoho`: its list of people not in Zoho.
    Returns { feed, split }, `split` counting what was done. The last message of a block keeps the block's id, so a promise
    the bot tied to the chat still finds it; the others carry the id with their place in the block. */
+/* Our side of a chat whose account is not known. `self`, so the page's lists of people leave it out, as they do the owner. */
 export const NOBODY = 'li-our-side';
 export function splitChats(feed, opts = {}) {
   const split = { chats: 0, messages: 0, ours: 0, theirs: 0, others: 0, repeats: 0, whose_unknown: 0, unread: 0 };
@@ -155,7 +156,7 @@ export function splitChats(feed, opts = {}) {
   const team = new Map(); /* first name -> the teammate's id, a whole name before a bare one */
   const named = new Map(); /* full name -> the one person who has it */
   for (const p of people) {
-    const k = norm(p.name); if (!k || /@/.test(str(p.name))) continue;
+    const k = norm(p.name); if (!k || /@/.test(str(p.name)) || p.id === NOBODY) continue;
     named.set(k, named.has(k) ? null : p.id);
     if (!OURS.has(p.rel)) continue;
     const f = k.split(' ')[0];
@@ -204,6 +205,6 @@ export function splitChats(feed, opts = {}) {
   const like = people.find((p) => OURS.has(p.rel)) || {};
   const blank = Object.fromEntries(Object.entries(like).map(([k, v]) => [k, Array.isArray(v) ? [] : null]));
   const stats = feed.stats && typeof feed.stats === 'object' ? { ...feed.stats, items: items.length, ...(feed.stats.by_source ? { by_source: { ...feed.stats.by_source, linkedin: items.filter((i) => i.src === 'linkedin').length } } : {}) } : feed.stats;
-  return { feed: { ...feed, items, ...(commitments ? { commitments } : {}), people: usedNobody && !person.has(NOBODY) ? [...people, { ...blank, id: NOBODY, name: 'Our side', rel: 'internal' }] : people, ...(stats ? { stats } : {}) }, split };
+  return { feed: { ...feed, items, ...(commitments ? { commitments } : {}), people: usedNobody && !person.has(NOBODY) ? [...people, { ...blank, id: NOBODY, name: 'Our side', rel: 'self' }] : people, ...(stats ? { stats } : {}) }, split };
 }
 export const splitLine = (s) => `LinkedIn chats: ${s.chats} read into ${s.messages} messages, ${s.ours} from our side, ${s.theirs} from them and ${s.others} from others in a group (${s.repeats} repeats dropped, ${s.whose_unknown} chats where whose account it was is not known${s.unread ? `, ${s.unread} with nothing readable` : ''}).`;

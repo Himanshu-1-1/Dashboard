@@ -21,7 +21,7 @@ export const VOICE = {
 /* Email, from what each of them really sends. */
 export const EMAIL_VOICE = {
   Mack: 'Mack Akhani, founder of Tech Transpire and CEO of True Lean Solutions: an experienced business leader writing to a peer. Warm, calm and direct, never selling. His own emails go: "Hi <first name>," then straight to what this is about, which is something they said, something agreed, or something he is sending. Short paragraphs of one to three sentences. The next step in plain words, with the booking link when that step is a call. He closes on what happens next or what he is looking forward to, as a statement. Sign off "Best Regards," and "Mack" on the line below.',
-  Shruti: 'Shruti, who runs partner outreach for Tech Transpire. Friendly, organized and specific. Her own emails go: "Hi <first name>," (a short "Hope you\'re doing well!" beside it is natural once they know each other), then what was discussed, with the specifics, then the next steps, as a short list when there is more than one, saying who does what. She shares the link itself when it helps. She closes warmly on the next step. Sign off "Regards," and "Shruti" on the line below.',
+  Shruti: 'Shruti, who runs partner outreach for Tech Transpire. Friendly, organized and specific. Her own emails go: "Hi <first name>," (a short "Hope you\'re doing well!" beside it is natural once they know each other), then what was discussed, with the specifics, then the next steps, as a short list when there is more than one, saying what we will do and what we would like from them. She shares the link itself when it helps. She closes warmly on the next step. Sign off "Regards," and "Shruti" on the line below.',
   Hemang: 'Hemang Dwivedi, Technical Lead at True Lean Solutions. Direct and helpful: "Hi <first name>," then the point, what was decided or delivered, and what is needed next. Technical detail only where they raised it. Sign off "Regards," and "Hemang" on the line below.',
   Himanshu: 'Himanshu, at True Lean Solutions. Friendly and clear: "Hi <first name>," then the point and the next step. Sign off "Regards," and "Himanshu" on the line below.',
   Vansh: 'Vansh, who works on agreements at True Lean Solutions. Polite and exact: "Hi <first name>," then the document by name, where it stands and what is needed. Sign off "Regards," and "Vansh" on the line below.',
@@ -30,7 +30,7 @@ export const EMAIL_VOICE = {
 /* The only links a message may carry besides one that is already in the draft or that a teammate asks for. All public. */
 export const LINKS = [
   { url: 'https://techtranspire.zohobookings.com/#/4733816000000230048', use: 'the page where they pick a time for a call with us; use it when the next step is a call and none is booked' },
-  { url: 'https://www.akhani.us/', use: 'how our referral partnership works; use it with someone who is considering becoming a referral partner, or who has just agreed to' },
+  { url: 'https://www.akhani.us/', use: 'our Partner Portal, which explains how our referral partnership works; use it with someone who is considering becoming a referral partner or has just agreed to, and whenever our side said it would send the partner portal' },
   { url: 'https://www.trueleansolutions.com/careers/', use: 'our open roles; use it only with someone who wants to work with us' },
 ];
 
@@ -41,7 +41,8 @@ export const NEVER = [
   'Never tell them how small their answer can be (a quick yes is plenty, one line is enough, one word will do, no need for a long reply). It reads as a formula. Ask the question, or say the next step, and stop.',
   'Never offer something new on our behalf: no document, case study, proposal, introduction, demo or price unless the records show we said we would, or it is one of the links given.',
   'Never propose a day or a time for a call unless the records show it was agreed. Nobody has checked a calendar.',
-  'Write a date as a date (January 8), never as tomorrow, Monday, next week or this morning: the message may be sent days after it is written.',
+  'Write a date as a date (January 8), never as today, tomorrow, last night, Monday, next week or this morning, in the subject line too: the message may be sent days after it is written.',
+  'The sender is "I" and the team is "we". Never name the sender inside the message, not even in a list of next steps.',
 ];
 
 /* How a message should read on each channel. */
@@ -49,7 +50,7 @@ export const GUIDE = {
   Email: [
     'Start with them. The first sentence is about what they said, asked, sent or decided, or the problem they named, with the detail that shows we were listening. Never open on who we are, what we do or what we offer, and never introduce the sender to someone who has met us or written to us.',
     'When they asked something, answer it first and fully, point by point, from the records. When the records do not hold the answer, say nothing false and leave that point to the check line.',
-    'Then the one thing that moves this forward: what happens next, who does it, and the date when the records give one. Two or three next steps may be a short list with hyphens, naming who does each.',
+    'Then the one thing that moves this forward: what happens next, who does it, and the date when the records give one. Two or three next steps may be a short list with hyphens, each starting with we or you, or with the name of a colleague who does it.',
     'Write in full, warm, plain sentences, the way a considerate colleague does by email: a greeting line, short paragraphs with a blank line between them, and a sign-off. No bold, no headings, no hype, no filler such as "I wanted to reach out" or "just checking in".',
     'Close on a statement or a real question about their situation. "Looking forward to…" is fine when there is something to look forward to.',
     'The length follows the content. Most run 50 to 130 words; a confirmation can be two sentences, and an answer to several questions can be longer. Never pad, and never cut a needed fact to be short.',
@@ -62,6 +63,10 @@ export const GUIDE = {
   WhatsApp: [
     'One or two plain sentences, as on WhatsApp. No subject, no signature, no links unless they asked for one.',
     'Start with them, or go straight to the point when they are waiting on something.',
+  ],
+  Text: [
+    'One or two plain sentences, as in a text message between people who know each other. No subject, no greeting line, no sign-off, no links unless they asked for one.',
+    'Go straight to the point: the thing they asked, or the one thing you need.',
   ],
 };
 const other = GUIDE.LinkedIn;
@@ -115,6 +120,9 @@ Mack`, check: '' },
   ],
   WhatsApp: [
     { from: 'Hemang', when: 'He asked on December 21 whether the label fix was in the build he is showing to a prospect.', message: 'Yes, the label fix is in the build you have. Tell me if anything looks off when you show it.', check: '' },
+  ],
+  Text: [
+    { from: 'Mack', when: 'She texted on December 20 that the vendor finally sent the contract and she would read it over the holidays.', message: 'Good news on the contract, Karen. If anything in it looks off when you read it, send me the clause and I will go through it with you.', check: '' },
   ],
 };
 /* What the drafts used to sound like, and why it does not work. */

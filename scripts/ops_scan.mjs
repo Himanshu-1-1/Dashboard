@@ -32,6 +32,7 @@ import { gunzipSync } from 'node:zlib';
 import * as R from './ops_rules.mjs';
 import { makeClaude } from './claude_api.mjs';
 import { normCo, rowsOf } from './feed_derive.mjs';
+import { splitChats, splitLine } from './li_chat.mjs';
 import { systemPrompt, userMessage, LEGAL } from '../backend/legal.js';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 
@@ -90,7 +91,11 @@ let feed = null; let inbox = null; let prevState = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
-  if (opened.lazy && opened.lazy.cos_feed) feed = JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8'));
+  if (opened.lazy && opened.lazy.cos_feed) {
+    /* LinkedIn chats come as one block filed under the other person; read one message at a time, by who wrote it (scripts/li_chat.mjs) */
+    const r = splitChats(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
+    feed = r.feed; if (r.split.messages) console.log(splitLine(r.split));
+  }
   if (Array.isArray((opened.datasets || {}).inbox_mail)) inbox = opened.datasets.inbox_mail;
   if (Array.isArray((opened.datasets || {}).ops_state)) prevState = opened.datasets.ops_state;
 }

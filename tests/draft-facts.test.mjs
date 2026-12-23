@@ -1,7 +1,7 @@
 /* What is true about one person today, before a message to them is written (scripts/draft_facts.mjs). Made-up rows only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ageOf, agoWords, agreementLines, bareSubject, factLines, firstPick, KIND_OF, meetingState, purposeOf, settled, spoken, threadOf } from '../scripts/draft_facts.mjs';
+import { ageOf, agoWords, agreementLines, bareSubject, callName, factLines, firstPick, KIND_OF, meetingState, purposeOf, samePeople, settled, spoken, threadOf } from '../scripts/draft_facts.mjs';
 
 const NOW = Date.parse('2026-12-23T16:00:00Z');
 const T = (s) => Date.parse(s);
@@ -106,4 +106,38 @@ test('who is written first after the instructions change: recent conversations, 
   assert.deepEqual(firstPick(list, 5).map((p) => p.i), [0, 1, 2, 5, 6]);
   assert.deepEqual(firstPick(list.filter((p) => p.s.channel !== 'Email'), 3).map((p) => p.i), [0, 1, 3], 'with no email the places go to the rest');
   assert.equal(firstPick(list, 40).length, list.length);
+});
+
+test('a bare second contact stands for the one the team works with, only when nothing says otherwise', () => {
+  const r = (zid, o = {}) => ({ zid, name: 'Jordan Vale', core: false, priority: '', rel: '', slug: '', company: '', domains: [], made: '2026-09-10T10:00:00Z', ...o });
+  const main = r('1', { core: true, priority: '1', rel: 'Founder Network', slug: 'jordan-vale', made: '2026-09-08T10:00:00Z' });
+  const same = (...rows) => [...samePeople(rows)].map((x) => x.join('>'));
+  assert.deepEqual(same(main, r('2', { domains: ['valeworks.example'] })), ['2>1'], 'the only two with that name, made two days apart');
+  assert.deepEqual(same(main, r('2', { slug: 'jordan-vale', made: '2025-01-02T10:00:00Z', name: 'J Vale' })), ['2>1'], 'the same profile is enough on its own');
+  assert.deepEqual(same(main, r('2', { slug: 'another-jordan' })), [], 'two profiles are two people');
+  assert.deepEqual(same(main, r('2', { made: '2026-12-01T10:00:00Z' })), [], 'made months apart, the name alone proves nothing');
+  assert.deepEqual(same(main, r('2', { made: '' })), []);
+  assert.deepEqual(same(main, r('2'), r('3')), [], 'a name three contacts share proves nothing');
+  assert.deepEqual(same({ ...main, company: 'Vale Works' }, r('2', { company: 'Other Firm' })), []);
+  assert.deepEqual(same({ ...main, domains: ['valeworks.example'] }, r('2', { domains: ['other.example'] })), []);
+  assert.deepEqual(same(main, r('2', { priority: '5' })), [], 'two worked records are left alone');
+  assert.deepEqual(same(r('1'), r('2')), [], 'two bare ones as well');
+  assert.deepEqual(same({ ...main, name: 'Jordan' }, r('2', { name: 'Jordan' })), [], 'a first name is no name to go by');
+});
+
+test('they are called what they sign, then what we call them, then the first word of their first name', () => {
+  const them = (text) => ({ who: 'them', ch: 'Email', body: text, text }); const us = (text) => ({ who: 'us', ch: 'Email', body: text, text });
+  const call = (first, name, ...h) => callName({ first, name, h });
+  assert.equal(call('Michael', 'Michael Stone', them('Hi Mack,\n\nThat works for me.\n\nThanks,\nMike')), 'Mike');
+  assert.equal(call('Robert', 'Robert Lane', them('Sounds good.\n\nBest,\nBob\n\nRobert Lane\nOwner, Lane Works')), 'Bob', 'the name they sign with, not the block under it');
+  assert.equal(call('Jordan Lee', 'Jordan Lee Vale'), 'Jordan', 'two words in the first-name field');
+  assert.equal(call('Mary Ann', 'Mary Ann Vale', them('That is fine.\n\nRegards,\nMary Ann')), 'Mary Ann', 'both, when that is how they sign');
+  assert.equal(call('J Casey', 'J Casey Stone'), 'Casey', 'an initial is no name to open on');
+  assert.equal(call('John', 'John David Reyes', them('See you then.\n\nThanks,\nJD')), 'JD');
+  assert.equal(call('Rajesh', 'Rajesh Mehra', us('Hi Raj,\n\nHere is the outline.\n\nRegards,\nShruti'), us('Raj, did the outline land well?')), 'Raj', 'how our side greets them');
+  assert.equal(call('Dana', 'Dana Reyes', us('Hi Lane,\n\nHere is the outline.\n\nRegards,\nShruti')), 'Dana', 'a name that belongs to someone else on the thread');
+  assert.equal(call('Suresh', 'Suresh Iyer', them('Sure'), them('Let me check.\nSure')), 'Suresh', '"Sure" is an answer');
+  assert.equal(call('Sam', 'Sam Olsen', us('Thanks so much for the notes.')), 'Sam');
+  assert.equal(call('', 'dana reyes'), 'Dana'); assert.equal(call('DANA', 'DANA REYES'), 'Dana'); assert.equal(call('Dr. Dana', 'Dr. Dana Reyes'), 'Dana');
+  assert.equal(call('J.', 'J. Reyes'), 'J');
 });

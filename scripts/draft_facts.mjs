@@ -13,6 +13,7 @@
 // hash that decides whether a person is drafted again it disappears, so a draft is not rewritten every morning only
 // because one more day has gone by.
 import { addDays, ctDay, dayMs, MERGE_MS, mergeMeetings, norm, scrub, str } from './meeting_brief_rules.mjs';
+import { stripSignature } from './draft_learn.mjs';
 
 const DAY = 864e5;
 export const SET = {
@@ -33,6 +34,80 @@ export function firstPick(list, n) {
   const take = new Set(list.filter((p) => p.s.channel === 'Email').slice(0, Math.ceil(n * 0.6)));
   for (const p of list) { if (take.size >= n) break; take.add(p); }
   return list.filter((p) => take.has(p));
+}
+
+/* ---------- one person with two Zoho contacts ----------
+   A booking or an inbox import makes a second contact for someone a campaign already has: a name and an address, with no
+   Priority, no role and no title. The conversation is then filed on the copy and the message written for the other one,
+   blind (Dec 23, 2026: three Priority 1 people got a first note while months of email sat on their copy). Such a bare copy
+   stands for the one worked record when both carry the same LinkedIn profile; or when the two are the only ones in Zoho
+   with that name, were made within a month of each other, and nothing on either says they are different people.
+   `rows`: every contact as { zid, name, core, priority, rel, slug, company, domains: [work email domains], made }.
+   Returns Map(copy's id -> the worked record's id). */
+const SAME_DAYS = 31;
+export function samePeople(rows) {
+  const by = new Map(); const add = (k, r) => { if (!k) return; if (!by.has(k)) by.set(k, []); by.get(k).push(r); };
+  for (const r of rows || []) { const n = norm(r.name); if (n.split(' ').length >= 2) add('n:' + n, r); if (r.slug) add('s:' + r.slug, r); }
+  const bare = (r) => !r.core && !str(r.priority) && !str(r.rel).trim();
+  const out = new Map();
+  for (const [k, list] of by) {
+    if (list.length < 2) continue;
+    const worked = list.filter((r) => !bare(r)); if (worked.length !== 1) continue;
+    const main = worked[0];
+    for (const r of list) {
+      if (r === main || out.has(r.zid)) continue;
+      if (k[0] === 's') { out.set(r.zid, main.zid); continue; }
+      if (list.length > 2 || (r.slug && main.slug && r.slug !== main.slug)) continue;
+      const co = [norm(r.company), norm(main.company)]; if (co[0] && co[1] && co[0] !== co[1]) continue;
+      const [a, b] = [r.domains || [], main.domains || []]; if (a.length && b.length && !a.some((d) => b.includes(d))) continue;
+      const apart = Math.abs(Date.parse(r.made) - Date.parse(main.made)); if (!(apart <= SAME_DAYS * DAY)) continue;
+      out.set(r.zid, main.zid);
+    }
+  }
+  return out;
+}
+
+/* ---------- what to call them ----------
+   The name they sign with, else the one our side greets them by, else the first word of their first name in Zoho: that
+   field can hold two words or an initial, and "Hi Jordan Lee," reads like a mail merge. A name counts only when it can be
+   theirs, because a thread carries other people's names too. `h` is their history, newest first. */
+const SHORT = { bill: 'william', will: 'william', billy: 'william', bob: 'robert', bobby: 'robert', rob: 'robert', dick: 'richard', rick: 'richard', rich: 'richard', jim: 'james', jimmy: 'james', jamie: 'james', mike: 'michael', mick: 'michael',
+  dave: 'david', tom: 'thomas', joe: 'joseph', tony: 'anthony', chuck: 'charles', charlie: 'charles', ed: 'edward', ted: 'edward', jack: 'john', johnny: 'john', andy: 'andrew', drew: 'andrew', larry: 'lawrence', jerry: 'gerald',
+  hank: 'henry', harry: 'henry', peggy: 'margaret', meg: 'margaret', maggie: 'margaret', liz: 'elizabeth', beth: 'elizabeth', betsy: 'elizabeth', kate: 'katherine', katie: 'katherine', kathy: 'katherine', cathy: 'catherine', sue: 'susan',
+  debbie: 'deborah', cindy: 'cynthia', becky: 'rebecca', vicky: 'victoria', mandy: 'amanda', marty: 'martin', geoff: 'geoffrey', al: 'albert' };
+const HONOR = /^(?:dr|mr|mrs|ms|miss|prof|sir|er)$/;
+const fold = (w) => str(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}]/gu, '');
+const asName = (w) => { const v = str(w).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''); return v && (v === v.toLowerCase() || (v.length > 3 && v === v.toUpperCase())) ? v[0].toUpperCase() + v.slice(1).toLowerCase() : v; };
+/* words that end or open a message and are no one's name here ("Sure" is not how Suresh signs) */
+const NOT_THEM = /^(?:sure|yes|yeah|yep|no|ok|okay|great|good|nice|thanks|thank|thx|cool|done|noted|perfect|awesome|same|best|regards|cheers|agreed|sounds|sent|please|pls|wow|all|both|team|everyone|there|sir|madam|so|and|for|you|again)$/;
+const NAME_ONLY = /^[-–—~\s]*(\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*)?)[\s.,!]*$/u;
+const HI = /^\s*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|thanks|thank you|happy \w+)[ ,]+(\p{L}[\p{L}'’.-]*)/iu;
+const NAMED = /^\s*(\p{Lu}[\p{L}'’.-]*),\s/u;
+export function callName({ first, name, h }) {
+  const all = str(name).split(',')[0].split(/\s+/).filter((w) => fold(w) && !HONOR.test(fold(w)));
+  const own = str(first).split(/\s+/).filter((w) => fold(w) && !HONOR.test(fold(w)));
+  const field = own.length ? own : all.slice(0, 1); const firsts = field.map(fold);
+  const theirs = (w) => {
+    const x = fold(w); if (x.length < 2 || NOT_THEM.test(x)) return false;
+    if (firsts.some((f) => f === x || SHORT[x] === f || SHORT[f] === x || (f.length >= 3 && x.length >= 3 && (f.startsWith(x) || x.startsWith(f))))) return true;
+    return x.length === 2 && w === str(w).toUpperCase() && all.length > 1 && x[0] === fold(all[0])[0] && all.slice(1).some((w2) => fold(w2)[0] === x[1]); /* JD */
+  };
+  const lines = (x) => stripSignature(str(x.body || x.text)).split('\n').map((l) => l.trim()).filter(Boolean);
+  const words = (h || []).filter((x) => x && !x.mark && !x.bulk && str(x.body || x.text).trim());
+  for (const x of words.filter((y) => y.who === 'them').slice(0, 12)) {
+    const ls = lines(x); const m = ls.length > 1 ? NAME_ONLY.exec(ls.pop()) : null; if (!m) continue;
+    const signed = m[1].split(/\s+/);
+    if (signed.length === 1 && theirs(signed[0])) return asName(signed[0]);
+    if (signed.length === 2 && firsts.length === 2 && signed.every((w, i) => fold(w) === firsts[i])) return signed.map(asName).join(' ');
+  }
+  const tally = new Map();
+  for (const x of words.filter((y) => y.who === 'us').slice(0, 12)) {
+    const l = lines(x)[0] || ''; const m = HI.exec(l) || NAMED.exec(l);
+    if (m && theirs(m[1])) { const k = fold(m[1]); tally.set(k, { n: (tally.get(k) || { n: 0 }).n + 1, w: (tally.get(k) || { w: m[1] }).w }); }
+  }
+  const best = [...tally.values()].sort((a, b) => b.n - a.n)[0]; /* the first seen, so the newest, wins a tie */
+  if (best) return asName(best.w);
+  return asName(field.find((w) => fold(w).length > 1) || field[0] || '');
 }
 
 /* ---------- days in words ---------- */

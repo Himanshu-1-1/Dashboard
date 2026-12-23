@@ -1,7 +1,7 @@
 /* What a suggested message may not contain (scripts/draft_check.mjs). Made-up messages only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysNamed, fixRequest, problems, tellSender, timesNamed } from '../scripts/draft_check.mjs';
+import { amountsNamed, daysNamed, doubts, fixRequest, moneyLine, problems, tellSender, timesNamed } from '../scripts/draft_check.mjs';
 import { EXAMPLES, LINKS } from '../backend/voice.mjs';
 
 const EMAIL = (body, sign = 'Best Regards,\nMack') => `Hi Jordan,\n\n${body}\n\n${sign}`;
@@ -10,7 +10,7 @@ const kinds = (o) => problems({ channel: 'Email', from: 'Mack', subject: 'Order 
 
 test('the worked examples given to the writer pass every check a draft has to pass', () => {
   for (const [channel, list] of Object.entries(EXAMPLES)) {
-    for (const x of list) assert.deepEqual(problems({ message: x.message, subject: x.subject || '', channel, from: x.from, known: true, met: true, inThread: Boolean(x.thread), records: x.when + ' 2026-11-19 2026-12-09' }), [], `${channel}: ${x.when}`);
+    for (const x of list) assert.deepEqual(problems({ message: x.message, subject: x.subject || '', channel, from: x.from, known: true, met: true, inThread: Boolean(x.thread), check: x.check, written: x.when, records: x.when + ' 2026-11-19 2026-12-09' }), [], `${channel}: ${x.when}`);
   }
   assert.deepEqual(kinds({ message: EMAIL(FINE) }), []);
 });
@@ -42,6 +42,51 @@ test('days and times: a date from the records, never one that will mean another 
   assert.deepEqual(kinds({ message: EMAIL(FINE + ' We start at 10 AM Central.'), records: 'January 8, 2027, 10:00 AM Central' }), []);
   assert.deepEqual([...daysNamed('Jan 8th, 9 Feb, 3/4, 2026-05-06 and 24/7')].sort(), ['1-8', '2-9', '3-4', '5-6']);
   assert.deepEqual([...timesNamed('10 AM, 4.30 p.m. and 11:05pm')], ['10:00a', '4:30p', '11:05p']);
+});
+
+test('today is a day like any other: beside a meeting, or in the subject, it goes stale by tomorrow', () => {
+  for (const t of ['I am looking forward to today’s check-in.', 'You said it would be ready by today.', 'Looking forward to talking today at 3:00 PM Central.', 'Thank you for your time today.', 'Thank you for the time last night.', 'Our call today is at 3:00 PM.', 'See you today.']) assert.ok(kinds({ message: EMAIL(`${FINE} ${t}`), records: 'the call is at 3:00 PM Central' }).includes('relative'), t);
+  for (const t of ['I do not have a new role to add today.', 'It still works the same way today.']) assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), [], t);
+  assert.deepEqual(kinds({ message: EMAIL(FINE), subject: 'Today’s 10:45 meeting and the two warehouses', records: '10:45 AM' }), ['relative']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE), subject: 'Re: Great speaking today', inThread: true }), [], 'a thread keeps its own subject');
+  assert.deepEqual(kinds({ message: EMAIL(FINE), subject: 'The 10:45 AM walkthrough of the two warehouses' }), ['time'], 'the subject is held to the records too');
+});
+
+test('an amount has to be on record, and the sender is told whenever one is given', () => {
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The rate stays at $65 an hour.'), records: 'he said 65 an hour works until March' }), []);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The rate stays at $70 an hour.'), records: 'he said 65 an hour works until March' }), ['amount']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The budget is $1.2M.'), records: 'budget 1,200,000 for the year' }), []);
+  assert.deepEqual(amountsNamed('$65, $1,200.50, 20% and 3k dollars, page 4').map((x) => x.n), [65, 1200.5, 20, 3000]);
+  assert.equal(moneyLine('The rate is $65 an hour.'), 'It gives a figure ($65): make sure it is final.');
+  assert.equal(moneyLine('We take 10% of $5,000.'), 'It gives figures (10%, $5,000): make sure they are final.');
+  assert.equal(moneyLine('We meet on January 8.'), '');
+  assert.match(tellSender([{ k: 'amount' }]), /amount that is not on record/);
+  /* a figure only heard on a call is not put in writing for them */
+  const call = 'Call: he said 65 an hour works until March';
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The rate stays at $65 an hour.'), records: call, written: '' }), ['amount_heard']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The rate stays at $65 an hour.'), records: call + ' and wrote: $65 is fine', written: 'and wrote: $65 is fine' }), []);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' The rate we discussed stays as it is.'), records: call, written: '' }), []);
+});
+
+test('an email greets them by the name they go by', () => {
+  assert.deepEqual(kinds({ message: EMAIL(FINE), to: 'Jordan' }), []);
+  assert.deepEqual(kinds({ message: EMAIL(FINE).replace('Hi Jordan,', 'Hi Jordan Lee,'), to: 'Jordan' }), ['name']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE).replace('Hi Jordan,', 'Hi Jordan Lee,'), to: 'Jordan', free: true }), [], 'a note on the person decides how they are addressed');
+  assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Jordan, which warehouse goes first?', to: 'Jo' }), []);
+});
+
+test('the sender is I: their name is in the sign-off, never in the message', () => {
+  assert.deepEqual(kinds({ message: EMAIL(FINE + '\n- Mack: send the outline.\n- You: the two files.') }), ['own_name']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + ' Shruti will send the outline.') }), [], 'a colleague is named');
+  assert.deepEqual(kinds({ channel: 'WhatsApp', subject: '', message: 'Yes, the same link works. Talk then. Mack' }), []);
+  assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Jordan, Mack here. Which warehouse goes first?' }), ['own_name']);
+});
+
+test('a check line that doubts the message sends it back; one that names what only the sender can settle does not', () => {
+  for (const t of ['Confirm the Slack channel is not already set up.', 'The code review was his to deliver. Reword that line if it is wrong.', 'The demo has passed, so confirm the wording still fits.', 'The records do not show whether the call happened.', 'He may have answered elsewhere; drop it if so.']) { assert.ok(doubts(t), t); assert.deepEqual(kinds({ message: EMAIL(FINE), check: t }), ['doubt'], t); }
+  assert.ok(doubts('Attach the outline. Confirm the date is still right.'), 'a file to attach does not excuse a doubt beside it');
+  for (const t of ['', 'She also asked what the second phase would cost; nothing on record answers that.', 'Attach the revised outline.', 'Make sure the signed outline is attached.', 'He asked whether the channel is set up; the records do not say.', 'Paste the demo link: it is not in the records.', 'Your call whether to offer a new copy of the agreement.']) { assert.equal(doubts(t), false, t); assert.deepEqual(kinds({ message: EMAIL(FINE), check: t }), [], t); }
+  assert.match(fixRequest(problems({ channel: 'Email', from: 'Mack', subject: 'Order of the two warehouses', known: true, met: true, records: '', message: EMAIL(FINE), check: 'Confirm the date.' }), { message: 'x' }), /Take whatever it doubts out of the message/);
 });
 
 test('opening on us, filler, and an empty or generic subject', () => {
