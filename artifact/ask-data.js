@@ -399,12 +399,15 @@
       const near = s.reg.list.filter((p) => { const h = norm(p.name).split(' '); return w.length > 1 ? h.includes(w[w.length - 1]) || (h[0] === w[0] && w[0].length > 3) : false; });
       return { none: true, near: near.slice().sort((a, b) => lastOf(s, b) - lastOf(s, a)).slice(0, 8) };
     }
+    /* What an answer has to admit: a login limited to part of the data never holds the conversations, and nothing may read
+       as "not on record" there; for everyone else, a history that failed to load is said. */
+    const limited = () => env.full === false || Boolean(env.isFull && !env.isFull());
+    const LIMITED = 'This login opens only part of the dashboard’s data, without the contact list’s conversations, calls and calendars, so this covers only that part.';
+    const partial = (s) => (limited() ? LIMITED : s.noFeed ? 'The bot’s full history could not be loaded just now, so emails, chats, calendars and calls are missing from this.' : '');
     const unresolved = (s, r, text) => (r.many && r.many.length
       ? { text: fit(`${plural(r.many.length, 'person', 'people')} on record could be “${one(text)}”. Ask again with the id in brackets.`, r.many.slice(0, 25).map((p) => personLine(s, p))) }
-      : { text: `Nobody called “${one(text)}” is on record: not in the CRM, not in our conversations or calendars, not among Mack’s or Shruti’s LinkedIn connections.${r.near && r.near.length ? '\nClose by name:\n' + r.near.map((p) => personLine(s, p)).join('\n') : ''}`, empty: true });
-
-    const LIMITED = 'This login opens only part of the dashboard’s data, so this covers only that part.';
-    const partial = (s) => [env.full === false || (env.isFull && !env.isFull()) ? LIMITED : '', s.noFeed ? 'The bot’s full history could not be loaded just now, so emails, chats, calendars and calls are missing from this.' : ''].filter(Boolean).join(' ');
+      : limited() ? { text: `Nobody called “${one(text)}” is in the part of the data this login opens. ${LIMITED}`, empty: true }
+      : { text: `Nobody called “${one(text)}” is on record: not in the CRM, not in our conversations or calendars, not among Mack’s or Shruti’s LinkedIn connections.${s.noFeed ? ' ' + partial(s) : ''}${r.near && r.near.length ? '\nClose by name:\n' + r.near.map((p) => personLine(s, p)).join('\n') : ''}`, empty: true });
 
     const tools = {
       async find_people(q) {
@@ -932,10 +935,12 @@
   /* a part that failed to load is asked for again at the next question */
   const part = (name) => { if (!lazy[name]) { lazy[name] = (typeof root.CC_LAZY === 'function' ? root.CC_LAZY(name) : Promise.resolve(null)).then((x) => { if (!x) lazy[name] = null; return x || null; }, () => { lazy[name] = null; return null; }); } return lazy[name]; };
   const call = (o, f, ...a) => (root[o] && typeof root[o][f] === 'function' ? root[o][f](...a) : null);
+  const rowsOf = (id) => { try { const d = root.dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : NONE; } catch (err) { return NONE; } };
   const data = create({
-    rows: (id) => { try { const d = root.dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : NONE; } catch (err) { return NONE; } },
+    rows: rowsOf,
     feed: () => part('cos_feed').then((f) => (f && Array.isArray(f.items) ? f : null)),
-    nonZoho: () => part('non_zoho_msgs'),
+    /* their words are a file of their own, there only when the list has people */
+    nonZoho: () => (rowsOf('non_zoho').length ? part('non_zoho_msgs') : Promise.resolve(null)),
     now: () => Date.now(),
     pause: () => new Promise((r) => { setTimeout(r, 0); }),
     notes: root.CC_NOTES,

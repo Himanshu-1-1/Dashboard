@@ -42,7 +42,7 @@ import { LearnRefused, saveWords, dropWords, forgetWords, listWords, listSwitche
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
-const MAX = { body: 700000, context: 180000, ask: 2000, text: 8000, turns: 6, turn: 6000, screen: 120 };
+const MAX = { body: 700000, context: 180000, ask: 8000, text: 8000, turns: 6, turn: 10000, screen: 120 };
 /* What each kind of ask may spend. `max` covers Claude's thinking and its answer together, so each has room for both;
    the effort level is what bounds the thinking. They are ceilings, not targets: an answer costs what it uses. When an
    answer still runs out of room it is asked for again at low effort with twice the limit (askClaude). Nothing here tries

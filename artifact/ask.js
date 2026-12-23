@@ -30,6 +30,7 @@
   const PACK_MAX = 90000; /* what a screen brings; the lookups reach the rest */
   const CONTEXT_MAX = 170000; /* everything sent with one question (the backend takes 180,000) */
   const PACK_FRESH_MS = 5 * 60 * 1000; /* a follow-up on the same records is read back from Claude's own short memory */
+  const ASK_MAX = 8000; /* room to paste the email a question is about (the backend takes the same) */
   const DRAFTS_FRESH_MS = 3 * 60 * 1000;
   const TZ = 'America/Chicago';
 
@@ -126,18 +127,19 @@
     const r = D ? await D.record(zid, max) : null;
     return r ? { name: r.name, first: r.first, text: r.text, what: `everything on record with ${r.name} (${r.count})` } : null;
   };
-  /* The records of people a question names in full, up to three, after what the question starts from. */
-  const withNamed = async (pack, ask, skip) => {
+  /* The Zoho Contacts a question names in full, and their records after what the question starts from. They stay for the
+     rest of the conversation, so “and when did she say that?” still has her record behind it. */
+  const NAMED_MOST = 3;
+  const namedIn = (ask, skip) => { const D = lookups(); try { return D ? D.namedIn(ask, NAMED_MOST).map((p) => str(p.id)).filter((id) => id !== skip) : []; } catch (err) { return []; } };
+  const withNamed = async (pack, ids) => {
     const D = lookups();
-    if (!D || !pack || !pack.text) return pack;
-    let people = [];
-    try { people = D.namedIn(ask, 3).filter((p) => p.id !== skip); } catch (err) { people = []; }
-    if (!people.length) return pack;
-    const recs = (await Promise.all(people.map((p) => D.record(p.id, people.length === 1 ? 60000 : 30000)))).filter(Boolean);
+    if (!D || !ids.length) return pack;
+    const room = Math.max(40000, CONTEXT_MAX - pack.text.length - 500);
+    const recs = (await Promise.all(ids.map((id) => D.record(id, Math.min(60000, Math.floor(room / ids.length)))))).filter(Boolean);
     if (!recs.length) return pack;
-    const extra = recs.map((r) => `RECORD OF ${r.name.toUpperCase()}, NAMED IN THE QUESTION\n${r.text}`).join('\n\n');
+    const extra = recs.map((r) => `RECORD OF ${r.name.toUpperCase()}, NAMED IN THE CONVERSATION\n${r.text}`).join('\n\n');
     const names = recs.map((r) => r.name);
-    return Object.assign({}, pack, { named: true, text: clipRaw(pack.text, CONTEXT_MAX - extra.length - 10) + '\n\n' + extra, what: `${pack.what}, everything on record with ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]}` });
+    return Object.assign({}, pack, { text: clipRaw(pack.text, CONTEXT_MAX - extra.length - 10) + '\n\n' + extra, what: `${pack.what}, everything on record with ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]}` });
   };
 
   /* ---------- records: a screen ---------- */
@@ -370,13 +372,13 @@
   };
   const chat = (key, opts) => {
     let st = chats.get(key);
-    if (!st) { st = { turns: [], busy: false, err: '', typed: '', what: '' }; chats.set(key, st); }
+    if (!st) { st = { turns: [], busy: false, err: '', typed: '', what: '', ids: [], start: null, pack: null, packAt: 0 }; chats.set(key, st); }
     const root = el('div', 'cc-ask-chat');
     const scope = el('p', 'cc-ask-scope');
     const log = el('div', 'cc-ask-log'); log.setAttribute('aria-live', 'polite');
     const starters = el('div', 'cc-ask-starters');
     const form = el('form', 'cc-ask-form');
-    const ta = el('textarea', 'cc-ask-in'); ta.rows = 2; ta.placeholder = opts.placeholder; ta.setAttribute('aria-label', opts.placeholder); ta.maxLength = 2000;
+    const ta = el('textarea', 'cc-ask-in'); ta.rows = 2; ta.placeholder = opts.placeholder; ta.setAttribute('aria-label', opts.placeholder); ta.maxLength = ASK_MAX;
     const send = el('button', 'cc-ask-send', 'Ask'); send.type = 'submit';
     form.append(ta, send);
     const foot = el('p', 'cc-ask-foot');
@@ -389,23 +391,28 @@
       if (st.err) log.append(el('p', 'cc-ask-err', st.err));
       starters.replaceChildren();
       if (!st.turns.length && !st.busy) opts.starters().forEach((q) => starters.append(btn('cc-chip cc-ask-starter', q, () => go(q))));
-      if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; st.pack = null; st.what = ''; paint(); ta.focus(); }));
+      if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; st.pack = null; st.start = null; st.ids = []; st.what = ''; paint(); ta.focus(); }));
       ta.disabled = Boolean(st.busy); send.disabled = Boolean(st.busy);
       if (ta.value !== st.typed) ta.value = st.typed;
       ident().then((id) => { foot.textContent = id ? usageLine(id) : NO_LOGIN; if (!id) { ta.disabled = true; send.disabled = true; } });
       log.scrollTop = log.scrollHeight;
     };
     const go = async (q) => {
-      const ask = one(q);
+      const ask = str(q).trim(); /* a pasted email keeps its lines */
       if (!ask || st.busy) return;
       st.busy = ask; st.err = ''; st.typed = ''; st.stage = 'Gathering the records…'; paint();
       try {
         /* a follow-up within a few minutes starts from the same records, word for word */
-        const kept = st.turns.length && st.pack && Date.now() - st.packAt < PACK_FRESH_MS ? st.pack : null;
-        const base = kept || await opts.pack();
-        if (!base || !base.text) throw new Error('There is nothing on this screen for Claude to read yet. Wait for the data to load and try again.');
-        if (!kept) { st.pack = base; st.packAt = Date.now(); }
-        const pack = await withNamed(base, ask, opts.zid);
+        const fresh = Boolean(st.turns.length && st.pack && Date.now() - st.packAt < PACK_FRESH_MS);
+        const ids = [...new Set([...st.ids, ...namedIn(ask, opts.zid)])].slice(-NAMED_MOST);
+        let pack = fresh && ids.join() === st.ids.join() ? st.pack : null;
+        if (!pack) {
+          const start = fresh ? st.start : await opts.pack();
+          if (!start || !start.text) throw new Error('There is nothing on this screen for Claude to read yet. Wait for the data to load and try again.');
+          pack = await withNamed(start, ids);
+          if (!fresh) st.packAt = Date.now();
+          st.start = start; st.pack = pack; st.ids = ids;
+        }
         const say = (t) => { st.stage = t; (st.live || paint)(); };
         st.what = pack.what; say('Claude is reading the records…');
         const j = await converse({ kind: opts.kind, ask, context: pack.text, screen: pack.screen || opts.screen || '', turns: st.turns.slice(-6).map((t) => ({ q: t.q, a: t.a })) }, say);

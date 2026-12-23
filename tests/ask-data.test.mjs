@@ -271,6 +271,9 @@ test('a company: its people, deals, papers and what it can do', async () => {
 
 test('a login with part of the data, and a history that did not load, are both said', async () => {
   assert.match((await ask('find_people', { words: 'northfen' }, { full: false })).text, /This login opens only part of the dashboard’s data/);
+  const gone = await ask('get_person', { person: 'Nobody Atall' }, { full: false });
+  assert.match(gone.text, /is in the part of the data this login opens/);
+  assert.doesNotMatch(gone.text, /not in the CRM/, 'a login that cannot see the records never says someone is not in them');
   const no = await ask('get_person', { person: 'Patrice Lindqvist' }, { feed: null });
   assert.match(no.text, /The bot’s full history could not be loaded just now/); assert.match(no.text, /Sending it tonight/);
   const empty = await ask('find_people', { words: 'northfen' }, { feed: null, data: Object.fromEntries(Object.keys(DATA).map((k) => [k, []])) });
