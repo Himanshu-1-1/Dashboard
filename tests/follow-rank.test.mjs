@@ -415,3 +415,14 @@ test('a day they named rests the person until it comes; a reply owed and a later
   /* an unhappy reaction still holds */
   assert.equal(F.scoreOne({ ...base, mood: 'unhappy', waitUntil: '2026-12-20' }, NOW).band, 'Hold');
 });
+
+test('a mailbox name is read whole: a first name two colleagues share is not enough (Dec 23, 2026)', () => {
+  const yes = (box, name) => assert.equal(F.mailboxReads(box, name), true, `${box} is ${name}`);
+  const no = (box, name) => assert.equal(F.mailboxReads(box, name), false, `${box} is not ${name}`);
+  no('john.rivers', 'John Marsh'); no('gregg.landry', 'Greg Hobart'); no('john.marsh', 'Jane Marsh'); no('bob.marsh', 'Robert Marsh');
+  no('johnr', 'John Marsh'); no('info', 'Ines Folger'); no('jane', 'Viktor Sandoval'); no('', 'Dana Toll'); no('dana', '');
+  yes('dreston', 'Dalia Reston'); yes('v', 'Viktor Sandoval'); yes('vs', 'Viktor Sandoval'); yes('viktor', 'Viktor Sandoval'); yes('viktor.s', 'Viktor Sandoval');
+  yes('Dana Toll', 'Dana Toll'); yes('toll.dana2', 'Dana Toll'); yes('gregory.hobart', 'Greg Hobart'); yes('greg.hobart', 'Gregory Hobart'); yes('john.q.marsh', 'John Marsh');
+  yes('dmarie.toll', 'Dana Marie Toll'); yes('dmt', 'Dana Marie Toll'); yes('kvesna', 'Kira Vesna Zoran'); yes('jose.garcia', 'José García'); yes('dtoll', 'Dana Toll, PMP');
+  yes('dana', 'Dana'); no('dana.toll', 'Dana');
+});

@@ -27,7 +27,7 @@ import { stripSignature } from './mail_words.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 /* whether a message asks anything back is one rule, the page's own (artifact/follow-rank.js) */
-const { isAck, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
+const { isAck, mailboxReads, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -58,13 +58,14 @@ const CANCEL_RE = /^\s*cancell?ed:\s*/i;
 const INTERNAL_RE = /^\s*internal\b|\b(?:stand-?up|team sync|internal (?:call|meeting|review|sync))\b/i;
 const titleKey = (t) => str(t).replace(CANCEL_RE, '').replace(/^\s*(?:fw|fwd|re):\s*/i, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/* A name to show for someone the bot knows only by an address: "dana at northquay.com", never the address itself. */
+/* A name to show for someone the bot knows only by an address: "Dana Toll at northquay.com", never the address itself. The
+   whole of the mailbox name, since the last name is what tells two people with one first name apart. */
 export function showName(p) {
   const n = str(p && p.name).trim();
   if (!isEmail(n)) return n || 'Someone';
   const [local, domain] = n.split('@');
-  const first = local.split(/[._+-]/)[0];
-  return `${first.charAt(0).toUpperCase()}${first.slice(1)} at ${domain}`;
+  const words = local.split('+')[0].split(/[._-]+/).map((w) => w.replace(/\d+/g, '')).filter(Boolean).slice(0, 3);
+  return `${(words.length ? words : [local]).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} at ${domain}`;
 }
 export const emailsOf = (p) => {
   const out = new Set();
@@ -76,8 +77,8 @@ export const emailsOf = (p) => {
 /* The bot can hold one person twice: once under their name, tied to their Zoho Contact, and once under an address a
    booking or an invite used, tied to nothing (or to a Lead). The second copy is the same person when it sits on a
    meeting with the first, the address is at that Contact's company (one of the Contact's own email domains, or a domain
-   that reads as the company's name), and its mailbox name reads as theirs (the last name, the first name, or the
-   initial). Never across companies, never for a free mailbox, never without a shared meeting. */
+   that reads as the company's name), and its mailbox name reads as theirs (mailboxReads in artifact/follow-rank.js).
+   Never across companies, never for a free mailbox, never without a shared meeting. */
 const FREE_MAIL = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
 const alnum = (v) => str(v).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
 export function sameAsContact(address, h) {
@@ -87,8 +88,7 @@ export function sameAsContact(address, h) {
   const core = alnum(domain.split('.').slice(0, -1).join('.'));
   const coOk = h.domains.has(domain) || (core.length >= 4 && h.co.length >= 4 && (h.co.includes(core) || core.includes(h.co)));
   if (!coOk) return false;
-  const l = alnum(local);
-  return Boolean(l) && ((h.last.length >= 3 && l.includes(h.last)) || (h.first.length >= 3 && l.startsWith(h.first)) || (h.first && (l === h.first[0] || (h.last && l === h.first[0] + h.last[0]))));
+  return mailboxReads(local, h.name);
 }
 
 /* The addresses a Zoho Contact carries. Additional Email 1 and 2 are the layout's fields for someone's other work
@@ -104,8 +104,7 @@ export function matchPeople(feed, contacts) {
     for (const f of EMAIL_FIELDS) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     const name = normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
     if (name.split(' ').length >= 2) add(byName, name, { id, co: normCo(lookupName(c.Account_Name)) });
-    const words = name.split(' ').filter(Boolean);
-    hint.set(id, { first: alnum(words[0]), last: words.length > 1 ? alnum(words[words.length - 1]) : '', co: alnum(normCo(lookupName(c.Account_Name))),
+    hint.set(id, { name, co: alnum(normCo(lookupName(c.Account_Name))),
       domains: new Set(EMAIL_FIELDS.map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
   }
   const out = new Map();

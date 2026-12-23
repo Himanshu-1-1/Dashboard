@@ -152,17 +152,17 @@
     });
     /* The bot's second copy of someone, under the address a booking used ("Klieber at 3s-success.com"), on the same
        meeting as their own Zoho row: the same person when the address is at that Contact's company and its mailbox
-       name reads as theirs (the rule of scripts/feed_derive.mjs, sameAsContact, for meetings the feed lists apart). */
+       name reads as theirs (the rule of scripts/feed_derive.mjs, sameAsContact, for meetings the feed lists apart; the
+       name rule itself has one copy, mailboxReads in follow-rank.js). */
     const an = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
     const FREE = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
     const same = (shown, z) => {
-      const m = /^(\S+) at ((?:[\w-]+\.)+[\w-]+)$/.exec(String(shown || '')); if (!m || FREE.test(m[2])) return false;
-      const domain = m[2].toLowerCase(); const core = an(domain.split('.').slice(0, -1).join('.')); const l = an(m[1]);
+      const m = /^(.+) at ((?:[\w-]+\.)+[\w-]+)$/.exec(String(shown || '')); if (!m || FREE.test(m[2]) || !window.CC_FOLLOW) return false;
+      const domain = m[2].toLowerCase(); const core = an(domain.split('.').slice(0, -1).join('.'));
       const co = an(String(z.account || '').replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/gi, ' '));
       const mine = [z.raw_email, z.email, z.email2].map((e) => String(e || '').toLowerCase().split('@')[1]).filter(Boolean);
       if (!(mine.includes(domain) || (core.length >= 4 && co.length >= 4 && (co.includes(core) || core.includes(co))))) return false;
-      const w = nk(z.name).split(' '); const first = an(w[0]); const last = w.length > 1 ? an(w[w.length - 1]) : '';
-      return Boolean(l) && ((last.length >= 3 && l.includes(last)) || (first.length >= 3 && l.startsWith(first)) || (first && (l === first[0] || (last && l === first[0] + last[0]))));
+      return window.CC_FOLLOW.mailboxReads(m[1], z.name);
     };
     rows.forEach((r) => {
       if (r.z || !r.nz || r.nz.group || gone.has(r)) return;

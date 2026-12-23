@@ -26,7 +26,8 @@ test('a contact that is gone is traced to the one that was kept', () => {
     person('c', 'Lena Quill', { zoho_id: '902' }), /* the only one of that full name, brackets and accents aside */
     person('d', 'Rex Holt', { zoho_id: '903', ids: [['email', 'shared@holt.example']] }), /* two share the address: the name says which */
     person('e', 'Orla Venn', { zoho_id: '100', ids: [['email', 'orla@tidemark.example']] }), /* still there: nothing to trace */
-  ]), { 900: '100 by email', 901: '200 by phone', 902: '500 by name', 903: '301 by email' });
+    person('f', 'Lena Quill', { zoho_id: '904', org: 'The Quill Group LLC' }), /* the same company, written another way */
+  ]), { 900: '100 by email', 901: '200 by phone', 902: '500 by name', 903: '301 by email', 904: '500 by name' });
 });
 
 test('nobody is guessed', () => {
@@ -36,6 +37,7 @@ test('nobody is guessed', () => {
     person('c', 'Sam Birch', { zoho_id: '912', ids: [['phone', '+1 555 010 7788']] }), /* someone else on that phone */
     person('d', 'Uma Holt', { zoho_id: '913', ids: [['email', 'shared@holt.example']] }), /* neither of the two who share it */
     person('e', 'Nobody Known', { zoho_id: '914' }),
+    person('f', 'Lena Quill', { zoho_id: '915', org: 'Harbor Freightways' }), /* the same name at a company that has nothing to do with it */
   ]), {});
   assert.equal(survivors({ contacts: [], feed: { people: [person('a', 'Orla Venn', { zoho_id: '900' })] } }).size, 0, 'with no contacts to look at, nothing can be called gone');
 });
@@ -139,7 +141,7 @@ test('lists kept by contact id name the contact that was kept', () => {
   const rows = [{ zid: '100', ff: 'a' }];
   assert.equal(repointRows(rows, gone, listRule('ff_summaries')), rows, 'a list that names nobody who is gone is the same list');
   assert.equal(repoint({ ff_summaries: rows }, new Map()), 0);
-  assert.deepEqual(namedIn({ fn_tg_people: [{ zoho_id: '900', name: 'Orla Venn' }], res_people: [{ zid: '901', n: 'Teo Marsh' }] }), [{ id: '900', name: 'Orla Venn' }, { id: '901', name: 'Teo Marsh' }]);
+  assert.deepEqual(namedIn({ fn_tg_people: [{ zoho_id: '900', name: 'Orla Venn' }], res_people: [{ zid: '901', n: 'Teo Marsh' }] }), [{ id: '900', name: 'Orla Venn' }, { id: '901', name: 'Teo Marsh', firm: undefined }]);
 });
 
 test('the history is opened one way: one person, one message, one sender', () => {

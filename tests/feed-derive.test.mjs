@@ -215,7 +215,9 @@ test('deriveAll and the small helpers', () => {
   assert.deepEqual(d.cal_all, []);
   assert.deepEqual(d.touch_all, []);
   assert.equal(d.matched.email, 2);
-  assert.equal(showName({ name: 'dana.t@northquay.test' }), 'Dana at northquay.test');
+  assert.equal(showName({ name: 'dana.toll@northquay.test' }), 'Dana Toll at northquay.test', 'the last name is what tells two Danas apart');
+  assert.equal(showName({ name: 'dana2+news@northquay.test' }), 'Dana at northquay.test');
+  assert.equal(showName({ name: '4471@northquay.test' }), '4471 at northquay.test');
   assert.deepEqual(rowsOf({ data: { data: [{ id: 1 }] } }), [{ id: 1 }]);
   assert.deepEqual(rowsOf(null), []);
 });
@@ -232,15 +234,16 @@ test('the bot\u2019s second copy of a person, under an address, is the same pers
     { id: 'b', name: 'Viktor Sandoval', rel: 'partner', zoho_id: '2' }, { id: 'b2', name: 'v@brightmoor.com', rel: 'unknown' },
     { id: 'c', name: 'jane@brightmoor.com', rel: 'unknown' }, { id: 'd', name: 'dreston@gmail.com', rel: 'unknown' }, { id: 'e', name: 'dreston@othercorp.com', rel: 'unknown' },
     { id: 'f', name: 'v@brightmoor.com', rel: 'unknown' }, { id: 'g', name: 'Vera Other', rel: 'partner', zoho_id: '3' },
+    { id: 'h', name: 'viktor.lamm@brightmoor.com', rel: 'unknown' }, /* a colleague with the same first name */
   ], meetings: [
     { id: 'm1', at: '2026-12-10T15:30:00Z', p: ['a', 'a2', 'd', 'e'] },
-    { id: 'm2', at: '2026-12-10T16:00:00Z', p: ['b', 'b2', 'c'] },
+    { id: 'm2', at: '2026-12-10T16:00:00Z', p: ['b', 'b2', 'c', 'h'] },
     { id: 'm3', at: '2026-12-11T16:00:00Z', p: ['b', 'g', 'f'] }, /* two Contacts the address could be: neither */
   ] };
   const m = matchPeople(feed, contacts);
   assert.deepEqual(m.get('a2'), { zid: '1', by: 'alias' });
   assert.deepEqual(m.get('b2'), { zid: '2', by: 'alias' });
-  for (const k of ['c', 'd', 'e', 'f']) assert.equal(m.has(k), false, k);
+  for (const k of ['c', 'd', 'e', 'f', 'h']) assert.equal(m.has(k), false, k);
   /* and the meeting then lists the person once */
   const cal = calAll(feed, m, Date.parse('2026-12-10T12:00:00Z'));
   const m1 = cal.find((c) => c.k === 'm1');

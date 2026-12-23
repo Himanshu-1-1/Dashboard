@@ -6,7 +6,8 @@
 //    on that side shows on nobody. On Dec 23, 41 people of the feed with 1,807 messages were tied to a contact that no
 //    longer existed, 18 of them people we had spoken with in the last 120 days. `survivors` finds the contact that was kept:
 //    the merge itself where we know it (merged_contacts.json), else the one contact that carries their email address, their
-//    phone number together with a word of their name, or their exact full name. Checked against the bot's own copy of 149
+//    phone number together with a word of their name, or their exact full name, never when both sides name a company and
+//    the two have nothing in common. Checked against the bot's own copy of 149
 //    deleted contacts: where exactly one living contact had the same full name (115), an address, a phone or a LinkedIn
 //    profile agreed in 26, none disagreed, and 63 more sat at the same company. Nobody is guessed between two.
 //
@@ -22,6 +23,10 @@ const str = (v) => (v == null ? '' : String(v));
 const digits = (v) => { const d = str(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
 const wordsOf = (v) => normName(v).split(/[ '-]+/).filter((w) => w.length >= 3);
 const fullName = (c) => normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
+const COMMON_FIRM = /^(?:the|and|for|inc|llc|ltd|llp|corp|company|group|consulting|consultants|solutions|services|technologies|technology|partners|global|systems|international|holdings|enterprises)$/;
+const firmWords = (v) => normName(v && typeof v === 'object' ? v.name : v).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !COMMON_FIRM.test(w));
+/* two companies known by name that have no word in common */
+const otherFirm = (a, b) => a.length > 0 && b.length > 0 && !a.some((w) => b.includes(w));
 
 /* Merges made through the connector, as [the contact that is gone, the contact that was kept]. Record ids only: this file is
    public. A pair waits quietly until its first contact is really gone. */
@@ -30,11 +35,11 @@ export const knownMerges = () => JSON.parse(readFileSync(new URL('./merged_conta
 /* Which living contact each contact that is gone became: Map gone id -> { to, by }. `named` is any other list that holds the
    gone id beside a name. Without a list of contacts nothing can be called gone. */
 export function survivors({ contacts, feed, pairs = [], named = [] }) {
-  const out = new Map(); const living = new Set(); const byEmail = new Map(); const byPhone = new Map(); const byName = new Map(); const nameOf = new Map();
+  const out = new Map(); const living = new Set(); const byEmail = new Map(); const byPhone = new Map(); const byName = new Map(); const nameOf = new Map(); const firmOf = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
   for (const c of contacts || []) {
     const id = str(c.id); if (!id) continue;
-    living.add(id); nameOf.set(id, fullName(c));
+    living.add(id); nameOf.set(id, fullName(c)); firmOf.set(id, firmWords(c.Account_Name));
     for (const f of EMAIL_FIELDS) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     for (const f of ['Phone', 'Mobile']) add(byPhone, digits(c[f]), id);
     if (nameOf.get(id).includes(' ')) add(byName, nameOf.get(id), id);
@@ -46,7 +51,10 @@ export function survivors({ contacts, feed, pairs = [], named = [] }) {
   for (const id of kept.keys()) put(id, follow(id), 'merge');
   /* one contact, or the one of several that carries their exact name */
   const only = (ids, name) => { const a = [...ids]; if (a.length === 1) return a[0]; const same = a.filter((z) => nameOf.get(z) === name); return same.length === 1 ? same[0] : null; };
-  const called = (name) => { const ids = name.includes(' ') ? byName.get(name) : null; return ids && ids.size === 1 ? [...ids][0] : null; };
+  const called = (name, firm) => {
+    const ids = name.includes(' ') ? byName.get(name) : null; if (!ids || ids.size !== 1) return null;
+    const [id] = ids; return otherFirm(firmWords(firm), firmOf.get(id)) ? null : id;
+  };
   for (const p of (feed && feed.people) || []) {
     const id = str(p && p.zoho_id); if (!id || living.has(id) || out.has(id)) continue;
     const name = isEmail(p.name) ? '' : normName(p.name);
@@ -55,9 +63,9 @@ export function survivors({ contacts, feed, pairs = [], named = [] }) {
     const words = wordsOf(name);
     const phones = new Set((p.ids || []).filter((x) => Array.isArray(x) && /phone/i.test(str(x[0]))).flatMap((x) => [...(byPhone.get(digits(x[1])) || [])]).filter((z) => wordsOf(nameOf.get(z)).some((w) => words.includes(w))));
     if (!mails.size) put(id, only(phones, name), 'phone');
-    if (!mails.size && !phones.size) put(id, called(name), 'name');
+    if (!mails.size && !phones.size) put(id, called(name, p.org), 'name');
   }
-  for (const r of named) { const id = str(r && r.id); if (id && !living.has(id) && !out.has(id)) put(id, called(normName(r.name)), 'name'); }
+  for (const r of named) { const id = str(r && r.id); if (id && !living.has(id) && !out.has(id)) put(id, called(normName(r.name), r.firm), 'name'); }
   return out;
 }
 
@@ -199,5 +207,5 @@ export const listRule = (name) => LISTS[name];
 /* the lists that hold a gone contact's id beside a name, for `survivors` */
 export const namedIn = (lists) => [
   ...((lists && lists.fn_tg_people) || []).map((r) => ({ id: r && r.zoho_id, name: r && r.name })),
-  ...((lists && lists.res_people) || []).map((r) => ({ id: r && r.zid, name: r && r.n })),
+  ...((lists && lists.res_people) || []).map((r) => ({ id: r && r.zid, name: r && r.n, firm: r && r.c })),
 ];
