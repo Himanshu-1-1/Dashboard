@@ -178,7 +178,6 @@
     const lede = el('p', 'cc-health-lede', sum.level === 'ok'
       ? `All ${last.filter((s) => s.state !== 'info').length} sources are inside their limits.`
       : `${sum.behind.length} of ${last.filter((s) => s.state !== 'info').length} sources are past their limit${sum.unknown.length ? `, and ${sum.unknown.length} do not say when they last ran` : ''}. Numbers that depend on them are missing whatever happened since.`);
-    if (sum.stop) lede.append(` ${STOP[sum.stop].fix}. Until then Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan have nothing new to say; each picks up by itself afterwards.`);
     const table = el('table', 'cc-health-table');
     const head = el('tr');
     ['Source', 'As of', 'Age', 'Status', 'What it feeds', 'How it is refreshed'].forEach((h) => head.append(el('th', null, h)));
@@ -195,7 +194,9 @@
     });
     table.append(tb);
     const wrap = el('div', 'cc-health-wrap'); wrap.append(table);
-    body.replaceChildren(lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
+    const stop = sum.stop && STOP[sum.stop];
+    const first = stop ? [el('p', 'cc-health-lede cc-health-stop', `${cap(stop.why)}. ${stop.fix}.${sum.stop === 'access' ? '' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.'}`)] : [];
+    body.replaceChildren(...first, lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
   };
   const open = () => {
     if (!dlg) {
