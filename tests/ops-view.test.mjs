@@ -140,6 +140,8 @@ test('an item whose document has been signed since is done; one signed before, o
   assert.equal(is('MNDA and Master Services Agreement', 'Harbor Pine Systems', '2026-12-18'), null, 'every kind it names has to be signed');
   assert.equal(is('MNDA', 'Ike Marrow', '2026-12-10'), null, 'signed long before this one was asked for');
   assert.equal(is('Referral Partner Agreement', 'Ola Brightwell', '2026-12-10'), null, 'still out for signature');
+  assert.equal(is('Affiliate Agreement', 'Edda Winslow', '2026-12-10'), null, 'a name every such agreement carries matches nobody');
+  assert.equal(is('Phase 1 SOW', 'Edda Winslow', '2026-12-21'), null, 'nor does Phase 1');
   assert.equal(is('Pine Street Couriers Subscription Agreement (Final, 20261016)', 'Pine Street Couriers', '2026-10-21'), '2026-10-20', 'by the document’s own name');
   assert.equal(is('Larkspur agreement (from Mina)', 'Larkspur', '2026-12-14'), '2026-12-16', 'the service’s own notice carries the firm’s name');
   assert.equal(is('Written agreement for the on-site work', 'Harbor Pine Systems', '2026-12-18'), null, 'no kind and no name: left open');

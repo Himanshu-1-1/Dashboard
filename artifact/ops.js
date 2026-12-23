@@ -114,9 +114,11 @@
   const wordsOf = (t) => str(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
   const DOC_KINDS = [['nda', /\bm?nda\b|\bnon ?disclosure\b/], ['referral', /\breferral (?:partner|agreement|terms)\b/], ['sow', /\bsow\b|\bstatement of work\b/], ['msa', /\bmsa\b|\bmaster services? agreement\b/], ['joinder', /\bjoinder\b/], ['affiliate', /\baffiliate agreement\b/]];
   const kindsOf = (t) => { const w = wordsOf(t).join(' '); return DOC_KINDS.filter(([, re]) => re.test(w)).map(([k]) => k); };
-  const NAME_SKIP = new Set(['document', 'final', 'copy', 'pdf', 'docx', 'doc', 'signed', 'executed', 'the', 'and', 'for']);
-  const docNameKey = (t) => wordsOf(t).filter((w) => !/^\d+$/.test(w) && !NAME_SKIP.has(w)).join('');
   const FIRM_SKIP = new Set(['llc', 'inc', 'ltd', 'corp', 'company', 'group', 'solutions', 'solution', 'services', 'service', 'systems', 'system', 'consulting', 'consultants', 'technologies', 'technology', 'tech', 'partners', 'partner', 'advisory', 'international', 'global', 'america', 'private', 'limited', 'akhani', 'transpire', 'true', 'lean']);
+  /* what is left of a document's name once the words every agreement carries are gone: "Referral Partner Agreement" says
+     nothing about whose it is, "Services Agreement Pine Street Couriers" does */
+  const NAME_SKIP = new Set(['document', 'final', 'copy', 'pdf', 'docx', 'doc', 'signed', 'executed', 'draft', 'redline', 'version', 'the', 'and', 'for', 'of', 'with', 'from', 'agreement', 'contract', 'mutual', 'mnda', 'nda', 'non', 'disclosure', 'confidentiality', 'referral', 'statement', 'work', 'sow', 'msa', 'master', 'joinder', 'affiliate', 'proposal', 'subscription', 'vendor', 'candidate', 'staffing', 'phase', 'project', 'tt', 'tls', 'us']);
+  const nameWords = (t) => wordsOf(t).filter((w) => !/^\d+$/.test(w) && !NAME_SKIP.has(w) && !FIRM_SKIP.has(w));
   const firmWords = (t) => wordsOf(t).filter((w) => w.length >= 4 && !FIRM_SKIP.has(w));
   const SIGNED_STATUS = /^\s*(signed|completed)/i;
   function signedList(docs, done) {
@@ -131,7 +133,7 @@
       out.push({ name: str(d.Name), contact, account: str(d.zohosign__Account), day: ctDayOf(d.zohosign__Date_Completed || d.Created_Time), via: 'Zoho Sign' });
     });
     (Array.isArray(done) ? done : []).forEach((d) => { if (d && d.name) out.push({ name: str(d.name), contact: '', account: '', day: ctDayOf(d.day || d.at), via: str(d.svc) || 'E-signature' }); });
-    out.forEach((x) => { x.key = docNameKey(x.name); x.kinds = kindsOf(x.name); x.person = wordsOf(x.contact); x.firm = firmWords(x.account); x.letters = wordsOf(x.name).join(''); });
+    out.forEach((x) => { x.words = nameWords(x.name); x.kinds = kindsOf(x.name); x.person = wordsOf(x.contact); x.firm = firmWords(x.account); x.letters = wordsOf(x.name).join(''); });
     return { list: out.filter((x) => isDay(x.day)), firsts };
   }
   function sameParty(x, party, firsts) {
@@ -150,10 +152,11 @@
     const S = signed && Array.isArray(signed.list) ? signed : { list: [], firsts: null };
     if (!isDay(item.day)) return null;
     const since = S.list.filter((x) => gap(item.day, x.day) >= -1).sort((a, b) => b.day.localeCompare(a.day));
-    const key = docNameKey(item.document);
-    const byName = key.length >= 14 ? since.find((x) => x.key.length >= 14 && (x.key === key || x.key.includes(key) || key.includes(x.key))) : null;
-    if (byName) return byName;
     const kinds = kindsOf(item.document);
+    const mine = nameWords(item.document);
+    const inAll = (a, b) => a.every((w) => b.includes(w));
+    const byName = mine.some((w) => w.length >= 4) ? since.find((x) => x.words.some((w) => w.length >= 4) && kinds.join() === x.kinds.join() && (inAll(mine, x.words) || inAll(x.words, mine))) : null;
+    if (byName) return byName;
     if (kinds.length) {
       const hits = kinds.map((k) => since.find((x) => x.kinds.includes(k) && sameParty(x, item.party, S.firsts)));
       return hits.every(Boolean) ? hits.sort((a, b) => b.day.localeCompare(a.day))[0] : null;
