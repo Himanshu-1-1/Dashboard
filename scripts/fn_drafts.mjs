@@ -749,7 +749,7 @@ function userText(p, examples) {
   const words = wordsFor(p); const email = p.s.channel === 'Email';
   const lines = [
     TODAY_LINE,
-    `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}. Address them as ${p.call || p.name}.`,
+    `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}. ${p.call ? `Address them as ${p.call}` : 'Their own name is not on record, so greet them without one'}.`,
     `Channel: ${p.s.channel}.`,
     `<sender>\n${voiceOf(p.s.from, p.s.channel) || voiceOf('Mack', p.s.channel)}\n</sender>`,
     `<facts>\n${p.facts.lines.map((l) => '- ' + l).join('\n')}${p.rev ? '\n' + p.rev.split('\n').map((l) => '- ' + l).join('\n') : ''}\n- ${p.st.side === 'them' ? `They wrote last, on ${F.dateWords(day(p.st.theirs.at))} (${p.st.theirs.ch}).` : p.st.side === 'us' ? `Our side wrote last, on ${F.dateWords(day(p.st.ours.at))} (${p.st.ours.ch}${p.st.ours.by ? ', ' + p.st.ours.by : ''}).` : p.reviewed ? 'The words of their LinkedIn conversation with us are not on record, only the review above.' : 'No message either way is on record.'}\n</facts>`,
@@ -765,7 +765,7 @@ function userText(p, examples) {
   if (sitRules.length) lines.push(`What our team sends in this kind of situation (${L.sitLabel(p.cls)}), learned from what was actually sent (follow these):\n${sitRules.join('\n')}`);
   if (examples.length) lines.push(`<real_messages>\nSent by ${p.s.from} to other people. Voice and shape only: never take a name, a fact or a detail from them.\n${examples.map((c, i) => `${i + 1}.\n${scrub(L.maskExample(c)).slice(0, email ? 1800 : 900)}`).join('\n\n')}\n</real_messages>`);
   lines.push(`<history records="${p.hist.n}">\n${p.hist.text || 'Nothing written or said is on record.'}\n</history>`);
-  lines.push(`Now write ${email ? 'the email' : 'the message'} described in <purpose>, from ${p.s.from} to ${p.call || p.name}.`);
+  lines.push(`Now write ${email ? 'the email' : 'the message'} described in <purpose>, from ${p.s.from} to ${p.call || 'them'}.`);
   return lines.join('\n\n');
 }
 async function draftOne(p) {

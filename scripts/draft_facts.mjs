@@ -81,15 +81,21 @@ const asName = (w) => { const v = str(w).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
 /* words that end or open a message and are no one's name here ("Sure" is not how Suresh signs) */
 const NOT_THEM = /^(?:sure|yes|yeah|yep|no|ok|okay|great|good|nice|thanks|thank|thx|cool|done|noted|perfect|awesome|same|best|regards|cheers|agreed|sounds|sent|please|pls|wow|all|both|team|everyone|there|sir|madam|so|and|for|you|again)$/;
 const NAME_ONLY = /^[-–—~\s]*(\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*)?)[\s.,!]*$/u;
-const HI = /^\s*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|thanks|thank you|happy \w+)[ ,]+(\p{L}[\p{L}'’.-]*)/iu;
-const NAMED = /^\s*(\p{Lu}[\p{L}'’.-]*),\s/u;
+const HI = /^\s*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|thanks|thank you|happy \w+)[ ,]+(\p{L}[\p{L}'’-]*)/iu;
+const NAMED = /^\s*(\p{Lu}[\p{L}'’-]*),\s/u;
 export function callName({ first, name, h }) {
-  const all = str(name).split(',')[0].split(/\s+/).filter((w) => fold(w) && !HONOR.test(fold(w)));
-  const own = str(first).split(/\s+/).filter((w) => fold(w) && !HONOR.test(fold(w)));
-  const field = own.length ? own : all.slice(0, 1); const firsts = field.map(fold);
-  const theirs = (w) => {
+  if (/@/.test(str(name)) && !str(first).trim()) return ''; /* a mailbox filed as a person */
+  const wordsOf = (v) => str(v).split(/\s+/).filter((w) => fold(w) && !HONOR.test(fold(w)));
+  const plain = (v) => { const out = wordsOf(str(v).replace(/\([^)]*\)/g, ' ')); return out.length ? out : wordsOf(v); }; /* a whole field in brackets is the name */
+  const all = plain(str(name).split(',')[0]); const own = plain(first);
+  const field = own.length ? own : all.slice(0, 1);
+  const firsts = field.map(fold);
+  /* Can this word be their name? A short form is well short of the whole (Tomo for Tomoyuki); one letter off is a slip of
+     ours, unless they wrote it themselves. */
+  const theirs = (w, bySelf) => {
     const x = fold(w); if (x.length < 2 || NOT_THEM.test(x)) return false;
-    if (firsts.some((f) => f === x || SHORT[x] === f || SHORT[f] === x || (f.length >= 3 && x.length >= 3 && (f.startsWith(x) || x.startsWith(f))))) return true;
+    if (firsts.some((f) => f === x || SHORT[x] === f || SHORT[f] === x)) return true;
+    if (firsts.some((f) => f.length >= 3 && x.length >= 3 && (f.startsWith(x) || x.startsWith(f)) && (bySelf || Math.abs(f.length - x.length) >= 2))) return true;
     return x.length === 2 && w === str(w).toUpperCase() && all.length > 1 && x[0] === fold(all[0])[0] && all.slice(1).some((w2) => fold(w2)[0] === x[1]); /* JD */
   };
   const lines = (x) => stripSignature(str(x.body || x.text)).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -97,7 +103,7 @@ export function callName({ first, name, h }) {
   for (const x of words.filter((y) => y.who === 'them').slice(0, 12)) {
     const ls = lines(x); const m = ls.length > 1 ? NAME_ONLY.exec(ls.pop()) : null; if (!m) continue;
     const signed = m[1].split(/\s+/);
-    if (signed.length === 1 && theirs(signed[0])) return asName(signed[0]);
+    if (signed.length === 1 && theirs(signed[0], true)) return asName(signed[0]);
     if (signed.length === 2 && firsts.length === 2 && signed.every((w, i) => fold(w) === firsts[i])) return signed.map(asName).join(' ');
   }
   const tally = new Map();
@@ -106,8 +112,12 @@ export function callName({ first, name, h }) {
     if (m && theirs(m[1])) { const k = fold(m[1]); tally.set(k, { n: (tally.get(k) || { n: 0 }).n + 1, w: (tally.get(k) || { w: m[1] }).w }); }
   }
   const best = [...tally.values()].sort((a, b) => b.n - a.n)[0]; /* the first seen, so the newest, wins a tie */
-  if (best) return asName(best.w);
-  return asName(field.find((w) => fold(w).length > 1) || field[0] || '');
+  if (best) return asName(field.find((w) => fold(w) === fold(best.w)) || best.w); /* as Zoho spells it, accents and all */
+  /* a short form in brackets beside the whole name: Christopher (Chris) */
+  const aside = (/\(([^)\s]+)\)/.exec(str(first)) || [])[1];
+  if (aside && firsts.length && (SHORT[fold(aside)] === firsts[0] || (fold(aside).length >= 3 && fold(aside).slice(0, 3) === firsts[0].slice(0, 3)))) return asName(aside);
+  /* the first real word: past an initial, and past a first name that is only one ("B. Ramesh") */
+  return asName(field.find((w) => fold(w).length > 1) || all.find((w) => fold(w).length > 1) || field[0] || '');
 }
 
 /* ---------- days in words ---------- */

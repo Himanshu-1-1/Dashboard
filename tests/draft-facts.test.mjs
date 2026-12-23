@@ -139,5 +139,12 @@ test('they are called what they sign, then what we call them, then the first wor
   assert.equal(call('Suresh', 'Suresh Iyer', them('Sure'), them('Let me check.\nSure')), 'Suresh', '"Sure" is an answer');
   assert.equal(call('Sam', 'Sam Olsen', us('Thanks so much for the notes.')), 'Sam');
   assert.equal(call('', 'dana reyes'), 'Dana'); assert.equal(call('DANA', 'DANA REYES'), 'Dana'); assert.equal(call('Dr. Dana', 'Dr. Dana Reyes'), 'Dana');
-  assert.equal(call('J.', 'J. Reyes'), 'J');
+  assert.equal(call('J.', 'J. Reyes'), 'Reyes', 'a first name that is only an initial');
+  assert.equal(call('Christopher (Chris)', 'Christopher (Chris) Vale'), 'Chris'); assert.equal(call('Ashton (Reyes)', 'Ashton (Reyes) Vale'), 'Ashton', 'another surname in brackets is no first name');
+  assert.equal(call('(Dana)', '(Dana) Reyes'), 'Dana');
+  assert.equal(call('Dana', 'Dana Reyes', us('Hi Dana..how did the walkthrough go?')), 'Dana');
+  assert.equal(call('Danae', 'Danae Reyes', us('Hi Dana,\n\nHere it is.\n\nRegards,\nShruti')), 'Danae', 'one letter off is our slip');
+  assert.equal(call('Danae', 'Danae Reyes', them('That works.\n\nThanks,\nDana')), 'Dana', 'unless it is how they sign');
+  assert.equal(call('Zoë', 'Zoë Reyes', us('Hi Zoe,\n\nHere it is.\n\nRegards,\nShruti')), 'Zoë', 'their own spelling');
+  assert.equal(call('', 'accounts@vale.example'), '', 'a mailbox has no name');
 });
