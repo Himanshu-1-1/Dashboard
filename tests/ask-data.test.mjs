@@ -145,6 +145,7 @@ test('an address, a phone number, a join link and a passcode never leave the pag
   for (const bad of ['555-0188', '555 0188', '555-0123', 'pat.private', '@northfen', '9xT2', 'meetup-join', 'p@northfen']) assert.ok(!t.includes(bad), bad);
   assert.ok(t.includes('2027-01-15') && t.includes('https://ours.example/plan') && t.includes('[meeting link]') && t.includes('[number]') && t.includes('[email]'));
   assert.equal(tidy('Between 2026 - 2027 we paid $12,500 on 2026-11-20.'), 'Between 2026 - 2027 we paid $12,500 on 2026-11-20.');
+  assert.equal(tidy('Lines 200.00 300.00 400.00, total 900.00'), 'Lines 200.00 300.00 400.00, total 900.00');
   assert.match(t, /plindqvist at northfen\.example|Patrice Lindqvist/);
   assert.equal(tidy('It is teams.live.com/meet/943?p=ab or meeting.zoho.com/meeting/public/x now'), 'It is [meeting link] or [meeting link] now', 'a join link without https goes too');
   assert.equal(tidy('See https://www.google.example/url?q=https://meet.google.com%2Fabc-defg&x=1 and https://safe.example/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup'), 'See [meeting link] and [meeting link]', 'and one wrapped inside another link');
@@ -159,6 +160,7 @@ test('a link is cleaned of what it carries: a dial-in page, a number, an address
   assert.equal(tidy('https://files.example/get?id=7&token=ab12cd&x=1 https://ours.example/in?u=pat%40northfen.example'), 'https://files.example/get?id=7&token=[removed]&x=1 https://ours.example/in?u=[email]');
   assert.equal(tidy('https://safe.example/?url=https%3A%2F%2Fours.example%2Fopen%3Fpwd%3Dab12cd%26page%3D2&z=1'), 'https://safe.example/?url=https%3A%2F%2Fours.example%2Fopen%3Fpwd%3D[removed]%26page%3D2&z=1', 'inside a wrapped link too');
   assert.equal(tidy('https://docs.example/document/d/1AbC/edit?usp=sharing#heading=h.2 and https://video.example/watch?v=x1y2'), 'https://docs.example/document/d/1AbC/edit?usp=sharing#heading=h.2 and https://video.example/watch?v=x1y2', 'an ordinary link stays whole');
+  assert.equal(tidy('Call +1 (214) 555\u20110188 or 214\u2013555\u20130188, PIN: \u202a123 456 789 0123\u202c# before 12-20-2026 10:00'), 'Call [number] or [number], PIN: [removed]# before 12-20-2026 10:00', 'any hyphen, and marks nobody sees');
   assert.equal(tidy('Access code: 1234567 Meeting number (access code): 2345 678 9012 Your sign-in code is 482913.'), 'Access code: [removed] Meeting number (access code): [removed] Your sign-in code is [removed]');
 });
 
@@ -167,6 +169,8 @@ test('blank: the screen and the lists lose addresses and numbers, and keep every
   assert.equal(blank(screen), screen);
   assert.equal(blank('Same phone | (214) 555-0188 | 214.555.0188 | 214 555 0188 | 2145550188 | +91 98765 00000'), 'Same phone | [number] | [number] | [number] | [number] | [number]');
   assert.equal(blank('Shared email | pat@northfen.example | Join https://teams.microsoft.com/l/meetup-join/19%3a | Passcode: aB3xY9 now'), 'Shared email | [email] | Join [meeting link] | Passcode: [removed] now');
+  assert.equal(blank('1-214-555-0188 | +1-(214) 555-0188 | wa.me/12145550188 | 98765 00000 | 214\u2011555\u20110188 | (214)555-0188'), '[number] | [number] | wa.me/[number] | [number] | [number] | [number]');
+  assert.equal(blank('Week of Dec 7-13 | 2026-12-20 14 22 | 12-20-2026 10 | $5,200 - $82,500 | 1,234.555 678 9012 | 10-12 14-16'), 'Week of Dec 7-13 | 2026-12-20 14 22 | 12-20-2026 10 | $5,200 - $82,500 | 1,234.555 678 9012 | 10-12 14-16', 'dates, ranges and amounts stay');
   assert.equal(blank('[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z'), '[6988700000008322020] n:6988700000008322021 2026-12-20T10:00:00Z', 'a record id and a time stay');
 });
 

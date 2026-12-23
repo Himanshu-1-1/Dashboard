@@ -18,6 +18,7 @@
 //                a second copy): ids only, so the page can put someone's whole history together (artifact/ask-data.js).
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
+import { noContacts } from './scrub_rules.mjs';
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -27,7 +28,7 @@ export const normName = (v) => str(v).toLowerCase().normalize('NFD').replace(/[Ì
 export const normCo = (v) => normName(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|technologies|technology|solutions|group|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const EMAIL_RE = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
 const isEmail = (v) => EMAIL_RE.test(str(v).trim());
-export const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
+export const scrub = (t) => noContacts(t).replace(/\s+/g, ' ').trim();
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : str(v));
 const CT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
 /* The Central-time day of a moment, as YYYY-MM-DD; null when it is not a time. */

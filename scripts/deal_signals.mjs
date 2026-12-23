@@ -27,6 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
+import { noContacts } from './scrub_rules.mjs';
 
 const ENV = process.env;
 const DAYS = Number(ENV.DEAL_SIGNALS_DAYS || 90);
@@ -49,7 +50,7 @@ const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
 const nameKey = (first, last) => { const f = norm(first).split(' ')[0]; const l = norm(last).split(' ').filter(Boolean).pop(); return f && l && f.length > 1 && l.length > 1 ? f + ' ' + l : null; };
 const lookupId = (v) => (v && typeof v === 'object' ? str(v.id) : str(v));
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : '');
-const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]');
+const scrub = noContacts;
 const today = new Date();
 const since = new Date(today.getTime() - DAYS * 86400000);
 const inWindow = (at) => { const t = new Date(at); return !Number.isNaN(t.getTime()) && t >= since && t <= new Date(today.getTime() + 86400000); };

@@ -2,6 +2,7 @@
 // keep, and when a brief is frozen as the one used for a meeting. No network, no files, no clock of its own, so the Node
 // tests (tests/meeting-briefs.test.mjs) run them on synthetic rows.
 import { createHash } from 'node:crypto';
+import { noContacts } from './scrub_rules.mjs';
 
 export const CT = 'America/Chicago';
 export const TEAM = ['Mack', 'Hemang', 'Shruti', 'Himanshu', 'Vansh'];
@@ -16,12 +17,8 @@ export const STALE_DAYS = 45; /* an open item this far past its due date is clea
 export const str = (v) => (v == null ? '' : String(v));
 export const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, 16);
 export const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-/* Links, addresses and phone numbers never reach the model or the page. A date written 2026-11-20 is not a phone number:
-   its digits are set aside while the numbers are looked for (until Dec 23, 2026 it read [number], and the day was lost). */
-const hideDay = (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d)));
-const showDay = (t) => t.replace(/[\uE000-\uE009]/g, (c) => String(c.charCodeAt(0) - 0xE000));
-export const scrub = (t) => showDay(str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
-  .replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, hideDay).replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]'));
+/* Links, addresses and phone numbers never reach the model or the page; dates and ranges of years do (scrub_rules.mjs). */
+export const scrub = noContacts;
 /* A part of a brief as it was written (Hemang, Dec 23, 2026: a meeting brief has no word limits). Paragraphs and list
    lines stay, long dashes go, and nothing is cut: SANE is far past anything a brief needs and only stops a runaway
    answer from filling the page. */

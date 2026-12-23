@@ -56,21 +56,26 @@
     .replace(/((?:[?&;]|%3F|%26)(?:phone|tel|mobile|cell|whatsapp)(?:=|%3D))(?:(?!%26)[^&#\s])+/gi, '$1[number]').replace(/%2B\d{9,15}(?!\d)/gi, '[number]')
     .replace(/((?:[?&;]|%3F|%26)(?:pin|pwd|pass|passcode|password|otp|token|access_token|auth|key|secret|sig|signature|code)(?:=|%3D))(?:(?!%26)[^&#\s])+/gi, '$1[removed]');
   const SECRET_RE = /\b(pass ?code|password|pin|otp|(?:access|verification|security|sign-?in|login|one[- ]time) code|(?:meeting|conference) (?:id|number))\b(\s*(?:\([^)\n]{0,30}\)\s*)?(?:is|:|=)\s*)\S+(?: \d{1,4}\b)*/gi;
+  /* Marks nobody sees (a direction mark inside a pasted number) go first, and every kind of hyphen counts as one. */
+  const seen = (v) => str(v).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]/g, '').replace(/(?<=\d\)?)[\u2010-\u2015\u2212](?=\(?\d)/g, '-');
+  const DAY_RE = /(?<!\d)(?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-.](?:0?[1-9]|[12]\d|3[01])[-.](?:19|20)\d\d)(?!\d)/g;
+  const AMOUNT_RE = /(?<![\d.])\d{1,9}\.\d\d(?![\d.])/g; /* 200.00 300.00 400.00 is a column of figures */
   const hideDay = (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d)));
   const showDay = (t) => t.replace(/[\uE000-\uE009]/g, (c) => String(c.charCodeAt(0) - 0xE000));
   /* Words from a record, without an address, a phone number, a join link or a passcode. Any other link stays, less what
      inLink takes out of it; a date written 2026-11-20 is not a phone number. */
-  const tidy = (v) => str(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
+  const tidy = (v) => seen(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
     ? (JOIN_RE.test(s) ? '[meeting link]' : inLink(s))
     : showDay(s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(SECRET_RE, '$1$2[removed]')
-      .replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, hideDay).replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '[number]' : m))))).join('')
+      .replace(DAY_RE, hideDay).replace(AMOUNT_RE, hideDay).replace(/\+?\(?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length < 9 ? m : m[0] === '(' && !m.includes(')') ? '([number]' : '[number]'))))).join('')
     .replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   /* The same for what is on the screen and for the dashboard's own lists, where a row of figures (56 16 11 4 93) must stay
      as it is: only what is written the way a phone number is counts as one, and the lines are left alone. */
-  const blank = (v) => str(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
+  const PHONE_RE = /\+\d[\d ().-]{7,}\d|(?<![\d$]|\d[.,])(?:\+?\d{1,3}[ .-]{0,2})?(?:\(\d{3}\)[ .-]{0,2}|\d{3}[ .-])\d{3}[ .-]\d{4}(?!\d)|(?<![\d$]|\d[.,])(?:91[ .-])?[6-9]\d{4}[ .-]\d{5}(?!\d)/g;
+  const blank = (v) => seen(v).split(/(https?:\/\/[^\s<>"')\]]+)/gi).map((s, i) => (i % 2
     ? (JOIN_RE.test(s) ? '[meeting link]' : inLink(s))
-    : s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(SECRET_RE, '$1$2[removed]')
-      .replace(/\+\d[\d ().-]{7,}\d/g, '[number]').replace(/(?<![\d.,$-])\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?![\d,-])/g, '[number]').replace(/(?<![\w/.-])\d{10,13}(?![\w-])/g, '[number]'))).join('');
+    : showDay(s.replace(JOIN_BARE, '[meeting link]').replace(EMAIL_RE, '[email]').replace(SECRET_RE, '$1$2[removed]').replace(/(\bwa\.me\/)\+?\d{7,}/gi, '$1[number]')
+      .replace(DAY_RE, hideDay).replace(AMOUNT_RE, hideDay).replace(PHONE_RE, '[number]').replace(/(?<![\w/.-])\d{10,13}(?![\w-])/g, '[number]')))).join('');
   const line = (v, n) => cut(one(tidy(v)), n || 400);
   /* A sender's name as it may be shown. Some are on record only as an address or a phone number: one of our own mailboxes
      reads by its short name ("info@"), anything else goes unnamed. */
