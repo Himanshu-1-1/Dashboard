@@ -1,12 +1,14 @@
 /* Meeting brief (Hemang, Dec 9, 2026, from Mack's "Akhani Meeting Prep" handoff and the Partner Discovery Document
-   sample): what a teammate reads in three minutes before a call. Public passcode-locked site only.
+   sample): what a teammate reads before a call. Public passcode-locked site only. No part has a word limit (Hemang,
+   Dec 23, 2026), so an answer can run to paragraphs and lists and is drawn that way; the most important thing comes
+   first in each, for whoever has two minutes. The heading said The 3-minute brief until then.
 
    The briefs are dataset `meet_briefs`, written by scripts/meeting_briefs.mjs in .github/workflows/meeting-briefs.yml
    (Claude, from everything on record with the person, plus a web lookup of their company) for everyone with a meeting
    booked from two days back through the next seven. This file only shows them, in two places:
      - at the top of the contact brief (search.js), for a person who has one;
      - under that person's row in Meetings today and coming up (upcoming.js asks for `node(zid, {compact: true})`).
-   Layout, as in the sample document: the three-minute brief (nine questions), the detailed brief, then the action items
+   Layout, as in the sample document: the brief (nine questions), the detailed brief, then the action items
    from earlier conversations grouped Overdue, Open and Completed with a score out of 10, and after them anything more
    than 45 days past its date as To close or re-date. Lines the teammate says aloud
    (the opening, the first question, the question that confirms an inferred reason) are set as speech, so what to say
@@ -132,8 +134,20 @@
   const srcLine = (row, ids) => [...new Set((ids || []).map((id) => srcLabel(row, id)).filter(Boolean))].join('; ');
 
   const missing = (text) => el('span', 'cc-mb-none', text || 'Not on record');
-  const say = (text) => { const q = el('p', 'cc-mb-say'); q.append(el('q', null, text)); return q; };
-  const para = (text) => el('p', 'cc-mb-p', text);
+  /* An answer as it was written: a paragraph per line, and the lines that start with a hyphen as a list. */
+  const blocks = (text) => {
+    const out = [];
+    str(text).split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => {
+      const it = /^- +(.+)$/.exec(x); const last = out[out.length - 1];
+      if (!it) out.push({ p: x }); else if (last && last.li) last.li.push(it[1]); else out.push({ li: [it[1]] });
+    });
+    return out;
+  };
+  const listNode = (items) => { const ul = el('ul', 'cc-mb-list'); items.forEach((t) => ul.append(el('li', null, t))); return ul; };
+  const para = (text, cls) => { const f = document.createDocumentFragment(); blocks(text).forEach((b) => f.append(b.li ? listNode(b.li) : el('p', cls || 'cc-mb-p', b.p))); return f; };
+  /* the first paragraph goes into a line that already holds a pill; whatever follows comes back to go under it */
+  const lead = (p, text) => { const [first, ...rest] = blocks(text); if (first) p.append(document.createTextNode(first.p || first.li.join('; '))); return rest.length ? para(rest.map((b) => (b.li ? b.li.map((t) => '- ' + t).join('\n') : b.p)).join('\n')) : null; };
+  const say = (text) => { const box = el('div', 'cc-mb-say'); blocks(text).forEach((b) => (b.li || [b.p]).forEach((t) => { const p = el('p'); p.append(el('q', null, t)); box.append(p); })); return box; };
   const meta = (text) => el('span', 'cc-mb-meta', text);
   const item = (dl, label, ...content) => {
     const dt = el('dt', null, label); const dd = el('dd');
@@ -143,7 +157,7 @@
     return dd;
   };
 
-  /* the three-minute brief: nine questions */
+  /* the brief: nine questions */
   const execOf = (row, brief, today) => {
     const dl = el('dl', 'cc-mb-rows');
     item(dl, 'Who am I meeting?', brief.who && para(brief.who));
@@ -155,8 +169,9 @@
     const whyBox = [];
     if (why.text) {
       const p = el('p', 'cc-mb-p');
-      p.append(el('span', 'cc-mb-pill cc-mb-pill-' + (why.kind === 'stated' ? 'stated' : 'inferred'), why.kind === 'stated' ? 'Stated' : 'Inferred'), document.createTextNode(' ' + why.text));
-      whyBox.push(p);
+      p.append(el('span', 'cc-mb-pill cc-mb-pill-' + (why.kind === 'stated' ? 'stated' : 'inferred'), why.kind === 'stated' ? 'Stated' : 'Inferred'), document.createTextNode(' '));
+      const more = lead(p, why.text);
+      whyBox.push(p, more);
       const from = srcLine(brief, why.src);
       if (why.kind === 'stated' && from) whyBox.push(meta('They said so: ' + from));
     }
@@ -171,9 +186,9 @@
     if (att) {
       const p = el('p', 'cc-mb-p cc-mb-att cc-mb-att-' + att.tone);
       if (att.kind === 'overdue') p.append(el('span', 'cc-mb-pill cc-mb-pill-overdue', 'Overdue'), document.createTextNode(' '));
-      p.append(document.createTextNode(att.text));
+      const more = lead(p, att.text);
       const bits = [att.owner ? 'Owner: ' + att.owner : att.kind === 'named' ? '' : 'Owner not recorded', att.due ? 'Due ' + dayF(att.due) : att.kind === 'named' ? '' : 'No date agreed'].filter(Boolean).join(' · ');
-      item(dl, 'What needs attention first?', p, bits && meta(bits));
+      item(dl, 'What needs attention first?', p, more, bits && meta(bits));
     } else item(dl, 'What needs attention first?', missing('Nothing is overdue or waiting on record.'));
     return dl;
   };
@@ -265,7 +280,7 @@
 
   const whereOf = (m) => (m.mode === 'online' ? 'Online' : m.mode === 'in_person' ? 'In person' + (m.place ? ', ' + m.place : '') : '');
 
-  /* One person's brief. opts.compact: the three-minute brief only, for the row in Meetings today and coming up. */
+  /* One person's brief. opts.compact: the brief without the detail, for the row in Meetings today and coming up. */
   const node = (zid, opts) => {
     const row = get(zid);
     if (!row) return null;
@@ -299,7 +314,7 @@
       [whereOf(m), m.title ? '“' + m.title + '”' : '', row.by ? 'Led by ' + row.by : ''].filter(Boolean).forEach((x) => when.append(document.createTextNode(' · ' + x)));
       box.append(when);
     } else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
-    if (row.stage) box.append(el('p', 'cc-mb-stage', row.stage));
+    if (row.stage) box.append(para(row.stage, 'cc-mb-stage'));
 
     const fnNote = row.nz ? null : fnNoteOf(personOf(zid));
     if (fnNote) {
@@ -311,7 +326,7 @@
     if (row.thin) box.append(el('p', 'cc-mb-flag', 'A new booking with nothing on record yet, so this is the standard opening for someone we do not know. Claude was not asked to write it.'));
     if (row.stale) box.append(el('p', 'cc-mb-flag', 'New records have arrived since this was written. It is rewritten on the next run.'));
 
-    box.append(el(o.compact ? 'h5' : 'h4', 'cc-mb-sub', 'The 3-minute brief'), execOf(row, row, today));
+    box.append(el(o.compact ? 'h5' : 'h4', 'cc-mb-sub', 'The brief'), execOf(row, row, today));
 
     const g = groupActions(row.actions, today);
     if (o.compact) {
@@ -344,7 +359,7 @@
     (row.used || []).forEach((u) => {
       box.append(fold(key, 'used:' + u.day, `The brief used for the ${dayF(u.day)} meeting (written ${atF(u.at)})`, () => {
         const w = el('div', 'cc-mb-used');
-        if (u.stage) w.append(el('p', 'cc-mb-stage', u.stage));
+        if (u.stage) w.append(para(u.stage, 'cc-mb-stage'));
         w.append(execOf(row, u, u.day));
         return w;
       }, false));

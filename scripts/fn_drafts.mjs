@@ -72,7 +72,7 @@ import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
-import { MERGE_MS } from './meeting_brief_rules.mjs';
+import { MERGE_MS, scrub } from './meeting_brief_rules.mjs';
 import { idHash } from './ops_rules.mjs';
 import * as P from './provider_read.mjs';
 
@@ -108,7 +108,6 @@ const sha = L.sha;
 const norm = L.norm;
 const lookupId = (v) => (v && typeof v === 'object' ? str(v.id) : str(v));
 const lookupName = (v) => (v && typeof v === 'object' ? str(v.name) : '');
-const scrub = (t) => str(t).replace(/https?:\/\/\S+/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]');
 const slugOf = (u) => { const m = /linkedin\.com\/in\/([^/?#]+)/i.exec(str(u)); try { return m ? decodeURIComponent(m[1]).toLowerCase() : ''; } catch (e) { return m ? m[1].toLowerCase() : ''; } };
 const parse = (v, d) => { if (v == null || v === '') return d; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (e) { return d; } };
 const day = (at) => (/T/.test(str(at)) ? ctDay(at) : '') || str(at).slice(0, 10); /* Central time, as everywhere on the dashboard */
