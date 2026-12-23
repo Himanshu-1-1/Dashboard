@@ -56,8 +56,8 @@
     .replace(/((?:[?&;]|%3F|%26)(?:phone|tel|mobile|cell|whatsapp)(?:=|%3D))(?:(?!%26)[^&#\s])+/gi, '$1[number]').replace(/%2B\d{9,15}(?!\d)/gi, '[number]')
     .replace(/((?:[?&;]|%3F|%26)(?:pin|pwd|pass|passcode|password|otp|token|access_token|auth|key|secret|sig|signature|code)(?:=|%3D))(?:(?!%26)[^&#\s])+/gi, '$1[removed]');
   const SECRET_RE = /\b(pass ?code|password|pin|otp|(?:access|verification|security|sign-?in|login|one[- ]time) code|(?:meeting|conference) (?:id|number))\b(\s*(?:\([^)\n]{0,30}\)\s*)?(?:is|:|=)\s*)\S+(?: \d{1,4}\b)*/gi;
-  /* Marks nobody sees (a direction mark inside a pasted number) go first, and every kind of hyphen counts as one. */
-  const seen = (v) => str(v).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]/g, '').replace(/(?<=\d\)?)[\u2010-\u2015\u2212](?=\(?\d)/g, '-');
+  /* Marks nobody sees (a direction mark inside a pasted number) go first, and every kind of space and hyphen counts as one. */
+  const seen = (v) => str(v).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]/g, '').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/(?<=\d\)?)[\u2010-\u2015\u2212](?=\(?\d)/g, '-');
   const DAY_RE = /(?<!\d)(?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-.](?:0?[1-9]|[12]\d|3[01])[-.](?:19|20)\d\d)(?!\d)/g;
   const AMOUNT_RE = /(?<![\d.])\d{1,9}\.\d\d(?![\d.])/g; /* 200.00 300.00 400.00 is a column of figures */
   const hideDay = (m) => m.replace(/\d/g, (d) => String.fromCharCode(0xE000 + Number(d)));
