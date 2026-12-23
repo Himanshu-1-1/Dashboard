@@ -89,11 +89,12 @@ const GOOD = (first, from, email) => (email ? `Hi ${first},\n\nThank you for tel
 const api = http.createServer((req, res) => {
   let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
     const j = JSON.parse(b); const user = j.messages[0].content; const system = Array.isArray(j.system) ? j.system[0].text : j.system;
-    const learn = /handed as a draft/.test(system); const fix = /<your_last_version>/.test(user);
+    const learn = /handed as a draft/.test(system); const fix = /<your_last_version>/.test(user); const subj = /^You write the subject line/.test(system);
     const first = (/Address them as ([^.\n]+)\./.exec(user) || [])[1] || 'there'; const from = (/, from (\w+) to /.exec(user) || [])[1] || 'Mack'; const email = /Channel: Email/.test(user);
-    asked.push({ learn, fix, first, from, email, user, system, body: j });
+    asked.push({ learn, fix, subj, first, from, email, user, system, body: j });
     let out;
-    if (learn) out = { outcome: 'rewritten', tags: ['more_specific', 'made_up'], note: 'Ask about the season they are in.', why: 'Named the season.' };
+    if (subj) out = { same_thread: 'no', subject: 'Three warehouses and one shared spreadsheet' };
+    else if (learn) out = { outcome: 'rewritten', tags: ['more_specific', 'made_up'], note: 'Ask about the season they are in.', why: 'Named the season.' };
     else {
       let message = GOOD(first, from, email); let subject = 'How your team works today'; let extra = {};
       if (first === 'Avery') message = `Hi Avery,\n\nThe rollout plan will be ready for our meeting on January 8, and we will start with the label screen, as you asked.\n\nLooking forward to going through it with you.\n\nBest Regards,\nMack`;
@@ -101,6 +102,7 @@ const api = http.createServer((req, res) => {
       if (first === 'Blake' && fix) message = `Hi Blake,\n\nYou asked for one example of a NetSuite cleanup for your CFO. It is attached, with a page on how the ledger was put right.\n\nI hope it helps your CFO see what the work looks like.\n\nBest Regards,\nMack`;
       if (first === 'Blake') extra = { same_thread: 'yes', check: 'Attach the NetSuite example.', offer_quote: 'We will send one example of a NetSuite cleanup this month.' };
       if (first === 'Casey') { message = `Hi Casey,\n\nIt has been a while since we wrote in April. You were choosing between two ERP systems then, and the data move worried you most.\n\nWhere did you land, and how did the move go?\n\nBest Regards,\nMack`; subject = 'Where your ERP decision landed'; }
+      if (first === 'Harper') subject = ''; /* written with no subject at all */
       if (first === 'Jules') message = 'Jules, happy to talk payroll. Shall we say 3 PM on Thursday?'; /* every time it is asked */
       out = { situation: { who: `${first} is someone we know`, stands: 'We were in touch and one thing is open.', agreed: '', agreed_quote: '', agreed_date: '', wait_until: '', wait_quote: '', works: [], avoid: [] }, kind: first === 'Avery' ? 'reply' : 'follow_up', same_thread: 'no', subject, message, offer_quote: '', check: '', basis: 'The last exchange',
         mood: 'neutral', mood_quote: first === 'Blake' ? 'Our CFO asked whether you handle NetSuite cleanups.' : 'nothing they ever said', mood_date: '2026-12-01', talk: 'business', talk_quote: first === 'Blake' ? 'Our CFO asked whether you handle NetSuite cleanups.' : '', talk_date: '2026-12-01',
@@ -206,6 +208,14 @@ test('a draft with faults goes back once, comes out clean and carries the thread
   assert.equal(day1.drafts[0].checks.checked, 10);
 });
 
+test('an email that comes back with no subject is asked for that line alone', () => {
+  const d = of(day1, 3008); const line = asked.filter((a) => a.subj);
+  assert.equal(d.subject, 'Three warehouses and one shared spreadsheet');
+  assert.deepEqual([asked.filter((a) => a.first === 'Harper').length, line.length], [1, 1], 'the message is not written again');
+  assert.ok(line[0].user.includes(d.message) && /Subject: what this email is about/.test(line[0].system));
+  assert.deepEqual([line[0].body.output_config.effort, d.flags, d.caution], ['low', [], '']);
+});
+
 test('what the model will not fix is told to the person sending it, never hidden', () => {
   const d = of(day1, 3010);
   assert.equal(asked.filter((a) => a.first === 'Jules').length, 2, 'asked once more, not forever');
@@ -278,12 +288,14 @@ const N = (id, zid, name, body, at) => ({ id, Note_Title: `Conversation note: ${
 const kit = Z(3020, 'Kit', 'Arden', { tags: [B2B], pr: '1' }); /* a LinkedIn chat that ends on our own message */
 const lee = { ...Z(3021, 'Lee', 'Brandt', { rel: ['Founder Network'], pr: '1', email: null }), Account_Name: null, Created_Time: '2026-09-08T09:00:00-05:00' };
 const leeAgain = { ...Z(3022, 'Lee', 'Brandt', { email: 'lee@brandtfreight.example' }), Title: null, Account_Name: null, Created_Time: '2026-09-10T09:00:00-05:00' }; /* the contact a booking made for the same person */
+const kitBooked = { ...Z(3027, 'Kit', 'Kit', { email: 'kit@ardenco.example' }), Full_Name: 'Kit', First_Name: null, Last_Name: 'Kit', Title: null, Account_Name: null, Created_Time: '2026-12-21T09:00:00-06:00' }; /* what a booking files: a first name and the same address, months later */
 const max = Z(3023, 'Max', 'Ferro', { tags: [B2B], pr: '1' }); /* a call he never joined */
 const nell = Z(3024, 'Nell', 'Osei', { rel: ['Client'] }); /* she texts */
 const vale = { ...Z(3025, 'Jordan Lee', 'Vale', { tags: [B2B], pr: '3' }) }; /* two words in the first-name field */
 const remy = Z(3026, 'Remy', 'Stone', { rel: ['Client'] }); /* a screenshot of a chat, and no word of which app */
 const linked = [
   { id: 'L1', src: 'linkedin', at: '2026-12-22T14:00:00Z', p: [['p3020', 'sender']], text: 'Chat with: Kit Arden\nLinkedIn headline of Kit Arden: Runs the spring rollout\nDate: 2026-12-21\nKit Arden: The spring rollout is what we care about most this year. (9:10 AM)\nMe: That helps, Kit. I will come back to you once our team has read it. Mack (9:30 AM)' },
+  mail('2026-12-10T15:00:00Z', 'p3027', 'u1', 'Booking', 'I would like to talk through the bakery rollout when we meet.'),
   mail('2026-11-18T15:00:00Z', 'p3022', 'u1', 'Freight audit', 'Mack, the freight audit found two double payments. Can you look at the third carrier too?\n\nThanks,\nLee'),
   mail('2026-11-19T15:00:00Z', 'u1', 'p3022', 'Re: Freight audit', 'Hi Lee,\n\nGood catch on the two double payments. We are going through the third carrier now.\n\nBest Regards,\nMack'),
   { id: 'c9', src: 'fireflies', at: '2026-12-18T16:00:00Z', end: '2026-12-18T16:12:00Z', title: 'Max and Mack', p: [['u1', 'attendee'], ['p3023', 'attendee']], sum: 'The meeting did not take place because Max never joined. Mack and Shruti went over the pipeline instead.', text: 'Mack Akhani: While we wait, let us go over the pipeline numbers.\nShruti Desk: The pipeline looks thin this month.' },
@@ -295,7 +307,7 @@ const shots = [
 
 test('a LinkedIn chat is read a message at a time, so our own last word is never answered', async () => {
   exported = { ok: true, words: [{ zid: '3024', day: '2026-12-22', by: 'Mack', channel: 'Text', at: '2026-12-22T17:00:00Z', text: 'Nell, the invoice is fixed on our side. Tell me if the new one looks right.' }], edits: [], switches: [], marks: [] };
-  writeInputs({ items: [...baseItems(), ...linked], notes: shots, meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, nell, remy] });
+  writeInputs({ items: [...baseItems(), ...linked], notes: shots, meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, kitBooked, nell, remy] });
   const r = await run('2026-12-23T16:00:00Z');
   assert.equal(r.code, 0, r.log);
   exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
@@ -317,7 +329,9 @@ test('one person with two contacts gets one message, written from both, whicheve
   assert.equal(a.channel, 'Email', 'the address sits on the second contact');
   assert.deepEqual([b.message, b.same_as, b.core], [a.message, '3021', false]);
   assert.equal(b.provider, undefined); assert.equal(b.open, undefined);
-  assert.equal(r.drafts[0].joined, 1);
+  assert.match(request('Kit'), /talk through the bakery rollout when we meet/, 'a booking’s first-name contact with the same address is him too');
+  assert.equal(of(r, 3027).same_as, '3020');
+  assert.equal(r.drafts[0].joined, 2);
   assert.equal(r.state.filter((s) => s.zid === '3022').length, 0, 'one memory for one person');
 });
 
@@ -343,7 +357,7 @@ test('a text message is a channel of its own, and a screenshot of a chat decides
 
 test('people are called by one name, and a draft nobody sent is not handed to the writer', async () => {
   assert.ok(asked.some((a) => a.first === 'Jordan') && !asked.some((a) => a.first === 'Jordan Lee'));
-  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-23T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots.map((n) => ({ ...n, Note_Content: n.Note_Content.replace('a shared screenshot', 'a shared WhatsApp screenshot') })), meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, nell, remy], state: day1.later.state });
+  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-23T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots.map((n) => ({ ...n, Note_Content: n.Note_Content.replace('a shared screenshot', 'a shared WhatsApp screenshot') })), meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, kitBooked, nell, remy], state: day1.later.state });
   const next = await run('2026-12-24T16:00:00Z');
   assert.equal(next.code, 0, next.log);
   assert.equal(of(next, 3026).channel, 'WhatsApp', 'once the note says which app the screenshot shows, the message goes there');

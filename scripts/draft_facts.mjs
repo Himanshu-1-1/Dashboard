@@ -40,14 +40,17 @@ export function firstPick(list, n) {
    A booking or an inbox import makes a second contact for someone a campaign already has: a name and an address, with no
    Priority, no role and no title. The conversation is then filed on the copy and the message written for the other one,
    blind (Dec 23, 2026: three Priority 1 people got a first note while months of email sat on their copy). Such a bare copy
-   stands for the one worked record when both carry the same LinkedIn profile; or when the two are the only ones in Zoho
-   with that name, were made within a month of each other, and nothing on either says they are different people.
-   `rows`: every contact as { zid, name, core, priority, rel, slug, company, domains: [work email domains], made }.
+   stands for the one worked record when both carry the same LinkedIn profile or the same email address; when it holds only
+   a first name and its address spells that person's last name, which is how a booking files someone; or when the two are
+   the only ones in Zoho with that name, were made within a month of each other, and nothing on either says they are
+   different people.
+   `rows`: every contact as { zid, name, core, priority, rel, slug, company, mails, domains: [work email domains], made }.
    Returns Map(copy's id -> the worked record's id). */
 const SAME_DAYS = 31;
 export function samePeople(rows) {
-  const by = new Map(); const add = (k, r) => { if (!k) return; if (!by.has(k)) by.set(k, []); by.get(k).push(r); };
-  for (const r of rows || []) { const n = norm(r.name); if (n.split(' ').length >= 2) add('n:' + n, r); if (r.slug) add('s:' + r.slug, r); }
+  const by = new Map(); const add = (k, r) => { if (!k) return; if (!by.has(k)) by.set(k, []); if (!by.get(k).includes(r)) by.get(k).push(r); };
+  const named = (r) => norm(r.name).split(' ').filter(Boolean);
+  for (const r of rows || []) { const n = named(r); if (n.length >= 2) add('n:' + n.join(' '), r); if (r.slug) add('s:' + r.slug, r); for (const m of r.mails || []) add('m:' + m, r); }
   const bare = (r) => !r.core && !str(r.priority) && !str(r.rel).trim();
   const out = new Map();
   for (const [k, list] of by) {
@@ -56,13 +59,19 @@ export function samePeople(rows) {
     const main = worked[0];
     for (const r of list) {
       if (r === main || out.has(r.zid)) continue;
-      if (k[0] === 's') { out.set(r.zid, main.zid); continue; }
+      if (k[0] !== 'n') { out.set(r.zid, main.zid); continue; }
       if (list.length > 2 || (r.slug && main.slug && r.slug !== main.slug)) continue;
       const co = [norm(r.company), norm(main.company)]; if (co[0] && co[1] && co[0] !== co[1]) continue;
       const [a, b] = [r.domains || [], main.domains || []]; if (a.length && b.length && !a.some((d) => b.includes(d))) continue;
       const apart = Math.abs(Date.parse(r.made) - Date.parse(main.made)); if (!(apart <= SAME_DAYS * DAY)) continue;
       out.set(r.zid, main.zid);
     }
+  }
+  const lastIn = (mails, last) => last.length >= 4 && mails.some((m) => m.split('@')[0].replace(/[^a-z]/g, '').includes(last));
+  for (const r of rows || []) {
+    const n = named(r); if (n.length !== 1 || !bare(r) || out.has(r.zid) || !(r.mails || []).length) continue;
+    const fits = rows.filter((x) => { const w = named(x); return x !== r && !bare(x) && w.length > 1 && w[0] === n[0] && lastIn(r.mails, w[w.length - 1]); });
+    if (fits.length === 1) out.set(r.zid, fits[0].zid);
   }
   return out;
 }

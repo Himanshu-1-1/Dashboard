@@ -45,6 +45,8 @@ export const NEVER = [
   'The sender is "I" and the team is "we". Never name the sender inside the message, not even in a list of next steps.',
 ];
 
+export const SUBJECT_RULE = 'Subject: what this email is about, in 3 to 9 words, so they would find it again: the project, the document, the decision, the date. Never "Quick hello", "Checking in", "Following up", "Touching base" or "A quick question".';
+
 /* How a message should read on each channel. */
 export const GUIDE = {
   Email: [
@@ -54,7 +56,7 @@ export const GUIDE = {
     'Write in full, warm, plain sentences, the way a considerate colleague does by email: a greeting line, short paragraphs with a blank line between them, and a sign-off. No bold, no headings, no hype, no filler such as "I wanted to reach out" or "just checking in".',
     'Close on a statement or a real question about their situation. "Looking forward to…" is fine when there is something to look forward to.',
     'The length follows the content. Most run 50 to 130 words; a confirmation can be two sentences, and an answer to several questions can be longer. Never pad, and never cut a needed fact to be short.',
-    'Subject: what this email is about, in 3 to 9 words, so they would find it again: the project, the document, the decision, the date. Never "Quick hello", "Checking in", "Following up", "Touching base" or "A quick question".',
+    SUBJECT_RULE,
   ],
   LinkedIn: [
     'One to three sentences, as people write on LinkedIn: their first name, the specific thing, one question or next step. No subject, no signature block, no formal greeting, no links unless they asked for one.',

@@ -1,7 +1,7 @@
 /* What a suggested message may not contain (scripts/draft_check.mjs). Made-up messages only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, moneyLine, problems, tellSender, timesNamed } from '../scripts/draft_check.mjs';
+import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, moneyLine, problems, subjectRequest, tellSender, timesNamed } from '../scripts/draft_check.mjs';
 import { EXAMPLES, LINKS } from '../backend/voice.mjs';
 
 const EMAIL = (body, sign = 'Best Regards,\nMack') => `Hi Jordan,\n\n${body}\n\n${sign}`;
@@ -101,7 +101,8 @@ test('opening on us, filler, and an empty or generic subject', () => {
   assert.deepEqual(kinds({ message: EMAIL('I am Mack from Tech Transpire, and Casey thought the two of us should know each other this year.'), known: false }), [], 'a first note may say who is writing');
   assert.deepEqual(kinds({ message: EMAIL('Just checking in on the two warehouses and the order you had in mind for the import of the files.') }), ['filler']);
   assert.deepEqual(kinds({ message: EMAIL(FINE + ' Feel free to reach out with questions.') }), []);
-  for (const s of ['', 'Checking in', 'Quick hello', 'A quick question', 'Following up', 'Thank you!']) assert.deepEqual(kinds({ message: EMAIL(FINE), subject: s }), ['subject'], s || '(empty)');
+  assert.deepEqual(kinds({ message: EMAIL(FINE), subject: '' }), ['no_subject']);
+  for (const s of ['Checking in', 'Quick hello', 'A quick question', 'Following up', 'Thank you!']) assert.deepEqual(kinds({ message: EMAIL(FINE), subject: s }), ['subject'], s);
   for (const s of ['Quick question about CAHPS', 'Following up on the December 9 walkthrough', 'Where your ERP decision landed']) assert.deepEqual(kinds({ message: EMAIL(FINE), subject: s, records: '2026-12-09' }), [], s);
   assert.deepEqual(kinds({ message: EMAIL(FINE), subject: 'Re: Hello', inThread: true }), [], 'a reply keeps the thread’s own subject');
 });
@@ -135,4 +136,7 @@ test('what goes back to the writer, and what the sender is told', () => {
   assert.equal(tellSender([]), '');
   assert.equal(tellSender([{ k: 'filler' }, { k: 'subject' }]), '', 'style is not the sender’s to check');
   assert.equal(tellSender(list), 'A gap is still marked in the text; it names a day without its date; it names a time nobody has checked.');
+  assert.equal(tellSender([{ k: 'no_subject' }]), 'It still needs a subject line.', 'a missing one is');
+  assert.match(subjectRequest('Hi Casey,', 'Freight audit'), /<email>\nHi Casey,\n<\/email>[\s\S]*titled "Freight audit"/);
+  assert.match(subjectRequest('Hi Casey,', ''), /Answer same_thread with no/);
 });

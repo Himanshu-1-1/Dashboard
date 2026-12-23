@@ -1,0 +1,84 @@
+name: LinkedIn refresh
+
+# Started by hand when Mack's and Shruti's new LinkedIn data exports have been read and packed (scripts/li_pack.py) and the
+# pack sits sealed on the liexport-snapshot branch. Brings every list built from the exports up to that day: Mack's and
+# Shruti's networks, Mack's reviewed conversations and requests by month, the Find a resource people, the ways into target
+# accounts and the LinkedIn connection days (scripts/li_refresh.mjs). The exports themselves never come here, and nothing is
+# pushed unless every list passed its checks. Running it twice with the same pack changes nothing.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # force-push the five sealed lists to their own orphan branches
+  actions: write   # start the site build once they are pushed
+
+concurrency:
+  group: li-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pull contacts and companies from Zoho CRM
+        env:
+          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
+          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+          ZOHO_ACCOUNTS_URL: ${{ vars.ZOHO_ACCOUNTS_URL }}
+          ZOHO_API_DOMAIN: ${{ vars.ZOHO_API_DOMAIN }}
+        run: python scripts/fetch_zoho.py --set linkedin --out "$RUNNER_TEMP/linkedin.json"
+
+      - name: Collect the pack and the lists as they stand
+        run: |
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          for pair in liexport:liexport.sealed.json founder:founder.sealed.json shruti:shruti.sealed.json lidm:lidm.sealed.json resources:resources.sealed.json linkedin:linkedin.sealed.json linkedin:linksync.js; do
+            b="${pair%%:*}"; f="${pair##*:}"
+            # a list that cannot be read must stop the run: writing it afresh would lose what people decided in it
+            git fetch -q --depth=1 origin "$b-snapshot" && git show "FETCH_HEAD:$f" > "$in/$f" || { echo "::error::$f could not be read from the $b-snapshot branch."; exit 1; }
+          done
+
+      - name: Merge the new exports into the lists
+        env:
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+        run: node scripts/li_refresh.mjs --zoho "$RUNNER_TEMP/linkedin.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
+
+      - name: Seal the lists and push each to its branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/out"; pub="$RUNNER_TEMP/pub"
+          # all five are sealed before the first push, so a file that fails to seal leaves every branch as it was
+          for b in founder shruti lidm resources linkedin; do
+            mkdir -p "$pub/$b"; pairs=()
+            for f in "$out/$b"/*.json; do pairs+=("$(basename "$f" .json)?=$f"); done
+            node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/$b/$b.sealed.json" "${pairs[@]}"
+          done
+          cp "$out/linksync.js" "$pub/linkedin/"
+          rm -rf "$out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/linkedin.json"
+          for b in founder shruti lidm resources linkedin; do
+            (
+              cd "$pub/$b"
+              git init -q
+              git checkout -q --orphan "$b-snapshot"
+              git add -A
+              git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "LinkedIn refresh $(date -u +%Y-%m-%dT%H:%MZ)"
+              git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$b-snapshot"
+            )
+          done
+
+      - name: Rebuild the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main
