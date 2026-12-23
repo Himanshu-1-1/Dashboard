@@ -137,6 +137,7 @@
 .cc-fd-item[data-src="m365_mail"], .cc-fd-src-m365_mail { --k: var(--s7, #9085e9); }
 .cc-fd-item[data-src="fireflies"], .cc-fd-src-fireflies, .cc-fd-item[data-src="recording"], .cc-fd-src-recording { --k: var(--s2, #d95926); }
 .cc-fd-item[data-src="zoho_activity"], .cc-fd-src-zoho_activity { --k: var(--s4, #c98500); }
+.cc-fd-item[data-src="linkedin"], .cc-fd-src-linkedin { --k: color-mix(in oklab, var(--s5, #d55181) 78%, var(--color-fg)); }
 .cc-fd-ihead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 12.5px; }
 .cc-fd-src { font-size: 11px; font-weight: var(--cds-font-weight-medium); padding: 1px 8px; border-radius: 999px; color: var(--k); background: color-mix(in oklab, var(--k) 12%, transparent); }
 .cc-fd-when { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }

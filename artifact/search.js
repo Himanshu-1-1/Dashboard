@@ -318,19 +318,23 @@
     if (!row) {
       const theirs = []; const ours = [];
       const put = (arr, at, ch, more) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push(Object.assign({ t, ch }, /^\d{4}-\d\d-\d\d$/.test(String(at)) ? { day: String(at) } : {}, more)); };
-      const tc = okRows('touch_all').find((r) => String(r.zid || '') === b.id) || null;
+      /* the build reads every message once, with its signature and its thread cut away, and says which one asks for
+         something: only a build without that list falls back to the words the conversation history holds */
+      const touch = okRows('touch_all'); const settled = b.days.map((d) => ({ t: F.ms(d.day), day: d.day }));
+      const tc = touch.find((r) => String(r.zid || '') === b.id) || null;
       if (tc) {
         [tc.in, tc.ask].forEach((e) => { if (e) put(theirs, e.at, e.ch, { text: e.text, v: e.v }); });
         Object.entries(tc.quiet || {}).forEach(([ch, at]) => put(theirs, at, ch, { v: 'no' }));
         if (tc.out) put(ours, tc.out.at, tc.out.ch);
+        const V = window.CC_MEET_VOID;
+        [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(b.id, F.ctDay(t), how))) settled.push({ t }); });
       }
-      b.items.filter((it) => SRC[it.src] && it.src !== 'zoho_activity' && it.src !== 'fireflies').slice(0, 40).forEach((it) => {
-        /* an email's words carry its signature, so its reading comes from the build's own (touch_all) */
+      if (!touch.length) b.items.filter((it) => SRC[it.src] && it.src !== 'zoho_activity' && it.src !== 'fireflies').slice(0, 40).forEach((it) => {
         if (b.fromThem(it)) { if (says(it)) put(theirs, it.at, SRC[it.src], it.src === 'm365_mail' ? {} : { text: it.text }); } else if (b.fromUs(it) && !it.crowd) put(ours, it.at, SRC[it.src]);
       });
       if (b.li) { put(ours, b.li.last_out, 'LinkedIn'); put(theirs, b.li.last_in, 'LinkedIn', b.li.reviewed ? { need: b.li.reply_needed, upto: F.ms(b.li.as_of), note: b.li.note } : {}); }
       marked.forEach((m) => put(ours, m.exact ? m.t : m.day, m.channel));
-      w = F.waitingOn({ theirs, ours, settled: b.days.map((d) => ({ t: F.ms(d.day), day: d.day })), booked: { next: F.ms(b.next), invited: tc ? F.ms(tc.inv) : NaN } }, Date.now());
+      w = F.waitingOn({ theirs, ours, settled, booked: { next: F.ms(b.next), invited: tc ? F.ms(tc.inv) : NaN } }, Date.now());
     }
     return w && w.state === 'owed' ? { ch: CH_WORD[w.msg.ch] || 'message', at: new Date(w.msg.t).toISOString() } : null;
   };

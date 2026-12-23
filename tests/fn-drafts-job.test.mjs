@@ -64,7 +64,7 @@ const meetings = [
   { at: '2027-01-08T16:00:00Z', end: '2027-01-08T17:00:00Z', title: 'Shelf app rollout', p: ['u1', 'p3001'], cancelled: false },
   { at: '2026-12-19T16:00:00Z', end: '2026-12-19T16:30:00Z', title: 'Intro with Harper', p: ['u3', 'p3008'], cancelled: false },
 ];
-const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = meetings, fn = [], b2b = [], more = [] } = {}) => {
+const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = meetings, fn = [], b2b = [], more = [], names = {} } = {}) => {
   const all = [...everyone, ...fn, ...b2b, ...more];
   mkdirSync(join(dir, 'in'), { recursive: true });
   writeFileSync(join(dir, 'review.json'), JSON.stringify({ datasets: {
@@ -75,7 +75,7 @@ const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = me
     sign_docs: rows([{ id: 's1', Name: 'Referral Partner Agreement', zohosign__Document_Status: 'Signed', zohosign__Date_Sent: '2026-11-01', zohosign__Date_Completed: '2026-11-05', zohosign__Contact: { id: '3002' }, zohosign__Account: null }]),
     introductions: rows([{ id: '3009', Full_Name: 'Indra Moss', Introduced_By_Contact: { id: '3003', name: 'Casey Thorne' } }]), wa_threads: rows([]), account_sizes: rows([]),
   } }));
-  const feed = { v: 1, built_at: '2026-12-23T10:00:00Z', people: [...people, ...all.slice(everyone.length).map((z) => P('p' + z.id, z.Full_Name, 'partner', z.id))], items, partner_notes: [], meetings: meets, chat_names: {}, stats: {},
+  const feed = { v: 1, built_at: '2026-12-23T10:00:00Z', people: [...people, ...all.slice(everyone.length).map((z) => P('p' + z.id, z.Full_Name, 'partner', z.id))], items, partner_notes: [], meetings: meets, chat_names: names, stats: {},
     commitments: [{ id: 'k1', iid: 'x', owner: 'u1', who: 'p3002', status: 'open', due: null, text: 'Send one example of a NetSuite cleanup', quote: '', at: '2026-11-20T15:00:00Z', upd: '2026-11-20T15:00:00Z' }] };
   seal('cos.sealed.json', { datasets: { b2b_cal: [] }, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
   seal('firms.sealed.json', { datasets: { res_firms: [{ co: 'Moss Works LLC', what: 'Runs two veterinary clinics in north Texas' }] } });
@@ -392,4 +392,38 @@ test('after a change of instructions the first run writes a few, and the next on
     assert.deepEqual(mineOf(busy).filter(today).map((d) => d.zid), ['3003'], 'whoever wrote last is written first');
     assert.deepEqual(mineOf(busy).filter((d) => d.stale).map((d) => d.zid), ['3010']);
   } finally { delete process.env.FN_DRAFTS_FIRST_RUN; }
+});
+
+test('however the bot files who sent what, the writer is told the same story (Dec 23, 2026)', async () => {
+  writeInputs();
+  await run('2026-12-23T16:00:00Z');
+  const usual = asked.filter((a) => !a.fix && !a.subj).map((a) => a.user).sort();
+  writeInputs({ items: baseItems().map((it) => (it.src === 'fireflies' ? it : { ...it, p: it.p.map((x) => (x[1] === 'sender' ? [x[0], 'from'] : x)) })) });
+  const r = await run('2026-12-23T16:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  assert.deepEqual(asked.filter((a) => !a.fix && !a.subj).map((a) => a.user).sort(), usual);
+  assert.match(r.log, /The bot's history: 12 of 13 items named their sender another way/);
+});
+
+test('our answer on WhatsApp is an answer, an accepted invitation asks for nothing, and a group is said to be one', async () => {
+  const wes = Z(3030, 'Wes', 'Okafor', { tags: [B2B], pr: '1' }); const ida = Z(3031, 'Ida', 'Koch', { tags: [B2B], pr: '3' });
+  const wa = (at, chat, ck, by, text) => ({ id: 'i' + (n += 1), src: 'whatsapp', at, chat, ck, p: [[by, 'sender']], text });
+  writeInputs({ b2b: [wes, ida], names: { k2: 'Harbor build' }, items: [...baseItems(),
+    wa('2026-12-20T15:00:00Z', '1@s.whatsapp.net', 'k1', 'p3030', 'Can you send the loading plan for the harbor?'),
+    wa('2026-12-21T15:00:00Z', '1@s.whatsapp.net', 'k1', 'u1', 'Wes, the loading plan is in the folder we set up.'),
+    wa('2026-12-17T15:00:00Z', '2@g.us', 'k2', 'p3030', 'The crane slot moved to Tuesday.'),
+    wa('2026-12-18T15:00:00Z', '2@g.us', 'k2', 'p3031', 'Noted, I will tell the drivers about Tuesday.'),
+    { ...mail('2026-12-22T15:00:00Z', 'p3030', 'u1', 'Accepted: Harbor walk', 'Wes Okafor has accepted this invitation.\n\nHarbor walk\nWhen\nTue Dec 29'), p: [['p3030', 'from'], ['u1', 'to']] },
+  ] });
+  const r = await run('2026-12-23T16:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  const w = request('Wes');
+  assert.match(w, /Our side wrote last, on December 21, 2026 \(WhatsApp, Mack\)/);
+  assert.match(w, /\[2026-12-21 · WhatsApp · from our side \(Mack\)\]\nWes, the loading plan is in the folder we set up\./);
+  assert.match(w, /\[group "Harbor build"\] The crane slot moved to Tuesday\./);
+  assert.ok(!/has accepted this invitation/.test(w));
+  assert.ok(!/An answer: their message/.test(w), 'nothing of theirs waits for an answer');
+  const ida1 = request('Ida'); const history = ida1.slice(ida1.indexOf('<history'), ida1.indexOf('</history>'));
+  assert.ok(/I will tell the drivers about Tuesday/.test(history));
+  assert.ok(!/loading plan/.test(history), 'what passed between us and one of them is not in the other’s history');
 });
