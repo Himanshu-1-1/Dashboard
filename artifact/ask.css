@@ -49,6 +49,11 @@
 }
 .cc-ask-send:disabled, .cc-ask-go:disabled, .cc-ask-in:disabled, .cc-ask-change:disabled { opacity: .55; cursor: progress; }
 
+/* what Claude looked up for an answer */
+.cc-ask-read { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); }
+.cc-ask-read summary { cursor: pointer; width: fit-content; }
+.cc-ask-read ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+
 /* in the contact brief */
 .cc-ask-brief { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); }
 .cc-ask-brief h3 { margin: 0; font-size: 15px; font-weight: var(--cds-font-weight-medium, 500); }

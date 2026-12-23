@@ -171,6 +171,8 @@ if (sealedFiles.length) {
       sealed.call_days = d.call_days;
       sealed.cal_inperson = d.cal_inperson;
       sealed.mail_days = d.mail_days;
+      /* Dec 23, 2026: who the bot's untied records are, so Ask Claude reads someone's whole history and not one copy's */
+      sealed.feed_ties = d.feed_ties;
       console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.call_days.length} person-days with a recorded call, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
     } catch (err) {
       console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);

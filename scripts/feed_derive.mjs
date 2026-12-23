@@ -14,6 +14,8 @@
 //                match, so a partner who joins from an address Zoho does not hold still has their recording.
 //   calInPerson  person-days with a meeting on a team calendar whose title says it is in person.
 //   mailDays     person-days on which our side sent that person a worded email.
+//   feedTies     the bot's records this file tied to a Zoho Contact that the bot itself had not (by address, by name, or
+//                a second copy): ids only, so the page can put someone's whole history together (artifact/ask-data.js).
 // Pure functions, Node standard library only. Used by scripts/lock_site.mjs (the hourly build), scripts/meeting_briefs.mjs
 // and scripts/missed_read.mjs; tests in tests/feed-derive.test.mjs on synthetic data.
 
@@ -424,8 +426,10 @@ export function mailDays(feed, match, nowMs, opts = {}) {
 }
 
 /* Everything the build adds to the locked data from the feed. */
+export const feedTies = (match) => [...match].filter(([, m]) => m.by !== 'bot').map(([p, m]) => ({ p, z: m.zid }));
+
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
-  return { cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
+  return { feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
     call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

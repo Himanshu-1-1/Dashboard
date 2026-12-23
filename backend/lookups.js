@@ -25,6 +25,9 @@ export const LISTS = {
   introductions: 'who introduced whom to us',
   outreach: 'what our side sent, day by day: how many people each teammate wrote to on each channel, and who (use from and to; the last 7 days when left out)',
   notes: 'conversation notes our bot wrote up, newest first, with the next step each one records',
+  daily_counts: 'the dashboard\'s own count for B2B partners, day by day: followed up with, new two-way conversations, and meetings online and in person, against the daily goals (use from and to; the last 14 days when left out)',
+  targets: 'where each campaign stands against its targets stage by stage, where it is held back, and closed revenue against the 90-day target',
+  capabilities: 'who can deliver work for us: companies with what they do, their skills, tier and coverage, people who told us what they do, and job candidates on file (always give words)',
 };
 
 export const LOOKUPS = [
@@ -68,7 +71,7 @@ export const LOOKUPS = [
   },
   {
     name: 'read_item',
-    description: 'One item in full by the id another lookup gave: a whole call transcript, email, message or conversation note. A long one comes in parts.',
+    description: 'One item in full by the id another lookup gave: a whole call transcript, email or conversation note, or a chat message with the messages before and after it. A long one comes in parts.',
     input_schema: obj({ id: { type: 'string' }, part: { type: 'integer', minimum: 1, description: 'Which part of a long item; 1 when left out' } }, ['id']),
   },
   {
@@ -76,6 +79,7 @@ export const LOOKUPS = [
     description: `A list from the CRM or the dashboard, newest or most pressing first. The lists:\n${Object.entries(LISTS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}`,
     input_schema: obj({
       list: { type: 'string', enum: Object.keys(LISTS) },
+      words: { type: 'string', description: 'Only rows that hold these words, written as in search_history' },
       owner: { type: 'string', description: 'A teammate\'s first name' },
       campaign: { type: 'string', enum: ['b2b', 'founder_network', 'icp', 'medical_courier'] },
       person: { type: 'string', description: 'Only what concerns this person: their full name, or an id' },

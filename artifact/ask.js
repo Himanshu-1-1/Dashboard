@@ -6,10 +6,15 @@
    - in the contact brief: ask anything about that person, or for a new message;
    - a header button: ask about the screen that is open.
 
-   What Claude reads follows the screen (Hemang): on a campaign tab, that campaign's people and figures; in a brief,
-   everything on record with that one person. The page builds that text here from data it has already unlocked and
-   sends it with the request. Content only: nothing here changes Zoho or the dashboard, and nothing is sent to anyone;
-   a person copies a message and sends it themselves. Changes to the dashboard itself still go to Hemang.
+   What Claude starts from follows the screen (Hemang): on a campaign tab, that campaign's people and figures; on My day
+   the whole lists behind it; in a brief, everything on record with that one person. Since Dec 23, 2026 that is only the
+   start ("Ask claude I think does not get the full context when I ask it anything"): Claude names what it wants to look
+   up, this page looks it up in the data it has already unlocked (ask-data.js) and sends the result back, and the answer
+   comes once Claude has what it needs. What it looked at is listed under the answer. Someone a question names in full
+   comes with their record from the start.
+
+   Content only: nothing here changes Zoho or the dashboard, and nothing is sent to anyone; a person copies a message and
+   sends it themselves. Changes to the dashboard itself still go to Hemang.
 
    Who is asking comes from the sign-in (window.CC_USER, set by the gate: the name and this device's session token).
    The backend checks it, and the limits. */
@@ -22,7 +27,9 @@
   if (!base()) return;
 
   const dash = window.dash;
-  const PACK_MAX = 90000;
+  const PACK_MAX = 90000; /* what a screen brings; the lookups reach the rest */
+  const CONTEXT_MAX = 170000; /* everything sent with one question (the backend takes 180,000) */
+  const PACK_FRESH_MS = 5 * 60 * 1000; /* a follow-up on the same records is read back from Claude's own short memory */
   const DRAFTS_FRESH_MS = 3 * 60 * 1000;
   const TZ = 'America/Chicago';
 
@@ -36,13 +43,10 @@
   const ctDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-CA', { timeZone: TZ }); };
   const dayOf = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? str(v) : ctDay(v));
   const dayF = (v) => { const d = dayOf(v); if (!d) return ''; return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); };
-  const stamp = (v) => { if (/^\d{4}-\d{2}-\d{2}$/.test(str(v))) return str(v); const d = new Date(v); if (Number.isNaN(d.getTime())) return str(v).slice(0, 16); return d.toLocaleString('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') + ' CT'; };
   const ms = (v) => { const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? str(v) + 'T12:00:00Z' : str(v)); return Number.isFinite(t) ? t : NaN; };
   const rowsOf = (id) => { try { const d = dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : []; } catch (err) { return []; } };
   const parse = (v) => { if (v == null || v === '') return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (err) { return null; } };
-  const slugOf = (u) => { const m = /linkedin\.com\/(?:in|pub)\/([^/?#]+)/i.exec(str(u)); try { return m ? decodeURIComponent(m[1]).toLowerCase().replace(/\/$/, '') : null; } catch (err) { return m ? m[1].toLowerCase() : null; } };
   const CAMP = { rp: 'B2B', icp: 'ICP', fn: 'Founder Network', mc: 'Medical Courier' };
-  const SRC = { telegram: 'Team chat on Telegram (internal)', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
 
   /* ---------- who is asking ---------- */
   const ident = async () => {
@@ -76,7 +80,32 @@
   const usageLine = (id) => {
     const who = id ? (id.user === 'Team' ? 'Using the team login' : `Signed in as ${id.label}`) : '';
     const u = lastUsage ? `${intF(lastUsage.day_used)} of ${intF(lastUsage.day_limit)} asks used today` : '';
-    return [who, u, 'Claude reads only the records named above; nothing is sent to anyone.'].filter(Boolean).join(' · ');
+    return [who, u, 'Nothing is sent to anyone.'].filter(Boolean).join(' · ');
+  };
+  const CAN_LOOK = 'and can look up anything else this login opens: people, companies, deals, emails, chats and whole calls';
+
+  /* One question, in as many rounds as Claude needs. It names what it wants to look up, this page looks, and the question
+     goes back with the results and with Claude's own words unchanged. A page without ask-data.js, or a backend from before
+     lookups, answers in one round. `say` tells the person what is being read. */
+  const ROUNDS_MOST = 8;
+  const lookups = () => window.CC_ASK_DATA || null;
+  const converse = async (body, say) => {
+    const D = lookups(); const steps = []; const read = [];
+    for (let i = 0; i < ROUNDS_MOST; i += 1) {
+      const j = await api('POST', '/ask', D ? Object.assign({}, body, { lookups: true, steps }) : body);
+      lastUsage = j.usage || lastUsage;
+      if (!j.look || !D) return Object.assign({ read }, j);
+      const results = [];
+      for (const c of j.look.calls || []) {
+        say(D.doing(c.name, c.input));
+        const r = await D.run(c.name, c.input);
+        if (r.what && !read.includes(r.what)) read.push(r.what);
+        results.push(Object.assign({ id: c.id, text: r.text }, r.error ? { error: true } : {}));
+      }
+      steps.push({ content: j.look.content, results });
+      say('Claude is reading what it found…');
+    }
+    throw new Error('Claude kept looking without writing an answer. Ask again, or ask something narrower.');
   };
 
   /* ---------- records: one person ---------- */
@@ -89,141 +118,26 @@
   const byKey = (id, key) => { const m = new Map(); rowsOf(id).forEach((r) => { const k = str(key(r)); if (k && !m.has(k)) m.set(k, r); }); return m; };
   const memo = new Map();
   const index = (id, key) => { const rows = rowsOf(id); const hit = memo.get(id); if (hit && hit.src === rows) return hit.map; const map = byKey(id, key); memo.set(id, { src: rows, map }); return map; };
-  const group = (id, key) => { const rows = rowsOf(id); const k = 'g:' + id; const hit = memo.get(k); if (hit && hit.src === rows) return hit.map; const map = new Map(); rows.forEach((r) => { const v = str(key(r)); if (!v) return; if (!map.has(v)) map.set(v, []); map.get(v).push(r); }); memo.set(k, { src: rows, map }); return map; };
 
-  let feedP = null;
-  const loadFeed = () => {
-    if (!feedP) {
-      feedP = (typeof window.CC_LAZY === 'function' ? window.CC_LAZY('cos_feed') : Promise.resolve(null)).then((f) => {
-        if (!f || !Array.isArray(f.items)) return null;
-        const idx = { byZoho: new Map(), name: new Map(), ours: new Set(), items: new Map(), commits: new Map(), notes: new Map() };
-        const push = (map, k, v) => { if (!k) return; if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
-        (f.people || []).forEach((p) => { idx.name.set(p.id, p.name); if (p.zoho_id) idx.byZoho.set(str(p.zoho_id), p); if (/^(self|internal)$/.test(str(p.rel))) idx.ours.add(p.id); });
-        f.items.forEach((it) => { const seen = new Set(); (it.p || []).forEach(([pid]) => { if (!seen.has(pid)) { seen.add(pid); push(idx.items, pid, it); } }); if (it.from && !seen.has(it.from)) push(idx.items, it.from, it); });
-        (f.commitments || []).forEach((c) => { [c.owner, c.who].forEach((pid) => push(idx.commits, pid, c)); });
-        (f.partner_notes || []).forEach((n) => push(idx.notes, n.pid, n));
-        return idx;
-      }).catch(() => null);
-    }
-    return feedP;
+  /* Everything on record with one person, built with the lookups' own rules (ask-data.js), so a brief's question, a draft's
+     revision, a lookup and Legal review all read one record the same way. */
+  const personPack = async (zid, max) => {
+    const D = lookups();
+    const r = D ? await D.record(zid, max) : null;
+    return r ? { name: r.name, first: r.first, text: r.text, what: `everything on record with ${r.name} (${r.count})` } : null;
   };
-
-  const noteLine = (n) => {
-    const head = `[${n.on || dayOf(n.filed) || 'undated'}]`;
-    const body = n.exact && Array.isArray(n.messages) && n.messages.length
-      ? n.messages.map((m) => `${m.ours ? 'our side' + (m.sender && !/^our side$/i.test(m.sender) ? ' (' + m.sender + ')' : '') : m.unknown ? 'sender not shown' : 'them'}: “${clipRaw(m.text, 500)}”`).join(' / ')
-      : clipRaw(n.story || n.text, 1200);
-    return `${head} ${body}${n.next ? ' Next step noted: ' + clipRaw(n.next, 300) : ''}`;
-  };
-
-  const personFacts = (zid) => {
-    const z = roster().get(zid);
-    if (!z) return null;
-    const out = [];
-    const mtg = index('mtg_people', (r) => r.id).get(zid);
-    out.push(`Name: ${z.name} | Title: ${z.title || 'not in Zoho'} | Company: ${z.account || 'not in Zoho'} | Priority: ${z.priority || 'not set'} | CRM owner: ${z.assigned || 'not assigned'} | Campaign: ${(z.camps || []).map((c) => CAMP[c] || c).join(', ') || 'none'} | LinkedIn connection in Zoho: ${z.li || 'not set'}${z.rel ? ' | Relationship Type: ' + z.rel : ''}${z.dnc ? ' | DO NOT CONTACT' : ''}`);
-    if (mtg) {
-      const days = (mtg.sources || []).map((s) => `${s.day} [${[s.zoho && 'Zoho', s.outlook && 'Outlook', s.fireflies && 'Fireflies'].filter(Boolean).join(', ')}]`);
-      out.push(`Meetings held: ${intF(mtg.n || 0)}${days.length ? ' (' + days.slice(-12).join('; ') + ')' : ''}. Next meeting: ${mtg.next ? dayF(mtg.next) : 'none booked'}.`);
-    } else {
-      const now = new Date().toISOString();
-      const ev = (group('meetings', (r) => r.Who_Id_id).get(zid) || []).filter((m) => m.Start_DateTime);
-      const past = ev.filter((m) => m.Start_DateTime <= now).map((m) => dayOf(m.Start_DateTime));
-      const next = ev.filter((m) => m.Start_DateTime > now).map((m) => m.Start_DateTime).sort()[0];
-      if (ev.length) out.push(`Zoho meetings: ${intF(past.length)} past${past.length ? ' (' + past.slice(-10).join('; ') + ')' : ''}. Next meeting: ${next ? dayF(next) : 'none booked'}.`);
-    }
-    const mail = index('b2b_mail_people', (r) => r.id).get(zid);
-    if (mail && mail.status) out.push(`Email: ${mail.status}; last from them ${dayOf(mail.last_in) || 'never'}; last from us ${dayOf(mail.last_out) || 'never'}${mail.last_out_by ? ' (' + mail.last_out_by + '@)' : ''}; ${intF(mail.n_in || 0)} in, ${intF(mail.n_out || 0)} out.`);
-    const li = index('li_dm', (r) => r.contact_id).get(zid);
-    if (li && li.status && li.status !== 'none') out.push(`LinkedIn with Mack (reviewed export): ${li.status}${li.reply_needed === true || li.reply_needed === 'true' ? ', a reply is owed' : ''}; last from them ${dayOf(li.last_in) || 'never'}; last from us ${dayOf(li.last_out) || 'never'}${li.note ? '; note: ' + clip(li.note, 200) : ''}.`);
-    if (z.li_slug) {
-      const sn = index('shruti_network', (r) => slugOf(r.url)).get(z.li_slug);
-      const dm = sn ? parse(sn.dm) : null;
-      if (dm && dm.status) out.push(`LinkedIn with Shruti (reviewed export): ${dm.status}${dm.reply_needed ? ', a reply is owed' : ''}; last message ${dayOf(dm.last) || 'unknown'}${dm.note ? '; note: ' + clip(dm.note, 200) : ''}${dm.respond ? '; how to respond: ' + clip(dm.respond, 200) : ''}.`);
-      const grade = index('mack_network', (r) => slugOf(r.url)).get(z.li_slug) || sn;
-      if (grade && grade.fit) out.push(`Partner fit, graded by hand from LinkedIn: ${grade.fit}${grade.type ? ', ' + grade.type : ''}${grade.why ? '; ' + clip(grade.why, 200) : ''}.`);
-    }
-    const ag = rowsOf('agreements').filter((a) => a.kind !== 'MNDA' && ((a.contact_id && str(a.contact_id) === zid) || (!a.contact_id && z.account_id && str(a.account_id) === str(z.account_id))));
-    if (ag.length) out.push(`Referral agreement: ${ag.map((a) => `${a.state}${a.completed ? ', signed ' + dayOf(a.completed) : a.sent ? ', sent ' + dayOf(a.sent) : ''}`).join('; ')}.`);
-    const deals = group('deals_tagged', (r) => r.contact_id).get(zid) || [];
-    const acctDeals = z.account_id ? rowsOf('deals_tagged').filter((d) => str(d.account_id) === str(z.account_id) && str(d.contact_id) !== zid) : [];
-    const dealLine = (d) => `${clip(d.deal, 70)} | ${d.deal_type || d.kind || ''} | stage ${d.stage_full || d.stage} | ${Number(d.amount) > 0 ? '$' + intF(d.amount) : 'no amount in CRM'} | updated ${dayOf(d.updated) || 'unknown'}`;
-    if (deals.length) out.push('Deals on them:\n' + deals.slice(0, 8).map((d) => '- ' + dealLine(d)).join('\n'));
-    if (acctDeals.length) out.push('Other deals on their company:\n' + acctDeals.slice(0, 6).map((d) => '- ' + dealLine(d)).join('\n'));
-    const tasks = group('open_tasks', (r) => r.Who_Id_id).get(zid) || [];
-    if (tasks.length) out.push('Open Zoho tasks:\n' + tasks.slice(0, 10).map((t) => `- ${clip(t.Subject, 140)} | due ${t.Due_Date || 'no date'}`).join('\n'));
-    const brief = index('b2b_briefs', (r) => r.zoho_id).get(zid);
-    if (brief) {
-      const list = (v) => [].concat(v || []).filter(Boolean).map((x) => clip(x, 220)).join(' / ');
-      out.push(`Partner meeting brief, from their recorded calls: talked about: ${list(brief.talked_about || brief.talked) || 'n/a'}. Still open: ${list(brief.still_open) || 'nothing noted'}. Ask next: ${list(brief.ask_next) || 'nothing noted'}.`);
-    }
-    /* the written meeting brief (meetbrief.js), so an answer agrees with what the team reads before the call; its
-       personal notes are left out, as everywhere Claude is asked */
-    const mb = window.CC_MEETBRIEF && typeof window.CC_MEETBRIEF.get === 'function' ? window.CC_MEETBRIEF.get(zid) : null;
-    if (mb && !mb.thin) {
-      const acts = (mb.actions || []).filter((a) => a.state === 'open').slice(0, 6).map((a) => `${clip(a.text, 120)}${a.owner ? ' (' + a.owner + ')' : ''}${a.due ? ', due ' + a.due : ''}`).join(' / ');
-      out.push(`Meeting brief on file (written ${dayOf(mb.at)}${mb.meeting ? ' for the meeting on ' + mb.meeting.day : ''}): ${clip(mb.stage, 200)} Why they are coming (${mb.why && mb.why.kind === 'stated' ? 'stated by them' : 'inferred'}): ${clip(mb.why && mb.why.text, 260) || 'not on record'}. Planned ask: ${clip(mb.ask, 260) || 'not written'}. Open action items: ${acts || 'none on record'}.`);
-    }
-    const dr = index('fn_drafts', (r) => (r.kind_row === 'draft' ? r.zid : '')).get(zid);
-    if (dr) out.push(`Suggested message on file (drafted ${dayOf(dr.at)} by the daily run, ${dr.channel} from ${dr.from}, ${str(dr.kind).replace('_', ' ')}): “${clipRaw((dr.subject ? 'Subject: ' + dr.subject + '\n' : '') + str(dr.message), 1500)}”${dr.basis ? ' Based on: ' + clip(dr.basis, 300) : ''}${dr.mood ? ` Their reaction to us, read from their own words: ${dr.mood}${dr.mood_quote ? ' (“' + clip(dr.mood_quote, 200) + '”' + (dr.mood_date ? ', ' + dr.mood_date : '') + ')' : ''}.` : ''}`);
-    /* where things stand, as the daily run wrote it and held it to the record (Dec 17, 2026) */
-    if (dr && dr.sit && (dr.sit.stands || dr.sit.who)) {
-      const st = dr.sit;
-      const bits = [clip(st.stands, 260)];
-      if (st.who) bits.push('Who they are to us: ' + clip(st.who, 180));
-      if (st.agreed) bits.push(`Agreed: ${clip(st.agreed, 200)}${st.agreed_quote ? ' (“' + clip(st.agreed_quote, 200) + '”)' : ''}`);
-      if (st.wait_until) bits.push(`They asked us to wait until ${st.wait_until}${st.wait_quote ? ' (“' + clip(st.wait_quote, 200) + '”)' : ''}`);
-      if (Array.isArray(st.works) && st.works.length) bits.push('Lands with them: ' + st.works.map((x) => clip(x.what, 120)).join('; '));
-      if (Array.isArray(st.avoid) && st.avoid.length) bits.push('Avoid: ' + st.avoid.map((x) => clip(x.what, 120)).join('; '));
-      out.push('Where things stand, from the daily run: ' + bits.filter(Boolean).join('. ') + '.');
-    }
-    if (dr && Array.isArray(dr.notes) && dr.notes.length) out.push('What the team changed before sending to them earlier: ' + dr.notes.map((n) => clip(n.text, 200)).join(' '));
-    return { z, lines: out };
-  };
-
-  const personPack = async (zid) => {
-    const facts = personFacts(zid);
-    if (!facts) return null;
-    const { z } = facts;
-    const parts = ['PERSON (from Zoho CRM and the team’s records)', ...facts.lines];
-    let seen = 0;
-    const N = window.CC_NOTES;
-    if (N && typeof N.timelineFor === 'function') {
-      let tl = [];
-      try { tl = N.timelineFor(rowsOf('contact_notes'), zid) || []; } catch (err) { tl = []; }
-      if (tl.length) { seen += tl.length; parts.push('', `CONVERSATION NOTES, newest first (written up by our bot from screenshots and LinkedIn; ${intF(tl.length)} on file)`, ...tl.slice(0, 14).map(noteLine)); }
-    }
-    const wa = (group('wa_threads', (r) => r.zid).get(zid) || []).filter((t) => !t.internal);
-    const waMsgs = wa.flatMap((t) => (t.msgs || []).map((m) => ({ at: m.at, side: m.side, by: m.by, t: m.t, chat: t.group ? t.chat : '' }))).sort((a, b) => str(b.at).localeCompare(str(a.at))).slice(0, 40);
-    if (waMsgs.length) { seen += waMsgs.length; parts.push('', 'WHATSAPP, newest first', ...waMsgs.map((m) => `[${stamp(m.at)}] ${m.side === 'ours' ? 'our side' + (m.by ? ' (' + m.by + ')' : '') : m.side === 'theirs' ? 'them' : 'someone else in the group'}${m.chat ? ' in ' + clip(m.chat, 40) : ''}: ${clipRaw(m.t, 400)}`)); }
-    const calls = (group('ff_summaries', (r) => r.zid).get(zid) || []).slice().sort((a, b) => str(b.at).localeCompare(str(a.at))).slice(0, 6);
-    if (calls.length) { seen += calls.length; parts.push('', 'RECORDED CALLS, newest first (Fireflies’ own summaries; a summary covers everyone on the call)', ...calls.map((c) => `[${dayOf(c.at)}] ${clip(c.title, 90)}${c.mins ? ' (' + Math.round(c.mins) + ' min)' : ''}: ${clipRaw(c.summary, 1500)}${c.actions ? ' Action items: ' + clipRaw(c.actions, 900) : ''}`)); }
-    const feed = await loadFeed();
-    const p = feed ? feed.byZoho.get(zid) : null;
-    if (p) {
-      const commits = (feed.commits.get(p.id) || []).filter((c) => c.status === 'open');
-      if (commits.length) parts.push('', 'OPEN COMMITMENTS found in conversations', ...commits.slice(0, 12).map((c) => `- ${clip(c.text, 240)}${c.due ? ' | due ' + dayOf(c.due) : ''}${c.owner && feed.name.get(c.owner) ? ' | owed by ' + feed.name.get(c.owner) : ''}`));
-      const pn = (feed.notes.get(p.id) || []).slice().sort((a, b) => str(b.at).localeCompare(str(a.at)));
-      if (pn.length) parts.push('', 'PARTNER NOTES the team dictated (internal)', ...pn.slice(0, 10).map((n) => `[${dayOf(n.at)}] ${clipRaw(n.text, 500)}`));
-      const items = (feed.items.get(p.id) || []).filter((it) => it.src !== 'zoho_activity' && (it.text || it.sum)).slice().sort((a, b) => str(b.at).localeCompare(str(a.at)));
-      if (items.length) {
-        seen += items.length;
-        const head = `HISTORY FROM EMAIL, CHATS AND CALLS, newest first (${intF(items.length)} on file)`;
-        const lines = [];
-        let room = 34000;
-        for (const it of items) {
-          const sender = it.from || ((it.p || []).find((x) => x[1] === 'sender') || [])[0] || null;
-          const who = sender === p.id ? 'from them' : feed.ours.has(sender) ? `from our side${feed.name.get(sender) ? ' (' + feed.name.get(sender) + ')' : ''}` : sender && feed.name.get(sender) ? `from ${feed.name.get(sender)}` : '';
-          const text = it.src === 'fireflies' ? (it.sum ? 'Summary: ' + clipRaw(it.sum, 1200) : clipRaw(it.text, 900)) : clipRaw(it.text || it.sum, 700);
-          const line = `[${stamp(it.at)}] ${SRC[it.src] || it.src}${it.chat ? ' “' + clip(it.chat, 40) + '”' : ''} ${who}${it.title ? ' | ' + clip(it.title, 90) : ''}: ${text}`;
-          if (line.length > room) break;
-          room -= line.length; lines.push(line);
-        }
-        parts.push('', head, ...lines);
-        if (lines.length < items.length) parts.push(`(${intF(items.length - lines.length)} older items left out for length)`);
-      }
-    }
-    return { name: z.name, first: str(z.first || z.name).split(/\s+/)[0], text: clipRaw(parts.join('\n'), PACK_MAX), what: `everything on record with ${z.name}${seen ? ` (${intF(seen)} notes, messages and calls)` : ''}` };
+  /* The records of people a question names in full, up to three, after what the question starts from. */
+  const withNamed = async (pack, ask, skip) => {
+    const D = lookups();
+    if (!D || !pack || !pack.text) return pack;
+    let people = [];
+    try { people = D.namedIn(ask, 3).filter((p) => p.id !== skip); } catch (err) { people = []; }
+    if (!people.length) return pack;
+    const recs = (await Promise.all(people.map((p) => D.record(p.id, people.length === 1 ? 60000 : 30000)))).filter(Boolean);
+    if (!recs.length) return pack;
+    const extra = recs.map((r) => `RECORD OF ${r.name.toUpperCase()}, NAMED IN THE QUESTION\n${r.text}`).join('\n\n');
+    const names = recs.map((r) => r.name);
+    return Object.assign({}, pack, { named: true, text: clipRaw(pack.text, CONTEXT_MAX - extra.length - 10) + '\n\n' + extra, what: `${pack.what}, everything on record with ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]}` });
   };
 
   /* ---------- records: a screen ---------- */
@@ -370,6 +284,33 @@
     return { text: fit(head, lines, tail, PACK_MAX).replace('more people left out', 'more deals left out'), what: `${intF(lines.length)} deals from Zoho, and what this tab shows` };
   };
 
+  /* My day: the lists behind the tab, whole and for everyone, so a question is not limited to the rows on screen. */
+  const myDayPack = (tab) => {
+    const M = window.CC_MYDAY;
+    const d = M && typeof M.everyone === 'function' ? M.everyone() : null;
+    if (!d) return null;
+    const pick = (window.CC_MYDAY_STATE || {}).owner || '';
+    const U = window.CC_UPCOMING;
+    const time = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) + ' CT';
+    const camp = (r) => (M.CAMP && M.CAMP[r.camp]) || '';
+    const who = (r) => `${r.name}${r.company ? ', ' + r.company : ''}${camp(r) ? ' (' + camp(r) + ')' : ''}${r.priority ? ', P' + r.priority : ''}`;
+    const mine = (r) => (M.isMine(pick, r.owner) ? 0 : 1);
+    const byMine = (list) => (pick ? list.slice().sort((a, b) => mine(a) - mine(b)) : list);
+    const head = [
+      `MY DAY. The tab is open on ${pick === '-' ? 'people with no CRM owner' : pick || 'everyone'}; the lists below are whole and for everyone, ${pick && pick !== '-' ? pick + '’s first, ' : ''}each row naming who it belongs to.`,
+      `MEETINGS TODAY (${intF(d.meetings.length)})`,
+      ...(d.meetings.length ? d.meetings.map((m) => `- ${time(m.t)} | ${m.name}${m.z && m.z.account ? ', ' + m.z.account : ''} | ${m.camp && M.CAMP ? M.CAMP[m.camp] || '' : ''}${m.title ? ' | ' + clip(m.title, 100) : ''} | ${U ? U.whereOf(m) : ''} | ${m.owner || 'nobody'}${m.kind ? ' | ' + m.kind : ''}`) : ['- none']),
+    ];
+    const lines = [`WE OWE THEM (${intF(d.owed.length)}: replies newest first, then steps oldest first)`,
+      ...byMine(d.owed).map((r) => `- ${who(r)} | ${r.kind}: ${clip(r.what, 220)}${r.why ? ` (${clip(r.why, 200)})` : ''}${Number.isFinite(r.since) && r.since ? ' | since ' + dayOf(r.since) : ''} | ${r.owner || 'nobody'}${r.also && r.also.length ? ' | also: ' + r.also.map((x) => clip(x, 120)).join('; ') : ''}`)];
+    let missed = [];
+    try { missed = window.CC_MISSED && typeof window.CC_MISSED.people === 'function' ? window.CC_MISSED.people() || [] : []; } catch (err) { missed = []; }
+    if (missed.length) lines.push(`POSSIBLY MISSED (${intF(missed.length)}: what no other list shows)`, ...byMine(missed).map((r) => `- ${r.name}${r.company ? ', ' + r.company : ''} | ${r.flags.slice(0, 4).map((f) => clip(f.text, 220)).join('; ')} | ${r.owner || 'nobody'}`));
+    lines.push(`MESSAGE NEXT (${intF(d.next.length)}, best first)`, ...byMine(d.next).map((r) => `- ${who(r)} | ${clip(r.what, 160)}${r.why ? ` (${clip(r.why, 160)})` : ''} | score ${r.score} | ${r.owner || 'nobody'}`));
+    const tail = '\nWHAT THE SCREEN SHOWS RIGHT NOW (figures and lists as displayed; lists that are closed are not included)\n' + screenText(tab, 16000);
+    return { text: fit(head, lines, tail, PACK_MAX).replace('more people left out for length, lowest priority last', 'more rows left out for length'), what: `today’s meetings, ${intF(d.owed.length)} people we owe something, ${intF(missed.length)} possibly missed and ${intF(d.next.length)} to message next` };
+  };
+
   /* The Sales process tab: the three chains stage by stage as the tab works them out (artifact/gaps.js), then the screen. */
   const gapsPack = (tab) => {
     const V = window.CC_GAPS_VIEW;
@@ -379,6 +320,7 @@
   };
 
   const SCREENS = {
+    myday: { pack: myDayPack, what: 'today’s meetings, who we owe something, what may be missed and who to message next', starters: ['Who do I owe something today, and what should I say to each?', 'What should I know before today’s meetings?', 'Which conversations have gone quiet that matter most?'] },
     gaps: { pack: gapsPack, what: 'each campaign’s stages against their targets, the work sitting in each, and what this tab shows', starters: ['Where is each campaign held back, and what would move it this week?', 'Which stages are short only because the one before sends too few?', 'What do our recorded calls miss most often?'] },
     today: { pack: b2bPack, what: 'the B2B campaign (its partners at Priority 1, 3 and 99) and what this tab shows', starters: ['Who should I message first today, and why?', 'Which Priority 1 partners are going quiet?', 'Where do we stand against this week’s meeting target?'] },
     rp: { pack: b2bPack, what: 'the B2B campaign (its partners at Priority 1, 3 and 99) and what this tab shows', starters: ['What is holding the B2B campaign back right now?', 'Which partners are closest to signing?', 'Who has met us and has no next step?'] },
@@ -402,7 +344,7 @@
 
   /* ---------- a conversation (the header dialog and the brief) ---------- */
   const chats = new Map();
-  const answerNode = (text) => {
+  const answerNode = (text, read) => {
     const box = el('div', 'cc-ask-a');
     let ul = null;
     str(text).split('\n').forEach((raw) => {
@@ -418,6 +360,12 @@
     if (m && m[1].trim()) acts.append(copy('Copy the message', m[1].trim()));
     acts.append(copy(m ? 'Copy all' : 'Copy', str(text).trim()));
     box.append(acts);
+    if (read && read.length) {
+      const d = el('details', 'cc-ask-read');
+      d.append(el('summary', null, `What Claude looked up (${intF(read.length)})`));
+      const list = el('ul'); read.forEach((r) => list.append(el('li', null, r))); d.append(list);
+      box.append(d);
+    }
     return box;
   };
   const chat = (key, opts) => {
@@ -434,14 +382,14 @@
     const foot = el('p', 'cc-ask-foot');
     root.append(scope, log, starters, form, foot);
     const paint = () => {
-      scope.textContent = `Claude reads ${st.what || opts.what()}.`;
+      scope.textContent = `Claude starts from ${st.what || opts.what()}${lookups() ? ', ' + CAN_LOOK : ''}.`;
       log.replaceChildren();
-      st.turns.forEach((t) => { log.append(el('p', 'cc-ask-q', t.q), answerNode(t.a)); });
+      st.turns.forEach((t) => { log.append(el('p', 'cc-ask-q', t.q), answerNode(t.a, t.read)); });
       if (st.busy) { log.append(el('p', 'cc-ask-q', st.busy), el('p', 'cc-ask-wait', st.stage || 'Claude is reading the records…')); }
       if (st.err) log.append(el('p', 'cc-ask-err', st.err));
       starters.replaceChildren();
       if (!st.turns.length && !st.busy) opts.starters().forEach((q) => starters.append(btn('cc-chip cc-ask-starter', q, () => go(q))));
-      if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; paint(); ta.focus(); }));
+      if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; st.pack = null; st.what = ''; paint(); ta.focus(); }));
       ta.disabled = Boolean(st.busy); send.disabled = Boolean(st.busy);
       if (ta.value !== st.typed) ta.value = st.typed;
       ident().then((id) => { foot.textContent = id ? usageLine(id) : NO_LOGIN; if (!id) { ta.disabled = true; send.disabled = true; } });
@@ -452,12 +400,16 @@
       if (!ask || st.busy) return;
       st.busy = ask; st.err = ''; st.typed = ''; st.stage = 'Gathering the records…'; paint();
       try {
-        const pack = await opts.pack();
-        if (!pack || !pack.text) throw new Error('There is nothing on this screen for Claude to read yet. Wait for the data to load and try again.');
-        st.what = pack.what; st.stage = 'Claude is reading the records…'; paint();
-        const j = await api('POST', '/ask', { kind: opts.kind, ask, context: pack.text, screen: pack.screen || opts.screen || '', turns: st.turns.slice(-6) });
-        lastUsage = j.usage || lastUsage;
-        st.turns.push({ q: ask, a: str(j.answer) + (j.cut ? '\n(The answer was cut off at its length limit. Ask for the rest.)' : '') });
+        /* a follow-up within a few minutes starts from the same records, word for word */
+        const kept = st.turns.length && st.pack && Date.now() - st.packAt < PACK_FRESH_MS ? st.pack : null;
+        const base = kept || await opts.pack();
+        if (!base || !base.text) throw new Error('There is nothing on this screen for Claude to read yet. Wait for the data to load and try again.');
+        if (!kept) { st.pack = base; st.packAt = Date.now(); }
+        const pack = await withNamed(base, ask, opts.zid);
+        const say = (t) => { st.stage = t; (st.live || paint)(); };
+        st.what = pack.what; say('Claude is reading the records…');
+        const j = await converse({ kind: opts.kind, ask, context: pack.text, screen: pack.screen || opts.screen || '', turns: st.turns.slice(-6).map((t) => ({ q: t.q, a: t.a })) }, say);
+        st.turns.push({ q: ask, read: j.read, a: str(j.answer) + (j.cut ? '\n(The answer was cut off at its length limit. Ask for the rest.)' : '') });
       } catch (err) { st.err = err && err.message ? err.message : 'Something went wrong. Try again.'; st.typed = ask; }
       st.busy = false; st.stage = '';
       /* the box may have been redrawn while Claude was working: repaint whichever copy is on the page now */
@@ -479,10 +431,10 @@
   const openScreen = () => {
     const tab = activeTab();
     const head = el('header', 'cc-ask-head');
-    const h = el('h2', null, `Ask Claude about ${tab.title}`); h.id = 'cc-ask-title';
+    const h = el('h2', null, 'Ask Claude'); h.id = 'cc-ask-title';
     head.append(h, btn('cc-chip', 'Close', () => dlg.close()));
     const c = chat('screen:' + tab.id, {
-      kind: 'insights', screen: tab.title, placeholder: `Ask about ${tab.title}…`,
+      kind: 'insights', screen: tab.title, placeholder: 'Ask anything: a person, a company, a deal, what was said…',
       what: () => (SCREENS[tab.id] || {}).what || `what the ${tab.title} tab shows on screen`,
       starters: () => (SCREENS[tab.id] || {}).starters || ['Summarize what this tab shows.', 'What needs attention here?'],
       pack: async () => screenPack(),
@@ -498,7 +450,7 @@
     if (!host) return;
     const b = btn('cc-ask-open', 'Ask Claude', openScreen);
     b.id = 'cc-ask-open';
-    b.title = 'Ask Claude about the tab that is open';
+    b.title = 'Ask Claude anything; it starts from the tab that is open';
     host.classList.add('cc-ask-on');
     host.append(b);
     document.body.append(dlg);
@@ -519,7 +471,7 @@
     const box = el('section', 'cc-ask-brief');
     box.append(el('h3', null, `Ask Claude about ${first}`));
     box.append(chat('person:' + zid, {
-      kind: 'person', screen: 'the contact brief', placeholder: `Ask about ${first}, or ask for a message to send…`,
+      kind: 'person', screen: 'the contact brief', zid, placeholder: `Ask about ${first}, or ask for a message to send…`,
       what: () => `everything on record with ${z.name}`,
       starters: () => ['Where do we stand with them?', 'What should we say next, and on which channel?', 'Draft a short follow-up.'],
       pack: () => personPack(zid),
@@ -613,9 +565,9 @@
         const text = ta.value;
         const pack = await personPack(zid);
         if (!pack) throw new Error('This contact is not in today’s data, so there is nothing for Claude to read.');
-        st.busy = 'Claude is revising the message…'; liveSync();
-        const j = await api('POST', '/ask', { kind: 'draft', ask, context: pack.text, text, draft: { zid, name: pack.name, channel: daily ? daily.channel : '', from: daily ? daily.from : (window.CC_ME || ''), base_at: daily ? daily.at : null } });
-        lastUsage = j.usage || lastUsage;
+        const say = (t) => { st.busy = t; liveSync(); };
+        say('Claude is revising the message…');
+        const j = await converse({ kind: 'draft', ask, context: pack.text, text, draft: { zid, name: pack.name, channel: daily ? daily.channel : '', from: daily ? daily.from : (window.CC_ME || ''), base_at: daily ? daily.at : null } }, say);
         st.busy = false;
         if (j.message && j.message.trim() !== text.trim()) {
           st.prev = text;

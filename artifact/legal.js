@@ -866,7 +866,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     S.recordsFor = '';
     if (S.mode === 'theirs' && S.sendRecords && canRecords()) {
       say(`Gathering what we hold on ${S.senderName}…`);
-      try { const pack = await root.CC_ASK.personPack(S.senderZid); records = pack && pack.text ? str(pack.text).slice(0, 58000) : ''; } catch (err) { records = ''; }
+      try { const pack = await root.CC_ASK.personPack(S.senderZid, 58000); records = pack && pack.text ? str(pack.text) : ''; } catch (err) { records = ''; }
       if (records) S.recordsFor = S.senderName;
     }
     say(`Sending the document to Claude${S.recordsFor ? `, with what we hold on ${S.recordsFor}` : ''}…`);
