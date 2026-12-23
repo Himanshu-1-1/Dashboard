@@ -379,8 +379,10 @@
     }
     /* meetings they agreed to lately, then the follow-up order's own score, so the same names do not stand first for weeks */
     const agreed = (a) => (a.li && a.type === 'Meeting ask' && (a.late || 0) <= SET.askedDays ? 0 : 1);
-    const since = (a) => (a.in_at ? ms(a.in_at) : 9e15); /* two that have waited as many days: the earlier message first */
-    const by = (a, b) => a.order - b.order || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || since(a) - since(b) || str(a.name).localeCompare(str(b.name));
+    /* messages waiting on us, the newest first, as My day lists them: the longest wait on top left the same names there for
+       weeks. Reply tasks from Zoho follow, the most overdue first. */
+    const came = (a) => (a.msg ? ms(a.in_at) : -1);
+    const by = (a, b) => a.order - b.order || came(b) - came(a) || (ASKS.includes(a.type) && ASKS.includes(b.type) ? agreed(a) - agreed(b) || (b.score || 0) - (a.score || 0) : 0) || (b.late || 0) - (a.late || 0) || str(a.name).localeCompare(str(b.name));
     const seen = new Set(); /* two asks of one person rest as one */
     return { open: open.sort(by), done: done.sort(by), rest: rest.sort(by).filter((a) => !seen.has(str(a.id)) && seen.add(str(a.id))) };
   }

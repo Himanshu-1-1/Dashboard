@@ -241,13 +241,16 @@ test('a review that read the conversation outranks one of ours known only by the
   assert.equal(state({ theirs: [words], ours: [ours] }), 'answered', 'with no review the day decides');
 });
 
-test('replies stand in the order they came, to the hour, and a message of ours from the same day says so', () => {
+test('replies stand newest first, to the hour, and a message of ours from the same day says so', () => {
   const mk = (id, msg, ours) => person(id, Object.assign(sides(ours, msg), { name: 'Person ' + (9 - Number(id)), reply: F.waitingOn({ theirs: [msg], ours: [ours] }, NOW) }));
   const q = live([], [mk('1', wrote(5, 16, 'Email', 'Which plan fits us?'), sent(5, 9, 'Email', 'Mack')), mk('2', wrote(5, 11, 'Email', 'Can you join on Friday?'), sent(1, 9, 'Email', 'Mack')), mk('3', wrote(4, 23, 'Email', 'Who signs for you?'), sent(1, 9, 'Email', 'Mack'))]);
-  assert.deepEqual(q.open.map((a) => a.id), ['3', '2', '1']);
-  assert.equal(new Set(q.open.slice(1).map((a) => a.late)).size, 1, 'the last two have waited as many whole days');
-  assert.match(q.open[2].why_now, /We last wrote earlier that day by email \(Mack\)\.$/);
+  assert.deepEqual(q.open.map((a) => a.id), ['1', '2', '3']);
+  assert.equal(new Set(q.open.slice(0, 2).map((a) => a.late)).size, 1, 'the first two have waited as many whole days');
+  assert.match(q.open[0].why_now, /We last wrote earlier that day by email \(Mack\)\.$/);
   assert.match(q.open[1].why_now, /We last wrote Dec 1 by email \(Mack\)\.$/);
+  /* a reply task from Zoho stands after the messages themselves */
+  const withTask = live([item('Reply', '9', { order: 1, late: 40, task_id: 't', task_kind: 'reply' })], [mk('1', wrote(5, 16, 'Email', 'Which plan fits us?'), sent(5, 9, 'Email', 'Mack'))]);
+  assert.deepEqual(withTask.open.map((a) => a.id), ['1', '9']);
 });
 
 test('a reply sent today moves to Done today with who and where; one sent before today is simply gone', () => {

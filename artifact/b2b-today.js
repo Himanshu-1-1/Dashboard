@@ -1430,7 +1430,7 @@
   const nextCard = card('b2-next', 'Do this next', 'The first item in today’s queue, with everything needed to do it right.', 'cc-b2-nextcard');
   const nextBody = el('div', 'cc-b2-nextbody');
   nextCard.append(nextBody);
-  const queueCard = card('b2-queue', 'Today’s queue', 'In order: replies, follow-ups, agreements, meeting asks, first introductions, stalled deals. Each is checked against the latest message either way by email, on LinkedIn and on WhatsApp, every time the page updates. Select a row to make it the next action; tick it when the work is done.');
+  const queueCard = card('b2-queue', 'Today’s queue', 'In order: replies (newest first), follow-ups, agreements, meeting asks, first introductions, stalled deals. Each is checked against the latest message either way by email, on LinkedIn and on WhatsApp, every time the page updates. Select a row to make it the next action; tick it when the work is done.');
   const queueTools = el('div', 'cc-tools cc-b2-chips');
   const queueBody = el('div', 'cc-b2-wrap');
   queueCard.append(queueTools, queueBody);
