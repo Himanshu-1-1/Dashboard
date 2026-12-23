@@ -35,7 +35,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs tests/claude-api.test.mjs tests/draft-check.test.mjs
 
       - name: Find or create the database
         run: |

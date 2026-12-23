@@ -36,7 +36,7 @@ const LONG_AGENDA = 'Agenda\n' + Array.from({ length: 30 }, (_, i) => `Point ${i
 const events = [
   ev('e1', '101', '2026-12-10T14:00:00-06:00', '2026-12-10T14:30:00-06:00', { title: 'TT and Northwind: next steps', mode: 'online', desc: LONG_AGENDA }),
   ev('e2', '101', '2026-11-22T10:00:00-06:00', '2026-11-22T10:45:00-06:00', { status: 'Completed', title: 'Discovery call' }),
-  ev('e4', '103', '2026-12-11T12:00:00-06:00', '2026-12-11T12:15:00-06:00', { title: '15-Min Meeting with Zebedee', desc: 'Name : Zebedee\nEmail : zed@gmail.com' }),
+  ev('e4', '103', '2026-12-11T12:00:00-06:00', '2026-12-11T12:15:00-06:00', { title: '15-Min Meeting with Zebedee', desc: 'Name : Zebedee\nEmail : made_up_zebedee@gmail.com' }),
   ev('e5', '104', '2026-12-10T09:00:00-06:00', '2026-12-10T09:30:00-06:00'), ev('e6', '105', '2026-12-10T09:00:00-06:00', '2026-12-10T09:30:00-06:00'),
   ev('e7', '106', '2026-12-12T10:00:00-06:00', '2026-12-12T10:30:00-06:00', { title: 'Coffee' }),
 ];
