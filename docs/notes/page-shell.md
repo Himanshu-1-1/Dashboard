@@ -1,0 +1,154 @@
+# The page itself: menu, tables, icons, colors, freshness
+
+Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`
+
+Tests: `tests/health.test.mjs`
+
+**How it stands** (Dec 24, 2026)
+
+- The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
+- Every number is a button that opens the records behind it, and every table with a header sorts itself (`CC_SORT`), except one marked `data-nosort`.
+- Colors are the custom properties in `:root` of `site/index.html`, with their own values for dark mode. Check a change in both.
+- Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
+- Data health (top right) lists every source with its age. A new source needs its line there.
+- GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
+
+**Also changed by**
+
+- [Load: only the open tab is drawn, the data is compressed, and a device keeps what it has](build-and-lock.md#load-only-the-open-tab-is-drawn-the-data-is-compressed-and-a-device-keeps-what-it-has)
+- [My day and the phone](my-day-and-tasks.md#my-day-and-the-phone)
+- [Whose login settings are whose](logins-and-roles.md#whose-login-settings-are-whose)
+
+Oldest first below; where two entries disagree, the newer one stands.
+
+## Private Claude Dashboard: how its page was built (retired)
+
+Private Claude Dashboard page build: `files/index.html` holds the markup and styles; the data layer is `files/model.js` and, since Oct 29, 2026, the view script is `files/view.js` (the inline script made `index.html` exceed the 256 KB file limit).
+Both come from the artifact copy of `site/index.html`: apply the same change to that copy, split out the first script as `model.js` and the next as `view.js`, minify, and keep the private-only pieces (the Mack's Network tab button and section, and the `network.js`, `fn-engine.js`, `fn.js` script tags).
+
+## Private Claude Dashboard: the size limit on b2b-today.js (retired)
+
+`files/b2b-today.js` on the private dashboard is close to the artifact runtime's 262,144-byte limit per document: minified it is 242,209 bytes and the document around it about 253,520, leaving roughly 8.6 KB (Nov 23, 2026; the staleness line cost 227 bytes).
+The next few changes to that file have to come with a plan for splitting it, the way the inline script in `index.html` was split into `model.js` and `view.js` on Oct 29, 2026.
+
+## Clickable numbers
+
+Clickable numbers (goal: every figure opens the CRM records behind it, in the drill list of its card, names linking to Zoho; each list title shows its row count so it can be checked against the figure).
+`campaign_people` (one row per B2B, ICP and Founder Network contact from `wi_b2b_people`, `wi_icp_people` plus `wi_icp_people_2`, and `wi_introducers`, with LinkedIn status corrected by `li_sync`) backs `stepSpec` and `prioritySpec`, so funnel steps, targets, rings and Priority slices list people, not grouped counts; ICP and Medical Courier account steps list `icp_account_list` / `mc_account_list`.
+`wi_icp_people_2` is the second 2,000 ICP contacts (COQL returns 2,000 rows a query on the private dashboard; on the site it repeats rows the paged fetch already has, and the calc dedupes by ID).
+`listable(node, card, value, label, build)` makes any node open a list in its card (drill key `list-<card id>`); `CC_WIRE` (run after every redraw and every `drawSized`) wires each data-bound number (`[data-source][data-where][data-field]`, outside tables and not inside another clickable) whose source has a resolver in `MARK_SPEC` (`funnel`, `funnel_drops`, `priority_mix`, `campaign_monthly`, `backlog`).
+Done so far: shared layer, the ICP tab (takeaway, rings, target math cells, account coverage cells, funnel incl. the kept pills, donut center, insights) and B2B Today (`artifact/b2b-today.js`: `showTable` for any row list, opened right under the section that was clicked (`placeDrill`, which moves the shared `#b2-list` card after that section), `rowOpens` makes a table row open the contact in Zoho; scorecard Still needed and Pace needed, meeting-depth stage bar and Today / This week / This month cells, email stats and weekly bars (who we emailed that week, from `b2b_mail_weeks._people`; who wrote to us in a week isn't kept), email and Priority 3 queue rows, meetings-per-week bars from `meetings`).
+Oct 29, 2026 (Hemang: every number opens its records, everywhere): `MARK_SPEC` also resolves `stage_mix`, `referral_summary`, `pipeline_totals`, `deals_monthly`, `campaign_river`, `meeting_totals`, `fn_coverage`, `attention`, `courier_phases` (incl.
+`phases=a|b`), `boxbyte_batch`, `boxbyte_funnel`, `boxbyte_profiles`, so every insight number bound with `b(...)` opens its rows (date-formatted marks are skipped); the Deals tab's sub-figures, board column counts and amounts, stage and loss row totals, trend column totals, loss summary and every insight open their deals (`dlN`, `dlInsight` takes parts); the ICP steps (Ask now lists `d.asks`), fit rows' connected counts and the three insights open people or accounts (`icN`, `icSent`); a courier phase's emailed count opens its companies; Warm Intros tile counts filter the table (`wiSubBtn`; views `path`, `directok`, `multi`, `camp:<c>`).
+B2B Today: the verdict, tiles, funnel note, next steps (each opens exactly the items it counts, `showItems` with Priority and Assigned), email and LinkedIn notes and stats, the Priority 3 panel's Today/Week/Month cells (`p3_periods` keeps `<kpi>_in`/`_out` ids; net cells list who joined or left, event cells list the changes), the two-way card's Priority 1 / Priority 3 / no-reply cells, the deals ring's split keys and the left-out count; contact lists carry Assigned (`assignedOf`, from `mtg_people`) and Priority.
+Quality Assurance: the score ring (records that aren't clean, with every reason), hero stats, campaign clean/issues/duplicated counts and List all, and the clean-up plan open records in a list under the hero (`showRecs`); check lists carry Priority and Assigned.
+Founder Network: lede, Founders header, pipeline column counts and Start a conversation count open those founders (`goPeople`: a picked set in the Founders view, cleared by its chip).
+Mack's Network: head, tiles (Best bets and Above-average now list exactly their people), learn rates and counts, and the researched/ruled-out/waiting counts list their people (`pickList`, `st.pick`); the New scope tab counts strong and possible fits to match its list.
+
+## Sortable tables
+
+Sortable tables (`CC_SORT`, at the top of `artifact/b2b-today.js`, which loads on both copies): every table with a header row gets a sort button per named column (Priority as a number, numbers, dates with or without a year or weekday, text; blanks last; detail rows move with their row), unless it sorts itself (a th with `aria-sort`), has `data-nosort`, or holds its own control (`button, a, input, select, textarea`).
+A redraw resets the order.
+`select` and `textarea` were missing from that guard until Nov 10, 2026: the drill's Stage filter is a `select` in its header, so CC_SORT read every option as one label and then replaced the dropdown with a sort button, losing the filter.
+The drill's stage select shows just the column name when closed (Hemang, Nov 10, 2026) — the drill title already carries the row count — with the per-stage counts on the options.
+
+## Data freshness, and the Reload button
+
+Data freshness (`CC_FRESH`, `drawFresh`, `FRESH_SRC` in `artifact/b2b-today.js`, which loads on both copies; Hemang, Nov 16, 2026).
+
+**The calcs being right is not enough: the data behind them can be days old and nothing used to say so.**
+Proven from the Nov 13 Telegram thread — Shruti reported the Priority 5 backlog listing people who were Priority 3, and the card showed exactly 53, which is the count of contacts Zoho bulk-moved from 5 to 3 on Nov 2 at 12:33:54 CT (`Priority_History`, all 53 rows sharing that timestamp to the second); every name visible in her screenshot is in that bulk, the same rows read “Not assigned” for people assigned since, and there are no duplicate records.
+The page was serving Zoho data eleven days old.
+It cost a day of the team's trust in every number on it, and three separate bug reports that were not bugs.
+So the header line `#cc-refreshed` now states the age on every tab and turns red (`cc-load-error`) past a threshold.
+Two sources, in order: the public site carries the fetch time (`window.__DASH_DATA__.generated_at`, written by `fetch_zoho.py`) and is flagged past `FRESH_STALE_H` = 6 hours, since the site rebuilds hourly; the private Claude Dashboard has no `generated_at` at all — its datasets are query results the artifact runtime holds and refreshes on its own schedule — so there the page falls back to the newest record timestamp anywhere in the build (`FRESH_SRC`) and is flagged past `FRESH_BOUND_D` = 2 days, worded as a lower bound (“nothing in it has changed since …, so the data is at least …”) because that is all it proves.
+Only past-only fields are read (`Modified_Time`, `Created_Time`): a meeting `Start_DateTime` can be in the future and would make stale data look fresh.
+Times are parsed with `Date.parse`, never compared as strings, because Zoho's offsets move with daylight saving and a lexicographic compare gets it wrong across the change.
+`FRESH_SRC` lists ten datasets so one failing (the `qa_contacts` pages intermittently do) only loosens the bound instead of losing it; when nothing is determinable `CC_FRESH` returns null and the node is left as it was, so a page still loading never flashes red.
+`drawFresh` runs first in `draw` inside its own try/catch.
+
+**Since Dec 8, 2026 (Hemang) the hint is replaced by a Reload dashboard button** fixed to the bottom right of the window so it is reachable from anywhere without scrolling (`.cc-reloadfab`, z-index 40, under the partner view and dialogs; `drawReload`; `hardReload` refetches the page and every same-origin script and stylesheet with `cache: 'reload'`, then reloads, since a page cannot trigger the browser's own hard reload).
+Public site only, as before.
+The history of the hint follows.
+Beside it, `drawReload` appends a one-line hint to the same `.cc-meta` paragraph (Hemang, Nov 19, 2026): **Press Ctrl+Shift+R to pick up a new version of the dashboard.
+Data refreshes on any reload.** The wording is deliberate.
+GitHub Pages serves `index.html` and the scripts with `cache-control: max-age=600`, so for up to ten minutes after a deploy a normal reload can still run the old page code — that is what the shortcut is for.
+The data is never the problem: `data.lock.json` is fetched with `cache: 'no-store'`, so any reload already carries the current build's figures.
+Saying "press Ctrl+Shift+R to refresh the dashboard" would have taught the team that stale numbers are a browser-cache problem, which would have hidden the Nov 16 fault — data eleven days old server side, which no reload could have fixed.
+On a Mac it shows ⇧⌘R. It is injected from `b2b-today.js` and styled from `b2b-today.css` (`.cc-reload-hint b`, a keycap) rather than added to the markup, so one change reaches both copies and the private dashboard's `files/index.html` needs no edit.
+The keycap uses only tokens defined in both `:root` blocks — `--color-fg` and `--cds-border`; `--color-fg-default` and `--color-bg-subtle` do not exist in this page and a `var()` with no fallback would have computed to inherit.
+Border, no fill, because `--color-bg` is the page background and a filled keycap would vanish against it.
+The hint is idempotent (it checks for `#cc-reload-hint`) since `draw` runs on every redraw, and the sentence is phrased so no punctuation sits against the keycap, which left a visible gap.
+Checked by rendering the real stylesheet in both colour schemes — extracting the `:root` blocks alone drops their `@media` wrappers and silently renders dark twice.
+Tests: `/tmp/c90/fresh.mjs`, 11 assertions on the shipped function including a replay of Shruti's Nov 13 view.
+The header's static text said “Refreshed daily at 6:00 PM IST”, which stopped being true when the Chief of Staff feed began dispatching hourly; it now reads “Rebuilt hourly from Zoho” in `site/index.html`.
+The private dashboard was worse than stale text: `files/index.html` carried **no `#cc-refreshed` node at all**, so `drawFresh` found nothing and returned, and the banner built on Nov 16 had never once run on the copy that served the eleven-day-old data — while its header went on claiming “Live from Zoho CRM each time the page opens”, which is the very assertion that cost the team a day of trust.
+Fixed Nov 19, 2026: the private header is now `<span id="cc-refreshed">Loading the latest data from Zoho CRM…</span>` inside the same `.cc-meta` paragraph, and the false sentence is gone; the lower-bound wording (`FRESH_BOUND_D`) is what shows there.
+Beside it, `drawReload` now returns unless `window.__DASH_DATA__.generated_at` exists: the Ctrl+Shift+R hint is about GitHub Pages' ten-minute asset cache, which only the static build has, and on the artifact runtime it was advice that could not help.
+A node the shared code writes into must exist in **both** copies of `index.html`, or the feature silently does nothing on one of them and no error says so.
+
+## Colors and surfaces
+
+Colors and spacing are CSS custom properties defined once in `:root`, with dark-mode values.
+
+**Light mode's surfaces were invisible until Nov 30, 2026** (Hemang: "borders are not visible to me"): `--color-border-line` was `rgba(11,11,11,0.10)`, which renders `#e4e4e3` on the panel — **1.24:1**, below anything a person can see — and `--color-panel` `#fcfcfb` against `--color-bg` `#f3f2ee` is only **1.09:1**, so the surfaces did not separate either.
+The worst case is a stat box: `.cc-dkpi`, `.cc-c90-stat` and friends are `--color-panel` on a `--color-panel` card, so that hairline is the only thing dividing them.
+Both were raised: `--color-bg` to `#eae8e1` and `--color-border-line` to `rgba(11,11,11,0.28)` (1.9:1), with `--cds-border` to `0.30` since the reload-hint keycap and the popovers read from it.
+Dark mode is untouched.
+A full 3:1 hairline needs about `0.46` alpha, a mid-grey line on every card, pill and table — it reads as a wireframe on a page this dense, so the surfaces carry part of the separation instead of the border carrying all of it.
+Nothing else needed changing: every tab's cards, pills, tables and stat boxes draw from these two tokens, and the hardcoded colors in the tab stylesheets are all status and chart accents, never surfaces.
+Checked by rendering the shipped `<style>` block in both schemes rather than extracting `:root`, which drops the `@media` wrapper and renders dark twice.
+
+**The private Claude Dashboard has its own `:root` in `files/index.html` and does not pick this up** — apply the same three lines there, or light mode stays unreadable on that copy.
+
+## LinkedIn and Zoho icons on every row
+
+`artifact/rowlinks.js` and `artifact/rowlinks.css` (Mack, Dec 3, 2026 Sales Engine call, 00:08–00:49; rules Hemang, Dec 3, 2026): a LinkedIn icon and a Zoho icon beside every person in every list on B2B Today (`#today`, which includes Who we spoke with and the Priority 3 inactive check), because the work on an early-stage row is "check them on LinkedIn, then update the CRM".
+Public site only, by decision (the private dashboard's `files/b2b-today.js` has ~8.6 KB left); copied into `site/` by the workflow, gitignored there, script loaded after `p3check.js`, stylesheet in the `#today` section.
+A MutationObserver on `#today` decorates rows after each redraw: the person is the first link to a Zoho Contact in a `tr` or `li`, or any element with `data-cid` (spoke.js marks its names through `cidOf`, since they open the brief rather than Zoho; a Lead is left unmarked); one person per row, and a contact link in a prose sentence is left alone.
+The Zoho icon shows on every row, even where the name already opens Zoho (Hemang).
+The LinkedIn half reads `qa_contact_rows.linkedin`: an icon for a `/in/` or `/pub/` profile, amber "No LinkedIn" for anything else (Hemang: the gap should be visible where the work happens), nothing when the contact isn't in the build, and no second icon on a row that already links LinkedIn itself.
+Rows drawn before the dataset loads get their LinkedIn half on the next data event.
+Clicks on the icons stop at the icons, so a row's own Zoho handler does not also fire.
+A profile typed without `https://` (81 records on Dec 3, 2026) counts as a profile and gets the scheme on its href; it first read as "No LinkedIn".
+
+**Widened to the whole dashboard** (Hemang, Dec 4, 2026: "i want linkedin icons all over the dashboard", and the separate profile columns removed): the observer now watches `document.body`, so every tab, the partner view and dialogs get the icons, and it scans only the nodes each redraw adds (a full pass only on data events), so hover tooltips cost nothing.
+`data-li-url` on an element with no `data-cid` marks someone not in Zoho and gets the LinkedIn icon alone (Warm Intros web-research people via `wiWebName`, Mack's Network connections with no record); `data-norl` on an ancestor opts a region out.
+Names that open something other than Zoho carry `data-cid`: Founder Network (`withCid` in `fn.js`) and Mack's Network (`personLink`).
+Removed on the public site: the B2B scorecard fix list's LinkedIn “Profile” column, the inactive check's LinkedIn column, the partner view's Introduced By LinkedIn column, and QA duplicates' ✓ column.
+The shared files (`b2b-today.js`, `qa.js`, `partner-view.js`, `network.js`, the Warm Intros name) keep the old column or link when `window.CC_ROWLINKS` is absent, so the private Claude Dashboard, which has no rowlinks, loses nothing.
+The contact brief keeps its LinkedIn button and the LinkedIn row in its facts strip, since that strip is how to reach them.
+Tests: `/tmp/rl/t.cjs`, 20 Playwright assertions on the shipped file (outside the repo).
+
+## Data health
+
+**Data health** (`artifact/health.js`, `health.css`; Hemang, Dec 10, 2026: top right, visible on every screen; same branch).
+
+**Public passcode-locked site only**; copied into `site/` by the workflow (gitignored there), script loaded last after `activity.js`, stylesheet beside `activity.css`; a self-contained add-on, undo is dropping the two files.
+A pill fixed top right (bottom left under 640px) on every tab says Data current, N sources behind (amber) or Zoho data is N hours old (red), and opens a list: source, as of (Central, India time on hover), age, status, what it feeds, how it is refreshed, sources that are behind first.
+Stale sources were reported as bugs on Nov 13, Dec 4 and Dec 9 and nothing on the page showed their age.
+Rules are pure (`window.CC_HEALTH`, `module.exports`; `sourcesOf`, `summarize`, `LIMITS`), each source listed only when the build carries it: Zoho (`generated_at`, 6 hours); the Chief of Staff feed (`build_sources` time of `cos.sealed.json`, 26 hours, since it is pushed only while the laptop is on); the bot's coverage per account from `b2b_coverage` (LinkedIn, email, calendar: behind when `through` is more than 2 Central-time days back; screenshots are For reference and never behind); conversation notes in Zoho (newest `Created_Time` of a note not awaiting approval, 72 hours); notes awaiting approval (the `pending.sealed.json` time, 72 hours: a one-time snapshot, so it reads behind until retaken or removed); WhatsApp notes (newest `last`, 96 hours); Fireflies summaries (newest `at`, 96 hours); the daily deal review, suggested messages and meeting briefs (each job's run row `at`: 36, 36 and 24 hours; rows with no run row read Not known); and the hand-made exports by day: Mack's reviewed conversations (`li_dm.as_of`, 14 days), each account's messages and pending requests (the export rows of `li_invites` and `li_twoway`, 14 days), Mack's and Shruti's connections (`export_date`, 45 days), the Find a resource list (45 days).
+Only a source past its limit turns the pill; Not known is listed and counted in the list's first line.
+On the live data of Dec 9 it would have named Mack's connections export (Oct 15) and the approval snapshot (Dec 4).
+The activity log names the dialog Data health and counts neither it nor the pill as a list.
+Not covered: the Priority 3 daily snapshot and the frozen sheet imports carry no run time.
+Tests: `tests/health.test.mjs` (8; 266 pass in all) and 13 of the `/tmp/ld/t.cjs` assertions (place, count against the rows, each state, every tab).
+
+## The menu: five sections, and under them only the open one's tabs
+
+*Part of [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it).*
+
+**The menu: five sections, and under them only the open one's tabs** (`site/index.html`; `artifact/nav.js`, `nav.css`; built on branch `menu-sections`).
+It was four headings that morning, with every tab on screen in two rows, and the first one, Work, held B2B and the Founder Network apart from the other campaigns only because they are used most (Hemang, Dec 24, 2026: "Why is founder network under work also how can we improve this menu?", then "Rather than deals and money, change it to business and legal").
+Now: **My day**; **Campaigns** (Overview, B2B, Founder Network, ICP Prospecting, Medical Courier, Box Byte, Sales process); **People** (Find a resource, Platform Providers, Mack's Network, Warm Intros); **Business and legal** (Deals, Pipeline, Referrals, Accounting, Legal review); **Data** (Quality Assurance, Chief of Staff).
+No tab was removed, and links (`#fn`), opening tabs, permissions and Choose tabs work as before.
+A section opens on the tab last used in it on that device (`cc-menu-last-v1`: chosen, or left by choosing another, never the one a page starts on), else on the one marked `data-first` (B2B), else on its first, and in the demo on one that is not locked (`data-locked`, set by `demo.js`).
+A section that holds one tab for this person carries that tab's name and has no second row (`data-one`), and an empty one is not shown; the arrow keys move within the open section.
+Only the five campaigns have a dot, in their own color.
+The styles show the section whose tab is selected (`:has`), so the row is right before any script has run.
+At 760 px and under every section is listed behind one Menu button, with Ask Claude, Logins, Activity, Reload and Sign out.
+A new tab goes into one of the `.cc-tabgroup` blocks; a new section also needs its `.cc-sec` button with the same key.
+What decided it, from the activity log of Dec 9 to 24 (2,210 minutes, prospects' logins left out): B2B 1,126, My day 354, the Founder Network 276, Accounting 94, Box Byte 86, Platform Providers 85, everything else 189 together (Hemang's and Himanshu's minutes include checks made on their devices).
+Checked with 57 page checks of its own (`/tmp/zc/t-nav.cjs`, outside the repo: every section and tab, the last tab remembered, tabs put away, a login with four tabs, the phone), the older page suites giving what `main` gives at the same hour, and the standalone demo.
+**Merged to `main` on Dec 24, 2026 at 04:17 UTC (`a8aada6`; Hemang: "Yes")**; the site build and the leak guard passed.
+On the live page (Chrome, signed in as Hemang, looking only) every section opened on the tab it should, all 19 tabs drew, and there was no page error.
