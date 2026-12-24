@@ -181,3 +181,4 @@ The older page suites give what `main` gives at the same hour.
 Looked at on the live data without deploying it (Chrome, signed in as Hemang, 2,560 px, nothing pressed that saves): all 19 tabs list their sections, 72 lines on five tabs each went to their section, reading the page takes 2 ms at most, no page error.
 Not known: how it sits with Mack and Shruti, whose windows are narrower and give up width to it; the hide button is for that.
 To undo: drop the two files, their two tags in `site/index.html`, and their names in `refresh.yml` and `.gitignore`.
+**Merged to `main` on Dec 24, 2026, 1:15 PM IST (Hemang: "Go ahead")**, together with [Who to contact, in order can be hidden](b2b-tab.md#who-to-contact-in-order-can-be-hidden).

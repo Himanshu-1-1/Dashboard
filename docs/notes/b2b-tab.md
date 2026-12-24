@@ -355,3 +355,4 @@ While it is hidden with a filter on, a line says the counts are filtered, since 
 Nothing is rebuilt when it is hidden or shown, so a half-written message, the filters and the open rows are still there.
 Checked on the made-up build with the real Worker code: 20 page checks of its own (`/tmp/zc/t-fold.cjs`, outside the repo: the button, the keyboard, new data, a reload, a count, a filter, a message being written, a link, a phone) and the 29 of the B2B list, in light and dark.
 Undo: the `fold` button, `rest`, `narrowed` and `setShut` in `b2b-work.js`.
+**Merged to `main` on Dec 24, 2026, 1:15 PM IST (Hemang: "Go ahead")**, with the list of sections beside the page.
