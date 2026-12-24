@@ -410,6 +410,8 @@
   };
 
   const sideLine = (who, t, label) => (t ? `${who} ${dayF(t)}${label ? ', ' + label : ''}` : '');
+  /* what is settled by writing to them: the row opens a message, or the way to have one written */
+  const TALK = new Set(['reply', 'promise', 'met', 'meet', 'intro', 'message', 'sign']);
   const tableOf = (list, offset, filterKind) => {
     const wrap = el('div', 'cc-b2-wrap cc-bw-wrap');
     const t = el('table', 'cc-tbl cc-bw-tbl'); t.setAttribute('aria-label', 'Who to contact, in order');
@@ -443,7 +445,7 @@
       if (row.nextMeeting && Date.parse(row.nextMeeting) > Date.now()) met.append(el('small', null, 'next ' + dayF(row.nextMeeting)));
       const act = cell('', 'cc-bw-act'); const isOpen = st.open.has(row.key);
       const d = w && w.draft;
-      const mb = btn('cc-chip cc-days-btn', isOpen ? 'Close' : row.nz ? 'Open' : lead && lead.kind === 'reply' && d ? 'Reply' : d ? 'Message' : 'Details', () => {
+      const mb = btn('cc-chip cc-days-btn', isOpen ? 'Close' : row.nz ? 'Open' : lead && lead.kind === 'reply' ? 'Reply' : d || (lead && TALK.has(lead.kind)) ? 'Message' : 'Details', () => {
         if (st.open.has(row.key)) { st.open.delete(row.key); kept.delete(row.key); } else st.open.add(row.key);
         render();
         const again = body.querySelector(`[data-rowkey="${row.key}"]`); if (again) again.focus({ preventScroll: true });
@@ -560,8 +562,8 @@
     const up = U && typeof U.build === 'function' ? safe(() => U.build(), null) : null;
     const nToday = up ? (up.rows || []).filter((r) => r.day === today).length : null;
     const M = rowsOf('mt3_meetings'); const mon = (() => { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
-    const sun = (() => { const d = new Date(mon + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 6); return d.toISOString().slice(0, 10); })();
-    const wk = M.filter((m) => m.day >= mon && m.day <= sun && (m.status === 'held' || m.status === 'scheduled')).length;
+    const fri = (() => { const d = new Date(mon + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 4); return d.toISOString().slice(0, 10); })();
+    const wk = M.filter((m) => m.day >= mon && m.day <= fri && (m.status === 'held' || m.status === 'scheduled')).length;
     vb.meetings.s.textContent = up ? `${nToday ? `${intF(nToday)} today` : 'None today'}, ${intF(wk)} with partners this week` : 'Today, this week, who to ask';
     const f = rowsOf('b2b_funnel'); const g = (k) => { const x = f.find((r) => r.key === k); return x ? x.value : null; };
     vb.numbers.s.textContent = f.length ? `${intF(g('all'))} partners, ${intF(g('met'))} met, ${intF(g('signed'))} signed` : 'The funnel, the targets, deals';

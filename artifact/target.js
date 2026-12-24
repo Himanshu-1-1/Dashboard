@@ -120,7 +120,10 @@
     /* partner meetings this week */
     const out = new Set((skip || []).map(str));
     const week = weekOf(today);
-    const live = (Array.isArray(meetings) ? meetings : []).filter((m) => m && (m.status === 'held' || m.status === 'scheduled') && week.includes(str(m.day)) && !out.has(str(m.key).split('|')[0]));
+    /* the target asks for the working days; a meeting on a day off that week still counts toward it, as on the B2B tab */
+    const mon = week.length ? addDays(week[0], -((new Date(week[0] + 'T12:00:00Z').getUTCDay() + 6) % 7)) : null;
+    const inWeek = (d) => Boolean(mon) && d >= mon && d >= MEET_FROM && d <= addDays(mon, 4);
+    const live = (Array.isArray(meetings) ? meetings : []).filter((m) => m && (m.status === 'held' || m.status === 'scheduled') && inWeek(str(m.day)) && !out.has(str(m.key).split('|')[0]));
     const metN = live.filter((m) => m.status === 'held').length;
     const booked = live.filter((m) => m.status === 'scheduled').length;
     const meetTarget = week.length * MEET_PER_DAY;

@@ -3471,6 +3471,28 @@ dash.calc('agreements', {
   },
 });
 
+/* Who has signed, counted once for every tab (Dec 24, 2026: Overview read 15, the partnership deals at Closed, and the B2B tab
+   16, the people): a signed referral agreement in Zoho Sign or a partnership deal at Closed, one row a partner. A company-only
+   agreement counts when nobody at that company is on the list already. */
+dash.calc('signed_partners', {
+  title: 'Signed partners',
+  description: 'One row per partner with a signed referral agreement in Zoho Sign or a Reseller/ Referral Partner deal at Closed, with what each of the two shows.',
+  inputs: ['deals_tagged', 'agreements'],
+  fn: (deals_tagged, agreements) => {
+    const by = new Map();
+    const deals = deals_tagged.filter((d) => d.kind === 'Partnership');
+    const put = (key, row) => { by.set(key, { key, ...(by.get(key) || {}), ...row }); };
+    deals.filter((d) => d.stage === 'Closed').forEach((d) => put(String(d.contact_id || d.account_id || d.id), { contact_id: d.contact_id || null, partner: d.contact || d.account || d.deal, account: d.account || null, account_id: d.account_id || null, deal: d.deal, deal_id: d.id, deal_stage: 'Closed' }));
+    agreements.filter((a) => a.kind === 'Referral agreement' && a.state === 'Signed').forEach((a) => {
+      const own = a.contact_id ? by.get(String(a.contact_id)) : [...by.values()].find((r) => r.account_id && String(r.account_id) === String(a.account_id));
+      const at = own ? own.key : String(a.contact_id || a.account_id);
+      const best = own ? null : deals.filter((d) => (a.contact_id ? String(d.contact_id) === String(a.contact_id) : a.account_id && String(d.account_id) === String(a.account_id)))[0];
+      put(at, { signed_on: a.completed || a.sent || null, doc_id: a.doc_id, ...(own ? {} : { contact_id: a.contact_id, partner: a.partner, account: a.account === '—' ? null : a.account, account_id: a.account_id, deal: best ? best.deal : null, deal_id: best ? best.id : null, deal_stage: best ? best.stage : 'No deal' }) });
+    });
+    return [...by.values()].map((r) => ({ signed_on: null, doc_id: null, ...r })).sort((a, b) => String(a.partner).localeCompare(String(b.partner)));
+  },
+});
+
 /* What a partnership deal needs next, from the records and not from its stage alone: 11 of 20 deals at Identify said "Book
    the first meeting" for people we had already met, and several at Proposals said "Send the agreement" while a copy was
    out or had expired (Hemang, Dec 24, 2026). The agreement decides first, then the meetings. */
@@ -3653,6 +3675,7 @@ dash.calc('funnel', {
     const client = (c) => deals_tagged.filter((d) => d.kind === 'Client' && d.campaign === c);
     const referred = [...new Map(referrals.map((r) => [r.deal_id, r])).values()];
     const won = (list) => list.filter((d) => d.stage === 'Closed');
+    const sp = dash.data('signed_partners');
     const row = (campaign, step, value, target) => ({ campaign, step, value, target, progress: target ? value / target : null });
     const mcAccounts = mc_accounts.reduce((t, r) => t + (r.count || 0), 0);
     const open = (list) => list.filter(CC_RULES.isOpen);
@@ -3666,7 +3689,7 @@ dash.calc('funnel', {
       row('rp', 'met4', rp.met4, 50),
       row('rp', 'partner_deals', partner.filter(CC_RULES.notLost).length, 50),
       row('rp', 'agreements', partner.filter((d) => d.stage === 'Proposals' || d.stage === 'Closed').length, 50),
-      row('rp', 'signed', won(partner).length, null),
+      row('rp', 'signed', sp.status === 'ok' ? sp.data.length : won(partner).length, null),
       row('rp', 'referred', referred.length, 20),
       row('rp', 'referred_won', won(referred).length, 3),
       row('rp', 'referred_value', won(referred).reduce((t, d) => t + (d.amount || 0), 0), 200000),
@@ -5286,6 +5309,7 @@ dash.calc('attention', {
     'mc|deal_accounts': (d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d),
     'mc|won': (d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && d.stage === 'Closed',
   };
+  const SIGNED_COLS = [['partner', 'Partner', null, false, false, ['Contacts', 'contact_id']], ['account', 'Company', null, false, false, ['Accounts', 'account_id']], ['sign', 'Signed in Zoho Sign', 'date'], ['deal_stage', 'Partnership deal', null, false, false, ['Potentials', 'deal_id']]];
   const CAMP_COLS = [['name', 'Contact', null, false, false, ['Contacts', 'id']], ['title', 'Title', null, true], ['account', 'Company', null, false, false, ['Accounts', 'account_id']], ['priority_label', 'Priority'], ['li', 'LinkedIn'], ['meetings', 'Days met', 'int', false, true]];
   const campByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const campSpec = (c, title, keep, note, order) => ({
@@ -5313,6 +5337,10 @@ dash.calc('attention', {
       const spec = campSpec(c, title, CAMP_STEP[s], s === 'meetings' ? 'The figure adds up the days a meeting was held since Aug 17; the list shows the people they were with.' : null, s === 'meetings' ? (a, b) => b.meetings_since - a.meetings_since || campByName(a, b) : null);
       if (s === 'meetings') spec.cols = [...CAMP_COLS.slice(0, -1), ['meetings_since', 'Since Aug 17', 'int', false, true], ['meetings', 'Ever', 'int', false, true]];
       return spec;
+    }
+    if (c === 'rp' && s === 'signed' && rowsOf('signed_partners')) {
+      return { title: META.rp.name + ' · ' + stepLabel(c, s), swatch: hueOf(c), source: 'signed_partners', rowKey: 'key', cols: SIGNED_COLS, rows: rowsOf('signed_partners').map((r) => ({ ...r, sign: r.signed_on ? r.signed_on : null })),
+        note: 'Signed means a referral agreement signed in Zoho Sign or a partnership deal at Closed. Where only one of the two is there, the other is a record to fix.' };
     }
     if (s === 'accounts' && (c === 'icp' || c === 'mc')) return accSpec(META[c].name + ' · ' + stepLabel(c, s), hueOf(c), c === 'icp' ? 'icp_account_list' : 'mc_account_list');
     const title = META[c].name + ' · ' + stepLabel(c, s);

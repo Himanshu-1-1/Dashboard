@@ -184,21 +184,24 @@
     if (!today) return [];
     const dow = new Date(today + 'T12:00:00Z').getUTCDay();
     const weekend = dow === 0 || dow === 6;
-    const mon = addDays(today, dow === 6 ? 2 : dow === 0 ? 1 : 1 - dow);
-    const week = [0, 1, 2, 3, 4].map((i) => addDays(mon, i)).filter((d) => d >= MEET.from && isWeekday(d));
-    if (!week.length) return [];
+    let mon = addDays(today, dow === 6 ? 2 : dow === 0 ? 1 : 1 - dow);
+    const daysOf = (from) => [0, 1, 2, 3, 4].map((i) => addDays(from, i)).filter((d) => d >= MEET.from);
+    let work = daysOf(mon).filter(isWeekday); let next = weekend;
+    if (!weekend && work.length && work[work.length - 1] < today) { mon = addDays(mon, 7); work = daysOf(mon).filter(isWeekday); next = true; }
+    if (!work.length) return [];
     const who = (list) => list.map((m) => { const pp = typeof m.people === 'string' ? parse(m.people) : m.people; const p = (Array.isArray(pp) ? pp[0] : null) || {}; return `${p.name || 'name not in the records'}${p.account ? ' (' + p.account + ')' : ''}`; }).join('; ');
     const on = (d, s) => live.filter((m) => m.day === d && m.status === s);
     let held = 0; let booked = 0;
-    const perDay = week.map((d) => {
+    /* a day off asks for nothing, and what was held or is booked on it still counts, as on the B2B tab */
+    const perDay = daysOf(mon).filter((d) => isWeekday(d) || on(d, 'held').length || on(d, 'scheduled').length).map((d) => {
       const h = on(d, 'held'); const s = on(d, 'scheduled');
       held += h.length; booked += s.length;
       const parts = [];
       if (d <= today) parts.push(`${intF(h.length)} held${h.length ? ' (' + who(h) + ')' : ''}`);
       if (d >= today) parts.push(`${intF(s.length)} booked${s.length ? ' (' + who(s) + ')' : ''}`);
-      return `- ${dowF(d)}${d === today ? ', today' : ''}: ${parts.join(', ')}, target ${MEET.perDay}`;
+      return `- ${dowF(d)}${d === today ? ', today' : ''}: ${parts.join(', ')}, ${isWeekday(d) ? `target ${MEET.perDay}` : 'a day off, no target'}`;
     });
-    const target = week.length * MEET.perDay;
+    const target = work.length * MEET.perDay;
     const short = Math.max(0, target - held - booked);
     const mStart = [today.slice(0, 7) + '-01', MEET.from].sort().pop();
     const mEnd = addDays(addDays(today.slice(0, 7) + '-28', 4).slice(0, 7) + '-01', -1);
@@ -208,7 +211,7 @@
     const monthName = new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long' });
     return [
       `PARTNER MEETINGS AGAINST THE TARGET (target: ${MEET.perDay} held each weekday with partners at Priority 1 or 99, so ${intF(MEET.perDay * 5)} a week; one meeting per partner per Central-time day; held means a recorded call, a past event on a team calendar, or a Zoho Meeting marked Completed; booked means one still ahead)`,
-      `${weekend ? 'Next week' : 'This week'} (week of ${dowF(mon)}): ${intF(held)} held, ${intF(booked)} booked ahead, target ${intF(target)}. ${short ? `${intF(short)} more to book to reach it.` : 'Held plus booked reaches the target.'}`,
+      `${next ? 'Next week' : 'This week'} (week of ${dowF(mon)}): ${intF(held)} held, ${intF(booked)} booked ahead, target ${intF(target)}. ${short ? `${intF(short)} more to book to reach it.` : 'Held plus booked reaches the target.'}`,
       ...perDay,
       `${monthName} so far: ${intF(monthHeld)} held against ${intF(dueByToday)} due by today (${intF(dueMonth)} for the whole month).`,
       '',

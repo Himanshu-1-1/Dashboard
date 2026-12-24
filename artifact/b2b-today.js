@@ -4198,6 +4198,9 @@
     const signed = all.filter((p) => p.signed);
     const unsigned = all.filter((p) => !p.signed);
     const incomplete = signed.filter((p) => p.gaps.length);
+    /* signed in Zoho Sign, and no partnership deal at Closed: on no box above, so the card says so */
+    const held = new Set(all.map((p) => String(p.contact_id || '')));
+    const noDeal = rows('b2b_people').filter((p) => p.signed && !held.has(String(p.id)));
     const cats = [...(signed.some((p) => p.meetings === 0) ? [[0, '0 meetings', (n) => n === 0]] : []), [1, '1 meeting', (n) => n === 1], [2, '2 meetings', (n) => n === 2], [3, '3 meetings', (n) => n === 3], [4, '4+ meetings', (n) => n >= 4]];
     rwPanel.replaceChildren(...RW_GROUPS.map(([g, label, keep]) => {
       const mine = signed.filter(keep);
@@ -4223,9 +4226,16 @@
     const flag = (n, text, fn) => { const b = el('button', 'cc-rw-flag'); b.type = 'button'; b.append(el('b', null, intF(n)), document.createTextNode(' ' + text)); b.addEventListener('click', fn); return b; };
     rwFlags.replaceChildren(
       ...(unsigned.length ? [flag(unsigned.length, `Closed deal${unsigned.length === 1 ? '' : 's'} without a signed agreement (not counted)`, rwFix('Closed Referral Partner deals without a signed agreement', unsigned, 'unsigned'))] : []),
+      ...(noDeal.length ? [flag(noDeal.length, `signed partner${noDeal.length === 1 ? '' : 's'} with no partnership deal at Closed (not counted above)`, () => showTable('Signed in Zoho Sign, with no partnership deal at Closed', [
+        ['Partner', (p) => link('Contacts', p.id, p.name)],
+        ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account || 'Account') : p.account || 'No Account')],
+        ['Assigned', (p) => assignedOf(p.id)],
+        ['Partnership deal', (p) => (p.deal_id ? link('Potentials', p.deal_id, p.deal_stage || p.deal_name || 'Deal') : 'None in Zoho')],
+        ['What to fix', (p) => (p.deal_id ? 'Move the deal to Closed: the agreement is signed' : 'Create their Reseller/ Referral Partner deal at Closed: the agreement is signed')],
+      ], noDeal, 'They count as signed partners everywhere else on this dashboard.'))] : []),
       ...(incomplete.length ? [flag(incomplete.length, `signed partner${incomplete.length === 1 ? '' : 's'} with incomplete meeting history`, rwFix('Signed partners with incomplete meeting history', incomplete, 'gaps'))] : []),
     );
-    rwFlags.hidden = !unsigned.length && !incomplete.length;
+    rwFlags.hidden = !unsigned.length && !incomplete.length && !noDeal.length;
     rwNote.textContent = 'A meeting counts when Zoho marks it Completed, it is an uncancelled event on a team Outlook calendar, or Fireflies recorded 5+ minutes with the partner; one per day (Central time), up to and including the day the agreement was signed. Founder Network is the partner’s Relationship Type in Zoho. Each partner counts once.';
   };
 

@@ -60,6 +60,15 @@ test('partner meetings count held and booked this week against 3 a weekday, and 
   assert.deepEqual([sat.meet.held, sat.meet.booked, sat.meet.nextWeek], [0, 1, true]);
 });
 
+test('a meeting on a day off that week still counts, against a target that asks for the working days only', () => {
+  const was = globalThis.CC_RULES; globalThis.CC_RULES = { daysOff: new Set(['2026-12-25']) };
+  try {
+    const meetings = [{ key: '10|2026-12-21', day: '2026-12-21', status: 'held' }, { key: '10|2026-12-24', day: '2026-12-24', status: 'scheduled' }, { key: '10|2026-12-25', day: '2026-12-25', status: 'scheduled' }, { key: '11|2026-12-28', day: '2026-12-28', status: 'scheduled' }];
+    const p = T.pathOf({ c: c(), meetings, signals: [], today: '2026-12-23' });
+    assert.deepEqual([p.meet.held, p.meet.booked, p.meet.target, p.meet.short, p.meet.weekTo], [1, 2, 12, 9, '2026-12-24']);
+  } finally { if (was === undefined) delete globalThis.CC_RULES; else globalThis.CC_RULES = was; }
+});
+
 test('a met target and a finished window read as such', () => {
   const met = T.pathOf({ c: c({ revenue: 90000, state: 'met' }), meetings: [], signals: [], today: '2027-02-02' });
   assert.deepEqual([met.state, met.gap, met.left, met.perWeek], ['met', 0, 0, 0]);
