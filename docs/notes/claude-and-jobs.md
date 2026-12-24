@@ -166,7 +166,7 @@ So a change to `PROMPT_V` is a cost: say what it will be before making one.
 
 *What it means for the plan*: a normal day of jobs is roughly 2 to 3 million tokens read and 0.3 million written, about what writing everybody's Christmas wishes again took. Credit goes from about $5 a day to about $1, for web searches, plus what the buttons use.
 
-*Checked*: six new cases for the client (the plan first, a web search, the plan's limit, a refused token, both gone, the one-word check), Data health with old and new rows side by side, and the errors told apart, all against stand-ins. **Not known until it runs**: how the first full day fits beside Hemang's own use of the plan. When the plan is at its limit at 4:15 PM IST, the run GitHub starts later that evening goes on from there.
+*Checked*: six new cases for the client (the plan first, a web search, the plan's limit, a refused token, both gone, the one-word check), Data health with old and new rows side by side, and the errors told apart, all against stand-ins; and one real run of the hourly scan from the branch, whose row read `first` and `credit: credit` on the live page. **Not known until it runs**: how the first full day fits beside Hemang's own use of the plan. When the plan is at its limit at 4:15 PM IST, the run GitHub starts later that evening goes on from there.
 
 *Undo*: set the repository variable `CLAUDE_FIRST` to `api`; nothing has to be deployed.
 
