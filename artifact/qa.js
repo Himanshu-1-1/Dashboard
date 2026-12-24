@@ -115,7 +115,7 @@
         const bare = String(full).split(',')[0];
         out.push({
           id, name: full || '—', first: r.First_Name || null, last: r.Last_Name || null, nname: normName(bare), ntitle: words(r.Title).join(' '),
-          email: e1, email2: e2, raw_email: r.Email || null, phone: digits(r.Phone), raw_phone: r.Phone || null, title: r.Title || null,
+          email: e1, email2: e2, raw_email: r.Email || null, phone: digits(r.Phone), raw_phone: r.Phone || null, raw_mobile: r.Mobile || null, title: r.Title || null,
           account: r.Account_Name || null, account_id: r.Account_Name_id ? String(r.Account_Name_id) : null,
           linkedin: r.LinkedIn || null, li_slug: liSlug(r.LinkedIn), country: r.Mailing_Country || null, state: r.Mailing_State || null, tags: r.Tag || '', rel: r.Relationship_Type || '',
           priority: r.Priority != null && r.Priority !== '' ? String(r.Priority) : null, li: r.LI_Connect || null, type: r.Contact_Types || null,
@@ -361,7 +361,7 @@
       const rtVals = (p) => String(p.rel || '').split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
       check('c-fn-norole', 'Contacts', 'Founder Network: no role beyond Founder Network', 'medium', 'Mack’s review. Without a role nobody knows what to ask of them (buy, refer, deliver, advise), so their next step and their place in the queue are guesses.', 'Mack sets the role(s) in Relationship Type: Client, Referral Partner, Platform Provider, Advisor, Private Advisor, Employee/Contractor, Introducer or Personal.',
         fnLive.filter((p) => !rtVals(p).some((v) => FN_ROLE_VALUES.has(v))), (p) => 'Relationship Type: ' + (rtVals(p).join(', ') || 'empty'));
-      const fnMissing = (p) => [!p.email && !p.email2 && 'email', !p.raw_phone && 'phone', !p.li_slug && 'LinkedIn', !p.account_id && 'Account', !p.title && 'title'].filter(Boolean);
+      const fnMissing = (p) => [!p.email && !p.email2 && 'email', !p.raw_phone && !p.raw_mobile && 'phone', !p.li_slug && 'LinkedIn', !p.account_id && 'Account', !p.title && 'title'].filter(Boolean);
       check('c-fn-missing', 'Contacts', 'Founder Network: missing email, phone, LinkedIn, Account or title', 'low', 'Mack’s review. A missing email hides their email history from the dashboard, a missing LinkedIn hides their messages, and without the rest nobody can reach or place them.', 'Mack adds what is missing in Zoho, or says where to find it.',
         fnLive.filter((p) => fnMissing(p).length), (p) => 'Missing: ' + fnMissing(p).join(', '));
       /* Accounts. */

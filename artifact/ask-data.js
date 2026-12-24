@@ -698,7 +698,7 @@
       out.push(`Name: ${p.name} [${id}] | Title: ${p.title || 'not on record'} | Company: ${p.company || 'not on record'}${p.companyId ? ` [${p.companyId}]` : ''}`);
       if (z) {
         out.push(`Priority: ${p.priority || 'not set'} | CRM owner: ${one(z.assigned) || 'not assigned'} | Campaign: ${campWords(p) || 'none'} | Relationship Type: ${p.rel || 'not set'}${z.type ? ' | Contact Type: ' + one(z.type) : ''} | LinkedIn connection in Zoho: ${z.li || 'not set'}${[z.state, z.country].filter(Boolean).length ? ' | Place: ' + [z.state, z.country].filter(Boolean).join(', ') : ''} | In Zoho since ${dayOf(z.created) || 'unknown'}`);
-        out.push(`On file in Zoho: email ${z.raw_email || z.email ? 'yes' : 'no'}, phone ${z.raw_phone || z.phone ? 'yes' : 'no'}, LinkedIn profile ${z.li_slug ? 'yes' : 'no'} (addresses and numbers are not shown to you).`);
+        out.push(`On file in Zoho: email ${z.raw_email || z.email ? 'yes' : 'no'}, phone ${z.raw_phone || z.phone || z.raw_mobile ? 'yes' : 'no'}, LinkedIn profile ${z.li_slug ? 'yes' : 'no'} (addresses and numbers are not shown to you).`);
         if (p.dnc) out.push('DO NOT CONTACT: nobody should write to them.');
         if (p.staff) out.push('This is one of our own team.');
       } else {

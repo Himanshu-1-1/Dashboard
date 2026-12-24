@@ -123,6 +123,21 @@
     if (/^https?:\/\//i.test(t)) return t;
     return /^([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[^/?#\s]+/i.test(t) ? 'https://' + t : null;
   };
+  /* The numbers Zoho holds on someone: Phone, then Mobile (on the Contacts layout since Dec 24, 2026), the same number once. */
+  const phonesOf = (z) => {
+    const out = []; const seen = new Set();
+    for (const [n, kind] of [[z.raw_phone || z.phone, ''], [z.raw_mobile, 'mobile']]) {
+      const d = String(n || '').replace(/\D/g, '').slice(-10);
+      if (d && !seen.has(d)) { seen.add(d); out.push({ n: String(n), kind }); }
+    }
+    return out;
+  };
+  /* Each as a link to call; the mobile says so. */
+  const telsInto = (box, tels) => tels.forEach(({ n, kind }) => {
+    if (box.childNodes.length) box.append(document.createTextNode(' \u00b7 '));
+    const a = el('a', 'cc-fd-mail', n); a.href = 'tel:' + n.replace(/[^+\d]/g, ''); box.append(a);
+    if (kind) box.append(el('span', 'cc-fd-dim2', ' ' + kind));
+  });
   /* The bot's memory notes are markdown with front matter. */
   const memoryText = (s) => String(s || '').replace(/^---[\s\S]*?\n---\s*/, '').trim();
   const gistOf = (s) => String(s || '').replace(/^(?:\[[A-Z0-9_-]+:[^\]]*\]\s*)+/, '').replace(/\[cid:[^\]]*\]/g, '').replace(/<?https?:\/\/[^\s>]+>?/g, '').replace(/\s+/g, ' ').trim();
@@ -706,7 +721,7 @@
     }
     const gaps = [];
     if (!(z.raw_email || z.email)) gaps.push('email');
-    if (!(z.raw_phone || z.phone)) gaps.push('phone');
+    if (!phonesOf(z).length) gaps.push('phone');
     if (!liUrl(z.linkedin)) gaps.push('LinkedIn');
     if (!z.assigned) gaps.push('CRM owner');
     if (!z.priority) gaps.push('Priority');
@@ -761,8 +776,8 @@
       }
       kv(facts, 'Email', box);
     } else kv(facts, 'Email', el('span', 'cc-fd-miss', 'Not in Zoho'));
-    const tel = z.raw_phone || z.phone;
-    if (tel) { const a = el('a', 'cc-fd-mail', tel); a.href = 'tel:' + String(tel).replace(/[^+\d]/g, ''); kv(facts, 'Phone', a); }
+    const tels = phonesOf(z);
+    if (tels.length) { const box = el('span'); telsInto(box, tels); kv(facts, 'Phone', box); }
     else kv(facts, 'Phone', el('span', 'cc-fd-miss', 'Not in Zoho'));
     if (liUrl(z.linkedin)) {
       const a = el('a', 'cc-fd-mail', z.li_slug ? 'linkedin.com/in/' + z.li_slug : 'Profile');
@@ -799,8 +814,7 @@
     const reach = el('p', 'cc-fd-reach');
     const raddr = z.raw_email || z.email;
     if (raddr) { const a = el('a', 'cc-fd-mail', raddr); a.href = 'mailto:' + raddr; reach.append(a); }
-    const rtel = z.raw_phone || z.phone;
-    if (rtel) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', rtel); a.href = 'tel:' + String(rtel).replace(/[^+\d]/g, ''); reach.append(a); }
+    telsInto(reach, phonesOf(z));
     if (reach.childNodes.length) parts.push(reach);
 
     const ins = el('section', 'cc-fd-sec cc-fd-ins');
