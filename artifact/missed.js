@@ -214,7 +214,8 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const dayWords = (t) => { const d = new Date(t).toLocaleDateString('en-CA', { timeZone: R.SET.tz }); const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d); return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : ''; };
   const CAMP = { b2b: 'B2B', fn: 'Founder Network', icp: 'ICP', mc: 'Medical Courier', none: 'No campaign', nz: 'Not in Zoho' };
-  const SHOW = 8;
+  const PHONE = Boolean(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+  const SHOW = PHONE ? 5 : 8;
 
   let memo = { sig: null, people: [] };
   const compute = () => {
@@ -249,7 +250,7 @@
   /* `what` says in one plain line what the card is (Dec 16, 2026 Sales Engine call: nobody in the room could say what
      "Possibly missed with B2B partners" meant, and the answer given was wrong). It always shows, open or closed. */
   const SCOPES = {
-    myday: { title: 'Possibly missed', open: true, what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
+    myday: { title: 'Possibly missed', open: !PHONE, /* on a phone it opens as one line with its count */ what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
     b2b: { title: 'Possibly missed with B2B partners', open: false, what: 'B2B partners we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it. These are people already tagged B2B, not people still to add.' },
     fn: { title: 'Possibly missed in the Founder Network', open: false, what: 'Founder Network people we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
   };

@@ -444,7 +444,7 @@
   };
 
   /* ---------- one row of the task list ---------- */
-  const st = { kind: 'all', all: new Set(), open: new Set(), why: new Map(), focusWhy: '' };
+  const st = { kind: 'all', whole: false, all: new Set(), open: new Set(), why: new Map(), focusWhy: '' };
   const doneLine = (x) => {
     if (x.doneHow === 'ticked') return `Done${x.doneBy ? ', ticked by ' + x.doneBy : ''}${x.doneAt ? ' on ' + atF(x.doneAt) : ''}.`;
     if (x.doneHow === 'signed') return `Signed on ${dayF(x.doneAt)}${x.signedVia ? ` in ${x.signedVia === 'E-signature' ? 'the e-signature service' : x.signedVia}` : ''}, so nothing is left to chase.${x.signedDoc ? ` The document: ${x.signedDoc}.` : ''}`;
@@ -711,7 +711,7 @@
       items.push(...fromTasks(mt.status === 'ok' ? mt.data : [], ticksOf(R.task)));
       if (run && run.jira && run.jira !== 'connected') notes.push(/^not connected/.test(run.jira) ? 'Jira is not connected to the scan yet, so Jira issues are not in this list.' : /^failed/.test(run.jira) ? `Jira did not answer at the last scan${/showing the list from/.test(run.jira) ? ', so its issues are as they stood at the scan before' : ''}.` : '');
       if (run && run.feed === false) notes.push('The chat and call history did not reach the last scan, so tasks from WhatsApp and calls may be missing.');
-    } else if (T && T.scanned) notes.push('Your name is not on the task scan’s list yet, so nothing from Jira, WhatsApp or your calls is gathered for you. Ask Hemang to add you.');
+    } else if (T && T.scanned) notes.push(`Your name is not on the task scan’s list, so nothing from Jira, WhatsApp or your calls is gathered for you.${perms().has('manage') ? '' : ' Ask Hemang to add you.'}`);
     else if (T || !run) notes.push('The hourly task scan has not reached the dashboard yet. Your tasks from Jira, WhatsApp and your calls show here after its first run.');
 
     /* Legal: reviews waiting, open legal items, signatures and contracts */
@@ -719,7 +719,7 @@
       const h = history();
       const arrived = root.CC_LEGAL && root.CC_LEGAL.arrivedSigned;
       if (h.ok) items.push(...fromReviews(h.docs, arrived));
-      else if (h.allowed === false && h.checked) notes.push('Legal review is not turned on for your login, so reviews of incoming documents waiting to be signed off are not listed. Ask Hemang to turn it on.');
+      else if (h.allowed === false && h.checked) notes.push('Legal review is not turned on for your login, so reviews of incoming documents waiting to be signed off are not listed. ' + (perms().has('manage') ? 'It is a tick on the Logins screen.' : 'Ask Hemang to turn it on.'));
       else if (h.err) notes.push(h.err);
       const li = dataOf('legal_items');
       if (li.status === 'ok') items.push(...fromLegal(li.data, ticksOf(R.legal), signedList(rowsOf('sign_docs'), rowsOf('sign_done'))));
@@ -743,9 +743,16 @@
   /* ---------- the card on My day ---------- */
   let lastModel = null;
   let mdSlot = null;
+  let mdOpts = null;
   const kindLabel = (k) => ({ jira: 'Jira', whatsapp: 'WhatsApp', call: 'Calls', telegram: 'Telegram', email: 'Email', note: 'Notes', legal: 'Legal items', review: 'Reviews', signature: 'Signatures', lapsed: 'Expired', contract: 'Contracts', bill: 'Bills', tax: 'Tax notices', finished: 'Finished?', month: 'Month-end' }[k] || k);
-  const drawTasks = (slot, roles) => {
+  /* `opts` ({ compact, first, setFirst }) on a sales day (Hemang, Dec 24, 2026: today's meetings first, then the replies
+     we owe, then the tasks, folded): the list shows what is for today, five at most, with the rest one button away.
+     `setFirst` moves the card to the top of My day and back, on this device. */
+  const TODAY_MAX = 5;
+  const drawTasks = (slot, roles, opts) => {
     mdSlot = slot;
+    mdOpts = opts || null;
+    const mini = Boolean(mdOpts && mdOpts.compact) && !st.whole;
     const m = model(roles);
     lastModel = m;
     if (!m) { slot.replaceChildren(); slot.hidden = true; return false; }
@@ -761,20 +768,20 @@
     const sub = el('p', 'cc-md-sub');
     const from = [m.held ? 'Jira, your WhatsApp chats and calls' : '', m.legal ? 'the legal mail and chats, Zoho Sign' : '', m.acct ? 'the finance mail, the month-end' : ''].filter(Boolean);
     const cnt = countsOf(m.groups);
-    sub.textContent = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog.${from.length ? ` From ${from.join('; ')}.` : ''}${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
+    sub.textContent = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog.${from.length && !mini ? ` From ${from.join('; ')}.` : ''}${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
     c.append(h, sub);
     const kinds = [...new Set(m.items.filter((x) => !x.done).map((x) => x.kind))];
     if (st.kind !== 'all' && !kinds.includes(st.kind)) st.kind = 'all';
-    if (kinds.length > 1) {
+    if (kinds.length > 1 && !mini) {
       const chips = el('div', 'cc-op-chips');
       chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Show');
       const chip = (k, label, n) => { const b = btn('cc-chip', `${label} (${intF(n)})`, () => { st.kind = k; redraw(); }); b.setAttribute('aria-pressed', String(st.kind === k)); return b; };
       chips.append(chip('all', 'All', m.items.filter((x) => !x.done).length), ...kinds.map((k) => chip(k, kindLabel(k), m.items.filter((x) => !x.done && x.kind === k).length)));
       c.append(chips);
     }
-    const pick = (list) => (st.kind === 'all' ? list : list.filter((x) => x.kind === st.kind));
+    const pick = (list) => (st.kind === 'all' || mini ? list : list.filter((x) => x.kind === st.kind));
     let shown = 0;
-    ['today', 'week', 'backlog'].forEach((g) => {
+    (mini ? ['today'] : ['today', 'week', 'backlog']).forEach((g) => {
       const list = pick(m.groups[g]);
       if (!list.length) return;
       shown += list.length;
@@ -784,13 +791,20 @@
       sec.append(hh);
       const ul = el('ul', 'cc-op-list');
       const all = st.all.has(g);
-      (all ? list : list.slice(0, SHOW)).forEach((x) => ul.append(itemNode(x, m.today)));
+      (all && !mini ? list : list.slice(0, mini ? TODAY_MAX : SHOW)).forEach((x) => ul.append(itemNode(x, m.today)));
       sec.append(ul);
-      if (list.length > SHOW) sec.append(btn('cc-md-go', all ? `Show the first ${SHOW}` : `Show all ${intF(list.length)}`, () => { if (all) st.all.delete(g); else st.all.add(g); redraw(); }));
+      if (list.length > SHOW && !mini) sec.append(btn('cc-md-go', all ? `Show the first ${SHOW}` : `Show all ${intF(list.length)}`, () => { if (all) st.all.delete(g); else st.all.add(g); redraw(); }));
       c.append(sec);
     });
-    if (!shown) c.append(el('p', 'cc-op-empty', m.items.length ? 'Nothing open here.' : m.held || m.legal || m.acct ? 'Nothing to do on the list right now.' : ''));
-    ['older', 'done'].forEach((g) => {
+    if (!shown) c.append(el('p', 'cc-op-empty', mini && m.items.some((x) => !x.done) ? 'Nothing for today.' : m.items.length ? 'Nothing open here.' : m.held || m.legal || m.acct ? 'Nothing to do on the list right now.' : ''));
+    if (mdOpts && mdOpts.compact) {
+      const total = m.items.length;
+      const row = el('p', 'cc-md-links');
+      if (total) { const b = btn('cc-chip', mini ? `Show the whole list (${intF(total)})` : 'Show only what is for today', () => { st.whole = mini; redraw(); root.setTimeout(() => { const n = document.getElementById('md-tasks-more'); if (n) n.focus({ preventScroll: true }); }, 30); }); b.id = 'md-tasks-more'; b.setAttribute('aria-expanded', String(!mini)); row.append(b); }
+      if (typeof mdOpts.setFirst === 'function') row.append(btn('cc-md-go', mdOpts.first ? 'Put my tasks back under We owe' : 'Keep my tasks at the top', () => mdOpts.setFirst(!mdOpts.first)));
+      if (row.children.length) c.append(row);
+    }
+    (mini ? [] : ['older', 'done']).forEach((g) => {
       const list = pick(m.groups[g]);
       if (!list.length) return;
       const d = el('details', 'cc-md-fold cc-op-fold');
@@ -811,7 +825,8 @@
     if (m.acct && R.fin.at && !R.fin.ok) tickWhy.push(`The finance ticks did not load: ${R.fin.err}`);
     if (m.acct && R.checks.at && !R.checks.ok) tickWhy.push(`The answers on finished projects did not load: ${R.checks.err}`);
     if (m.acct && root.CC_ROLEDAY && root.CC_ROLEDAY.tickNote) { const n = root.CC_ROLEDAY.tickNote(); if (n && m.items.some((x) => x.kind === 'month')) tickWhy.push(n); }
-    [...m.notes, ...tickWhy].forEach((t) => c.append(el('p', 'cc-rd-note', t)));
+    [...(mini ? [] : m.notes), ...tickWhy].forEach((t) => c.append(el('p', 'cc-rd-note', t)));
+    if (mini) { slot.replaceChildren(c); return true; }
     if (m.acct && !m.items.some((x) => x.kind === 'month' && !x.done) && root.CC_ROLEDAY && root.CC_ROLEDAY.rules) {
       const line = root.CC_ROLEDAY.rules.monthLine(root.CC_ROLEDAY.monthStates());
       if (line) c.append(el('p', 'cc-rd-note', `Month-end: ${line} It joins this list five days before.`));
@@ -1023,13 +1038,15 @@
       if (on === 'acct' || on == null) drawAcctTab(); else if (typeof dash.stale === 'function') dash.stale('acct');
       if (on === 'myday' || on == null) {
         if (root.CC_MYDAY && typeof root.CC_MYDAY.render === 'function') root.CC_MYDAY.render();
-        else if (mdSlot) drawTasks(mdSlot, rolesNow());
+        else if (mdSlot) drawTasks(mdSlot, rolesNow(), mdOpts);
       } else if (typeof dash.stale === 'function') dash.stale('myday');
       if (keep) { const n = document.getElementById(keep.id); if (n && document.activeElement !== n) { n.focus(); try { n.setSelectionRange(keep.s, keep.e); } catch (err) { /* nothing to restore */ } } }
     }, 0);
   }
 
-  root.CC_OPS = { rules, drawTasks, drawManager, verdict, redraw, reload: () => { Object.values(R).forEach((r) => { r.at = 0; }); redraw(); } };
+  /* how many are for today, for My day's opening line */
+  const todayCount = () => (lastModel ? countsOf(lastModel.groups).today : 0);
+  root.CC_OPS = { rules, drawTasks, drawManager, verdict, today: todayCount, redraw, reload: () => { Object.values(R).forEach((r) => { r.at = 0; }); redraw(); } };
   const begin = () => {
     dash.onData(() => drawAcctTab(), 'acct');
     document.addEventListener('cc-signin', () => { Object.values(R).forEach((r) => { r.at = 0; r.ok = false; r.data = null; }); });

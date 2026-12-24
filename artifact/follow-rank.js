@@ -176,7 +176,7 @@
     if (resting) return { v: 0, owed: false, resting: true, daysSince, until: ours + SET.pauseHours * H, why: 'We wrote in the last day; give it a day' };
     const v = sinceOurs == null ? 1 : Math.min(1, sinceOurs / SET.cadenceDays);
     return { v, owed: false, resting: false, daysSince, until: null,
-      why: sinceOurs == null ? 'We have never written to them' : `Our last message was ${Math.floor(sinceOurs)} days ago` };
+      why: sinceOurs == null ? 'We have never written to them' : `Our last message was ${agoF(Math.floor(sinceOurs))}` };
   }
 
   /* ---------- how they reacted ---------- */

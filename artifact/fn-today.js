@@ -220,7 +220,7 @@
       introsBy: by(d.introductions, (r) => r.Introduced_By_Contact_id),
       referredBy: by(d.rb_rows, (r) => r.by_id),
       notesFor: (zid) => (notesApi && notesRows.length ? notesApi.timelineFor(notesRows, zid) : []),
-      noteItems: notesApi && notesRows.length ? by(notesApi.actionItems(notesRows, {}), (r) => r.contactId) : new Map(),
+      noteItems: notesApi && notesRows.length ? by(notesApi.actionItems(notesRows, { since: notesApi.sinceIndex ? notesApi.sinceIndex({ touch: d.touch_all, sent: d.sent_marks }) : null }), (r) => r.contactId) : new Map(),
       feed: EMPTY_FEED,
       dealsByContact: by(d.deals, (r) => r.Contact_Name_id || (r.Contact_Name && r.Contact_Name.id)),
       dealsByAccount: by((d.deals || []).filter((r) => !OWN_CO.test(str(r.Account_Name && r.Account_Name.name ? r.Account_Name.name : r.Account_Name))), (r) => r.Account_Name_id || (r.Account_Name && r.Account_Name.id)),

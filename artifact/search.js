@@ -81,7 +81,11 @@
     if (!tl.length) return null;
     const n = tl[0];
     const waiting = n.direction === 'theirs';
-    return { at: n.filed, on: n.on, onSrc: n.onSrc, text: n.text, story: n.story, next: n.next || null, waiting, owed: Boolean(n.next) && !waiting };
+    /* a step that a later message, call or meeting of ours has settled is not the next step (notes-engine.js) */
+    const eng = NE(); let since = null;
+    if (eng && eng.sinceNote) since = eng.sinceNote(n, eng.sinceIndex({ touch: okRows('touch_all').filter((r) => String(r.zid) === String(id)), sent: window.CC_SENT ? window.CC_SENT.of(id) : [] }));
+    const settled = Boolean(since && since.settled);
+    return { at: n.filed, on: n.on, onSrc: n.onSrc, text: n.text, story: n.story, next: n.next || null, waiting, settled, owed: Boolean(n.next) && !waiting && !settled };
   };
 
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
@@ -358,7 +362,7 @@
     /* The bot's own next action, where no CRM fact above it is more specific. It sits here rather than above the
        Zoho branches because a reply owed or an unsigned agreement is the harder commitment; both stay visible in the
        brief either way, which is what treating the note as intelligence means in practice. */
-    if (b.note && b.note.next) return { text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
+    if (b.note && b.note.next && !b.note.settled) return { text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
     if (!b.n) return { text: b.z.li === 'Requested' ? 'The LinkedIn request is still pending: follow it up, or try email' : 'Ask for a first meeting', tone: 'ok' };
     if (openDeal && openDeal.next_step) return { text: `${clip(openDeal.next_step, 110)} (from the deal ${openDeal.deal})`, tone: 'ok' };
     if (b.since != null && b.since >= QUIET_DAYS) return { text: `Suggest a follow-up call; last met ${dayF(b.last)}${ask ? `. Ask next: ${ask}` : ''}`, tone: 'ok' };
@@ -686,7 +690,7 @@
     if (lc) {
       const d = agoDays(lc.at);
       const who = lc.dir === 'inbound' ? ', from them' : lc.dir === 'outbound' ? ', from us' : '';
-      const move = b.reply ? ' A reply is owed.' : b.note && b.note.next ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
+      const move = b.reply ? ' A reply is owed.' : b.note && b.note.next && !b.note.settled ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
       out.push({ t: `Last contact ${dayF(lc.at)} (${ago(d)})${lc.ch ? ` by ${lc.ch === 'LinkedIn' ? 'LinkedIn' : lc.ch.toLowerCase()}` : ''}${who}.${move}`, tone: b.reply ? 'bad' : d > QUIET_DAYS ? 'warn' : '' });
     } else out.push({ t: 'No conversation with them on record.', tone: 'warn' });
     const open = b.deals.filter((d) => !/^Closed/i.test(String(d.stage || '')));
@@ -1089,12 +1093,12 @@
       };
       if (outAt > inAt) {
         const n = agoDays(outAt);
-        intel.push(`${who(b.mailOut)} wrote last, on ${dayF(outAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}). Waiting on ${firstName(z.name)}${n >= 7 ? '; time for a nudge' : ''}.`);
+        intel.push(`${who(b.mailOut)} wrote last, on ${dayF(outAt)} (${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`}). Waiting on ${firstName(z.name)}${n >= 7 ? '; time for a nudge' : ''}.`);
         const a = asks(b.mailOut.text);
         if (a.length) intel.push(`We asked for: ${a.map((x) => clip(x, 90)).join('; ')}.`);
       } else if (inAt) {
         const n = agoDays(inAt);
-        intel.push(`${firstName(z.name)} wrote last, on ${dayF(inAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}), and nothing has gone back by email.`);
+        intel.push(`${firstName(z.name)} wrote last, on ${dayF(inAt)} (${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`}), and nothing has gone back by email.`);
       }
       if (intel.length) { const ul = el('ul', 'cc-fd-inslist'); intel.forEach((t) => ul.append(el('li', 'cc-fd-ins-' + (outAt > inAt ? 'ok' : 'bad'), t))); sec.append(ul); }
       const mailCard = (it, label) => {

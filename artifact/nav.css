@@ -38,7 +38,7 @@
     position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
     margin-inline: -16px; padding: 8px 16px; background: var(--color-bg); border-bottom: 1px solid var(--color-border-line);
   }
-  .cc-head h1 { flex: 1 1 auto; min-width: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-head h1 { flex: 1 1 0; min-width: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cc-head .cc-lockbtn, .cc-head .cc-meta { display: none; }
   .cc-menubtn {
     display: inline-flex; align-items: center; gap: 8px; min-height: 42px; max-width: 52vw; padding: 0 14px 0 11px; font: inherit; font-weight: var(--cds-font-weight-medium);

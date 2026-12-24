@@ -5,7 +5,10 @@
 .cc-md-titlebox { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .cc-md-titlebox h2 { margin: 0; }
 .cc-md-date { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
-.cc-md-verdict { margin: 0; max-width: 96ch; line-height: 1.5; }
+.cc-md-verdict { margin: 0; max-width: 96ch; line-height: 1.7; }
+.cc-md-jump { appearance: none; border: 0; background: none; padding: 0 1px; font: inherit; font-weight: 700; color: var(--color-fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-md-jump:hover { text-decoration-color: currentColor; }
+.cc-md-jump:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 3px; }
 .cc-md-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cc-md-chipnote { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); margin-left: 4px; }
 .cc-md-start { display: grid; gap: 2px; justify-items: end; text-align: right; }

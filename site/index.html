@@ -1977,10 +1977,10 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <div class="cc-tools" style="justify-content: space-between">
       <p class="cc-intro">Every deal in Zoho as a board, with the numbers behind it. Amounts appear only where the deal has one in Zoho. Ages count days since the deal was last updated, in Central time.</p>
       <div class="cc-tools" role="group" aria-label="Deal Type">
-        <button type="button" class="cc-chip" data-dl-kind="All" aria-pressed="false">All</button>
+        <button type="button" class="cc-chip" data-dl-kind="All" aria-pressed="true">All</button>
         <button type="button" class="cc-chip" data-dl-kind="Client" aria-pressed="false">Client</button>
         <button type="button" class="cc-chip" data-dl-kind="Partnership" aria-pressed="false">Partnership</button>
-        <button type="button" class="cc-chip" data-dl-kind="Platform provider" aria-pressed="true">Platform</button>
+        <button type="button" class="cc-chip" data-dl-kind="Platform provider" aria-pressed="false">Platform</button>
       </div>
     </div>
     <article class="cc-card" id="dl-kpis">
@@ -4015,6 +4015,9 @@ dash.calc('attention', {
   const MEETING_GROUPS = ['B2B Campaign', 'In both B2B and Founder Network', 'Founder Network', 'ICP Prospecting', 'Medical Courier', 'Contact not in a campaign'];
   const STAGES = ['Identify', 'Discovery', 'Proposals', 'Hold', 'Closed', 'Closed Lost', 'Closed Lost to Competition'];
   const STAGE_SHORT = { 'Closed Lost to Competition': 'Lost to rival', 'Closed Lost': 'Lost', Closed: 'Won' };
+  /* on a phone seven stage names share about 300 px */
+  const STAGE_TINY = { Identify: 'Ident.', Discovery: 'Disc.', Proposals: 'Prop.', 'Closed Lost to Competition': 'Rival' };
+  const stageLab = (s) => ((window.matchMedia && window.matchMedia('(max-width: 560px)').matches && STAGE_TINY[s]) || STAGE_SHORT[s] || s);
   const LOST = ['Closed Lost', 'Closed Lost to Competition'];
   const PRIORITY = { '1': 'Active pursuit', '3': 'Priority outreach', '5': 'Backlog', '99': 'Signed partner', '9': 'Inactive', '11': 'Do not contact', '33': 'Partnership ended', 'Not set': 'Not set' };
   const START = Date.parse(CC_RULES.period.start + 'T00:00:00Z');
@@ -4575,7 +4578,7 @@ dash.calc('attention', {
         xs, series: ['Deals'], head: 'Deals by stage',
         value: (s) => d3.sum(mine.filter((r) => r.stage === s), (r) => r.deals),
         color: (_, s) => stageColor(hue, s),
-        xLabel: (s, long) => (long ? s : (STAGE_SHORT[s] || s)),
+        xLabel: (s, long) => (long ? s : stageLab(s)),
         picked: picked[drill], onPick: (s) => pick(drill, s),
       });
     }
@@ -4593,7 +4596,7 @@ dash.calc('attention', {
       xs, series: CAMPAIGN_ORDER, head: 'Deals by stage and campaign',
       value: (s, c) => d3.sum(rows.filter((r) => r.stage === s && r.campaign === c), (r) => r.deals),
       color: (c) => CAMPAIGN_COLOR[c],
-      xLabel: (s, long) => (long ? s : (STAGE_SHORT[s] || s)),
+      xLabel: (s, long) => (long ? s : stageLab(s)),
       picked: picked['pipe-stage'], onPick: (s) => pick('pipe-stage', s),
     });
     const t = rowsOf('pipeline_totals');
@@ -5086,7 +5089,7 @@ dash.calc('attention', {
   };
 
   /* Overview: rings, sparks, river */
-  const RIVER_STAGES = [['reached', 'Reached', 'Reached'], ['connected', 'Connected on LinkedIn', 'Connected'], ['met', 'Met at least once', 'Met'], ['deals', 'Deals or agreements', 'Deals'], ['won', 'Won or signed', 'Won']];
+  const RIVER_STAGES = [['reached', 'Reached', 'All'], ['connected', 'Connected on LinkedIn', 'Connected'], ['met', 'Met at least once', 'Met'], ['deals', 'Deals or agreements', 'Deals'], ['won', 'Won or signed', 'Won']];
   const drawRings = () => {
     const funnel = rowsOf('funnel');
     root.querySelectorAll('.cc-ringwrap').forEach((wrap) => {
@@ -5949,7 +5952,7 @@ dash.calc('attention', {
   const DL_KEYS = ['dl-kpi', 'dl-stage', 'dl-loss', 'dl-trend', 'dl-dq'];
   const dlMonthF = d3.utcFormat('%b');
   const dlMonthLongF = d3.utcFormat('%B %Y');
-  let dlKind = 'Platform provider';
+  let dlKind = 'All';
   const dlToday = () => parseDay(todayCT).getTime();
   const dlBucket = (age) => (age == null ? null : age < DL_STALE ? 'lt14' : age <= 30 ? '14-30' : age <= 60 ? '31-60' : 'gt60');
   const dlOutcome = (d) => (d.stage === 'Closed' ? 'won' : LOST.includes(d.stage) ? 'lost' : 'open');
@@ -7527,6 +7530,8 @@ dash.calc('attention', {
 <script src="health.js"></script>
 <script src="nav.js"></script>
 <script src="bbtrack.js"></script>
+<link rel="stylesheet" href="phone.css">
+<script src="phone.js"></script>
 </main>
 </body>
 </html>

@@ -474,7 +474,7 @@
         const why = (lead) => `${lead}${p.note ? ': ' + p.note : ''}`;
         if (p.reply_needed && p.last_in && ago(p.last_in) <= LI_REPLY_DAYS && !metSince && p.status !== 'said_yes') {
           out.push({ ...base, in_at: p.last_in, key: 'LI|' + p.id, order: 1, type: 'Reply', sop: 3, action: 'Answer their LinkedIn message, or close the loop',
-            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`They wrote on LinkedIn ${ago(p.last_in)} days ago`), late: ago(p.last_in),
+            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`They wrote on LinkedIn ${ago(p.last_in) === 0 ? 'today' : ago(p.last_in) === 1 ? 'yesterday' : ago(p.last_in) + ' days ago'}`), late: ago(p.last_in),
             done: 'Your reply is sent on LinkedIn', record: 'Note the reply in Zoho; set the next task with a due date' });
         }
         if (p.status === 'said_yes' && !metSince) {
