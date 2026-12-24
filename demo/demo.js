@@ -233,6 +233,7 @@
       if (LOCKED[id] && !b.querySelector('.cc-demo-lock')) {
         const l = el('span', 'cc-demo-lock'); l.setAttribute('aria-hidden', 'true'); l.textContent = '🔒';
         b.append(l);
+        b.dataset.locked = ''; /* a section opens on a tab that isn't (site/index.html, Tabs) */
         b.title = 'Locked in the demo: ' + LOCKED[id].what;
         b.addEventListener('click', () => noted('Opened a locked tab: ' + LOCKED[id].title, id));
       }

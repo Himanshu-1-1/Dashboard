@@ -1,5 +1,5 @@
-/* The tab row's parts that are not on the wide screen's first paint: a tab put away, the dialog that chooses them, and
-   the phone's menu (artifact/nav.js). The four headings themselves are styled in site/index.html, so they never jump. */
+/* The menu's parts that are not on the wide screen's first paint: a tab put away, the dialog that chooses them, and the
+   phone's menu (artifact/nav.js). The sections and their tabs are styled in site/index.html, so they never jump. */
 .cc-tab[data-away]:not([aria-selected="true"]) { display: none; }
 .cc-tabgroup:not(:has(.cc-tab:not([hidden]):not([data-away]))):not(:has(.cc-tab[aria-selected="true"]:not([hidden]))) { display: none; }
 .cc-menubtn, .cc-menu-top, .cc-menu-more, .cc-headnote:empty { display: none; }
@@ -54,7 +54,8 @@
   /* the search keeps its own row; the buttons beside it are in the menu */
   .cc-find .cc-ask-open, .cc-find #cc-usr-open, .cc-find #cc-act-open, .cc-find .cc-nav-open { display: none; }
 
-  .cc-tabs { display: none; clip-path: none; }
+  .cc-tabs { display: none; }
+  .cc-secs { display: none; }
   body.cc-menu-on { overflow: hidden; }
   .cc-tabs.is-open {
     display: block; position: fixed; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 32px;
@@ -63,8 +64,8 @@
   .cc-tabs.is-open .cc-menu-top { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-bottom: 4px; font-size: 16px; }
   .cc-tabs.is-open .cc-menu-top .cc-go { min-height: 42px; padding-inline: 16px; }
   .cc-tabs.is-open .cc-tabgroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; padding-block: 10px; }
-  .cc-tabs.is-open .cc-tabgroup + .cc-tabgroup::before { display: none; }
-  .cc-tabs.is-open .cc-tabgroup-h { grid-column: 1 / -1; padding: 0; }
+  .cc-tabs.is-open .cc-tabgroup-h { display: block; grid-column: 1 / -1; font-size: var(--cds-font-size-caption); font-weight: 600; color: var(--color-fg); }
+  .cc-tabs.is-open .cc-tabgroup[data-group="day"] .cc-tab { grid-column: 1 / -1; }
   .cc-tabs.is-open .cc-tab, .cc-menu-row {
     min-height: 46px; margin: 0; padding: 8px 12px; text-align: left; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg);
   }
