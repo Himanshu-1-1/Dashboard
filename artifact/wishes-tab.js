@@ -66,11 +66,11 @@
     contacts.forEach((z) => {
       const id = str(z.id); const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
       const said = [t && t.in && { at: t.in.at, ch: t.in.ch }, t && t.out && { at: t.out.at, ch: t.out.ch, by: t.out.by }, t && t.call && { at: t.call, ch: 'a call' }, t && t.held && { at: t.held, ch: 'a meeting' }, d && d.last && { at: d.last, ch: '' }].filter((x) => x && ms(x.at)).sort((a, b) => ms(b.at) - ms(a.at));
-      const last = said[0] || null;
+      const last = said[0] || null; const wrote = said.find((x) => ['LinkedIn', 'WhatsApp', 'Email'].includes(x.ch)); /* a call is no place to write to */
       const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []);
       map.set(id, {
         id, name: z.name, call: greeted(d) || W.firstName(z.first, z.name), title: z.title, company: z.account, priority: z.priority, camps: z.camps || [], staff: Boolean(z.staff), dnc: Boolean(z.dnc),
-        talked: said.length > 0 || Number(z.meetings) > 0, lastAt: last ? last.at : null, last, channel: d ? d.channel : last && /^(?:LinkedIn|Email|WhatsApp)$/.test(last.ch) ? last.ch : '', from: d ? d.from : '',
+        talked: said.length > 0 || Number(z.meetings) > 0, lastAt: last ? last.at : null, last, channel: d ? d.channel : wrote ? wrote.ch : '', from: d ? d.from : '',
         land, bday: b ? b.md : null, bdayFrom: b, seen: S.get(id) || {}, on: on.get(id) || null, off: off.get(id) || null,
         phone: W.phoneOf(z.raw_mobile, land) || W.phoneOf(z.raw_phone, land), noCode: Boolean((z.raw_mobile || z.raw_phone) && !W.phoneOf(z.raw_mobile, land) && !W.phoneOf(z.raw_phone, land)),
         email: z.email || z.email2 || null, linkedin: /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(z.linkedin)) ? z.linkedin : null, linked: z.li === 'Connected', draft: d || null,
@@ -115,17 +115,33 @@
   const copy = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')));
   const flash = (b, text) => { const was = b.dataset.was || b.textContent; b.dataset.was = was; b.textContent = text; setTimeout(() => { b.textContent = was; }, 1600); };
 
-  /* The box: `list` holds the wishes offered (one on the tab, every one in season on a card). */
-  const wishBox = (p, list, { card = false, onSent } = {}) => {
+  /* The message on its own, large, with every other one for this person written out beside it. It is the same box over the
+     same picks, so what is chosen or typed here is there when it closes. */
+  const expand = (p, list, how, back) => {
+    const d = el('dialog', 'cc-ws-dlg'); const pnl = el('div', 'cc-ws-dpanel'); const hd = el('div', 'cc-ws-dhead'); const who = el('div');
+    const h = el('h2', null, p.name); h.id = 'cc-ws-dname'; d.setAttribute('aria-labelledby', h.id); d.dataset.norl = '1'; who.append(h); const sub = [p.title, p.company].filter(Boolean).join(', '); if (sub) who.append(el('span', 'cc-ws-sub', sub));
+    hd.append(who, btn('cc-go', 'Close', () => d.close()));
+    pnl.append(hd, wishBox(p, list, { ...how, big: true, onSent: () => { d.close(); if (how.onSent) how.onSent(); } })); d.append(pnl);
+    d.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === d) d.close(); });
+    d.addEventListener('close', () => { d.remove(); back(); });
+    document.body.append(d); d.showModal();
+  };
+  /* The box: `list` holds the wishes offered (one on the tab, every one in season on a card); `way` is where the list is
+     being sent just now, whose button then comes first; `big` is the expanded one. */
+  const wishBox = (p, list, how = {}) => {
+    const { card = false, big = false, way = '', onSent } = how;
     const key = p.id + '|' + (card ? 'card' : refOf(p, list[0])); const st = pickOf(key);
     const groups = list.map((w) => ({ w, name: W.get(w.key).name, options: optionsOf(p, w) }));
     if (card && p.draft && p.draft.message) groups.push({ w: null, name: 'Their next message', options: [{ id: 'draft', label: `${KIND[p.draft.kind] || 'Suggested message'}, ${p.draft.channel} from ${p.draft.from}`, text: (p.draft.subject ? `Subject: ${p.draft.subject}\n\n` : '') + str(p.draft.message) }] });
     const all = groups.flatMap((g) => g.options.map((o) => ({ ...o, w: g.w })));
     const cur = () => all.find((o) => o.id === st.id) || all[0];
     const textOf = (o) => (st.edits.has(o.id) ? st.edits.get(o.id) : o.text);
-    const box = el('div', 'cc-ws-box');
+    const box = el('div', big ? 'cc-ws-box cc-ws-big' : 'cc-ws-box');
     const sel = el('select', 'cc-ws-sel'); sel.setAttribute('aria-label', `Message for ${p.name}`);
     groups.forEach((g) => { const host = groups.length > 1 ? el('optgroup') : sel; if (host !== sel) { host.label = g.name; sel.append(host); } g.options.forEach((o) => { const x = el('option', null, o.label); x.value = o.id; host.append(x); }); });
+    /* expanded: every message to read at once, each a button that takes it */
+    const shelf = new Map(); const opts = el('ul', 'cc-ws-opts');
+    if (big) all.forEach((o) => { const li = el('li'); const b = el('button', 'cc-ws-opt'); b.type = 'button'; const t = el('span', null, textOf(o)); b.append(el('b', null, groups.length > 1 && o.w ? `${W.get(o.w.key).name}: ${o.label}` : o.label), t); b.addEventListener('click', () => { st.id = o.id; show(); }); li.append(b); opts.append(li); shelf.set(o.id, { b, t }); });
     const ta = el('textarea', 'cc-ws-ta'); ta.setAttribute('aria-label', `Message for ${p.name}, editable`);
     const size = () => { ta.rows = Math.min(14, Math.max(2, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / (window.innerWidth < 760 ? 34 : 68))), 0))); };
     const acts = el('div', 'cc-ws-acts'); const note = el('p', 'cc-ws-note');
@@ -136,11 +152,14 @@
       if (p.phone) out.push(['WhatsApp', link('Open in WhatsApp', () => `https://wa.me/${p.phone.digits}?text=${encodeURIComponent(body().text)}`, 'WhatsApp', `Opens WhatsApp for +${p.phone.digits} with the message typed in. You press send.`)]);
       if (p.linkedin) { const b = btn('cc-go', 'Copy and open LinkedIn', () => { copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C')); window.open(p.linkedin, '_blank', 'noopener'); st.used = 'LinkedIn'; setTimeout(drawActs, 1700); }); b.title = p.linked ? 'Copies the message and opens their profile, where Message is.' : 'Copies the message and opens their profile. Zoho does not say you are connected yet.'; out.push(['LinkedIn', b]); }
       if (p.email) { const a = link('Email', () => { const x = body(); return `mailto:${encodeURIComponent(p.email)}?subject=${encodeURIComponent(x.subject)}&body=${encodeURIComponent(x.text)}`; }, 'Email', 'Opens your mail app with the subject and the message.'); a.removeAttribute('target'); out.push(['Email', a]); }
-      const first = out.findIndex(([k]) => k === p.channel); if (first > 0) out.unshift(...out.splice(first, 1));
+      const first = out.findIndex(([k]) => k === (way || p.channel)); if (first > 0) out.unshift(...out.splice(first, 1));
       return out.map(([, n]) => n);
     };
+    const byHand = !p.phone && (way || p.channel) === 'WhatsApp'; /* their place is a WhatsApp chat that cannot be opened from here */
+    const also = (t) => note.append(note.childNodes.length ? (/[.!?]\s*$/.test(note.textContent) ? ' ' : '. ') : '', t);
     function drawActs() {
-      const o = cur(); acts.replaceChildren(...ways(), btn('cc-go', 'Copy', (b) => copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C'))));
+      const o = cur(); const cp = btn('cc-go', 'Copy', (b) => copy(body().text).then(() => { flash(b, 'Copied'); if (byHand) { st.used = 'WhatsApp'; setTimeout(drawActs, 1700); } }).catch(() => flash(b, 'Press Ctrl-C')));
+      acts.replaceChildren(...(byHand ? [cp, ...ways()] : [...ways(), cp]));
       if (o.w) {
         const s = stateOf(p, o.w);
         if (s.k === 'marked') { acts.append(el('span', 'cc-ws-done', stateText(s))); if (marks().can()) acts.append(btn('cc-ws-link', 'Undo', (b) => save(b, () => marks().clear('wish_sent', refOf(p, o.w))))); }
@@ -150,14 +169,18 @@
       if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? 'Nothing personal is on record with them yet, so it goes by where they work.' : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
       else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
       else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
-      if (p.noCode && !p.phone) note.append(note.childNodes.length ? ' ' : '', 'Their phone number in Zoho has no country code, so WhatsApp cannot open it.');
+      if (p.noCode && !p.phone) also(`Their phone number in Zoho has no country code, so WhatsApp cannot open it.${byHand ? ' Copy the message into your chat with them.' : ''}`);
+      else if (byHand) also('Zoho has no phone number for them, so copy the message into your WhatsApp chat with them.');
       note.hidden = !note.childNodes.length;
     }
     const save = (b, run) => { b.disabled = true; const old = acts.querySelector('.cc-ws-err'); if (old) old.remove(); Promise.resolve().then(run).then(() => { if (box.isConnected) drawActs(); }).catch((err) => { b.disabled = false; acts.append(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); };
-    const show = () => { const o = cur(); sel.value = o.id; ta.value = textOf(o); size(); drawActs(); };
+    const show = () => { const o = cur(); sel.value = o.id; ta.value = textOf(o); shelf.forEach((x, id) => { x.b.setAttribute('aria-pressed', String(id === o.id)); }); size(); drawActs(); };
     sel.addEventListener('change', (e) => { e.stopPropagation(); st.id = sel.value; show(); });
-    ta.addEventListener('input', () => { const o = cur(); if (ta.value === o.text) st.edits.delete(o.id); else st.edits.set(o.id, ta.value); size(); });
-    box.append(sel, ta, acts, note); show();
+    ta.addEventListener('input', () => { const o = cur(); if (ta.value === o.text) st.edits.delete(o.id); else st.edits.set(o.id, ta.value); if (shelf.has(o.id)) shelf.get(o.id).t.textContent = ta.value; size(); });
+    if (big) { const side = el('div', 'cc-ws-side'); side.append(el('h3', null, 'Every message for them'), opts); const main = el('div', 'cc-ws-main'); main.append(ta, acts, note); box.append(main, side); show(); return box; }
+    const top = el('div', 'cc-ws-top'); const ex = btn('cc-go cc-ws-exp', 'Expand', () => expand(p, list, how, () => { if (box.isConnected) { show(); ex.focus({ preventScroll: true }); } else document.dispatchEvent(new CustomEvent('cc-wishes')); }));
+    ex.title = 'Open it large, with every other message for them written out beside it'; ex.setAttribute('aria-haspopup', 'dialog'); top.append(sel, ex);
+    box.append(top, ta, acts, note); show();
     return box;
   };
 
@@ -202,7 +225,7 @@
   });
 
   /* ---------- the tab ---------- */
-  const view = { key: null, q: '', by: '', shown: new Map(), add: '' };
+  const view = { key: null, q: '', by: '', also: false, shown: new Map(), add: '' };
   const root = () => document.getElementById('ws-root');
   /* the day an occasion is next on; for someone's birthday, their own */
   const wishFor = (key, p, today) => { const n = W.next(W.get(key), today, p && p.bday); return n ? { key, label: W.get(key).label, day: n.day, days: n.days } : null; };
@@ -225,7 +248,11 @@
     return W.GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => W.groupOf(r.p, r.s.k === 'theirs') === g.k).sort((a, b) => W.order(a.p, b.p)) })).filter((g) => g.rows.length);
   };
   const WAY = { WhatsApp: (p) => p.phone, LinkedIn: (p) => p.linkedin, Email: (p) => p.email };
-  const matches = (p) => { const q = view.q.trim().toLowerCase(); return (!q || `${p.name} ${p.company || ''} ${p.title || ''}`.toLowerCase().includes(q)) && (!view.by || Boolean(WAY[view.by](p))); };
+  /* Where somebody is messaged: the place we last wrote to each other; with nobody we have written with, LinkedIn before a
+     phone number before an address. One place each, so two people can share the list out and nobody gets two. */
+  const wayOf = (p) => (WAY[p.channel] ? p.channel : ['LinkedIn', 'WhatsApp', 'Email'].find((k) => WAY[k](p)) || '');
+  const byWay = (p) => !view.by || wayOf(p) === view.by || (view.also && Boolean(WAY[view.by](p)));
+  const matches = (p) => { const q = view.q.trim().toLowerCase(); return (!q || `${p.name} ${p.company || ''} ${p.title || ''}`.toLowerCase().includes(q)) && byWay(p); };
   const CAMP = { fn: 'Founder Network', rp: 'B2B', icp: 'ICP', mc: 'Medical Courier' };
   const whenText = (key, w) => (w.days === 0 ? 'today' : w.days === 1 ? 'tomorrow' : w.days < 0 ? (w.days === -1 ? 'yesterday' : `${-w.days} days ago`) : `${W.get(key).about ? 'about ' : ''}${dayF(w.day)}`);
   const nameBtn = (p) => { const b = btn('cc-ws-name', p.name, () => { if (window.CC_BRIEF) window.CC_BRIEF(p.id); }); b.dataset.norl = '1'; b.title = 'Open their card'; return b; };
@@ -246,7 +273,7 @@
     if (key === 'birthday') who.append(el('span', 'cc-ws-when', r.w.days === 0 ? 'Today' : r.w.days < 0 ? whenText(key, r.w) : `${dayLong(r.w.day)}, in ${r.w.days} ${r.w.days === 1 ? 'day' : 'days'}`));
     const why = whyOn(key, r.p); if (why) who.append(el('span', 'cc-ws-sub', why));
     if (marks().can() && r.s.k !== 'marked') { const b = btn('cc-ws-link', 'Leave out', () => { b.disabled = true; marks().set('wish_off', `${r.p.id}|${key}`).catch((err) => { b.disabled = false; b.after(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); }); b.title = `Take them off the ${W.get(key).name} list for everyone, this year and later. It can be put back below.`; who.append(b); }
-    li.append(who, wishBox(r.p, [r.w], { onSent: () => { view.focus = i; } }));
+    li.append(who, wishBox(r.p, [r.w], { way: view.by, onSent: () => { view.focus = i; } }));
     return li;
   };
   const GID = { answer: 'ws-g-answer', 1: 'ws-g-1', 99: 'ws-g-99', 3: 'ws-g-3', rest: 'ws-g-rest', past: 'ws-g-past', today: 'ws-g-today', week: 'ws-g-week', later: 'ws-g-later' }; /* the list beside the page (rail.js) names them */
@@ -298,9 +325,17 @@
     card.append(h);
     const tools = el('div', 'cc-ws-tools'); const q = el('input', 'cc-ws-in cc-ws-q'); q.type = 'search'; q.placeholder = 'Find someone on this list'; q.setAttribute('aria-label', q.placeholder); q.value = view.q; let wait = null;
     q.addEventListener('input', () => { view.q = q.value; clearTimeout(wait); wait = setTimeout(draw, 180); });
-    const by = el('select', 'cc-ws-in'); by.setAttribute('aria-label', 'Show people you can reach by'); [['', 'Any way to reach them'], ...Object.keys(WAY).map((k) => [k, `${k} (${num(L.todo.filter((x) => WAY[k](x.p)).length)})`])].forEach(([v, t]) => { const x = el('option', null, t); x.value = v; by.append(x); }); by.value = view.by;
-    by.addEventListener('change', () => { view.by = by.value; by.blur(); draw(); });
-    tools.append(q, by); if (marks().can() && key !== 'birthday') tools.append(adder(key, L)); card.append(tools);
+    tools.append(q); if (marks().can() && key !== 'birthday') tools.append(adder(key, L)); card.append(tools);
+    const on = el('div', 'cc-ws-bar'); on.id = 'ws-ways'; on.setAttribute('role', 'group'); on.setAttribute('aria-label', 'Where to message them'); on.append(el('span', 'cc-ws-sub', 'Message them on'));
+    [['', 'Any', L.todo.length], ...Object.keys(WAY).map((k) => [k, k, L.todo.filter((x) => wayOf(x.p) === k).length])].forEach(([k, name, n]) => { const x = btn('cc-chip', name, () => { view.by = k; view.also = false; view.shown.clear(); draw(); const f = document.querySelector('#ws-ways [aria-pressed="true"]'); if (f) f.focus({ preventScroll: true }); }); x.setAttribute('aria-pressed', String(view.by === k)); x.append(' ', el('span', 'cc-ws-chipn', num(n))); on.append(x); });
+    card.append(on);
+    if (view.by) {
+      const more = L.todo.filter((x) => wayOf(x.p) !== view.by && WAY[view.by](x.p)).length;
+      const has = { WhatsApp: 'a phone number', LinkedIn: 'a LinkedIn profile', Email: 'an email address' }[view.by];
+      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp', LinkedIn: 'The people you last wrote with on LinkedIn, and those you have never written with', Email: 'The people you last wrote with by email' }[view.by]);
+      if (more) say.append(view.also ? `, and ${num(more)} more who have ${has} in Zoho. ` : `. ${num(more)} more ${more === 1 ? 'has' : 'have'} ${has} in Zoho. `, btn('cc-ws-link', view.also ? 'Leave those out' : 'Show them too', () => { view.also = !view.also; view.shown.clear(); draw(); })); else say.append('.');
+      card.append(say);
+    }
     const rows = L.todo.filter((x) => matches(x.p)); let at = 0;
     grouped(key, rows).forEach((g) => { const s = section(key, g, at); at += s.n; card.append(s.sec); });
     if (!rows.length) card.append(el('p', 'cc-ws-note', L.todo.length ? 'Nobody on this list matches.' : key === 'birthday' ? `No birthday in the next ${AHEAD} days.` : L.done.length ? 'Everyone on this list has been wished.' : 'Nobody is on this list yet.'));

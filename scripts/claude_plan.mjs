@@ -1,9 +1,9 @@
-// Claude Code on the team's own Claude plan, for the jobs when API credit runs out (Hemang, Dec 24, 2026: "so that this
-// does not like us running out of credits does not happen again"). Node standard library only.
+// Claude Code on the team's own Claude plan, for the jobs (Hemang, Dec 24, 2026: "so that this does not like us running out
+// of credits does not happen again"). Node standard library only.
 //
-// Off until the CLAUDE_CODE_OAUTH_TOKEN secret exists (made once with `claude setup-token`; it lasts a year). With it, a
-// run whose API requests are turned down for credit or for the spend limit goes on through `claude -p`, which draws on the
-// plan's own limits instead (scripts/claude_api.mjs decides when; the API is always asked first).
+// Off until the CLAUDE_CODE_OAUTH_TOKEN secret exists (made once with `claude setup-token`; it lasts a year). With it the
+// jobs write through `claude -p`, which draws on the plan's own limits and leaves API credit to what only it can pay for
+// (scripts/claude_api.mjs decides; CLAUDE_FIRST=api asks the API first again).
 //
 // It is used as a plain writer and nothing else: no tools, no MCP servers, no settings, skills or CLAUDE.md, no session
 // kept. The instructions go in a file, the records on standard input, never on a command line. The process gets a home of
@@ -110,7 +110,7 @@ export function makePlan({ env = process.env, parallel = Number(env.CLAUDE_PLAN_
 if (process.argv[2] === 'check' && process.argv[1] && full(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const plan = makePlan({ tries: 2, timeout: 120000 });
   const WHY = { limit: 'accepted, but the plan is at its limit right now', token: 'REFUSED. Make a new one with claude setup-token', start: 'not tried: Claude Code would not start here' };
-  let said = 'not set. When API credit runs out, the daily jobs wait for it';
+  let said = 'not set. The jobs use API credit, and wait when it runs out';
   if (plan) {
     try { await plan.ask({ model: 'claude-sonnet-5-5', system: 'Answer in one word.', user: 'Reply with the word ready.', max: 1024, effort: 'low' }); said = 'works'; } catch (err) { said = WHY[err.kind] || 'not tried: no answer came. Run this again'; if (err.kind === 'token') process.exitCode = 1; }
   }

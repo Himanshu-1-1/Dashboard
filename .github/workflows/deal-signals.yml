@@ -7,9 +7,10 @@ name: Deal signals review and suggested messages
 # the run stops with a warning and the page says the review has not run. The same run drafts the suggested messages, reads
 # for missed follow-ups, scores recorded sales calls and does the weekly sales research (each its own step and budget).
 #
-# When API credit runs out, the steps go on through the team's Claude plan, each with a share of it, if the optional secret
-# CLAUDE_CODE_OAUTH_TOKEN is there (scripts/claude_plan.mjs). Made once with `claude setup-token`; it lasts a year. The
-# research step searches the web, which only the API does here, so that one waits for credit.
+# With the optional secret CLAUDE_CODE_OAUTH_TOKEN the steps are written through the team's Claude plan
+# (scripts/claude_plan.mjs) and API credit is kept for the buttons on the dashboard. Made once with `claude setup-token`; it
+# lasts a year. The research step searches the web, which only the API does here, so that one uses credit, and waits for it
+# when it runs out. The repository variable CLAUDE_FIRST=api puts credit first again.
 on:
   schedule:
     - cron: "41 10 * * *"  # 10:41 UTC = 4:11 PM IST (4:41 AM Central in standard time), ahead of the 12:30 UTC daily build
@@ -39,6 +40,7 @@ jobs:
     env:  # empty on the daily run (scripts/claude_api.mjs, scripts/claude_plan.mjs)
       CLAUDE_PLAN_UNTIL: ${{ inputs.until }}
       CLAUDE_PLAN_MAX: ${{ inputs.until && '5000' || '' }}
+      CLAUDE_FIRST: ${{ vars.CLAUDE_FIRST }}
       CLAUDE_PLAN_PARALLEL: ${{ inputs.until && ((inputs.part == 'messages' || inputs.part == 'wishes') && '10' || '4') || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -254,7 +256,7 @@ jobs:
       # the other steps. scripts/call_scores.mjs reads each recorded call with someone outside the team once and keeps a
       # yes only with the sentence from the transcript that shows it (CALL_SCORES_MAX_CALLS, default 30 a run).
       # scripts/coach_research.mjs looks each weak point up on the web once a week and keeps a point only with the page the
-      # search returned (COACH_MAX_CALLS, default 10 a run); it is given the topic only, never our records.
+      # search returned (COACH_MAX_CALLS, default 4 a run); it is given the topic only, never our records.
       - name: Score recorded sales calls
         id: calls
         if: always() && steps.gate.outputs.run == 'true' && (!inputs.part || inputs.part == 'calls')

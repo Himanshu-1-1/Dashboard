@@ -19,7 +19,7 @@
 //
 // Self-pacing: a weak point is due when it has never been researched, was last researched under an older source rule
 // (SET.srcRule) or an older way of asking (SET.askRule), or was last researched COACH_EVERY_DAYS (7) or more days ago;
-// at most COACH_MAX_CALLS (10) are researched per run, never-researched first, then those under an older rule, so a
+// at most COACH_MAX_CALLS (4) are researched per run, never-researched first, then those under an older rule, so a
 // new list fills in over a few days and then costs a few calls a day. No voice fills a weak point: one point a person
 // or site in a run, SET.perVoice kept (the first run under the source rule took 23 of 29 points from two people).
 // Runs in .github/workflows/deal-signals.yml.
@@ -37,7 +37,7 @@ import { ENV, arg, fail, openFolder, str, warn } from './coach_lib.mjs';
 
 const G = createRequire(import.meta.url)('../artifact/gaps-rules.js');
 const MODEL = ENV.COACH_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
-const MAX_CALLS = Number(ENV.COACH_MAX_CALLS || 10);
+const MAX_CALLS = Number(ENV.COACH_MAX_CALLS || 4);
 const EVERY = Number(ENV.COACH_EVERY_DAYS || 7);
 const SEARCHES = Number(ENV.COACH_SEARCHES || 6); /* 4 until Dec 16, 2026: the source rule needs more aimed searches to find a kept page */
 /* Voices the team already follows (Hemang named the first). The model is free to cite anyone the results support. */

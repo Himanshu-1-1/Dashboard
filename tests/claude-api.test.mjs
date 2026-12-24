@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { jsonIn, makeClaude } from '../scripts/claude_api.mjs';
-import { cannotUse, costOf, priceOf, refusalOf, refusedWords, tokensIn, usageOf } from '../backend/models.js';
+import { cannotUse, costOf, priceOf, refusalOf, refusedWords, tokensIn, usageOf, unpaid } from '../backend/models.js';
 
 const ENV = { ANTHROPIC_API_KEY: 'sk-test', DEAL_SIGNALS_API: 'https://claude.test/v1/messages', CLAUDE_RETRY_MS: '1' };
 const answer = (text, over = {}) => ({ status: 200, json: { model: over.model, content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 100, output_tokens: 50 }, ...over } });
@@ -161,4 +161,11 @@ test('what counts as a model this account cannot use, and the words for a refusa
   assert.equal(refusalOf({ stop_reason: 'end_turn' }), null);
   assert.match(refusedWords('answer this', refusalOf({ stop_reason: 'refusal', stop_details: { category: 'reasoning_extraction' } })), /declined to answer this: its own safety rules stopped the answer \(the reason it gives: reasoning extraction\)/);
   assert.match(refusedWords('review this document', refusalOf({ stop_reason: 'refusal', stop_details: null })), /stopped the answer\. Nothing is wrong/);
+});
+
+test('out of credit and at the monthly limit are told apart, and nothing else is taken for either', () => {
+  const said = (message, type = 'invalid_request_error') => unpaid({ type: 'error', error: { type, message } });
+  assert.match(said('Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'), /out of API credit.*under Billing/); assert.doesNotMatch(said('Your credit balance is too low to access the Anthropic API.'), /spend limit/i);
+  assert.match(said('You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'), /spend limit for this month.*under Spend limits/); assert.match(said('payment required', 'billing_error'), /under Billing/);
+  for (const m of ['messages: roles must alternate', 'model: claude-x not found', 'Overloaded']) assert.equal(said(m), '', m); assert.equal(unpaid(null), '');
 });

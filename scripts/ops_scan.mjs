@@ -352,6 +352,7 @@ const run = {
   calls_today: Number(dayRow.calls || 0) + calls, calls_day_cap: MAX_CALLS_DAY,
   feed: Boolean((feed.items || []).length), inbox: inbox.length, jira: jira.status, jira_n: jira.issues.length, team: team.map((p) => p.slugs), owners,
 };
+if (claude.first) run.credit = await claude.credit(); /* the jobs no longer notice when API credit runs out; the buttons that need it do */
 mkdirSync(outDir, { recursive: true });
 for (const [name, rows] of Object.entries(out)) writeFileSync(join(outDir, `${name}.json`), JSON.stringify(rows));
 writeFileSync(join(outDir, 'ops_run.json'), JSON.stringify([run]));

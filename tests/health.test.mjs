@@ -83,6 +83,19 @@ test('a run written on the Claude plan is current, and the indicator still says 
   assert.equal(H.summarize(run({ fn_drafts: [{ kind_row: 'run', at: iso(5), spend: onPlan }, { kind_row: 'draft' }], ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 3 } }] })).level, 'ok');
 });
 
+test('with the plan first, credit is what the hourly scan heard from the API itself, and a job stopped by the plan says so', () => {
+  const first = (o = {}) => ({ calls: 9, first: true, plan: { why: 'first', calls: 9, answers: 9 }, ...o }); const ops = (o, h = 1) => [{ kind: 'run', at: iso(h), ...o }];
+  const fine = H.summarize(run({ fn_drafts: [{ kind_row: 'run', at: iso(5), spend: first() }, { kind_row: 'draft' }], ops_run: ops({ spend: first(), credit: 'ok' }) })); assert.equal(fine.level, 'ok', 'written on the plan is how it is meant to be');
+  const out = run({ fn_drafts: [{ kind_row: 'run', at: iso(5), spend: first() }, { kind_row: 'draft' }], ops_run: ops({ spend: first({ calls: 0, plan: undefined }), credit: 'credit' }) }); const s = H.summarize(out);
+  assert.deepEqual([s.level, s.text, s.credit, s.behind.length], ['warn', 'API credit is out', 'credit', 0], 'the jobs are current; only the buttons wait'); assert.equal(H.creditOf(out).state, 'credit'); assert.equal(H.summarize(run({ ops_run: ops({ spend: first(), credit: 'limit' }) })).text, 'API is at its spend limit');
+  /* the plan's own limit is not about credit */
+  const full = H.summarize(run({ fn_drafts: [{ kind_row: 'run', at: iso(1), spend: first({ stopped: 'plan_limit' }) }, { kind_row: 'draft' }], ops_run: ops({ spend: first(), credit: 'ok' }, 2) })); assert.deepEqual([full.text, full.about.why], ['Claude plan at its limit', 'the Claude plan reached its own limit']);
+  /* the plan could not be used, so the jobs are eating the credit meant for the buttons */
+  assert.equal(H.summarize(run({ ops_run: ops({ spend: first({ off: 'token' }), credit: 'ok' }) })).text, 'Jobs are using API credit');
+  /* a row from before the change does not say credit is out once the API itself has said otherwise */
+  const old = [{ kind_row: 'run', at: iso(5), spend: { calls: 12, plan: { why: 'credit', calls: 12, answers: 12 } } }, { kind_row: 'draft' }]; assert.equal(H.summarize(run({ fn_drafts: old, ops_run: ops({ spend: first({ calls: 0, plan: undefined }), credit: 'ok' }) })).level, 'ok'); assert.equal(H.summarize(run({ fn_drafts: old, ops_run: ops({ spend: { calls: 0 } }) })).text, 'API credit is out');
+});
+
 test('a job with rows but no run time is not known, and the indicator does not call the data current for it alone', () => {
   const s = run({ deal_signals: [{ kind: 'need' }] });
   assert.equal(by(s, 'review').state, 'unknown');

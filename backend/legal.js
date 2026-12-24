@@ -19,7 +19,7 @@
    Not legal advice: the review is a first pass under this method, and the page says so. */
 
 import { isFull } from './scope.js';
-import { OPUS, cannotUse, costOf, priceOf, tokensIn as readTokens, usageOf } from './models.js';
+import { OPUS, cannotUse, costOf, priceOf, tokensIn as readTokens, usageOf, unpaid } from './models.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n) : t; };
@@ -177,9 +177,9 @@ export async function tokensFrom(stream) {
 }
 
 const modelError = (status, data) => {
+  const broke = unpaid(data); if (broke) return broke;
   if (status === 401 || status === 403) return 'The Claude API key was refused. Tell Hemang.';
   if (status === 429 || status === 529) return 'Claude is busy right now. Try again in a minute.';
-  if (/credit|billing/i.test(JSON.stringify(data || {}))) return 'The Claude account has reached its spend limit. Tell Hemang.';
   if (status === 413 || /too long|too large|context/i.test(JSON.stringify(data || {}))) return 'The document is too long for one review. Review it in two parts.';
   const type = data && data.error && data.error.type ? str(data.error.type) : `HTTP ${status}`;
   return `Claude returned an error (${type}). Try again.`;

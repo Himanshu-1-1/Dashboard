@@ -21,7 +21,7 @@
    costed from the token counts Claude returns at each model's own price (backend/models.js). Both are checked before the model is called; if the database cannot
    be read the ask is refused, so a fault never spends money unchecked. The log keeps counts, never content. */
 import { styleFor, voiceOf } from './voice.mjs';
-import { SONNET, addUsage, cannotUse, costOf, noUsage, refusalOf, refusedWords, tokensIn, usageOf } from './models.js';
+import { SONNET, addUsage, cannotUse, costOf, noUsage, refusalOf, refusedWords, tokensIn, usageOf, unpaid } from './models.js';
 import { LOOKUPS, LookupRefused, ROUNDS, readSteps } from './lookups.js';
 import { SENDERS, WAYS, asWritten, askAgain, better, faultsOf, readTarget, readWritten, tellOf, wholeOf, writeTask } from './write.js';
 
@@ -216,10 +216,10 @@ async function callClaude(env, set, req, k, plain) {
   try { data = await res.json(); } catch (err) { data = null; }
   if (!res.ok || !data) {
     const type = data && data.error && data.error.type ? str(data.error.type) : `HTTP ${res.status}`;
+    const broke = unpaid(data); if (broke) throw new Refuse(502, 'model', broke);
     if (cannotUse(res.status, data)) throw new Refuse(502, 'model', `This Claude account cannot use ${set.model}. Tell Hemang.`);
     if (res.status === 401 || res.status === 403) throw new Refuse(502, 'model', 'The Claude API key was refused. Tell Hemang.');
     if (res.status === 429 || res.status === 529) throw new Refuse(502, 'model', 'Claude is busy right now. Try again in a minute.');
-    if (/credit|billing/i.test(JSON.stringify(data || {}))) throw new Refuse(502, 'model', 'The Claude account has reached its spend limit. Tell Hemang.');
     /* a model set in ASK_MODEL that does not take the effort field: ask it the plain way */
     if (res.status === 400 && !plain && /effort|output_config/i.test(JSON.stringify(data || {}))) return callClaude(env, set, req, k, true);
     throw new Refuse(502, 'model', `Claude returned an error (${type}). Try again.`);

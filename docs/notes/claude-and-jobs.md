@@ -9,7 +9,7 @@ Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.t
 - Every job calls Claude through `makeClaude` (`scripts/claude_api.mjs`). It always sends an effort and never a `thinking` field, asks once more when an answer is cut off or does not parse, and keeps what was written when the account turns a run down.
 - Claude Opus 5.6 writes the meeting briefs and the legal reviews; Claude Sonnet 5.5 does everything else. Prices are in `backend/models.js`.
 - A prompt version (`PROMPT_V`, `MERGE_V`) that goes up has everything written again. Say what that costs before doing it: a normal day is about $5, a rewrite of everyone $13 to $25 or more.
-- When API credit runs out the jobs go on through Hemang's Claude Ultra plan, with a cap for each run. The secret `CLAUDE_CODE_OAUTH_TOKEN` is set since Dec 24, 2026 and lasts a year: a new one is due before Dec 24, 2027. Ask Claude, Legal review, Write one now and web searches still wait for credit.
+- The jobs write through Hemang's Claude Ultra plan first, and API credit is kept for what only it can pay for: Ask Claude, Legal review, Write one now and web searches ("The Claude plan first" below). The secret `CLAUDE_CODE_OAUTH_TOKEN` is set since Dec 24, 2026 and lasts a year: a new one is due before Dec 24, 2027. The repository variable `CLAUDE_FIRST=api` puts credit first again.
 - By hand, `deal-signals.yml` runs one `part` alone (messages, deals, missed, calls) and, like `ops-scan.yml`, takes as much of the Claude plan as it gives `until` a set time. See The daily jobs by hand.
 - Cloudflare's timer (`backend/timer.js`) starts the jobs, because GitHub starts scheduled runs late or not at all. It needs the token in `REFRESH_GH_TOKEN`, which ends on Dec 14, 2027.
 
@@ -141,3 +141,35 @@ Web searches still waited for credit (company lookups in the briefs, the weekly 
 A quiet day cost $1.70 to $7.40; the nine days on which everyone's message was written again after a change of instructions, or a new job read its backlog, cost $13 to $25 each.
 The account gets $200 of credit a month with the Claude plan, spent in those 17 days; the next comes when the plan renews at the end of the month.
 So a change to `PROMPT_V` is a cost: say what it will be before making one.
+
+## The Claude plan first
+
+**The Claude plan first** (Hemang, Dec 24, 2026, 10:53 PM IST: "Sure", to "I can switch them to use your Claude plan first and keep the credit for Ask Claude and Legal review"; branch `wishes-ways`). It started with his question that evening, "What happened to the Claude Code connection?": Ask Claude had answered "The Claude account has reached its spend limit", though the plan's token had been in since the afternoon.
+
+**On `main` since Dec 24, 2026, 11:15 PM IST** (Hemang: "Yes").
+
+*Why the token does not help Ask Claude.* The token works through Claude Code, a program, and the jobs run on GitHub, where a program can run. Ask Claude, Write one now and Legal review answer from the Worker at Cloudflare, which can only call the API, and the API takes credit.
+
+*The rule* (`scripts/claude_api.mjs`): with the token there, a job asks the plan and never the API, however much credit there is.
+
+- A request that searches the web (company lookups in briefs, the weekly sales research) goes to the API. Without credit it alone waits.
+- At the plan's own limit the run stops, keeps what it has, and the rest waits for the next run. Credit is not touched.
+- Only when the plan cannot be used at all, because the token is refused or Claude Code does not start, does the run go on with credit. The run row says so (`spend.off`) and the pill reads Jobs are using API credit.
+- `planMax`, the share a run had while the plan stood in for credit, no longer binds; each job's own limit does (`RUN_SHARE` 600 is a backstop).
+- The sales research takes 4 topics a run instead of 10 (`COACH_MAX_CALLS`): still each topic once a week, in smaller bites, since it is now the largest user of credit (about 22 cents a topic).
+
+*Knowing that credit is out.* The jobs no longer notice. The hourly scan asks the API for one word (`claude.credit()`) and its run row carries the answer (`ops_run.credit`: ok, credit, limit, key, access).
+
+- The pill, top right, reads API credit is out, and the list says that only the buttons wait. It clears within the hour after credit is added.
+- Ask Claude says it above the box before a question is typed, for as long as the answer is less than two hours old. It never blocks the question.
+- An older row that says credit is out no longer counts once the API itself has said otherwise.
+
+*The words were wrong.* The backend called every credit problem a spend limit. Out of credit and at the monthly limit are now told apart (`unpaid` in `backend/models.js`), each with where in the Claude Console it is put right.
+
+*What it means for the plan*: a normal day of jobs is roughly 2 to 3 million tokens read and 0.3 million written, about what writing everybody's Christmas wishes again took. Credit goes from about $5 a day to about $1, for web searches, plus what the buttons use.
+
+*Checked*: six new cases for the client (the plan first, a web search, the plan's limit, a refused token, both gone, the one-word check), Data health with old and new rows side by side, and the errors told apart, all against stand-ins; and one real run of the hourly scan from the branch, whose row read `first` and `credit: credit` on the live page. **Not known until it runs**: how the first full day fits beside Hemang's own use of the plan. When the plan is at its limit at 4:15 PM IST, the run GitHub starts later that evening goes on from there.
+
+*Undo*: set the repository variable `CLAUDE_FIRST` to `api`; nothing has to be deployed.
+
+**Supersedes** "The API is always asked first" and the shares under When API credit runs out.

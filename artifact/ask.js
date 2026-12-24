@@ -405,6 +405,7 @@
       st.turns.forEach((t) => { log.append(el('p', 'cc-ask-q', t.show || t.q), answerNode(t.a, t.read)); });
       if (st.busy) { log.append(el('p', 'cc-ask-q', st.busy), el('p', 'cc-ask-wait', st.stage || 'Claude is reading the records…')); }
       if (st.err) log.append(el('p', 'cc-ask-err', st.err));
+      else if (!st.turns.length && !st.busy) { const w = unpaid(); if (w) log.append(el('p', 'cc-ask-err', w)); }
       starters.replaceChildren();
       if (!st.turns.length && !st.busy) opts.starters().forEach((q) => { const b = btn('cc-chip cc-ask-starter', q.label || q, () => go(q)); if (q.tip) b.title = q.tip; starters.append(b); });
       if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; st.pack = null; st.start = null; st.ids = []; st.what = ''; paint(); ta.focus(); }));
@@ -448,6 +449,12 @@
     form.addEventListener('submit', (e) => { e.preventDefault(); go(ta.value); });
     paint();
     return { root, focus: () => ta.focus() };
+  };
+
+  /* Known before it is asked: the hourly scan found that the account does not pay. Two hours on it may be out of date. */
+  const unpaid = () => {
+    const H = window.CC_HEALTH; const p = H && H.paid; if (!p || !H.CREDIT[p.state] || Date.now() - p.at > 2 * 36e5) return '';
+    return `${H.CREDIT[p.state].why}, as of ${new Date(p.at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })} CT, so Claude may not be able to answer. If that has been put right since, go ahead and ask.`;
   };
 
   /* ---------- the header button and its dialog ---------- */
