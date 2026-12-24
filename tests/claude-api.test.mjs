@@ -2,6 +2,7 @@
    against a fake API. No network, no real data. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { jsonIn, makeClaude } from '../scripts/claude_api.mjs';
 import { cannotUse, costOf, priceOf, refusalOf, refusedWords, tokensIn, usageOf, unpaid } from '../backend/models.js';
 
@@ -168,4 +169,13 @@ test('out of credit and at the monthly limit are told apart, and nothing else is
   assert.match(said('Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'), /out of API credit.*under Billing/); assert.doesNotMatch(said('Your credit balance is too low to access the Anthropic API.'), /spend limit/i);
   assert.match(said('You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'), /spend limit for this month.*under Spend limits/); assert.match(said('payment required', 'billing_error'), /under Billing/);
   for (const m of ['messages: roles must alternate', 'model: claude-x not found', 'Overloaded']) assert.equal(said(m), '', m); assert.equal(unpaid(null), '');
+});
+
+/* The deploy check knows the backend that cannot pay from the backend that is broken by these words. When they were
+   reworded without it, a good deploy was marked as failed (Dec 24, 2026). */
+test('the deploy check still knows the answer of an account that cannot pay', () => {
+  const yml = readFileSync(new URL('../.github/workflows/backend.yml', import.meta.url), 'utf8');
+  const known = new RegExp((/grep -qE '([^']+)' "\$RUNNER_TEMP\/ping\.json"/.exec(yml) || [])[1] || '^$');
+  for (const m of ['Your credit balance is too low to access the Anthropic API.', 'You have reached your specified API usage limits.']) assert.match(unpaid({ error: { message: m } }), known, m);
+  assert.doesNotMatch('The Claude API key was refused. Tell Hemang.', known); assert.doesNotMatch('Claude is busy right now. Try again in a minute.', known);
 });
