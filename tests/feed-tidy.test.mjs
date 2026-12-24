@@ -39,8 +39,8 @@ test('an answer to an invitation keeps only the words a person added', () => {
 });
 
 test('a system’s notice from someone outside is contact, not a message; ours are left for the reader to tell', () => {
-  for (const t of ['Automatic reply: Pricing', 'Out of Office: Pricing', 'Invitation: Sync @ Fri', 'Updated invitation: Sync', 'Canceled: Sync', 'Cancelled event: Sync', 'Meeting Forward Notification: Sync']) assert.equal(isNotice(t), true, t);
-  for (const t of ['Re: invitation to bid', 'Cancel my order', 'Pricing', 'Office hours']) assert.equal(isNotice(t), false, t);
+  for (const t of ['Automatic reply: Pricing', 'Out of Office: Pricing', 'Invitation: Sync @ Fri', 'Updated invitation: Sync', 'Canceled: Sync', 'Cancelled event: Sync', 'Meeting Forward Notification: Sync', 'A reminder for our upcoming meeting', 'Reminder for your appointment']) assert.equal(isNotice(t), true, t);
+  for (const t of ['Re: invitation to bid', 'Cancel my order', 'Pricing', 'Office hours', 'Re: A reminder for our upcoming meeting', 'Reminder for our meeting notes', 'A reminder about the NDA']) assert.equal(isNotice(t), false, t);
   const { feed, tidy } = tidyFeed({ people, items: [
     mail({ id: '1', title: 'Automatic reply: Pricing', text: 'I am away until Monday.', p: [['a', 'sender'], ['tm', 'to']] }),
     mail({ id: '2', title: 'Invitation: Sync', text: 'Join here', p: [['tm', 'from'], ['a', 'to']] }),
