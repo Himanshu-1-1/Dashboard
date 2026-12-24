@@ -124,3 +124,38 @@ test('a record somebody made to try Zoho is on no list; a real name that only lo
   for (const n of ['Test', 'Jordan Test', 'test contact', 'hello@pine.example']) assert.equal(W.listed(o, p(n)), false, n);
   for (const n of ['Jordan Testa', 'Contessa Reyes', 'Protestant Hill']) assert.equal(W.listed(o, p(n)), true, n);
 });
+
+test('where to message someone: one place each, and LinkedIn only when it would let us', () => {
+  const at = (o) => W.placeOf({ linkedin: 'https://www.linkedin.com/in/x', ...o });
+  assert.equal(at({ channel: 'LinkedIn', linked: true, phone: { digits: '1' }, email: 'a@b.c' }), 'LinkedIn', 'where we last wrote');
+  assert.equal(at({ channel: 'WhatsApp', linked: true }), 'WhatsApp', 'also a chat whose number Zoho does not have');
+  assert.equal(at({ channel: 'Email', linked: true, email: 'a@b.c' }), 'Email');
+  assert.equal(at({ channel: '', linked: true, email: 'a@b.c' }), 'LinkedIn', 'a connection we never wrote with');
+  assert.equal(at({ channel: 'LinkedIn', linked: false }), '', 'a request with a note, never accepted, is no way to reach them');
+  assert.equal(at({ channel: 'LinkedIn', linked: false, email: 'a@b.c' }), 'Email'); assert.equal(at({ channel: '', linked: false, phone: { digits: '1' }, email: 'a@b.c' }), 'WhatsApp');
+  assert.equal(at({ channel: '', linked: false }), ''); assert.equal(at({ channel: 'a call', linked: false, email: 'a@b.c' }), 'Email', 'a call is no place to write to');
+  assert.equal(W.placeOf({ channel: '', linked: true, linkedin: null }), '', 'a connection whose profile nobody filed');
+});
+
+test('on LinkedIn it goes to whoever they are assigned to: Mack’s to Mack, Shruti’s to Shruti', () => {
+  const list = [{ owner: 'Shruti' }, { owner: 'Mack' }, { owner: 'Mack' }, { owner: '' }, { owner: null }, { owner: 'Hemang' }, { owner: 'Zed' }, { owner: 'Zed' }];
+  assert.deepEqual(W.owners(list), [{ k: 'Mack', name: 'Mack', n: 2 }, { k: 'Shruti', name: 'Shruti', n: 1 }, { k: 'Zed', name: 'Zed', n: 2 }, { k: 'Hemang', name: 'Hemang', n: 1 }, { k: '-', name: 'Not assigned', n: 2 }]);
+  assert.equal(W.owners(list).reduce((n, x) => n + x.n, 0), list.length, 'they add up to the list');
+  assert.deepEqual(W.owners([]).map((x) => [x.name, x.n]), [['Mack', 0], ['Shruti', 0]], 'the two are always there');
+  assert.deepEqual([{ owner: 'Mack' }, { owner: ' Shruti ' }, { owner: null }].map(W.ownerOf), ['Mack', 'Shruti', '-']);
+});
+
+test('a row says whose connection someone is only when it is not the one they are assigned to', () => {
+  const net = (Mack, Shruti) => ({ Mack, Shruti });
+  assert.equal(W.connection({ owner: 'Mack', net: net(true, false) }), ''); assert.equal(W.connection({ owner: 'Mack', net: net(true, true) }), '');
+  assert.equal(W.connection({ owner: 'Shruti', net: net(true, false) }), 'Connected with Mack on LinkedIn, not with Shruti');
+  assert.equal(W.connection({ owner: '', net: net(false, true) }), 'Connected with Shruti on LinkedIn'); assert.equal(W.connection({ owner: 'Hemang', net: net(true, true) }), 'Connected with Mack and Shruti on LinkedIn');
+  assert.equal(W.connection({ owner: 'Shruti', net: net(false, false) }), '', 'nothing is said when no export has them'); assert.equal(W.connection({ owner: 'Mack' }), '');
+});
+
+test('words written from somebody else never open first on a person’s own list', () => {
+  const o = (id, who) => ({ id, claude: who ? { from: who } : undefined }); const list = [o('c1', 'Shruti'), o('c2', 'Shruti'), o('r1'), o('r2')];
+  const ids = (as) => W.from(list, as).map((x) => x.id);
+  assert.deepEqual(ids('Shruti'), ['c1', 'c2', 'r1', 'r2']); assert.deepEqual(ids(''), ['c1', 'c2', 'r1', 'r2'], 'with nobody chosen the order stands');
+  assert.deepEqual(ids('Mack'), ['r1', 'r2', 'c1', 'c2'], 'still there to pick'); assert.deepEqual(W.from([{ id: 'c', claude: {} }, o('r')], 'Mack').map((x) => x.id), ['c', 'r'], 'one that names nobody is anyone’s');
+});
