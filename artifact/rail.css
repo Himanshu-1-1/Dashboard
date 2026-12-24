@@ -1,0 +1,43 @@
+/* The list of the open tab's sections, beside the page (artifact/rail.js). Tokens only from the page's :root.
+   The page is one column of 1320 px, 692 px either side of the middle with its padding. The list stands in the margin
+   left of it; where the margin is too narrow the page moves right by what is missing. */
+.cc-rail { display: none; }
+
+@media (min-width: 1200px) {
+  body { --rail-w: clamp(152px, 12.2vw, 236px); --rail-gap: clamp(22px, 2.2vw, 40px); }
+  body.cc-rail-on:not(.cc-locked) .cc-shell { margin-inline: max(calc(50% - 692px), calc(var(--rail-w) + var(--rail-gap) - 16px)) auto; }
+  body.cc-rail-on .cc-bw-index { display: none; } /* the same links, now beside the page */
+
+  .cc-rail:not([hidden]) {
+    position: fixed; z-index: 20; top: 28px; left: max(16px, calc(50% - 660px - var(--rail-gap) - var(--rail-w))); width: var(--rail-w); max-height: calc(100vh - 48px);
+    display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 1.35;
+  }
+  .cc-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; }
+  .cc-rail button { appearance: none; font: inherit; text-align: left; color: var(--color-fg-muted); background: none; border: 0; border-radius: 4px; margin: 0; cursor: pointer; }
+  .cc-rail button:hover { color: var(--color-fg); }
+  .cc-rail button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+  .cc-rail .cc-rail-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; font-size: 15px; font-weight: 600; color: var(--color-fg); }
+  .cc-rail .cc-rail-title:hover span { text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 4px; }
+  .cc-rail .cc-rail-fold { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+  .cc-rail-fold svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .cc-rail-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 4px; }
+  .cc-rail ul { list-style: none; margin: 0; padding: 0; }
+  .cc-rail-views { display: grid; gap: 2px; }
+  .cc-rail .cc-rail-view { display: block; width: 100%; padding: 5px 0; font-weight: 500; }
+  .cc-rail .cc-rail-view[aria-expanded="true"] { color: var(--color-fg); }
+  .cc-rail-views .cc-rail-list { margin: 3px 0 9px 1px; }
+  .cc-rail-list { position: relative; border-left: 1px solid var(--color-border-line); }
+  .cc-rail .cc-rail-item { display: block; width: 100%; padding: 5px 6px 5px 13px; text-wrap: balance; }
+  .cc-rail .cc-rail-item[aria-current="true"] { color: var(--color-fg); font-weight: 500; }
+  .cc-rail-mark { position: absolute; top: 0; left: -1.5px; width: 2px; height: 0; border-radius: 2px; background: var(--color-fg); transition: transform .18s var(--cds-ease-out), height .18s var(--cds-ease-out); }
+
+  /* hidden, only its button is left, in the page's own margin */
+  .cc-rail.cc-rail-shut { left: max(2px, calc(50% - 700px)); width: 28px; }
+
+  /* the section just chosen, for a moment: it may not be the one at the top of the window */
+  .cc-rail-hit { animation: cc-rail-hit 1.2s ease-out; }
+}
+@keyframes cc-rail-hit { 0%, 45% { outline: 2px solid var(--color-fg); outline-offset: 3px; } 100% { outline: 2px solid transparent; outline-offset: 3px; } }
+@media (prefers-reduced-motion: reduce) { .cc-rail-mark { transition: none; } }
+@media print { .cc-rail:not([hidden]) { display: none; } body.cc-rail-on .cc-shell { margin-inline: auto; } }

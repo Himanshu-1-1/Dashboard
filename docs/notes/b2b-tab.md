@@ -6,8 +6,8 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 
 **How it stands** (Dec 24, 2026)
 
-- The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
-- Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own.
+- The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id and a short name in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
+- Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it.
 - The old B2B Campaign tab (`rp`) was folded in; its links land here. B2B Campaign is still the campaign's name.
 - Priority: 5 backlog, 3 building the relationship, 1 a two-way conversation, 99 a signed partner, 33 a partnership that ended, 9 and 11 out.
 - CRM owner filters open on Everyone, and the day filters on the last working day.
@@ -22,6 +22,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 - [Sales Engine call, Dec 16, 2026: the first round of fixes](rounds.md#sales-engine-call-dec-16-2026-the-first-round-of-fixes)
 - [Shruti's Dec 17 review: meetings, Met recently, the Zoho-only list and the LinkedIn card](rounds.md#shrutis-dec-17-review-meetings-met-recently-the-zoho-only-list-and-the-linkedin-card)
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
+- [The list of the open tab's sections, beside the page](page-shell.md#the-list-of-the-open-tabs-sections-beside-the-page)
 
 Oldest first below; where two entries disagree, the newer one stands.
 
@@ -341,4 +342,17 @@ Those six lists stay unchanged behind one button.
 Each reason is settled with its own shared control, never a tick in one browser.
 Counts are people with that reason, so they overlap.
 
-**A new section on this tab needs its id in `PLACE`** or it shows in all three views; a link into the tab goes through `reveal`.
+**A new section on this tab needs its id in `PLACE`** (since Dec 24, 2026 with a short name for the list beside the page) or it shows in all three views; a link into the tab goes through `reveal`.
+
+## Who to contact, in order can be hidden
+
+**Who to contact, in order can be hidden** (Hemang, Dec 24, 2026: "Make this collapsible", with a picture of the whole card; built on branch `b2b-list-fold`; `artifact/b2b-work.js`, `b2b-work.css`).
+**Hide the list**, on the title's line, puts away the drop-downs, the table and How this list is worked out; the title and the line of counts stay, and the button reads **Show the list**.
+It works as Follow up in this order has since Dec 16: open the first time, then the way that browser last left it (`cc-b2-work-shut-v1`).
+A count in the line opens the list on its people, and that counts as leaving it open.
+A link that lands on the list (My day, Sales process; `CC_B2_VIEW.reveal`) opens it for the visit and does not change the choice, as with the three views.
+While it is hidden with a filter on, a line says the counts are filtered, since the drop-downs that show it are out of sight.
+Nothing is rebuilt when it is hidden or shown, so a half-written message, the filters and the open rows are still there.
+Checked on the made-up build with the real Worker code: 20 page checks of its own (`/tmp/zc/t-fold.cjs`, outside the repo: the button, the keyboard, new data, a reload, a count, a filter, a message being written, a link, a phone) and the 29 of the B2B list, in light and dark.
+Undo: the `fold` button, `rest`, `narrowed` and `setShut` in `b2b-work.js`.
+**Merged to `main` on Dec 24, 2026, 1:15 PM IST (Hemang: "Go ahead")**, with the list of sections beside the page.
