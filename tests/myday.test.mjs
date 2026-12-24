@@ -17,8 +17,8 @@ const people = new Map([
 ]);
 const b2b = [
   { id: '101', name: 'Ann Reply', account: 'Acme', priority: '1', owner: 'Shruti', band: 'Reply owed', score: 80, lastTheirs: hAgo(5), theirsLabel: 'LinkedIn (Shruti)', reach: { why: 'They wrote today, we have not answered' }, draft: { kind: 'reply' } },
-  { id: '102', name: 'Bo Ready', account: 'Beta', priority: '3', owner: 'Shruti', band: 'Ready', score: 61, reach: { why: 'Our last message was 22 days ago' }, reaction: { label: 'Neutral' } },
-  { id: '106', name: 'Flo Nobody', account: 'Fox', priority: '3', owner: '', band: 'Ready', score: 40, reach: { why: 'We have never written to them' } },
+  { id: '102', name: 'Bo Ready', account: 'Beta', priority: '3', owner: 'Shruti', band: 'Ready', score: 61, lastOurs: hAgo(22 * 24), reach: { why: 'Our last message was 22 days ago' }, reaction: { label: 'Neutral' } },
+  { id: '106', name: 'Flo Nobody', account: 'Fox', priority: '3', owner: '', band: 'Ready', score: 40, lastOurs: null, draft: { kind: 'reconnect' }, reach: { why: 'We have never written to them' } },
   { id: '107', name: 'Gus Resting', account: 'Golf', priority: '1', owner: 'Shruti', band: 'Resting', score: 0, reach: { why: 'We wrote in the last day' } },
 ];
 const fr = (zid, name, owner) => ({ zid, name, company: 'Co ' + zid, owner, priority: '1' });
@@ -69,6 +69,7 @@ test('message next is one list by score across campaigns, without anyone already
   const d = day('');
   assert.deepEqual(d.next.map((r) => [r.zid, r.camp, r.score]), [['109', 'fn', 72], ['102', 'b2b', 61], ['106', 'b2b', 40]]);
   assert.equal(d.resting, 1);
+  assert.deepEqual(d.next.map((r) => r.what), ['Reconnect', 'Follow up', 'Start a conversation'], 'nobody is asked to reconnect with someone we never wrote to');
 });
 
 test('the owner filter gives one person their rows, and the chips count everyone’s', () => {

@@ -671,8 +671,9 @@
     const t = touchOf(zid); const last = [t.in, t.out].filter((x) => x && WAYS.includes(x.ch)).sort((a, b) => ms(b.at) - ms(a.at))[0];
     return last ? last.ch : z.li === 'Connected' || !z.raw_email ? 'LinkedIn' : 'Email';
   };
-  /* whoever asks sends it, unless they are not one of the voices Claude knows: then the CRM owner, else Mack */
-  const senderFor = (z) => [window.CC_ME, one(z.assigned).split(' ')[0]].find((n) => SENDERS.includes(n)) || 'Mack';
+  /* The daily messages' own rule (senderOf in scripts/fn_drafts.mjs): whoever on our side was last in touch with them,
+     else the CRM owner; with neither, whoever asks. A message from someone they have never heard from reads as a stranger's. */
+  const senderFor = (zid, z) => { const out = touchOf(zid).out; const d = dailyOf(zid); return [out && out.by, d && d.from, one(z.assigned).split(' ')[0], window.CC_ME].map(one).find((n) => SENDERS.includes(n)) || 'Mack'; };
   /* has a message, a call or a meeting with them come after `at`? A source that knows only the day counts from the next one. */
   const movedOn = (zid, at) => {
     const t = touchOf(zid); const after = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? str(v) > ctDay(at) : ms(v) > ms(at));
@@ -699,7 +700,7 @@
   /* the button and its choices, built once in each slot and kept up to date where it stands */
   const offerNode = (zid, z) => {
     const w = writeOf(zid); const first = one(z.first || z.name).split(' ')[0];
-    w.ch = w.ch || wayFor(zid, z); w.from = w.from || senderFor(z);
+    w.ch = w.ch || wayFor(zid, z); w.from = w.from || senderFor(zid, z);
     const form = el('form', 'cc-ask-write');
     const why = el('p', 'cc-ask-status cc-ask-old');
     const row = el('div', 'cc-ask-row cc-ask-wrow');

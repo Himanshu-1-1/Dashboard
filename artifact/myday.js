@@ -130,7 +130,7 @@
     const taken = new Set([...owed.values()].filter((r) => r.kind !== 'Step in').map((r) => r.zid));
     (b2b || []).filter((r) => r.band === 'Ready' && !taken.has(str(r.id))).forEach((r) => nextAll.push({
       zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), score: Number(r.score) || 0,
-      what: r.draft && r.draft.kind === 'reconnect' ? 'Reconnect' : 'Follow up', why: r.reach ? r.reach.why : '', reaction: r.reaction ? r.reaction.label : '', draft: r.draft || null,
+      what: 'lastOurs' in r && !r.lastOurs ? 'Start a conversation' : r.draft && r.draft.kind === 'reconnect' ? 'Reconnect' : 'Follow up', why: r.reach ? r.reach.why : '', reaction: r.reaction ? r.reaction.label : '', draft: r.draft || null,
     }));
     ((fn && fn.moves) || []).filter((a) => a && a.r && a.r.zid && !taken.has(str(a.r.zid))).forEach((a) => nextAll.push({
       zid: str(a.r.zid), name: a.r.name, company: a.r.company || '', camp: 'fn', owner: firstName(a.owner || a.r.owner), priority: str(a.r.priority || ''), score: Number(a.score) || 0,
@@ -378,7 +378,7 @@
     const td = el('td', 'cc-md-acts');
     const open = st.open.has(key);
     const d = r.draft || draftOf(r.zid);
-    const mb = btn('cc-chip cc-days-btn', d && d.kind === 'reply' ? 'Reply' : 'Message', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
+    const mb = btn('cc-chip cc-days-btn', r.kind === 'Reply owed' || (d && d.kind === 'reply') ? 'Reply' : 'Message', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
     mb.setAttribute('aria-expanded', String(open));
     const slot = el('span', 'cc-md-sent');
     slot.dataset.sentZid = r.zid;
