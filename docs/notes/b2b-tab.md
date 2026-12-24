@@ -6,7 +6,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 
 **How it stands** (Dec 24, 2026)
 
-- The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
+- The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id and a short name in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
 - Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it.
 - The old B2B Campaign tab (`rp`) was folded in; its links land here. B2B Campaign is still the campaign's name.
 - Priority: 5 backlog, 3 building the relationship, 1 a two-way conversation, 99 a signed partner, 33 a partnership that ended, 9 and 11 out.
@@ -22,6 +22,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 - [Sales Engine call, Dec 16, 2026: the first round of fixes](rounds.md#sales-engine-call-dec-16-2026-the-first-round-of-fixes)
 - [Shruti's Dec 17 review: meetings, Met recently, the Zoho-only list and the LinkedIn card](rounds.md#shrutis-dec-17-review-meetings-met-recently-the-zoho-only-list-and-the-linkedin-card)
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
+- [The list of the open tab's sections, beside the page](page-shell.md#the-list-of-the-open-tabs-sections-beside-the-page)
 
 Oldest first below; where two entries disagree, the newer one stands.
 
@@ -341,7 +342,7 @@ Those six lists stay unchanged behind one button.
 Each reason is settled with its own shared control, never a tick in one browser.
 Counts are people with that reason, so they overlap.
 
-**A new section on this tab needs its id in `PLACE`** or it shows in all three views; a link into the tab goes through `reveal`.
+**A new section on this tab needs its id in `PLACE`** (since Dec 24, 2026 with a short name for the list beside the page) or it shows in all three views; a link into the tab goes through `reveal`.
 
 ## Who to contact, in order can be hidden
 

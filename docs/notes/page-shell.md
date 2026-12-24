@@ -1,12 +1,13 @@
 # The page itself: menu, tables, icons, colors, freshness
 
-Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`
+Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`
 
-Tests: `tests/health.test.mjs`
+Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`
 
 **How it stands** (Dec 24, 2026)
 
 - The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
+- On a window of 1200 px or more the open tab's sections are listed left of the page, always in sight (`rail.js`). It reads them from the page, so a new card shows by its own heading. A shorter name, or an empty one to leave a card out, goes in `NAMES`, and in `PLACE` (`b2b-work.js`) for the B2B tab.
 - Every number is a button that opens the records behind it, and every table with a header sorts itself (`CC_SORT`), except one marked `data-nosort`.
 - Colors are the custom properties in `:root` of `site/index.html`, with their own values for dark mode. Check a change in both.
 - Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
@@ -152,3 +153,27 @@ What decided it, from the activity log of Dec 9 to 24 (2,210 minutes, prospects'
 Checked with 57 page checks of its own (`/tmp/zc/t-nav.cjs`, outside the repo: every section and tab, the last tab remembered, tabs put away, a login with four tabs, the phone), the older page suites giving what `main` gives at the same hour, and the standalone demo.
 **Merged to `main` on Dec 24, 2026 at 04:17 UTC (`a8aada6`; Hemang: "Yes")**; the site build and the leak guard passed.
 On the live page (Chrome, signed in as Hemang, looking only) every section opened on the tab it should, all 19 tabs drew, and there was no page error.
+
+## The list of the open tab's sections, beside the page
+
+**A list of the open tab's sections, left of the page and always in sight** (`artifact/rail.js`, `rail.css`; branch `page-rail`; Hemang, Dec 24, 2026, over a picture of the row of links at the top of the B2B tab's Numbers view with the empty left margin boxed: "Can we create something like this for all pages that is always visible on the left side here", then "For all the different tabs" and "The rails should not go away on scroll").
+It is fixed to the screen from the page's title down.
+Its heading is the tab's name with its campaign dot, and goes back to the top, where the menu is.
+Under it stand the sections on screen, in the page's order; the one being read is marked, and choosing one goes to it, 20 px under the top of the window, with an outline on it for a second.
+A tab with views of its own (B2B's Work, Meetings and Numbers; Chief of Staff; the networks; the Founder Network's classic views) lists the views, and the sections of the open one under it; choosing another presses the page's own button.
+**Nothing is listed by hand.**
+The sections are read from the page as it stands: every card, section or article outside another one, by the short name kept for its id or class in `NAMES`, else by its own heading without a count in brackets or anything after a dash or a colon.
+An empty name leaves a card out (the My day greeting, the B2B drill, the Chief of Staff header), and neighbors under one name are one line (the four campaign cards of the Overview, B2B's four partnership deal cards).
+Find a resource and Platform Providers are one card each, so their parts are listed (`INSIDE`).
+The B2B tab's short names stand in `PLACE` (`b2b-work.js`), beside the view each section belongs to; its row of links uses the same ones.
+It is read again, at most six times a second, when something in the page is added, shown or hidden, and drawn again only when it would say something else.
+**Which section is marked:** the last whose top has passed a line 22% down the window (240 px at most); over the last screenful of the page the line slides to the bottom of the window, or the last sections, which never reach the top, would never be marked.
+Of cards side by side it is the first.
+A section that was chosen stays marked until the page scrolls again.
+**Room:** the page is 1,320 px wide and the list stands in the margin, so from about 1,920 px nothing moves.
+On a narrower window the page moves right and gets narrower by what is missing (1,121 px wide instead of 1,302 at 1,366).
+A button beside the tab's name hides it (`cc-rail-shut-v1`, per browser): the page gets its width back and only the button stays, in the margin.
+Under 1,200 px, on a phone and on paper there is no list, and nothing changed there.
+While it shows, the row of links at the top of Numbers is not drawn, since it says the same; without it the row is back.
+Checked with `tests/rail.test.mjs` (7: naming, the marked section, that every name still belongs to something on the page, that every B2B section has a short name) and a page suite of its own on made-up data (`/tmp/zc/t-rail.cjs`, outside the repo: 31, at six widths from 1,200 to 2,560 px and three below, all 19 tabs, every one of 132 lines pressed, scrolling, views, hiding, the keyboard, new data, a low window, paper).
+To undo: drop the two files, their two tags in `site/index.html`, and their names in `refresh.yml` and `.gitignore`.

@@ -214,15 +214,18 @@
   /* ---------- the three views ---------- */
   const VIEW_KEY = 'cc-b2-view-v1'; const OLD_KEY = 'cc-b2-old-v1'; const SHUT_KEY = 'cc-b2-work-shut-v1';
   const VIEWS = [['work', 'Work'], ['meetings', 'Meetings'], ['numbers', 'Numbers']];
-  /* A section not named here shows in every view, so a new one is never lost. */
+  /* The view each section stands in, their order, and what the list beside the page calls it (rail.js). A section not
+     named here shows in every view, under its own heading, so a new one is never lost. */
   const PLACE = {
-    work: ['b2-work', 'b2-spk', 'b2-nz', 'b2-p99', 'b2-na', 'b2-old', 'b2-fu', 'cc-ms-b2b', 'b2-next', 'b2-queue', 'b2-steps', 'b2-monday', 'b2-sops'],
-    meetings: ['b2-up', 'b2-mt3', 'b2-mp', 'b2-mtg', 'b2-weeks', 'b2-br'],
-    numbers: ['b2-pf', 'b2-score', 'b2-p3', 'b2-pm', 'b2-rw', 'b2-rb', 'b2-camp', 'b2-mail', 'b2-li', 'b2-shape', 'b2-dq'],
+    work: [['b2-work', 'Who to contact'], ['b2-spk', 'Who we spoke with'], ['b2-nz', 'Not in Zoho'], ['b2-p99', 'Signed and Priority 99'], ['b2-na', 'No Account'], ['b2-old', 'The older lists'], ['b2-fu', 'Follow up in this order'],
+      ['cc-ms-b2b', 'Possibly missed'], ['b2-next', 'Do this next'], ['b2-queue', 'Today’s queue'], ['b2-steps', 'What to do next'], ['b2-monday', 'Priority 3 queue'], ['b2-sops', 'SOP library']],
+    meetings: [['b2-up', 'Today and coming up'], ['b2-mt3', 'Three a weekday'], ['b2-mp', 'Who to talk to next'], ['b2-mtg', 'Pipeline movement'], ['b2-weeks', 'Last 12 weeks'], ['b2-br', 'Meeting briefs']],
+    numbers: [['b2-pf', 'Partner funnel'], ['b2-score', 'New partners'], ['b2-p3', 'Priority 3'], ['b2-pm', 'Deals created'], ['b2-rw', 'Signed partners'], ['b2-rb', 'Referred business'], ['b2-camp', 'Partnership deals'], ['b2-mail', 'Email'], ['b2-li', 'LinkedIn'], ['b2-shape', 'Where it narrows'], ['b2-dq', 'Data gaps']],
   };
   const OLD = ['b2-fu', 'cc-ms-b2b', 'b2-next', 'b2-queue', 'b2-steps', 'b2-monday'];
-  const viewOf = new Map(VIEWS.flatMap(([v]) => PLACE[v].map((id) => [id, v])));
-  const known = PLACE.work.concat(PLACE.meetings, PLACE.numbers);
+  const viewOf = new Map(VIEWS.flatMap(([v]) => PLACE[v].map(([id]) => [id, v])));
+  const placed = PLACE.work.concat(PLACE.meetings, PLACE.numbers);
+  const known = placed.map(([id]) => id);
   let view = VIEWS.some(([v]) => v === load(VIEW_KEY)) ? load(VIEW_KEY) : 'work';
   let oldOpen = load(OLD_KEY) === '1';
 
@@ -242,10 +245,9 @@
     setView(to); vb[to].b.focus();
   });
 
-  /* the Numbers view is long, so it opens on a line that names its sections */
-  const JUMP = [['b2-pf', 'Partner funnel'], ['b2-score', 'New partners'], ['b2-p3', 'Priority 3'], ['b2-pm', 'Deals created'], ['b2-rw', 'Signed partners'], ['b2-rb', 'Referred business'], ['b2-camp', 'Partnership deals'], ['b2-mail', 'Email'], ['b2-li', 'LinkedIn'], ['b2-shape', 'Where it narrows'], ['b2-dq', 'Data gaps']];
+  /* the Numbers view is long, so where the list beside the page is not on screen it opens on a line that names its sections */
   const index = el('nav', 'cc-bw-index'); index.dataset.v = 'numbers'; index.setAttribute('aria-label', 'Sections of the Numbers view');
-  JUMP.forEach(([id, label]) => index.append(btn('cc-bw-count', label, () => { const n = document.getElementById(id); if (n) n.scrollIntoView({ block: 'start' }); })));
+  PLACE.numbers.forEach(([id, label]) => index.append(btn('cc-bw-count', label, () => { const n = document.getElementById(id); if (n) n.scrollIntoView({ block: 'start' }); })));
 
   /* the six lists the one list takes the place of */
   const old = el('section', 'cc-card cc-bw-old');
@@ -598,7 +600,7 @@
     dash.onData(() => { render(); states(); }, 'today');
     document.addEventListener('cc-marks', () => { if (dash.activeTab() === 'today') { render(); states(); } else dash.stale('today'); });
   };
-  window.CC_B2_VIEW = { set: (v) => setView(v), get: () => view, reveal, list: () => { const b = build(); return b ? b.rows : null; }, text: () => { const b = build(); return b ? textOf(b) : ''; } };
+  window.CC_B2_VIEW = { set: (v) => setView(v), get: () => view, reveal, names: Object.fromEntries(placed), list: () => { const b = build(); return b ? b.rows : null; }, text: () => { const b = build(); return b ? textOf(b) : ''; } };
   /* The list in words, for Ask Claude (ask.js): the first 60 people with what is open for each. */
   const textOf = (b) => {
     const n = R.countsOf(b.rows);
