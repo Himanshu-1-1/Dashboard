@@ -103,6 +103,8 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   const wait = Number(env.CLAUDE_RETRY_MS || 2000);
   let now = model; let stopped = null; let why = ''; let sent = 0; /* requests on their way */
   let onPlan = null; const planned = { calls: 0, used: noUsage(), answers: 0 }; /* since the account stopped paying */
+  /* A run started by hand may be given more of the plan, and a time to stop at (the workflow's `until`). */
+  const share = Number(env.CLAUDE_PLAN_MAX) || planMax; const until = Date.parse(env.CLAUDE_PLAN_UNTIL || '');
   const over = (msg) => { const e = new Error(msg); e.fatal = true; return e; };
   /* A refusal comes back sooner than an answer, so a run is ended only once nothing is on its way any more: a request sent
      beside the refused one may still bring an answer worth keeping. */
@@ -110,7 +112,7 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   const fatal = (msg) => {
     const kind = stopOf(msg);
     if (plan && (kind === 'credit' || kind === 'limit')) {
-      if (!onPlan) { onPlan = kind; log(`::warning::${STOPPED[kind][0].toUpperCase()}${STOPPED[kind].slice(1)}. The rest of this run is written through the Claude plan, at most ${planMax} answers.`); }
+      if (!onPlan) { onPlan = kind; log(`::warning::${STOPPED[kind][0].toUpperCase()}${STOPPED[kind].slice(1)}. The rest of this run is written through the Claude plan, at most ${share} answers${Number.isFinite(until) ? `, until ${new Date(until).toISOString()}` : ''}.`); }
       const e = new Error(msg); e.plan = true; throw e;
     }
     stopped = stopped || kind; why = why || msg; end(); throw over(msg);
@@ -121,7 +123,7 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
     if (body.messages.length !== 1) throw new Error('a conversation cannot go on through the plan');
     const give = (kind, msg) => { stopped = stopped || kind; why = why || msg; throw over(STOPPED[stopped]); };
     if (stopped) throw over(STOPPED[stopped]);
-    if (planned.calls >= planMax) give('plan_cap', STOPPED.plan_cap);
+    if (planned.calls >= share || Date.now() >= until) give('plan_cap', STOPPED.plan_cap); /* no `until` is NaN, which nothing reaches */
     planned.calls += 1;
     try {
       const data = await plan.ask({ model: body.model, system: textIn(body.system), user: textIn(body.messages[0].content), max: body.max_tokens, effort: (body.output_config || {}).effort });

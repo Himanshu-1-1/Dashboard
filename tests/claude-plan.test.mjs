@@ -134,6 +134,24 @@ test('a run’s share of the plan is limited, and the plan’s own limit or a re
   assert.match(bad.ended(), /Invalid bearer token/, 'nothing at all was answered, so the run ends there');
 });
 
+test('a run started by hand may take more of the plan, until a time', async () => {
+  const p = program([RESULT()]); const more = { CLAUDE_PLAN_MAX: '3', CLAUDE_PLAN_UNTIL: '2999-01-01T00:00:00Z' };
+  const one = setup(p, [NO_CREDIT], { planMax: 1, env: { ...ENV(p), ...more } });
+  for (const user of ['a', 'b', 'c']) await one.claude.json({ system: 's', user });
+  await assert.rejects(one.claude.json({ system: 's', user: 'd' }), (e) => e.fatal === true); assert.equal(p.calls().length, 3);
+  const q = program([RESULT()]);
+  const late = setup(q, [NO_CREDIT], { env: { ...ENV(q), ...more, CLAUDE_PLAN_UNTIL: '2020-01-01T00:00:00Z' } });
+  await assert.rejects(late.claude.json({ system: 's', user: 'a' }), (e) => e.fatal === true);
+  assert.equal(late.claude.stopped, 'plan_cap'); assert.equal(q.calls().length, 0, 'after the time nothing new is started');
+});
+
+test('being turned away for a moment is not the plan’s limit', async () => {
+  const CROWD = RESULT({ is_error: true, api_error_status: 429, stop_reason: 'stop_sequence', result: 'API Error: 429 Too many requests' });
+  const p = program([CROWD, RESULT()]); const { claude } = setup(p, [NO_CREDIT]);
+  assert.deepEqual(await claude.json({ system: 's', user: 'a' }), { ok: true });
+  assert.equal(claude.stopped, null); assert.equal(p.calls().length, 2);
+});
+
 test('a search of the web waits for credit, and everything else goes on; a refused key never reaches the plan', async () => {
   const p = program([RESULT()]);
   const { claude } = setup(p, [NO_CREDIT]);

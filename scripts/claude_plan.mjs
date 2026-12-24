@@ -35,7 +35,8 @@ export function readResult(stdout) {
 export function answerOf(j) {
   const said = str(j.result); const status = Number(j.api_error_status) || 0;
   if (j.is_error) {
-    if (status === 429 || /hit your [^.]*limit|usage limit|limit reached/i.test(said)) throw new PlanError('limit', said.slice(0, 200));
+    if (/hit your [^.]*limit|usage limit|limit reached/i.test(said)) throw new PlanError('limit', said.slice(0, 200));
+    if (status === 429) throw new PlanError('crowded', said.slice(0, 200) || 'too many answers at once'); /* turned away for now, and not for the plan's limit */
     if (status === 401 || status === 403 || /authenticat|log ?in|oauth|credential/i.test(said)) throw new PlanError('token', said.slice(0, 200));
     if (/output token maximum/i.test(said)) return { model: '', content: [], stop_reason: 'max_tokens', usage: j.usage || {} };
     throw new PlanError('busy', said.slice(0, 200) || 'the answer did not come');
@@ -46,7 +47,7 @@ export function answerOf(j) {
 export const textIn = (c) => (Array.isArray(c) ? c.map((b) => str(b && (b.text != null ? b.text : b.content))).join('\n\n') : str(c));
 
 /* Null without the token. `parallel` answers are written at a time; `timeout` is for one of them. */
-export function makePlan({ env = process.env, parallel = 4, timeout = 600000, tries = 3 } = {}) {
+export function makePlan({ env = process.env, parallel = Number(env.CLAUDE_PLAN_PARALLEL) || 4, timeout = 600000, tries = 3 } = {}) {
   const token = str(env.CLAUDE_CODE_OAUTH_TOKEN).trim();
   if (!token) return null;
   const wait = Number(env.CLAUDE_RETRY_MS || 2000);
@@ -90,13 +91,13 @@ export function makePlan({ env = process.env, parallel = 4, timeout = 600000, tr
     const args = ['-p', '--model', model, '--effort', effort || 'low', '--system-prompt-file', instructions(textIn(system)), '--tools', '', '--strict-mcp-config', '--safe-mode', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json'];
     let last = null;
     for (let i = 0; i < tries; i += 1) {
-      if (i) await sleep(wait * 2 ** (i - 1));
+      if (i) await sleep(wait * 2 ** (i - 1) * (last && last.kind === 'crowded' ? 8 : 1));
       const r = await run(bin, args, { input: textIn(user), cwd: join(room(), 'work'), vars: child({ CLAUDE_CODE_OAUTH_TOKEN: token, ...(max ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: str(max) } : {}) }), limit: timeout });
       const j = readResult(r.out);
       try {
         if (!j) throw new PlanError('busy', r.code === -2 ? 'the answer took too long' : `Claude Code ended with code ${r.code} and no answer`);
         return answerOf(j);
-      } catch (err) { last = err; if (err.kind !== 'busy') throw err; }
+      } catch (err) { last = err; if (err.kind !== 'busy' && err.kind !== 'crowded') throw err; }
     }
     throw last;
   }

@@ -809,7 +809,10 @@ const inTurn = (a, b) => O.compare(a, b, nowMs);
 const due = work.filter((p) => p.turn.k).sort(inTurn); const dueN = O.tally(due);
 const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, ROLL);
 const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
-const inOrder = [...due, ...rolled];
+/* A run started by hand to use what is left of the plan goes on, after everyone who is due, to the people who come due
+   next: those we wrote to in the last week. */
+const soon = ENV.FN_DRAFTS_ALSO === 'soon' ? work.filter((p) => !p.turn.k && p.turn.why === 'we wrote in the last week').sort(inTurn) : [];
+const inOrder = [...due, ...rolled, ...soon];
 const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
 let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
