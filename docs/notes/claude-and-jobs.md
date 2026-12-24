@@ -9,7 +9,7 @@ Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.t
 - Every job calls Claude through `makeClaude` (`scripts/claude_api.mjs`). It always sends an effort and never a `thinking` field, asks once more when an answer is cut off or does not parse, and keeps what was written when the account turns a run down.
 - Claude Opus 5.6 writes the meeting briefs and the legal reviews; Claude Sonnet 5.5 does everything else. Prices are in `backend/models.js`.
 - A prompt version (`PROMPT_V`, `MERGE_V`) that goes up has everything written again. Say what that costs before doing it: a normal day is about $5, a rewrite of everyone $13 to $25 or more.
-- When API credit runs out the jobs go on through the team's Claude plan, but only once the secret `CLAUDE_CODE_OAUTH_TOKEN` is set. Until then they wait, and Data health says so.
+- When API credit runs out the jobs go on through Hemang's Claude Ultra plan, with a cap for each run. The secret `CLAUDE_CODE_OAUTH_TOKEN` is set since Dec 24, 2026 and lasts a year: a new one is due before Dec 24, 2027. Ask Claude, Legal review, Write one now and web searches still wait for credit.
 - Cloudflare's timer (`backend/timer.js`) starts the jobs, because GitHub starts scheduled runs late or not at all. It needs the token in `REFRESH_GH_TOKEN`, which ends on Dec 14, 2027.
 
 **Also changed by**
@@ -97,6 +97,12 @@ Data health says which.
 `cf-check.yml` by hand says whether the token works.
 
 **On a Pro, Max or Ultra plan what Claude Code is sent may be used for training while Help improve our AI models is on in that account's privacy settings: it has to be off before the token goes in.**
+
+**The token is in since Dec 24, 2026, 1:20 PM IST** (Hemang, made on his Ultra plan, with Help improve our AI models off, seen in his screenshot).
+`cf-check.yml` says it works.
+The first run on it, that hour's scan: 10 answers, 29,000 tokens read and 3,000 written, none failed, 50 pieces left for the runs after it at 10 an hour.
+No laptop has to be on for it: the jobs and the token are on GitHub.
+Only the bot's history comes from Hemang's laptop, at about 6 minutes past each hour (IST) while it is on, so a run reads what was last sent.
 
 ## What the Claude API costs
 
