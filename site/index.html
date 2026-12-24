@@ -937,16 +937,25 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 .cc-takeaway b, .cc-insight b { font-weight: var(--cds-font-weight-medium); }
 .cc-meta { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 
-.cc-tabs { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 0; border-bottom: 1px solid var(--color-border-line); clip-path: inset(-6px -6px -6px 0); }
-.cc-tabgroup { display: flex; flex-wrap: wrap; align-items: baseline; }
-.cc-tabgroup-h { flex: none; padding-right: 6px; font-size: var(--cds-font-size-caption); font-weight: 600; color: var(--color-fg); }
-.cc-tabgroup + .cc-tabgroup { position: relative; }
-.cc-tabgroup + .cc-tabgroup::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 1px; background: var(--color-border-line); }
-.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) 9px; font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.cc-tabs { display: grid; border-bottom: 1px solid var(--color-border-line); }
+.cc-secs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px -14px; }
+.cc-sec { appearance: none; border: 0; border-radius: 999px; background: none; padding: 6px 14px; font: inherit; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); cursor: pointer; }
+.cc-sec[hidden] { display: none; }
+.cc-sec:hover { color: var(--color-fg); }
+.cc-sec[aria-current="true"] { color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 12%, transparent); }
+.cc-tabgroup { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
+.cc-tabgroup-h { display: none; }
+.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) 0; font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+/* a wide screen shows the open section's tabs alone; each tab can be pressed across the gap beside it */
+@media (min-width: 761px) {
+  .cc-tabgroup[data-one], .cc-tabgroup:not(:has(.cc-tab[aria-selected="true"])) { display: none; }
+  .cc-tab { position: relative; }
+  .cc-tab::before { content: ""; position: absolute; inset: 0 -10px; }
+}
 .cc-tab:hover { color: var(--color-fg); }
 .cc-tab[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 .cc-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.cc-tab:focus-visible, .cc-go:focus-visible, .cc-chip:focus-visible, .cc-sort:focus-visible, .cc-search:focus-visible, .cc-hit:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-sec:focus-visible, .cc-tab:focus-visible, .cc-go:focus-visible, .cc-chip:focus-visible, .cc-sort:focus-visible, .cc-search:focus-visible, .cc-hit:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 
 .cc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-intro { color: var(--color-fg-muted); max-width: 74ch; line-height: 1.5; }
@@ -1409,22 +1418,28 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <link rel="stylesheet" href="bbtrack.css">
   <div class="cc-find" id="cc-find"></div>
 
-  <!-- The tabs under four headings (Hemang, Dec 24, 2026: 19 in two rows with nothing to group them). Every tab is one
-       click away, as before; on a phone the same list opens from Menu (nav.js, nav.css). -->
-  <nav class="cc-tabs" id="cc-tabs" aria-label="Tabs">
-    <div class="cc-tabgroup" role="tablist" aria-label="Work" data-group="work"><span class="cc-tabgroup-h" aria-hidden="true">Work</span>
+  <!-- The menu (Hemang, Dec 24, 2026): five sections named for what their tabs are about, and under them only the tabs
+       of the section that is open. A section opens on the tab last used in it (the script, under Tabs). The dots are the
+       campaigns' own colors, so only a campaign has one. On a phone every section is listed behind Menu (nav.js, nav.css). -->
+  <nav class="cc-tabs" id="cc-tabs" aria-label="Menu">
+    <div class="cc-secs" role="group" aria-label="Sections">
+      <button type="button" class="cc-sec" data-sec="day">My day</button>
+      <button type="button" class="cc-sec" data-sec="camp">Campaigns</button>
+      <button type="button" class="cc-sec" data-sec="people">People</button>
+      <button type="button" class="cc-sec" data-sec="biz">Business and legal</button>
+      <button type="button" class="cc-sec" data-sec="data">Data</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="My day" data-group="day">
       <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
-      <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
-      <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
-      <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
     </div>
     <div class="cc-tabgroup" role="tablist" aria-label="Campaigns" data-group="camp"><span class="cc-tabgroup-h" aria-hidden="true">Campaigns</span>
       <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
-      <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
-      <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref"><i class="cc-dot" data-hue="rp"></i>Referrals</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" data-first aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
       <button type="button" class="cc-tab" role="tab" id="tab-icp" data-tab="icp" aria-controls="icp"><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</button>
       <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
       <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
     </div>
     <div class="cc-tabgroup" role="tablist" aria-label="People" data-group="people"><span class="cc-tabgroup-h" aria-hidden="true">People</span>
       <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
@@ -1432,12 +1447,16 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
       <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
     </div>
-    <div class="cc-tabgroup" role="tablist" aria-label="Business" data-group="biz"><span class="cc-tabgroup-h" aria-hidden="true">Business</span>
+    <div class="cc-tabgroup" role="tablist" aria-label="Business and legal" data-group="biz"><span class="cc-tabgroup-h" aria-hidden="true">Business and legal</span>
       <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
       <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref">Referrals</button>
       <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
       <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="Data" data-group="data"><span class="cc-tabgroup-h" aria-hidden="true">Data</span>
       <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
     </div>
   </nav>
 
@@ -4161,11 +4180,51 @@ dash.calc('attention', {
   const pages = [...root.querySelectorAll('.cc-page')];
   /* The B2B Campaign tab was folded into B2B (Hemang, Dec 20, 2026): an old link, saved opening tab or button to it lands there. */
   const TAB_ALIAS = { rp: 'today' };
+  /* The menu's sections. The styles show a section's tabs while one of them is selected; this keeps the sections' own
+     buttons right: which is open, which has nothing for this person, and one with a single tab carries that tab's name.
+     A section opens on the tab last used in it on this device, else on the one marked data-first, else on its first; in
+     the demo, on one that isn't locked. Used means chosen, or left by choosing another: the tab the page happens to start
+     on before anyone has signed in is neither. */
+  const LAST_IN = 'cc-menu-last-v1';
+  let lastIn = {};
+  try { lastIn = JSON.parse(localStorage.getItem(LAST_IN) || '{}') || {}; } catch (err) { lastIn = {}; }
+  const usedIn = (id) => {
+    const t = tabs.find((x) => x.dataset.tab === id);
+    const g = t && t.closest('.cc-tabgroup');
+    if (!g || lastIn[g.dataset.group] === id) return;
+    lastIn[g.dataset.group] = id;
+    try { localStorage.setItem(LAST_IN, JSON.stringify(lastIn)); } catch (err) { /* private mode: remembered for this visit */ }
+  };
+  const isOpen = (t) => t.getAttribute('aria-selected') === 'true';
+  const tabsIn = (g) => [...g.querySelectorAll('.cc-tab')].filter((t) => !t.hidden && (!t.hasAttribute('data-away') || isOpen(t)));
+  const tabName = (t) => [...t.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+  const secs = [...root.querySelectorAll('.cc-sec')].map((b) => ({ b, key: b.dataset.sec, name: b.textContent.trim(), g: root.querySelector(`.cc-tabgroup[data-group="${b.dataset.sec}"]`) })).filter((x) => x.g);
+  /* set only what differs, since the observer below also sees what this writes */
+  const flag = (n, attr, on) => { if (n.hasAttribute(attr) !== on) n.toggleAttribute(attr, on); };
+  const drawSecs = () => secs.forEach(({ b, g, name }) => {
+    const mine = tabsIn(g);
+    const text = mine.length === 1 ? tabName(mine[0]) : name;
+    if (b.textContent !== text) b.textContent = text;
+    flag(b, 'hidden', !mine.length);
+    flag(g, 'data-one', mine.length === 1);
+    const on = mine.some(isOpen);
+    if (on !== (b.getAttribute('aria-current') === 'true')) { if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  });
+  secs.forEach(({ b, key, g }) => b.addEventListener('click', () => {
+    const mine = tabsIn(g);
+    const free = mine.filter((t) => !t.hasAttribute('data-locked'));
+    const from = free.length ? free : mine;
+    const t = mine.find(isOpen) || from.find((x) => x.dataset.tab === lastIn[key]) || from.find((x) => x.hasAttribute('data-first')) || from[0];
+    if (t) t.click();
+  }));
+  if (secs.length) new MutationObserver(drawSecs).observe(document.getElementById('cc-tabs'), { subtree: true, attributes: true, attributeFilter: ['hidden', 'data-away', 'aria-selected'] });
+  drawSecs();
   const show = (id, link) => {
     if (TAB_ALIAS[id]) id = TAB_ALIAS[id];
     if (!pages.some((p) => p.id === id)) id = 'overview';
     /* a tab hidden for this person (the Logins screen) opens their first tab instead */
     if (window.CC_TAB_OK && !window.CC_TAB_OK(id)) id = window.CC_TAB_FIRST();
+    if (link) { const from = tabs.find(isOpen); if (from) usedIn(from.dataset.tab); usedIn(id); }
     tabs.forEach((t) => { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
     pages.forEach((p) => { p.hidden = p.id !== id; });
     if (link) dash.setLink(id);
@@ -4178,7 +4237,7 @@ dash.calc('attention', {
     t.addEventListener('click', () => show(t.dataset.tab, true));
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const shown = tabs.filter((x) => !x.hidden && !x.hasAttribute('data-away'));
+      const shown = tabsIn(t.closest('.cc-tabgroup')); /* within the open section */
       const at = shown.indexOf(t);
       if (at < 0 || !shown.length) return;
       const next = shown[(at + (e.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];

@@ -115,3 +115,17 @@ Run locally with a plaintext `data.js`, the page skips the gate.
 Only then can `refresh.yml` deploy; until then its build stops at `configure-pages`.
 The backend, the data and the logins are not touched by it.
 On a private repository the jobs would use about 8,400 billed Actions minutes a month at that week's pace (195 of the 282 a day are the 68 site builds), against 2,000 included.
+
+## The project record: a short CLAUDE.md, and one notes file per area
+
+**The project record: a short CLAUDE.md, and one notes file per area** (Hemang, Dec 24, 2026: "Go ahead" to splitting it on a branch of its own, "Yes" to putting it live; built on branch `notes-by-area`).
+Until then the whole record was one `CLAUDE.md` of 659 KB, and every session loaded all of it before the first question.
+Its entries were single paragraphs of up to 25,000 characters in the order they were built, so a rule and the one that replaced it could stand far apart.
+**What stands now**: `CLAUDE.md` is the short version (stack, commands, folders, the table of notes, how work is done, conventions, hard constraints), and every other entry is in the file of its area in `docs/notes/`, to be read when that area is worked on.
+**Moved word for word**, checked by a program: 260 entries, 219 of them in the notes and 40 in `CLAUDE.md` (what holds everywhere, and the hard constraints), one opening sentence written anew, and the same 105,860 words before and after.
+Added around them: a heading for each entry, a new line after each sentence, the short **How it stands** at the top of each file, and the links from one entry to another.
+**`tests/notes.test.mjs` keeps it in order**: it fails when `CLAUDE.md` passes 40,000 characters, when a notes file is missing from its table, when two entries share a heading, when a link leads nowhere, or when a file of the page, the jobs, the backend or the demo is on no `Files:` line.
+**`README.md` was still the first week's**: it said that anyone with the link could see client names and amounts, and that a passcode was planned.
+It now says what is true, how the site updates, and which secrets each part needs.
+Where a How it stands and an entry disagree, the entry is the record and the summary is what needs correcting.
+Undo: the file as it was is `git show a8aada6:CLAUDE.md`.

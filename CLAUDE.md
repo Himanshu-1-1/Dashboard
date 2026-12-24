@@ -77,10 +77,10 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 | [zoho-changes.md](docs/notes/zoho-changes.md) (13 KB) | Anything the dashboard writes to Zoho, and the buttons that ask for it | `backend/zoho.js`, `backend/newcontact.js`, `artifact/zoho-change.js` |
 | [logins-and-roles.md](docs/notes/logins-and-roles.md) (29 KB) | Who can sign in, what each login may see and do, the keys, the Logins screen, the activity log | `backend/logins.js`, `scope.js`, `activity.js`, `prefs.js`, `artifact/users.js`, `artifact/activity.js`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs` |
 | [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (14 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `.github/workflows/` |
-| [build-and-lock.md](docs/notes/build-and-lock.md) (15 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
-| [page-shell.md](docs/notes/page-shell.md) (21 KB) | What every tab shares | `artifact/nav.js`, `health.js`, `rowlinks.js`, the styles of `site/index.html` |
+| [build-and-lock.md](docs/notes/build-and-lock.md) (17 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
+| [page-shell.md](docs/notes/page-shell.md) (23 KB) | What every tab shares | `artifact/nav.js`, `health.js`, `rowlinks.js`, the styles of `site/index.html` |
 | [demo.md](docs/notes/demo.md) (32 KB) | Anything a prospect may see | `demo/`, `scripts/demo_profile.mjs`, `artifact/brand*.js`, `backend/brand.js` |
-| [rounds.md](docs/notes/rounds.md) (46 KB) | What was decided together in one call or review | nothing of its own: read it when another file points to it |
+| [rounds.md](docs/notes/rounds.md) (47 KB) | What was decided together in one call or review | nothing of its own: read it when another file points to it |
 
 ## How work is done here
 

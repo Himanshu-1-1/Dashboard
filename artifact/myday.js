@@ -211,7 +211,7 @@
   const isTab = (id) => tabs().some(([k]) => k === id);
   const cacheRead = () => { try { return JSON.parse(root.localStorage.getItem(START_KEY) || '{}') || {}; } catch (err) { return {}; } };
   const cacheWrite = (name, tab) => { try { const all = cacheRead(); if (tab) all[name] = tab; else delete all[name]; root.localStorage.setItem(START_KEY, JSON.stringify(all)); } catch (err) { /* private mode: the backend still holds it */ } };
-  document.addEventListener('click', (e) => { if (e.isTrusted && e.target && e.target.closest && e.target.closest('.cc-tab, [data-go]')) start.moved = true; }, true);
+  document.addEventListener('click', (e) => { if (e.isTrusted && e.target && e.target.closest && e.target.closest('.cc-tab, .cc-sec, [data-go]')) start.moved = true; }, true);
   root.addEventListener('hashchange', () => { start.moved = true; });
   /* Open `tab` unless the address named a place or the person has already gone somewhere. */
   const openOn = (tab) => { if (start.named || start.moved || !isTab(tab) || typeof dash.showTab !== 'function') return; if (dash.activeTab && dash.activeTab() === tab) return; dash.showTab(tab); };

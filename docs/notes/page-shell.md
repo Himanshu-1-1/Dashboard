@@ -6,7 +6,7 @@ Tests: `tests/health.test.mjs`
 
 **How it stands** (Dec 24, 2026)
 
-- The tabs stand under four headings: Work, Campaigns, People, Business. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
+- The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
 - Every number is a button that opens the records behind it, and every table with a header sorts itself (`CC_SORT`), except one marked `data-nosort`.
 - Colors are the custom properties in `:root` of `site/index.html`, with their own values for dark mode. Check a change in both.
 - Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
@@ -134,10 +134,21 @@ The activity log names the dialog Data health and counts neither it nor the pill
 Not covered: the Priority 3 daily snapshot and the frozen sheet imports carry no run time.
 Tests: `tests/health.test.mjs` (8; 266 pass in all) and 13 of the `/tmp/ld/t.cjs` assertions (place, count against the rows, each state, every tab).
 
-## Tabs under four headings
+## The menu: five sections, and under them only the open one's tabs
 
 *Part of [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it).*
 
-**Tabs under four headings** (`site/index.html`; `artifact/nav.js`, `nav.css`): Work (My day, B2B, Founder Network, Chief of Staff), Campaigns (Overview, Sales process, Referrals, ICP, Medical Courier, Box Byte), People (Find a resource, Platform Providers, Mack's Network, Warm Intros), Business (Deals, Pipeline, Accounting, Legal review, Quality Assurance).
-At 760 px and under they open from one Menu button with Ask Claude, Logins, Activity, Reload and Sign out.
-No tab was removed.
+**The menu: five sections, and under them only the open one's tabs** (`site/index.html`; `artifact/nav.js`, `nav.css`; built on branch `menu-sections`).
+It was four headings that morning, with every tab on screen in two rows, and the first one, Work, held B2B and the Founder Network apart from the other campaigns only because they are used most (Hemang, Dec 24, 2026: "Why is founder network under work also how can we improve this menu?", then "Rather than deals and money, change it to business and legal").
+Now: **My day**; **Campaigns** (Overview, B2B, Founder Network, ICP Prospecting, Medical Courier, Box Byte, Sales process); **People** (Find a resource, Platform Providers, Mack's Network, Warm Intros); **Business and legal** (Deals, Pipeline, Referrals, Accounting, Legal review); **Data** (Quality Assurance, Chief of Staff).
+No tab was removed, and links (`#fn`), opening tabs, permissions and Choose tabs work as before.
+A section opens on the tab last used in it on that device (`cc-menu-last-v1`: chosen, or left by choosing another, never the one a page starts on), else on the one marked `data-first` (B2B), else on its first, and in the demo on one that is not locked (`data-locked`, set by `demo.js`).
+A section that holds one tab for this person carries that tab's name and has no second row (`data-one`), and an empty one is not shown; the arrow keys move within the open section.
+Only the five campaigns have a dot, in their own color.
+The styles show the section whose tab is selected (`:has`), so the row is right before any script has run.
+At 760 px and under every section is listed behind one Menu button, with Ask Claude, Logins, Activity, Reload and Sign out.
+A new tab goes into one of the `.cc-tabgroup` blocks; a new section also needs its `.cc-sec` button with the same key.
+What decided it, from the activity log of Dec 9 to 24 (2,210 minutes, prospects' logins left out): B2B 1,126, My day 354, the Founder Network 276, Accounting 94, Box Byte 86, Platform Providers 85, everything else 189 together (Hemang's and Himanshu's minutes include checks made on their devices).
+Checked with 57 page checks of its own (`/tmp/zc/t-nav.cjs`, outside the repo: every section and tab, the last tab remembered, tabs put away, a login with four tabs, the phone), the older page suites giving what `main` gives at the same hour, and the standalone demo.
+**Merged to `main` on Dec 24, 2026 at 04:17 UTC (`a8aada6`; Hemang: "Yes")**; the site build and the leak guard passed.
+On the live page (Chrome, signed in as Hemang, looking only) every section opened on the tab it should, all 19 tabs drew, and there was no page error.

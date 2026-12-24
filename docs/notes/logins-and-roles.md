@@ -19,7 +19,7 @@ Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs
 - [Box Byte's own login: Akash adds and keeps Box Byte's leads](box-byte.md#box-bytes-own-login-akash-adds-and-keeps-box-bytes-leads)
 - [Payroll and TimeStation](accounting.md#payroll-and-timestation)
 - [Dec 24, 2026: the shared passcode retired, and the repository private for 38 minutes](build-and-lock.md#dec-24-2026-the-shared-passcode-retired-and-the-repository-private-for-38-minutes)
-- [Tabs under four headings](page-shell.md#tabs-under-four-headings)
+- [The menu: five sections, and under them only the open one's tabs](page-shell.md#the-menu-five-sections-and-under-them-only-the-open-ones-tabs)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

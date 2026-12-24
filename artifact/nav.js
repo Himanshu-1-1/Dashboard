@@ -1,9 +1,10 @@
-/* The tab row (public passcode-locked site only; loaded after health.js).
+/* The menu (public passcode-locked site only; loaded after health.js).
 
-   Hemang, Dec 24, 2026, three things asked for together:
-   - the 19 tabs stand under four headings (the markup and the wide-screen styles are in site/index.html);
-   - on a phone they open from one Menu button, with Ask Claude, Logins, Activity, Reload and Sign out under them, so
-     the page starts with the page and not with seven rows of tabs;
+   Hemang, Dec 24, 2026, asked for together:
+   - the 19 tabs stand in sections: My day, Campaigns, People, Business and legal, Data. The markup, the wide-screen
+     styles and the script that opens a section are in site/index.html, so the menu works without this file;
+   - on a phone every section opens from one Menu button, with Ask Claude, Logins, Activity, Reload and Sign out under
+     them, so the page starts with the page and not with seven rows of tabs;
    - a person whose login may change which tabs it sees (backend/logins.js canChooseTabs) can put tabs away and bring
      them back. It never adds one: only the tabs a manager gave them are offered. The choice is kept with the login
      (backend/prefs.js hidden_tabs) and mirrored on the device, so the row is right before the backend has answered.

@@ -15,7 +15,7 @@ Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.te
 **Also changed by**
 
 - [Logins](logins-and-roles.md#logins)
-- [Tabs under four headings](page-shell.md#tabs-under-four-headings)
+- [The menu: five sections, and under them only the open one's tabs](page-shell.md#the-menu-five-sections-and-under-them-only-the-open-ones-tabs)
 
 Oldest first below; where two entries disagree, the newer one stands.
 
