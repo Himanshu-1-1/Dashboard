@@ -100,6 +100,8 @@
   const CLOSE_ORDER = 7;
   const ctD = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const TASK_OWNER = /^\s*(mack|shruti|harsh|hemang|pulkit)\b/i;
+  /* a day as people write it: Oct 14, with the year when it is not this one */
+  const plainDay = (d) => (/^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(String(d).slice(0, 4) === String(new Date().getUTCFullYear()) ? {} : { year: 'numeric' }) }) : String(d));
   const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const dayMs = (s) => Date.parse(String(s).slice(0, 10) + 'T00:00:00Z');
   const tier = (t) => {
@@ -256,11 +258,11 @@
           return;
         }
         if (t.days_overdue > TASK_STALE) {
-          add({ ...base, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Re-date or close “${s}”`, why_now: `Due ${t.due}, ${t.days_overdue} days late: too old to be today’s work. Close it if it’s done or no longer needed; otherwise give it a new due date.`, stale: true, done: 'Closed, or re-dated with the real next step', record: 'Task status and due date' });
+          add({ ...base, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Re-date or close “${s}”`, why_now: `Due ${plainDay(t.due)}, ${t.days_overdue} days late: too old to be today’s work. Close it if it’s done or no longer needed; otherwise give it a new due date.`, stale: true, done: 'Closed, or re-dated with the real next step', record: 'Task status and due date' });
           return;
         }
         add({ ...base, order: reply ? 1 : agree ? 3 : 2, type: reply ? 'Reply' : agree ? 'Agreement' : 'Follow-up', sop: reply ? 3 : agree ? 5 : 3,
-          action: s, why_now: t.days_overdue ? `Task due ${t.due}, ${t.days_overdue} ${t.days_overdue === 1 ? 'day' : 'days'} late` : 'Task due today',
+          action: s, why_now: t.days_overdue ? `Task due ${plainDay(t.due)}, ${t.days_overdue} ${t.days_overdue === 1 ? 'day' : 'days'} late` : 'Task due today',
           done: reply ? 'Your reply is sent' : agree ? 'The agreement step is done' : 'The follow-up is sent', record: 'Close the task; set the next one with a due date' });
       });
       agreements.filter((a) => a.kind === 'Referral agreement' && (a.state === 'Out for signature' || /^Expired/.test(a.state)) && a.contact_id && ppl.has(String(a.contact_id))).forEach((a) => {
@@ -396,16 +398,16 @@
         if (a.task_id && !a.stale && a.type !== 'Close in Zoho' && a.task_created && outDay && outDay >= a.task_created) {
           if (a.task_kind === 'reply' || a.task_kind === 'follow-up') {
             return [{ ...a, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Close “${a.action}” if it’s done`, probably_done: true,
-              why_now: `We emailed them on ${outDay}${m.last_out_by ? ' (' + m.last_out_by + '@)' : ''}, after this task was created on ${a.task_created}${inDay && inDay > outDay ? `; they wrote again on ${inDay}` : ''}`,
+              why_now: `We emailed them on ${plainDay(outDay)}${m.last_out_by ? ' (' + m.last_out_by + '@)' : ''}, after this task was created on ${plainDay(a.task_created)}${inDay && inDay > outDay ? `; they wrote again on ${plainDay(inDay)}` : ''}`,
               done: 'The task is closed, or re-dated if something is still owed', record: 'Task status; a new task if a next step is owed' }];
           }
-          return [{ ...a, why_now: `${a.why_now}; we emailed them on ${outDay} since the task was created` }];
+          return [{ ...a, why_now: `${a.why_now}; we emailed them on ${plainDay(outDay)} since the task was created` }];
         }
         if (a.type === 'Meeting ask' && nextMtg.has(a.id)) return [];
         if (a.type === 'Revive deal') {
           const recent = [outDay, inDay].filter(Boolean).sort().pop();
           if (recent && (Date.parse(todayCT()) - Date.parse(recent)) / 864e5 <= STALE_DAYS) {
-            return [{ ...a, action: `Update the ${a.action.replace(/^Move the | deal forward$/g, '')} deal in Zoho`, why_now: `${a.why_now}, but there was email on ${recent}: record the stage and next step`, done: 'Stage and next step match the conversation' }];
+            return [{ ...a, action: `Update the ${a.action.replace(/^Move the | deal forward$/g, '')} deal in Zoho`, why_now: `${a.why_now}, but there was email on ${plainDay(recent)}: record the stage and next step`, done: 'Stage and next step match the conversation' }];
           }
         }
         return [a];
@@ -1482,7 +1484,8 @@
   const stepsCard = card('b2-steps', 'What to do next', 'Worked out from today’s data, most urgent first. Select a step for its list.');
   const stepsBody = el('ol', 'cc-b2-steps');
   stepsCard.append(stepsBody);
-  grid1.append(funnelCard, stepsCard);
+  /* the steps stand on their own and the funnel sits beside where meetings come from, so each can take its place in the
+     tab's three views (b2b-work.js, Dec 24, 2026) */
   const nextCard = card('b2-next', 'Do this next', 'The first item in today’s queue, with everything needed to do it right.', 'cc-b2-nextcard');
   const nextBody = el('div', 'cc-b2-nextbody');
   nextCard.append(nextBody);
@@ -1635,7 +1638,6 @@
   const monBody = el('div', 'cc-b2-wrap');
   const monMore = el('div', 'cc-tools');
   monCard.append(monTools, monBody, monMore);
-  const grid2 = el('div', 'cc-grid');
   const segCard = card('b2-seg', 'Where meetings and signings come from', 'Share of each group that has met us, and how many signed. It describes the past; it does not prove a cause, and small groups can mislead.');
   const segBody = el('div', 'cc-b2-seg');
   const segNote = el('p', 'cc-b2-insight');
@@ -1644,7 +1646,8 @@
   const weekBody = el('div', 'cc-b2-weeks');
   const weekNote = el('p', 'cc-b2-insight');
   weekCard.append(weekBody, weekNote);
-  grid2.append(segCard, weekCard);
+  grid1.id = 'b2-shape';
+  grid1.append(funnelCard, segCard);
   const dqCard = card('b2-dq', 'Data that limits this page', 'Missing data is shown as missing, never as zero. Fix these in Zoho and the counts above become trustworthy.');
   const dqBody = el('ul', 'cc-b2-dq');
   dqCard.append(dqBody);
@@ -1713,7 +1716,7 @@
   };
 
   /* Partner meetings sits right above the SOP library (Hemang, Nov 4, 2026). */
-  root.append(pf, score, p3, na, plan, mtg, pmCard, rw, rb, mailCard, liCard, grid1, drill, nextCard, queueCard, monCard, grid2, mt3, sopCard, dqCard, br);
+  root.append(pf, score, p3, na, plan, mtg, pmCard, rw, rb, mailCard, liCard, grid1, drill, nextCard, queueCard, stepsCard, monCard, weekCard, mt3, sopCard, dqCard, br);
   /* SOP links: an animated playbook page instead of the word. The link keeps its title and aria-label. */
   const SOP_ICON = '<svg class="cc-sop-ico" viewBox="0 0 32 36" aria-hidden="true" focusable="false">'
     + '<g class="cc-sop-spark"><circle cx="27" cy="5" r="1.4"/><circle cx="4" cy="9" r="1"/><circle cx="29" cy="15" r="1"/><path d="M24 2.5v3M22.5 4h3"/></g>'
@@ -1742,6 +1745,7 @@
     const b = e.target.closest('[data-sop]');
     if (!b) return;
     const d = root.querySelector('#b2-sop-' + b.dataset.sop);
+    if (d && window.CC_B2_VIEW) window.CC_B2_VIEW.reveal(d); /* the library may be in another view of the tab */
     if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); const s = d.querySelector('summary'); if (s) s.focus({ preventScroll: true }); }
   });
 
@@ -3770,6 +3774,8 @@
   ];
   const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]+\S*$/, '') + '…' : t; };
   const agRank = { 'Out for signature': 3, 'Expired, not re-sent': 2, Signed: 4 };
+  /* the next step for each Priority 1 partner, for the one list of who to contact (b2b-work.js) */
+  window.CC_B2B_PLAN = () => { const E = planEnricher(); return new Map(rows('p1_meet_plan').map((r) => { const x = E.enrich(r); return [String(x.id), x]; })); };
   const drawPlan = () => {
     const st = state(['p1_meet_plan']);
     if (st !== 'ok') { planOwners.replaceChildren(); planTiles.replaceChildren(); planList.hidden = true; planGap.hidden = true; return; }

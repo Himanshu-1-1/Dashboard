@@ -1565,7 +1565,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     </article>
   </section>
 
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="nonzoho.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="nonzoho.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="b2b-work.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
   <!-- Moved from the B2B Campaign tab (Hemang, Dec 20, 2026): mounted after Business from Referral Partners by the
        script below b2b-today.js. Card ids are kept, since the drills and charts find them by id. -->
   <div class="cc-b2-camp" id="b2-camp">
@@ -5920,7 +5920,8 @@ dash.calc('attention', {
   const named = hashPlace ? document.getElementById(TAB_ALIAS[hashPlace] || hashPlace) : null;
   const namedPage = named ? named.closest('.cc-page') : null;
   show(namedPage ? namedPage.id : 'overview', false);
-  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => named.scrollIntoView({ block: 'start' }));
+  /* a section of the B2B tab sits in one of its three views (b2b-work.js), which is up once every file has run */
+  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => { if (window.CC_B2_VIEW) window.CC_B2_VIEW.reveal(named); named.scrollIntoView({ block: 'start' }); });
 
   root.querySelectorAll('.cc-goal').forEach((g) => {
     const f = g.querySelector('.cc-fill');
@@ -7514,6 +7515,7 @@ dash.calc('attention', {
 <script src="ops.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
+<script src="b2b-work.js"></script>
 <script src="gaps-rules.js"></script>
 <script src="gaps.js"></script>
 <script src="legal-read.js"></script>

@@ -947,6 +947,16 @@
       if (!d || !/^\d+$/.test(str(d.zid))) return;
       rowBox((box) => slot.append(box), str(d.zid), { t: 'deal', types: [], only: true, name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 100), description: str(d.description).slice(0, 2000) });
     });
+    /* one fix named by the list that shows it (b2b-work.js): what it is, and for whom */
+    document.querySelectorAll('[data-zlead]:not([data-zc])').forEach((slot) => {
+      slot.dataset.zc = '1';
+      let d = null;
+      try { d = JSON.parse(slot.dataset.zlead); } catch (err) { d = null; }
+      if (!d || !/^\d+$/.test(str(d.zid)) || !['task', 'priority', 'pick', 'li', 'deal'].includes(d.t)) return;
+      const lead = d.t === 'deal' ? { t: 'deal', types: Array.isArray(d.types) ? d.types.map(str) : [], name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 100), description: str(d.description).slice(0, 2000) }
+        : { t: d.t, id: str(d.id), to: str(d.to), field: str(d.field), why: str(d.why).slice(0, 200), redate: Boolean(d.redate) };
+      rowBox((box) => slot.append(box), str(d.zid), lead);
+    });
     document.querySelectorAll('button.cc-ft-deal[data-zdeal]:not([data-zc])').forEach((b) => {
       b.dataset.zc = '1';
       let d = null;

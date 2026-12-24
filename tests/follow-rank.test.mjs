@@ -129,6 +129,8 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   const r = F.scoreOne({ id: 'a', lastOurs: dAgo(9), biz: {}, reply: F.waitingOn({ theirs: later(6) }, NOW) }, NOW);
   assert.equal(r.band, 'Resting');
   assert.equal(r.reach.wait, true);
+  for (const t of ['Not right now, maybe in Q1. Keep me posted.', 'Not at this time, perhaps early next year', 'Probably after the new year', 'Not until March for us']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['Not right now. Please send the pricing first', 'Maybe we can talk about the Q1 rollout', 'Probably best to email me the deck', 'We may need two engineers in January']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
   for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look', 'We haven’t had a chance, our designer was out. Will update you soon', 'Not yet. I plan to do it over the holidays', 'I will send you the lease tomorrow']) assert.equal(F.saysLater(t), true, t);

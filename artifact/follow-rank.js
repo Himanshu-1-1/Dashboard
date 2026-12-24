@@ -280,11 +280,14 @@
   const ASKS_RE = /(?:^|[.!\n]\s*)(?:can|could|would|will|do|does|did|is|are|when|what|where|how|who|which|why)\s+(?:you|they|we|i|he|she|it|there|the|your|this|that)\b/i;
   const WANTS_RE = /\b(?:(?:i|we) (?:need|want|require|(?:would|['’]d) (?:like|love|want)|are waiting|am waiting)|waiting (?:for|on) you|asap|urgent(?:ly)?|by (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|eod|end of day))\b/i;
   const OFFER_RE = /\b(?:i(?:['’]m| am) (?:free|available|open)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|let (?:me|us) know(?!\s+(?:if|of|should)\b)|calendly|pick (?:a )?(?:time|day)|send (?:me|us|over))\b/i;
+  /* "Not right now, maybe in Q1. Keep me posted.": no for now, with when to come back */
+  const WHEN = "(?:q[1-4]|new year|next (?:month|quarter|year)|month|quarter|year|spring|summer|fall|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|20\\d\\d)\\b";
+  const NOT_NOW_RE = new RegExp('\\b(?:(?:not (?:right )?now|not (?:at|for) (?:this|the) (?:time|moment|point)|not this|maybe|perhaps|possibly|probably)\\b[^.!?\\n]{0,60}\\b(?:in|next|after|early|mid|by|around|until|till)[ -](?:the )?' + WHEN + '|not (?:until|till|before) (?:the )?(?:early |mid[ -]|late )?' + WHEN + ')', 'i');
   function saysLater(text) {
     const t = str(text).trim();
     if (!t || /\?/.test(t) || OFFER_RE.test(t)) return false;
     const n = t.split(/\s+/).length;
-    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t) && !ASKS_RE.test(t));
+    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && NOT_NOW_RE.test(t) && !REQUEST_RE.test(t) && !WANTS_RE.test(t)) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t) && !ASKS_RE.test(t));
   }
   /* "Thanks Mack, I appreciate the introduction. Deepak, great to connect. Would a call in January work for you?" goes to
      the person we introduced them to, in a conversation we are on: nothing in it is ours to answer. It opens on a thank-you

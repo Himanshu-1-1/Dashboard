@@ -371,7 +371,7 @@
     anchor.before(card);
     return true;
   };
-  window.CC_FOLLOW_VIEW = { render, who, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
+  window.CC_FOLLOW_VIEW = { render, who, draftBox, run: () => { const b = build(); return b && b.run ? { at: F.ms(b.run.at), pending: b.run.pending || 0 } : null; }, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

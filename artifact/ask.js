@@ -242,14 +242,18 @@
       ];
       return '- ' + bits.filter(Boolean).join(' | ');
     });
+    /* the tab's own list of who to contact, in its order, with everything open for each person (b2b-work.js) */
+    const V = tab === 'today' ? window.CC_B2_VIEW : null; let work = ''; try { work = V && typeof V.text === 'function' ? V.text() : ''; } catch (err) { work = ''; }
     const head = [
       ...meetingLines(),
+      ...(work ? ['WHO TO CONTACT, IN ORDER (the list this tab opens on: every partner once, under the most pressing thing open for them; anything else open is named after it)', work, ''] : []),
       'B2B REFERRAL PARTNER CAMPAIGN (contacts tagged for the campaign; Priority 9, 11 and Do Not Contact left out)',
       `People by Priority: P1 ${intF(count('1'))}, P3 ${intF(count('3'))}, P5 ${intF(count('5'))} (backlog, not listed below), P99 signed ${intF(count('99'))}.`,
       `CRM owners of the people listed: ${[...owners.entries()].sort((a, b) => b[1] - a[1]).map(([o, c]) => `${o} ${intF(c)}`).join(', ')}.`,
       'One line per person at Priority 1, 99 and 3. Fields: name | company | title | Priority | CRM owner | meetings held | email | LinkedIn | latest conversation note and its next step | place in the follow-up list | agreement or deal | overdue tasks.',
     ];
-    const tail = '\nWHAT THE SCREEN SHOWS RIGHT NOW (figures and lists as displayed; lists that are closed are not included)\n' + screenText(tab, 22000);
+    const open = V && typeof V.get === 'function' ? { work: 'Work', meetings: 'Meetings', numbers: 'Numbers' }[V.get()] : '';
+    const tail = `\nWHAT THE SCREEN SHOWS RIGHT NOW (figures and lists as displayed; lists that are closed are not included${open ? `; the tab has three views, Work, Meetings and Numbers, and ${open} is the one open` : ''})\n` + screenText(tab, 22000);
     return { text: fit(head, lines, tail, PACK_MAX), what: `the B2B campaign: ${intF(lines.length)} partners at Priority 1, 3 and 99, and what this tab shows` };
   };
 

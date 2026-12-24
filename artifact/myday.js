@@ -389,7 +389,7 @@
     return wrap;
   };
   const moreBar = (all, flag, n) => { const bar = el('div', 'cc-tools'); bar.append(btn('cc-go', st[flag] ? `Show the first ${SHOW}` : `Show all ${intF(n)}`, () => { st[flag] = !st[flag]; render(); })); return bar; };
-  const goTab = (label, id, anchor) => btn('cc-md-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
+  const goTab = (label, id, anchor) => btn('cc-md-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
 
   /* ---------- the opening-tab control ---------- */
   function drawStart() {
@@ -613,7 +613,7 @@
       }, (r) => 'n:' + r.zid));
       if (d.next.length > SHOW) nxt.body.append(moreBar(d.next, 'allNext', d.next.length));
       const links = el('p', 'cc-md-links');
-      links.append(goTab('The full B2B order', 'today', 'b2-fu'), ' ', goTab('Founder Network Today', 'fn', 'ft-queue'));
+      links.append(goTab('The full B2B list', 'today', 'b2-work'), ' ', goTab('Founder Network Today', 'fn', 'ft-queue'));
       nxt.body.append(links);
     }
 

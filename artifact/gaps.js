@@ -155,7 +155,7 @@
   }
   const go = (label, id, anchor) => {
     if (!tabOk(id)) return null;
-    return btn('cc-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
+    return btn('cc-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
   };
   const head = (title, sub) => { const h = el('div', 'cc-card-head'); h.append(el('h2', null, title)); if (sub) h.append(el('p', null, sub)); return h; };
 
@@ -311,8 +311,8 @@
       added: (c, s) => ['The scorecard on the B2B tab lists this month’s additions and the ones that do not count yet, with what each is missing.', 'Open the scorecard', 'today', 'b2-score'],
       requested: (c, s) => [`${plural(s.ahead, 'partner', 'partners')} at Priority 3 or 5 have no connection request yet. The Priority 3 panel lists them.`, 'Open the Priority 3 panel', 'today', 'b2-p3'],
       connected: (c, s) => [`${plural(s.ahead, 'request is', 'requests are')} still pending. The 45-day check lists the ones to withdraw or send again.`, 'Open the pending requests', 'today', 'b2-p3-inactive'],
-      followed: (c, s) => [`${plural(s.ahead, 'connected partner', 'connected partners')} can be written to${leakN(c, 'never') ? `, and ${intF(leakN(c, 'never'))} of the partners we work have never had a message from us` : ''}. Follow up in this order ranks who to write to first, with a message drafted for each.`, 'Open the follow-up order', 'today', 'b2-fu'],
-      twoway: (c, s) => [`${plural(s.ahead, 'person', 'people')} we wrote to in the last 28 days ${Number(s.ahead) === 1 ? 'has' : 'have'} not answered${leakN(c, 'reply') ? `, and ${plural(leakN(c, 'reply'), 'reply is', 'replies are')} waiting on us` : ''}. Answer the waiting replies first: each is a conversation already started.`, 'Open the follow-up order', 'today', 'b2-fu'],
+      followed: (c, s) => [`${plural(s.ahead, 'connected partner', 'connected partners')} can be written to${leakN(c, 'never') ? `, and ${intF(leakN(c, 'never'))} of the partners we work have never had a message from us` : ''}. Who to contact, in order, ranks who to write to first, with a message drafted for each.`, 'Open the list', 'today', 'b2-work'],
+      twoway: (c, s) => [`${plural(s.ahead, 'person', 'people')} we wrote to in the last 28 days ${Number(s.ahead) === 1 ? 'has' : 'have'} not answered${leakN(c, 'reply') ? `, and ${plural(leakN(c, 'reply'), 'reply is', 'replies are')} waiting on us` : ''}. Answer the waiting replies first: each is a conversation already started.`, 'Open the list', 'today', 'b2-work'],
       met: (c, s) => [`${plural(s.ahead, 'Priority 1 partner has', 'Priority 1 partners have')} no meeting booked. Who to talk to next lists who to ask first and what to say.`, 'Open Who to talk to next', 'today', 'b2-mp'],
       sent: (c, s) => [`${plural(s.ahead, 'partner', 'partners')} we have met ${Number(s.ahead) === 1 ? 'has' : 'have'} no referral agreement on record. B2B Deals Created lists who is still moving.`, 'Open B2B Deals Created', 'today', 'b2-pm'],
       signed: (c, s) => [`${plural(s.ahead, 'agreement is', 'agreements are')} out for signature. The list below, under Work sitting, has each one with its deadline.`, 'Open the signed-partner check', 'today', 'b2-p99'],

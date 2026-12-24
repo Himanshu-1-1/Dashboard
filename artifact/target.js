@@ -160,7 +160,7 @@
   const goTab = (id, anchor) => () => {
     const tab = document.getElementById('tab-' + id);
     if (tab) tab.click();
-    if (anchor) requestAnimationFrame(() => { const n = document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); });
+    if (anchor) requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); });
   };
   /* a tab this login does not see gets no link, and data its role was not given says so (backend/scope.js) */
   const tabOk = (id) => { const t = document.getElementById('tab-' + id); return Boolean(t) && !t.hidden && (typeof root.CC_TAB_OK !== 'function' || root.CC_TAB_OK(id)); };

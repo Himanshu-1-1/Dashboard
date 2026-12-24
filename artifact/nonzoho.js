@@ -489,7 +489,14 @@
     return true;
   };
   const draw = () => { if (mount()) render(); };
-  window.CC_NZ = { open: openConversation, add: openAdd, render: draw };
+  /* The people on this list as the one list of who to contact reads them (b2b-work.js): teammates, personal chats, company
+     pages, anyone dismissed and anyone whose profile Zoho already holds are left out. */
+  const listed = () => (dataOf('non_zoho') || []).filter((r) => r.reason !== 'company_page' && r.category !== 'teammate' && r.category !== 'personal' && !dismissed(r) && !zohoByProfile(r)).map((r) => {
+    const reply = needsReply(r); const seen = r.reason === 'not_in_zoho_when_seen';
+    return { key: r.key, name: r.name, company: r.company || '', owner: r.accounts && r.accounts.length ? INBOX[r.accounts[0]] || '' : '', reply, at: seen ? null : r.last_in, out: seen ? null : r.last_out,
+      why: reply ? `They wrote ${when(r.last_in)} on LinkedIn, and nothing from us has gone back.` : seen ? 'The bot asked to add them.' : r.last_out ? `We wrote ${when(r.last_out)} on LinkedIn.` : 'They talk with us on LinkedIn.' };
+  });
+  window.CC_NZ = { open: openConversation, add: openAdd, render: draw, people: listed };
   const start = () => {
     window.dash.onData(draw, 'today');
     window.addEventListener('cc-zc-change', () => { if (card.isConnected) render(); });
