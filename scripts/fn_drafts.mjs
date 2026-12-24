@@ -811,9 +811,11 @@ const due = work.filter((p) => p.turn.k).sort(inTurn); const dueN = O.tally(due)
 const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, ROLL);
 const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
 /* A run started by hand to use what is left of the plan goes on, after everyone who is due, to the people who come due
-   next: those we wrote to in the last week. */
-const soon = ENV.FN_DRAFTS_ALSO === 'soon' ? work.filter((p) => !p.turn.k && p.turn.why === 'we wrote in the last week').sort(inTurn) : [];
-const inOrder = [...due, ...rolled, ...soon];
+   next (those we wrote to in the last week) and then to everyone else whose message is out of date: nobody is about to
+   write to them, but the message on their page is then written by the rules now in force. */
+const later = ENV.FN_DRAFTS_ALSO === 'all' ? work.filter((p) => !p.turn.k) : [];
+const comesNext = (p) => p.turn.why === 'we wrote in the last week';
+const inOrder = [...due, ...rolled, ...later.filter(comesNext).sort(inTurn), ...later.filter((p) => !comesNext(p)).sort(inTurn)];
 const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
 let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
@@ -965,6 +967,7 @@ for (const [copy, main] of twin) { const r = byZid.get(main); if (!r) continue; 
 const wrote = (p) => { const c = cache.get(p.zid); return Boolean(c && c.message && c.h === p.hh); };
 const pending = due.filter((p) => !wrote(p)).length;
 const resting = [...people.values()].filter((p) => !p.turn.k && !p.asked).length;
+const restWhy = [...people.values()].filter((p) => !p.turn.k && !p.asked).reduce((o, p) => { o[p.turn.why] = (o[p.turn.why] || 0) + 1; return o; }, {});
 const others = [...people.values()].filter((p) => !p.core).length;
 const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, limit: MAX_CALLS, due: dueN, resting, asked: [...people.values()].filter((p) => p.asked).length, first_run: firstRun, calls: claude.tally.calls, own_left_out: ownSkipped.size, joined: [...twin.values()].filter((z) => people.has(z)).length, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
 mkdirSync(outDir, { recursive: true });
@@ -1008,9 +1011,7 @@ const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid))
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
 state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
-console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now; ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
-const tiedBy = [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {});
-console.log(`History: ${fPeopleAll.length} people in the bot's history, tied to a contact by ${Object.entries(tiedBy).map(([k, n]) => `${k} ${n}`).join(', ') || 'nothing'}.`);
+console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now (${Object.entries(restWhy).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}); ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);
