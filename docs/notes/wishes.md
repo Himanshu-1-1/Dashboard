@@ -96,6 +96,8 @@ Wishes have a limit of their own a day (2,000) and a list of their own, so hundr
 
 **Said the way people talk, and nobody twice** (Dec 24, 2026, 9:45 to 11 PM IST; branch `wishes-w3`). Hemang had been asked to hold the personal wishes until they were read ("please hold off sending until I confirm"). They were read on the live page that night, Priority 1 and 99 first, and were not good enough to send.
 
+**On `main` since Dec 24, 2026, 10:50 PM IST** (Hemang: "yes").
+
 ### What was wrong with the first 693
 
 - 272 named the day: "I hope your Christmas Eve is a calm one", "your demo yesterday". A wish written on the 24th often goes out on the 25th. The writer had been told "Today is Christmas Eve".
