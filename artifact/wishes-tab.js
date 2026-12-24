@@ -39,19 +39,29 @@
   });
 
   /* ---------- the people ---------- */
-  const SOURCES = ['qa_contact_rows', 'touch_all', 'fn_drafts', 'wish_days', 'wish_people', 'wish_drafts', 'mack_network', 'shruti_network'];
+  const SOURCES = ['qa_contact_rows', 'touch_all', 'fn_drafts', 'wish_days', 'wish_people', 'wish_drafts', 'mn_rows', 'sn_rows'];
   const ms = (v) => Date.parse(v) || 0;
   /* The name their own suggested message greets them by: the daily job has already worked out how they are called. */
   const greeted = (d) => { const m = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))[ ,]+(\p{Lu}[\p{L}'’-]+)\s*[,!.]/iu.exec(str(d && d.message)); return m && !/^(?:there|all|team|both|everyone|sir|madam|folks)$/i.test(m[1]) ? m[1] : ''; };
   /* A birthday from Zoho, or the day we last wished them on, a belated wish only when there is nothing better. */
   const birthdayOf = (own, days) => { if (own) return { md: own, from: 'zoho' }; const d = days.slice().sort((a, b) => Number(Boolean(a.late)) - Number(Boolean(b.late)) || b.d.localeCompare(a.d))[0]; return d ? { md: d.d.slice(5), from: d.late ? 'late' : 'said', day: d.d } : null; };
-  /* the profiles in a LinkedIn export, as Quality Assurance reads one off a contact (`li_slug`) */
-  const slugs = (rows) => new Set(rows.map((r) => { const m = /linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i.exec(str(r && r.url)); if (!m) return ''; try { return decodeURIComponent(m[1]).toLowerCase(); } catch (err) { return m[1].toLowerCase(); } }).filter(Boolean));
+  /* Whose LinkedIn connection someone is: by their profile; or by name, as Mack's Network matches people (network.js), when
+     Zoho has no profile of theirs, whose address is then the one in the export. Two people can share a name, so with
+     another profile in Zoho a name says nothing unless Zoho calls them connected. */
+  const isLink = (u) => /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(u));
+  const network = (rows) => {
+    const slugs = new Set(); const named = new Map();
+    rows.forEach((r) => {
+      const m = /linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i.exec(str(r.url)); if (m) { try { slugs.add(decodeURIComponent(m[1]).toLowerCase()); } catch (err) { slugs.add(m[1].toLowerCase()); } }
+      if (r.zoho_id && r.zoho_by !== 'LinkedIn profile') named.set(str(r.zoho_id), isLink(r.url) ? r.url : '');
+    });
+    return (z) => { const n = named.get(str(z.id)); return z.li_slug ? (slugs.has(z.li_slug) || (n != null && z.li === 'Connected') ? { url: '' } : null) : n != null ? { url: n } : null; };
+  };
   let memo = { src: null, rev: -1, map: new Map() };
   const people = () => {
     const src = SOURCES.map(rowsOf); const rev = marks().rev();
     if (memo.src && memo.rev === rev && src.every((s, i) => s === memo.src[i])) return memo.map;
-    const [contacts, touch, drafts, days, more, , mack, shruti] = src; const nets = { Mack: slugs(mack), Shruti: slugs(shruti) };
+    const [contacts, touch, drafts, days, more, , mack, shruti] = src; const nets = [network(mack), network(shruti)];
     const T = new Map(touch.filter((t) => str(t.key).startsWith('z:')).map((t) => [str(t.key).slice(2), t]));
     const D = new Map(drafts.filter((d) => d && d.kind_row === 'draft' && d.zid).map((d) => [str(d.zid), d]));
     const M = new Map(more.map((r) => [str(r.id), r]));
@@ -69,14 +79,15 @@
       const id = str(z.id); const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
       const said = [t && t.in && { at: t.in.at, ch: t.in.ch }, t && t.out && { at: t.out.at, ch: t.out.ch, by: t.out.by }, t && t.call && { at: t.call, ch: 'a call' }, t && t.held && { at: t.held, ch: 'a meeting' }, d && d.last && { at: d.last, ch: '' }].filter((x) => x && ms(x.at)).sort((a, b) => ms(b.at) - ms(a.at));
       const last = said[0] || null; const wrote = said.find((x) => ['LinkedIn', 'WhatsApp', 'Email'].includes(x.ch)); /* a call is no place to write to */
-      const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []); const net = { Mack: nets.Mack.has(z.li_slug), Shruti: nets.Shruti.has(z.li_slug) };
+      const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []); const [inM, inS] = nets.map((f) => f(z)); const own = isLink(z.linkedin) ? z.linkedin : ''; const found = own ? '' : (inM && inM.url) || (inS && inS.url) || '';
       map.set(id, {
         id, name: z.name, call: greeted(d) || W.firstName(z.first, z.name), title: z.title, company: z.account, priority: z.priority, camps: z.camps || [], staff: Boolean(z.staff), dnc: Boolean(z.dnc),
         talked: said.length > 0 || Number(z.meetings) > 0, lastAt: last ? last.at : null, last, channel: d ? d.channel : wrote ? wrote.ch : '', from: d ? d.from : '',
         land, bday: b ? b.md : null, bdayFrom: b, seen: S.get(id) || {}, on: on.get(id) || null, off: off.get(id) || null,
         phone: W.phoneOf(z.raw_mobile, land) || W.phoneOf(z.raw_phone, land), noCode: Boolean((z.raw_mobile || z.raw_phone) && !W.phoneOf(z.raw_mobile, land) && !W.phoneOf(z.raw_phone, land)),
-        email: z.email || z.email2 || null, linkedin: /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(z.linkedin)) ? z.linkedin : null, draft: d || null,
-        owner: z.assigned || '', li: z.li || '', net, linked: z.li === 'Connected' || net.Mack || net.Shruti || Boolean(t && t.in && t.in.ch === 'LinkedIn'),
+        email: z.email || z.email2 || null, linkedin: own || found || null, byName: Boolean(found), draft: d || null,
+        owner: z.assigned || '', li: z.li || '', net: { Mack: Boolean(inM), Shruti: Boolean(inS) },
+        linked: Boolean(z.li === 'Connected' || inM || inS || (t && t.in && t.in.ch === 'LinkedIn') || (d && d.kind === 'reply' && d.channel === 'LinkedIn')),
       });
     });
     memo = { src, rev, map };
@@ -275,7 +286,8 @@
     const sub = [r.p.title, r.p.company].filter(Boolean).join(', '); if (sub) who.append(el('span', 'cc-ws-sub', sub));
     const camp = [r.p.priority ? 'Priority ' + r.p.priority : '', ...r.p.camps.map((c) => CAMP[c]), r.p.owner ? 'Assigned to ' + r.p.owner : ''].filter(Boolean).join(' · '); if (camp) who.append(el('span', 'cc-ws-sub', camp));
     who.append(el('span', 'cc-ws-sub', lastText(r.p)));
-    const net = view.by === 'LinkedIn' ? W.connection(r.p) : view.by === NO ? (r.p.li === 'Requested' ? 'LinkedIn request not accepted yet' : r.p.linkedin ? 'Not connected on LinkedIn yet' : '') : ''; if (net) who.append(el('span', 'cc-ws-sub', net));
+    const net = view.by === 'LinkedIn' ? W.connection(r.p) : view.by === NO ? (!r.p.linkedin ? 'Zoho has no LinkedIn profile for them' : r.p.li === 'Requested' ? 'LinkedIn request not accepted yet' : 'Not connected on LinkedIn yet') : ''; if (net) who.append(el('span', 'cc-ws-sub', net));
+    if (r.p.byName) who.append(el('span', 'cc-ws-sub', 'LinkedIn profile found by name, not in Zoho'));
     if (r.s.k === 'theirs') who.append(el('span', 'cc-ws-theirs', stateText(r.s)));
     if (key === 'birthday') who.append(el('span', 'cc-ws-when', r.w.days === 0 ? 'Today' : r.w.days < 0 ? whenText(key, r.w) : `${dayLong(r.w.day)}, in ${r.w.days} ${r.w.days === 1 ? 'day' : 'days'}`));
     const why = whyOn(key, r.p); if (why) who.append(el('span', 'cc-ws-sub', why));
@@ -345,7 +357,7 @@
     if (view.by) {
       const more = view.by === NO ? 0 : L.todo.filter((x) => placeKey(x.p) !== view.by && W.WAYS[view.by](x.p) && mine(x.p)).length; const one = more === 1;
       const has = { WhatsApp: `${one ? 'has' : 'have'} a phone number in Zoho`, LinkedIn: `${one ? 'is' : 'are'} connected with you on LinkedIn too`, Email: `${one ? 'has' : 'have'} an email address in Zoho` }[view.by];
-      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp, or have met and have a number for', LinkedIn: 'The people you last wrote with on LinkedIn, and connections you have never written with', Email: 'The people you last wrote with by email, or can only reach there', [NO]: 'LinkedIn does not let you message someone before you are connected, and Zoho has no email address for them' }[view.by]);
+      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp, or have met and have a number for', LinkedIn: 'The people you last wrote with on LinkedIn, and connections you have never written with', Email: 'The people you last wrote with by email, or can only reach there', [NO]: 'LinkedIn only lets you message connections, and Zoho has no email address for these people. They move over once either changes' }[view.by]);
       if (more) say.append(view.also ? `, and ${num(more)} more who ${has}. ` : `. ${num(more)} more ${has}. `, btn('cc-ws-link', view.also ? 'Leave those out' : 'Show them too', () => { view.also = !view.also; view.shown.clear(); draw(); })); else say.append('.');
       card.append(say);
     }

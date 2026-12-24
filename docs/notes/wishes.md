@@ -173,12 +173,13 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 *Who LinkedIn lets us message.* Before, LinkedIn also held everyone whose profile was on file. On the live list that evening 1,067 people were under it, and about half had never accepted a request or been sent one, 107 of the 220 assigned to Shruti among them; LinkedIn does not let anyone message those. Now (`placeOf`):
 
 - LinkedIn holds connections (LI Connect in Zoho, or in Mack’s or Shruti’s export) and people who have written to us there.
+- Whose connection somebody is comes from the rows of Mack’s Network (`mn_rows`, `sn_rows`): by profile, or by name when Zoho has no profile of theirs. The button then opens the profile in the export, and the row says it was found by name. With another profile in Zoho a shared name says nothing, unless Zoho calls them connected.
 - Somebody we have never written with is under LinkedIn if connected, else WhatsApp if we have met and have a number, else email. Nobody gets their first word from us on WhatsApp.
-- The rest are under Cannot message yet, with where the request stands.
+- The rest are under Cannot message yet, each row with the reason: the request is not accepted, none was sent, or Zoho has no profile for them. They move over within the hour once that changes.
 
 *Whose words they are.* A wish says I. On one person’s list, a message Claude wrote from somebody else is moved behind the ready wordings, and the row says so (`from`). From the next daily run a wish for LinkedIn is written from the one they are assigned to, and one written from somebody else is written again (`senderOf`, `theirsNow` in `scripts/wishes.mjs`). In a WhatsApp chat or by email it stays with whoever is in the conversation.
 
-*Checked*: 850 unit tests; the page tests for the tab (64), the card (9) and a phone (4) on made-up data; the branch on the live data, looking only.
+*Checked*: 850 unit tests; the page tests for the tab (65), the card (9) and a phone (4) on made-up data; the branch on the live data, looking only.
 
 *Not known*: somebody Zoho calls Connected who is in neither export (about 60) may be connected with a teammate other than Mack and Shruti; the row says nothing then.
 
