@@ -142,7 +142,7 @@ export function onePerson(feed, contacts, opts = {}) {
 }
 const BY = { merge: 'a merge we know of', email: 'their address', phone: 'their phone', name: 'their full name' };
 export const onePersonLine = (j) => `One record per person: ${j.relinked} people were tied to a contact that is gone from Zoho and now stand on the one that was kept${j.relinked ? ` (${Object.entries(j.by).map(([k, n]) => `${n} by ${BY[k]}`).join(', ')})` : ''}; ${j.copies} second records joined to the first; ${j.tied} people the bot had not tied to any contact are on theirs${Object.keys(j.how || {}).length ? `; the records it had not tied were by ${Object.entries(j.how).map(([k, n]) => `${HOW[k] || k} ${n}`).join(', ')}` : ''}.`;
-const HOW = { email: 'the address they used', name: 'their name at the same company', phone: 'their phone', address: 'their name with the same mailbox name', alias: 'a meeting they share' };
+const HOW = { email: 'the address they used', name: 'their name at the same company', phone: 'their phone', address: 'their name with the same mailbox name', domain: 'their name at their own email domain', alias: 'a meeting they share' };
 
 /* ---------- lists kept by contact id outside the feed ---------- */
 const newest = (r) => Math.max(0, ...Object.entries((r && r.last) || {}).filter(([k]) => k !== 'zoho_activity').map(([, x]) => Date.parse(x && x.at) || 0));

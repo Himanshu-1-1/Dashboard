@@ -99,6 +99,7 @@ const tenDigits = (v) => { const d = str(v).replace(/\D/g, ''); return d.length 
 const nameWords = (v) => normName(v).split(/[ '-]+/).filter((w) => w.length >= 3);
 /* the words before the @, when they are a person's own and not an office's */
 const boxOf = (e) => { const l = str(e).trim().toLowerCase().split('@')[0]; return l.length >= 6 && !/^(?:info|admin|office|contact|sales|support|hello|billing|accounts?|careers?|recruit\w*|jobs|team|success|service\w*|noreply|no-reply)\b/.test(l) ? l : ''; };
+const workDomains = (p) => emailsOf(p).map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
 export function matchPeople(feed, contacts) {
   const byEmail = new Map(); const byName = new Map(); const byPhone = new Map(); const boxes = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
@@ -133,6 +134,16 @@ export function matchPeople(feed, contacts) {
     const mine = emailsOf(p).map(boxOf).filter(Boolean);
     const boxed = mine.length ? [...(byName.get(normName(p.name)) || [])].filter((x) => mine.some((l) => boxes.get(x.id).has(l))) : [];
     if (boxed.length === 1) out.set(p.id, { zid: boxed[0].id, by: 'address' });
+  }
+  /* and so does their full name at a company's email domain that is already theirs, on the contact or on a record tied above:
+     one person can write from two mailboxes of one firm */
+  const home = new Map([...hint].map(([id, h]) => [id, new Set(h.domains)]));
+  for (const p of (feed && feed.people) || []) { const m = out.get(p.id); if (m && home.has(m.zid)) for (const d of workDomains(p)) home.get(m.zid).add(d); }
+  for (const p of (feed && feed.people) || []) {
+    if (out.has(p.id) || OUR_REL.has(p.rel) || isEmail(p.name)) continue;
+    const at = workDomains(p);
+    const homed = at.length ? [...(byName.get(normName(p.name)) || [])].filter((x) => at.some((d) => home.get(x.id).has(d))) : [];
+    if (homed.length === 1) out.set(p.id, { zid: homed[0].id, by: 'domain' });
   }
   /* the second copy of someone already matched, found on a meeting they share (see sameAsContact) */
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
