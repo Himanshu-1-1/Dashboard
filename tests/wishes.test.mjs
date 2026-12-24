@@ -118,3 +118,9 @@ test('the ready wordings: every occasion, before and after its day, with and wit
   assert.ok(W.ready('christmas', { id: '1', first: 'Jordan', talked: false, days: 1, day: '2026-12-25' }).every((r) => r.id !== 'thanks'), 'glad to know them is for people we have talked with');
   const open = new Set(Array.from({ length: 40 }, (_, i) => W.ready('christmas', { id: String(6000 + i), first: 'X', talked: true, days: 1, day: '2026-12-25' })[0].id)); assert.ok(open.size >= 3, 'people next to each other do not open on the same words'); assert.ok(!open.has('short'));
 });
+
+test('a record somebody made to try Zoho is on no list; a real name that only looks like one is', () => {
+  const p = (name) => ({ id: '1', name, talked: true, priority: '3', seen: {} }); const o = W.get('christmas');
+  for (const n of ['Test', 'Jordan Test', 'test contact', 'hello@pine.example']) assert.equal(W.listed(o, p(n)), false, n);
+  for (const n of ['Jordan Testa', 'Contessa Reyes', 'Protestant Hill']) assert.equal(W.listed(o, p(n)), true, n);
+});

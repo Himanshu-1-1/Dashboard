@@ -102,8 +102,9 @@
     const tag = W.tag(w.key, w.day); const d = written().map.get(p.id + '|' + tag); const out = []; const who = p.call || p.name;
     if (d && d.phase === (w.days >= 0 ? 'on' : 'after')) {
       /* only one that remembers something of theirs is called written for them */
-      if (d.warm) out.push({ id: tag + ':c1', label: d.basis ? `Written for ${who}` : 'A warm wish by Claude', text: d.warm, claude: d });
-      if (d.short) out.push({ id: tag + ':c2', label: d.basis ? `Written for ${who}, shorter` : 'A short wish by Claude', text: d.short, claude: d });
+      const as = d.from ? `, from ${d.from}` : ''; /* whose words they are: a wish may say “my kids” */
+      if (d.warm) out.push({ id: tag + ':c1', label: d.basis ? `Written for ${who}${as}` : `A warm wish by Claude${as}`, text: d.warm, claude: d });
+      if (d.short) out.push({ id: tag + ':c2', label: d.basis ? `Written for ${who}${as}, shorter` : `A short wish by Claude${as}`, text: d.short, claude: d });
     }
     W.ready(w.key, { id: p.id, first: p.call, talked: p.talked, days: w.days, day: w.day }).forEach((r) => out.push({ id: tag + ':' + r.id, label: r.label, text: r.text }));
     return out;
@@ -146,7 +147,7 @@
         else if (marks().can()) { const b = btn('cc-go cc-ws-mark' + (st.used ? ' cc-ws-hot' : ''), 'Mark sent', () => save(b, () => marks().set('wish_sent', refOf(p, o.w), st.used || undefined).then(() => { if (onSent) onSent(); }))); b.title = 'Tick them off for everyone. A message on LinkedIn, WhatsApp or email that the bot reads is ticked off by itself, usually within the hour.'; acts.append(b); }
       }
       note.replaceChildren();
-      if (o.claude) note.append(o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
+      if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? 'Nothing personal is on record with them yet, so it goes by where they work.' : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
       else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
       else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
       if (p.noCode && !p.phone) note.append(note.childNodes.length ? ' ' : '', 'Their phone number in Zoho has no country code, so WhatsApp cannot open it.');
@@ -292,8 +293,8 @@
 
     const L = key === 'birthday' ? bd : listOf(key, today); const card = el('div', 'cc-card'); const h = el('div', 'cc-card-head');
     const title = key === 'birthday' ? 'Birthdays' : `${o.name}, ${o.about ? 'about ' : ''}${dayLong(L.w ? L.w.day : today)}`;
-    const theirs = L.todo.filter((x) => x.s.k === 'theirs').length; const pers = L.todo.filter((x) => optionsOf(x.p, x.w).some((y) => y.claude && y.claude.basis)).length;
-    h.append(el('h2', null, title), el('p', null, [`${people1(L.todo.length)} to wish`, L.done.length ? `${num(L.done.length)} already wished` : '', theirs ? `${num(theirs)} wished you first` : '', pers ? `${num(pers)} with a message written from your conversations` : '', L.later ? `${num(L.later)} more later in the year` : ''].filter(Boolean).join(' · ')), el('p', null, RULE[o.who]));
+    const theirs = L.todo.filter((x) => x.s.k === 'theirs').length; const pers = L.todo.filter((x) => optionsOf(x.p, x.w).some((y) => y.claude && y.claude.basis && y.claude.about !== 'role')).length;
+    h.append(el('h2', null, title), el('p', null, [`${people1(L.todo.length)} to wish`, L.done.length ? `${num(L.done.length)} already wished` : '', theirs ? `${num(theirs)} wished you first` : '', pers ? `${num(pers)} with something personal from your conversations` : '', L.later ? `${num(L.later)} more later in the year` : ''].filter(Boolean).join(' · ')), el('p', null, RULE[o.who]));
     card.append(h);
     const tools = el('div', 'cc-ws-tools'); const q = el('input', 'cc-ws-in cc-ws-q'); q.type = 'search'; q.placeholder = 'Find someone on this list'; q.setAttribute('aria-label', q.placeholder); q.value = view.q; let wait = null;
     q.addEventListener('input', () => { view.q = q.value; clearTimeout(wait); wait = setTimeout(draw, 180); });

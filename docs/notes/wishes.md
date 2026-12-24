@@ -11,7 +11,8 @@ Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.te
 - Order: those who wished us first, then Priority 1, 99 and 3, then everyone else we have talked with; the latest contact first inside each.
 - Nobody's background is read from their name. Holi, Diwali, Eid and Easter list only people who exchanged that wish with us before, people in a country where the day is a public holiday, and people a teammate adds.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
-- Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near.
+- Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
+- A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
 
 **Also changed by**
 
@@ -90,3 +91,48 @@ Wishes have a limit of their own a day (2,000) and a list of their own, so hundr
 *Checked*: unit tests for the rules, the reading of the history, the job against a stand-in for Claude, and the ticks; 40 checks on a made-up page. The branch was looked at on the live data: 1,335 people to wish for Christmas, 26 already wished, nine occasions drawn in under 35 ms each, the greeting names read through (a rank and a mailbox filed as a person had slipped in, both mended), 352 of 379 phone numbers usable for WhatsApp. No personal wish has been written by the real Claude yet.
 
 *To undo*: take the two scripts and the stylesheet out of `refresh.yml` and `site/index.html` with the tab's button and section, and the step out of `deal-signals.yml`.
+
+## Said the way people talk, and nobody twice
+
+**Said the way people talk, and nobody twice** (Dec 24, 2026, 9:45 to 11 PM IST; branch `wishes-w3`). Hemang had been asked to hold the personal wishes until they were read ("please hold off sending until I confirm"). They were read on the live page that night, Priority 1 and 99 first, and were not good enough to send.
+
+**On `main` since Dec 24, 2026, 10:50 PM IST** (Hemang: "yes").
+
+### What was wrong with the first 693
+
+- 272 named the day: "I hope your Christmas Eve is a calm one", "your demo yesterday". A wish written on the 24th often goes out on the 25th. The writer had been told "Today is Christmas Eve".
+- 165 told people their own job and praised it: "Leading Norwood as its managing partner is no small thing".
+- 86 claimed to be "still thinking about" something, often a hello on LinkedIn years ago. One of the examples in the instructions had said just that, and the writer copied the turn.
+- Smaller things: toasts ("Here is to…") in most of the short ones, counts out of our records ("the 23 people you introduced"), "I hope the firm lets you rest", and nearly the same message to two people at one firm.
+
+### What the job does now (`scripts/wishes.mjs`, `PROMPT_V` w5)
+
+- **Plain words.** The instructions and all the examples are new: say the thing itself once ("Thank you again for introducing us to Lena"), and when the record holds no more than where somebody works, wish them and their firm well and leave it at that.
+- **Everything of theirs first.** The writer lists what the record holds that a wish could remember before it settles for the firm. When its own list, a call, or a good amount of their own words holds more, a wish by firm name goes back once.
+- **Checked in code.** A word for the day it goes out sends a wish back, and a second time drops it (`wrongWith`). Praise for a job, "still thinking about", a toast, a date or a count from our records send it back once and are then let stand (`clumsy`): worth a second try, not worth losing the message.
+- **Whoever wished us first is thanked** for it.
+- **A gentle wish**, with no word of family or time off and nothing about why, goes to people with a death in the family in the last year or two, or a serious illness that is not over. When whoever was ill is better again, they get an ordinary one.
+- **People at one firm** are written for one after the other, and the writer sees what their colleagues were sent. The messages also come in five shapes, by the contact's id.
+- **Whose words they are.** Each line of the record says which of us wrote it or was on the call, so one of us does not thank somebody for what they did for another. On the page the message is called "Written for <name>, from <teammate>", because it may say "my kids".
+- **Older wishes** that break today's rules are taken off until they are written again, and the ready wordings stand.
+- With no more on record than where they work, the page says so instead of "From your conversations".
+
+A record somebody made to try Zoho (the word "test" in the name) is on no list.
+
+### Nobody twice
+
+`scripts/wish_days.mjs` read messages and chat exports, but not messages copied word for word into a conversation note, which is how many LinkedIn chats reach Zoho. Somebody wished the day before was still on the list. It now also reads those notes (`contact_notes`), through the same reader as everything else (`parseNote` in `artifact/notes-engine.js`), by the contact the note is filed on. "A gentle holiday season", "warm holiday wishes" and a mistyped Christmas count too.
+
+### What was checked
+
+- Two trials of 45 and one long run, all by hand on the Claude plan (API credit is out): 3.1 million tokens read and 0.6 million written. 682 people have one; about 230 remember something of the person's own (their life, their work, a moment between us) and about 430 go by the firm, because nothing more than a hello is on record.
+- Read through after the last run: all of Priority 1 and 99 in full; for the others, every one with something personal, and every one by firm name whose firm looked odd. Facts that looked doubtful were compared with the record.
+- On the live data, looking only: two people moved to "already wished" and two to "they wished you first"; nothing that counted before was lost.
+- 836 unit tests, and the page tests for the tab, the card and the phone.
+
+**Not known**: how the team changes these before sending. What they send is read by the bot, so the wording can be compared once there are enough.
+
+**Supersedes** what "Written by Claude, ahead" above says about the instructions and about what stands on a second try.
+
+**Undo**: put `scripts/wishes.mjs`, `scripts/wish_days.mjs` and the two lines in `artifact/wishes-tab.js` back; what is written stays until `PROMPT_V` differs.
+

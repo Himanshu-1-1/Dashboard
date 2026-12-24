@@ -51,3 +51,20 @@ test('a chat export kept as a note counts line by line, on the day of each line'
 test('a belated birthday wish says so, because its day is not the birthday', () => {
   assert.deepEqual(wishDays({ people, items: [msg('us1', 'a', 'I am sorry this is late. Happy belated birthday!', '2026-09-14T15:00:00Z')] }, match), [{ z: '1000000001', k: 'birthday', d: '2026-09-14', by: 'us', ch: 'LinkedIn', late: true }]);
 });
+
+test('messages copied word for word into a note in Zoho count too, on their own day, also for somebody the bot has not matched', () => {
+  const note = (content, id = '1000000003') => ({ id: 'z' + (n += 1), Note_Title: 'Conversation note: LinkedIn', Note_Content: content, Parent_Id: { id }, Created_Time: '2026-12-23T22:00:00-06:00' });
+  const contacts = [{ id: '1000000003', Full_Name: 'Sam F Harlow' }, { id: '1000000004', First_Name: 'Ines', Last_Name: 'Roth' }];
+  const days = (notes) => wishDays({ people, items: [] }, match, { notes, contacts }).map((r) => `${r.z.slice(-1)} ${r.k} ${r.d} ${r.by} ${r.ch}`);
+  assert.deepEqual(days([note('Dec 23, 2026: Exact messages:\nMack Akhani (Dec 22, 10:13 AM): "Let us get together after the holidays. Wishing you and your family a Merry Christmas!"\nSam Harlow (Dec 23, 10:15 AM): "That would be great. Merry Chrostmas to you also."\nLogged from Mack\'s LinkedIn messages.\nNext: Happy holidays to all')]),
+    ['3 christmas 2026-12-22 us LinkedIn', '3 christmas 2026-12-23 them LinkedIn']);
+  assert.deepEqual(days([note('Dec 18, 2026: Exact messages:\nUnknown (Dec 17): "Merry Christmas"\nLogged from a shared screenshot.', '1000000004')]), [], 'a sender the picture does not show counts for nobody');
+  assert.deepEqual(days([note('Dec 18, 2026: Exact messages:\nShruti (Dec 17): "Merry Christmas to all"\nSome One (Dec 17): "Happy holidays"\nInes (Dec 18): "Happy holidays"', '1000000004')]), ['4 christmas 2026-12-18 them '], 'with somebody else in it our words are to the group, and theirs are not hers');
+  assert.deepEqual(days([note('Dec 18, 2026: We wished Ines a merry Christmas. Next: Waiting on Ines', '1000000004'), note('Dec 18, 2026: Exact messages:\nShruti (Dec 17): "Merry Christmas"', '1000000099')]), [], 'a story about a message is not one, and a contact we do not hold is nobody');
+});
+
+test('a gentle word at Christmas counts as the wish it is', () => {
+  for (const t of ['Wishing you peace and a gentle holiday season.', 'I hope you have a relaxing holiday filled with beautiful memories.', 'Merry Cristmas!', 'Merry Christmas']) assert.match(t, SAYS.christmas, t);
+  for (const t of ['We are closed for the holiday', 'Let us talk after the holidays', 'the Christmas party']) assert.doesNotMatch(t, SAYS.christmas, t);
+});
+

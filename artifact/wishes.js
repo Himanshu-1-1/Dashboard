@@ -170,7 +170,7 @@
        on/off  the occasions a teammate added them to or left them out of (Sets) */
   const OUT = new Set(['9', '11', '33']); /* left out of every campaign */
   const FIRST = ['1', '99', '3']; /* the order asked for on the call: Priority 1, then 99; then 3 */
-  const known = (p) => !p.staff && !p.dnc && !/@/.test(str(p.name)) /* a mailbox filed as a person */ && !OUT.has(str(p.priority)) && (Boolean(p.talked) || FIRST.includes(str(p.priority)));
+  const known = (p) => !p.staff && !p.dnc && !/@|\btest\b/i.test(str(p.name)) /* a mailbox filed as a person, a record somebody made to try Zoho */ && !OUT.has(str(p.priority)) && (Boolean(p.talked) || FIRST.includes(str(p.priority)));
   const shared = (o, p) => { const s = (p.seen || {})[o.key]; return Boolean(s && ((s.us || []).length || (s.them || []).length)) || (o.land || []).includes(p.land); };
   /* can this wish be offered to this person at all (the line on their card) */
   const fits = (o, p) => {
@@ -265,6 +265,7 @@
     return [
       `Write a short ${f.name} wish for ${first}, for me to send today, ${words(day)}. ${f.when(n)} ${f.say}${n < 0 ? ' Never write “belated”, and do not say sorry for being late.' : ''}`,
       `Make it theirs: one warm detail from what we last talked about or from what they told us, so that nobody could think the same words went to everyone. If the records hold nothing that suits a wish, keep it simple and sincere, and make nothing up.`,
+      `Say it plainly, the way people talk. Do not tell them their own job or how much we admire it, and do not say that we still think about something: say the thing itself.`,
       `Do not guess from a name what someone celebrates. If they have told us that they celebrate something else, or the records show a loss or an illness, choose words that fit that instead.`,
       `It is only a wish. No question, no request, no link, no offer, and nothing about work that is open, late or being sold.`,
       `Two or three short sentences, for the channel that we last used with them. Name the channel in one line, then the message, and add nothing else.`,
