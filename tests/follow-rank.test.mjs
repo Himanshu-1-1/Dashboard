@@ -428,3 +428,17 @@ test('a mailbox name is read whole: a first name two colleagues share is not eno
   yes('dmarie.toll', 'Dana Marie Toll'); yes('dmt', 'Dana Marie Toll'); yes('kvesna', 'Kira Vesna Zoran'); yes('jose.garcia', 'José García'); yes('dtoll', 'Dana Toll, PMP');
   yes('dana', 'Dana'); no('dana.toll', 'Dana');
 });
+
+test('what kind of partner someone is reads in words, never as a code, and the words decide whether it is one', () => {
+  assert.equal(F.kindName('MGMT_CONSULT'), 'Management or operations consultant');
+  assert.equal(F.kindName('advisor_fin'), 'Finance, legal or M&A advisor');
+  assert.equal(F.kindName('NEW_KIND'), 'New kind', 'a kind nobody has named yet');
+  assert.equal(F.kindName('Fractional CFO'), 'Fractional CFO', 'words stay as they are');
+  assert.equal(F.kindName(null), '');
+  const of = (kind) => F.businessOf({ kind }).reasons;
+  assert.deepEqual(of('MGMT_CONSULT'), ['Management or operations consultant']);
+  assert.deepEqual(of('IT_SERVICES'), ['IT services, MSP or software firm'], 'the rule names MSPs, so an IT firm counts');
+  assert.deepEqual(of('ERP_CRM'), ['ERP or CRM consultant']);
+  for (const k of ['EMPLOYEE', 'INVESTOR', 'ENTERPRISE_EXEC', 'STUDENT', 'SALES_BD']) assert.deepEqual(of(k), [], k);
+  for (const k of ['COACH', 'SALES_BD', 'MGMT_CONSULT', 'ADVISOR_FIN', 'FRACTIONAL', 'STAFFING', 'IT_SERVICES', 'ERP_CRM', 'AGENCY', 'VENDOR_ALLIANCE', 'INVESTOR', 'ENTERPRISE_EXEC', 'EMPLOYEE']) assert.doesNotMatch(F.kindName(k), /_|^[A-Z ]+$/, k);
+});

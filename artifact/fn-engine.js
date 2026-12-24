@@ -772,7 +772,8 @@
   const NO_BUDGET_KINDS = ['EMPLOYEE', 'STUDENT', 'INVESTOR'];
   const BUYS_TITLE = /\b(owner|founder|co-?founder|ceo|coo|cfo|cto|president|chairman|principal|managing director|vp|vice president|chief|head of|director of operations|treasurer)\b/i;
   const IS_PARTNER_DEAL = (d) => /referral partner|platform provider/i.test(str(d.Deal_Type));
-  const pretty = (kind) => str(kind).replace(/_/g, ' ').toLowerCase();
+  /* the kind in words for one person (follow-rank.js holds the names; the page loads it before anything is drawn) */
+  const pretty = (kind) => { const F = root.CC_FOLLOW || (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./follow-rank.js') : null); return F && F.kindName ? F.kindName(kind) : str(kind).replace(/_/g, ' ').toLowerCase(); };
 
   function commercial(f, settings = DEFAULTS) {
     const L = f.linkedinConn || {}; const F = f.facts || {};
@@ -791,11 +792,11 @@
     if (CLIENT_KINDS.includes(kind)) { cs += 20; clientWhy.push(pretty(kind)); }
     if (BUYS_TITLE.test(title) && !NO_BUDGET_KINDS.includes(kind)) { cs += 20; clientWhy.push('holds a budget: ' + title); }
     if (rel.includes('Client')) { cs += 15; clientWhy.push('already labeled Client in Zoho'); }
-    if (NO_BUDGET_KINDS.includes(kind)) { cs -= 25; clientWhy.push(pretty(kind) + ' — no budget of their own'); }
+    if (NO_BUDGET_KINDS.includes(kind)) { cs -= 25; clientWhy.push(pretty(kind) + ', with no budget of their own'); }
 
     if (deals.some(IS_PARTNER_DEAL)) { ps += 35; partnerWhy.push('a referral or platform partner deal in Zoho'); }
     if ((F.agreements || []).length) { ps += 20; partnerWhy.push('a referral agreement on record'); }
-    if (PARTNER_KINDS.includes(kind)) { ps += 25; partnerWhy.push(pretty(kind) + ' firm'); }
+    if (PARTNER_KINDS.includes(kind)) { ps += 25; partnerWhy.push(pretty(kind)); }
     if (str(L.refer).trim()) { ps += 25; partnerWhy.push('could refer: ' + str(L.refer)); }
     if (L.fit === 'A') { ps += 20; partnerWhy.push('graded A, strong partner fit'); }
     else if (L.fit === 'B') { ps += 10; partnerWhy.push('graded B, possible partner fit'); }

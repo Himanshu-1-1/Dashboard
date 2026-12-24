@@ -159,6 +159,7 @@
     const now = () => env.now();
     const today = () => dayOf(now());
     const N = () => env.notes || null;
+    const kind = (k) => (env.kindName ? env.kindName(str(k)) : str(k)); /* what a LinkedIn review calls them, in words */
     const view = (name, ...args) => { try { const f = (env.view || {})[name]; return typeof f === 'function' ? f(...args) : null; } catch (err) { return null; } };
 
     /* ---------- everything indexed once per build of the data ---------- */
@@ -423,7 +424,7 @@
       const x = s.touch.get(p.id) || {};
       const side = (v) => `${dayOf(v.t)} (${v.ch}${v.by ? ', ' + v.by : ''})`;
       return '- ' + [`${p.name} [${p.id}]`, p.title || 'no title', p.company || 'no company', kindWords(p), campWords(p), p.kind === 'contact' ? (p.priority ? 'P' + p.priority : 'no Priority') : '', p.kind === 'contact' ? 'owner ' + (p.owner || 'nobody') : '', p.rel, p.dnc ? 'DO NOT CONTACT' : '', p.staff ? 'one of our own team' : '',
-        p.kind === 'connection' ? [p.conn[0].r.fit && 'graded ' + p.conn[0].r.fit, p.conn[0].r.type].filter(Boolean).join(', ') : [x.met ? `last met ${dayOf(x.met)}${x.counted ? ` (${plural(x.n, 'meeting')} held)` : ''}` : 'never met', x.next ? 'next meeting ' + dayOf(x.next) : '', x.in ? 'they last wrote ' + side(x.in) : 'nothing from them on record', x.out ? 'we last wrote ' + side(x.out) : 'nothing from us on record'].filter(Boolean).join('; ')].filter(Boolean).join(' | ');
+        p.kind === 'connection' ? [p.conn[0].r.fit && 'graded ' + p.conn[0].r.fit, kind(p.conn[0].r.type)].filter(Boolean).join(', ') : [x.met ? `last met ${dayOf(x.met)}${x.counted ? ` (${plural(x.n, 'meeting')} held)` : ''}` : 'never met', x.next ? 'next meeting ' + dayOf(x.next) : '', x.in ? 'they last wrote ' + side(x.in) : 'nothing from them on record', x.out ? 'we last wrote ' + side(x.out) : 'nothing from us on record'].filter(Boolean).join('; ')].filter(Boolean).join(' | ');
     };
     /* A person by id, or by name as someone would write it. `Pat Lee (Northwind)` settles two people of one name. */
     function resolve(s, text) {
@@ -702,7 +703,7 @@
         if (p.staff) out.push('This is one of our own team.');
       } else {
         out.push([kindWords(p), p.rel].filter(Boolean).join('; ') + '. So the CRM holds no Priority, owner, deal or task for them.');
-        for (const c of p.conn || []) { const r = c.r; const b = parse(r.brief); out.push([`${c.who}’s LinkedIn connection${r.connected ? ' since ' + dayOf(r.connected) : ''}`, r.fit && `graded ${r.fit} as a partner prospect`, r.type, r.why && 'why: ' + line(r.why, 300), r.refer && 'could refer: ' + line(r.refer, 300)].filter(Boolean).join('; ') + '.'); if (b) out.push('Research on them: ' + line(typeof b === 'object' ? Object.entries(b).filter(([k, v]) => typeof v === 'string' && !/url|source/i.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('. ') : b, 1500)); }
+        for (const c of p.conn || []) { const r = c.r; const b = parse(r.brief); out.push([`${c.who}’s LinkedIn connection${r.connected ? ' since ' + dayOf(r.connected) : ''}`, r.fit && `graded ${r.fit} as a partner prospect`, kind(r.type), r.why && 'why: ' + line(r.why, 300), r.refer && 'could refer: ' + line(r.refer, 300)].filter(Boolean).join('; ') + '.'); if (b) out.push('Research on them: ' + line(typeof b === 'object' ? Object.entries(b).filter(([k, v]) => typeof v === 'string' && !/url|source/i.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('. ') : b, 1500)); }
       }
       const mts = meetingsOf(s, p); const held = mts.filter((m) => m.state.startsWith('held')); const next = mts.filter((m) => m.state === 'booked').reverse(); const other = mts.filter((m) => !m.state.startsWith('held') && m.state !== 'booked');
       const mt = (m) => `${dayOf(m.t)}${m.title ? ` “${m.title}”` : ''}${m.rec ? ' (recorded)' : ''}`;
@@ -719,7 +720,7 @@
         if (dm && dm.status) out.push(`LinkedIn with Shruti, reviewed: ${dm.status}${dm.reply_needed ? ', a reply was owed' : ''}${dm.note ? '; ' + line(dm.note, 240) : ''}.`);
         const conn = [mn && mn.connected && `Mack since ${dayOf(mn.connected)}`, sn && sn.connected && `Shruti since ${dayOf(sn.connected)}`].filter(Boolean);
         if (conn.length) out.push(`Connected on LinkedIn with ${conn.join(' and ')}.`);
-        const g = mn || sn; if (g && g.fit) out.push(`Graded by hand from LinkedIn: ${g.fit}${g.type ? ', ' + g.type : ''}${g.why ? '; ' + line(g.why, 300) : ''}${g.refer ? '; could refer: ' + line(g.refer, 300) : ''}.`);
+        const g = mn || sn; if (g && g.fit) out.push(`Graded by hand from LinkedIn: ${g.fit}${g.type ? ', ' + kind(g.type) : ''}${g.why ? '; ' + line(g.why, 300) : ''}${g.refer ? '; could refer: ' + line(g.refer, 300) : ''}.`);
       }
       const by = rows('introductions').filter((r) => str(r.id) === id && r.Introduced_By_Contact); const to = rows('introductions').filter((r) => str(r.Introduced_By_Contact_id) === id);
       if (by.length) out.push(`Introduced to us by ${by.map((r) => one(r.Introduced_By_Contact)).join(' and ')}.`);
@@ -1002,6 +1003,7 @@
     now: () => Date.now(),
     pause: () => new Promise((r) => { setTimeout(r, 0); }),
     notes: root.CC_NOTES,
+    kindName: (k) => (root.CC_FOLLOW && root.CC_FOLLOW.kindName ? root.CC_FOLLOW.kindName(k) : k),
     isFull: () => !(root.CC_SCOPE && root.CC_SCOPE.full === false),
     view: {
       rev: () => call('CC_SENT', 'rev'),

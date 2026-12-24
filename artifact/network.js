@@ -2,10 +2,11 @@
    (dataset shruti_network), read as B2B referral-partner prospects and checked against what we already know: Zoho
    contacts (live), Fireflies calls, the TLS team and advisors, LinkedIn endorsements and, for Shruti, her reviewed
    LinkedIn conversations. One engine (makeNet) draws each network; a chance of a real conversation is estimated live
-   from how connections already in our B2B and Founder Network campaigns have done, and the most likely people carry a
-   researched brief. A third view puts both together: the people both know, who should reach out, and what a second
-   connection on the team is worth. On the private Claude dashboard and the passcode-locked public site, where both
-   datasets arrive only sealed. Never written to Zoho. Uses the page's dash and CC_RULES. */
+   from how connections already in our B2B and Founder Network campaigns have done, and shown only while it holds up on
+   people it had not seen (AUC_MIN); the people looked up on the web carry a researched brief. A third view puts both
+   together: the people both know, who should reach out, and what a second connection on the team is worth. On the
+   private Claude dashboard and the passcode-locked public site, where both datasets arrive only sealed. Never written
+   to Zoho. Uses the page's dash and CC_RULES. */
 (() => {
   const root = document.getElementById('mn-root');
   if (!root) return;
@@ -19,6 +20,10 @@
   const LIKELY_X = 1.5;
   let LIKELY = 30;
   let AVG = 20;
+  /* Below this the model is no guide to who will talk to us, tested on people it had not seen (0.5 is a coin toss). The
+     chance then stays off the page and the lists go by what did make a difference (Dec 24, 2026: 0.54 on Mack's network,
+     0.51 on Shruti's). It comes back by itself when the test passes again. */
+  const AUC_MIN = 0.6;
   const GRADES = [
     ['A', 'Strong fit', 'Owner or principal who regularly advises business owners'],
     ['B', 'Possible fit', 'Right kind of role with weaker signals'],
@@ -41,7 +46,8 @@
     ['EMPLOYEE', 'Employees and other roles'],
   ];
   const TYPE_NAME = Object.fromEntries(TYPES);
-  const AGES = [['old', 'Before 2020'], ['mid', '2020 to 2025'], ['new', 'In 2026']];
+  const oneKind = (k) => (window.CC_FOLLOW && window.CC_FOLLOW.kindName ? window.CC_FOLLOW.kindName(k) : TYPE_NAME[k] || k || ''); /* what one person is */
+  const AGES = [['old', 'Before 2020'], ['mid', '2020 to 2025'], ['new', 'Since the start of 2026']];
   const SCOPES = [
     ['new', 'New people', 'not in Zoho and no sign we talk to them yet'],
     ['known', 'Known to us, not in Zoho', 'on our Fireflies calls, in our Outlook, or our team: add them to Zoho'],
@@ -262,7 +268,7 @@
         test = { top: rate(held.slice(0, q)), bottom: rate(held.slice(-q)), auc: pos && neg ? auc / (pos * neg) : null, fifth: q };
       }
       return [{
-        base, ok, n: pool.length, w, test,
+        base, ok, n: pool.length, w, test, weak: !w || Boolean(test && test.auc != null && test.auc < AUC_MIN),
         byGrade: group((r) => r.fit, ['A', 'B', 'C']),
         byType: group((r) => r.type, TYPES.map(([k]) => k)),
         byAge: group((r) => r.age, AGES.map(([k]) => k)),
@@ -279,7 +285,7 @@
     fn: (all, model) => {
       const m = model[0];
       return all.map((r) => {
-        if (!m || !m.w || (r.fit !== 'A' && r.fit !== 'B')) return { ...r, chance: null };
+        if (!m || m.weak || (r.fit !== 'A' && r.fit !== 'B')) return { ...r, chance: null };
         const res = r.brief && r.brief.check !== 'none' ? r.brief.fit_after_research : null;
         const odds = Math.exp(score(m.w, r)) * (RES_ODDS[res] || 1);
         return { ...r, chance: Math.max(1, Math.round((odds / (1 + odds)) * 100)) };
@@ -334,6 +340,12 @@
   /* ---------- shared pieces ---------- */
   const researched = (r) => Boolean(r.brief && r.brief.check !== 'none');
   const resFit = (r) => (researched(r) ? r.brief.fit_after_research : null);
+  let weak = false; /* the chance is no guide at the moment (AUC_MIN), so no chance is shown or ranked on */
+  /* Who to start with when it is: an endorsement or a recommendation between them, then a High fit on the web, then the
+     grade, then whoever has been connected longest; ruled out by the web research last. */
+  const STEP = { High: 0, Medium: 1, Low: 3 };
+  const startWith = (a, b) => Number(resFit(a) === 'Low') - Number(resFit(b) === 'Low') || Number(b.tie) - Number(a.tie) || (STEP[resFit(a)] ?? 2) - (STEP[resFit(b)] ?? 2)
+    || String(a.fit || 'Z').localeCompare(String(b.fit || 'Z')) || String(a.connected || '9').localeCompare(String(b.connected || '9'));
   const chanceBadge = (r) => {
     const b = el('span', 'cc-mn-chance' + (r.chance >= LIKELY ? ' cc-mn-hi' : r.chance >= AVG ? ' cc-mn-mid' : ''), r.chance == null ? '—' : r.chance + '%');
     b.title = `Estimated chance of a real two-way conversation (Priority 1, signed or a meeting), learned from ${cfg.modelWho} connections already in our campaigns. Average ${AVG}%; ${LIKELY}%+ is ${LIKELY_X}× the average.`;
@@ -526,10 +538,11 @@
     const fresh = all.filter((r) => r.scope === 'new' && (r.fit === 'A' || r.fit === 'B'));
     const hot = fresh.filter((r) => r.chance >= LIKELY);
     const best = fresh.filter((r) => researched(r) && r.brief.fit_after_research === 'High');
+    const tied = fresh.filter((r) => r.tie); const m0 = rows(K + '_model')[0] || {}; const tieRaw = m0.byTie && m0.byTie.yes.n ? m0.byTie : null;
     const knownN = all.filter((r) => r.scope === 'known').length;
     const inZoho = all.filter((r) => r.scope === 'zoho').length;
     const asof = (all[0] || {}).export_date;
-    head.p.replaceChildren(numBtn(all.length, 'Every connection', all), document.createTextNode(` connections from ${cfg.whose} LinkedIn export${asof ? ' of ' + dayF(asof) : ''}, each checked against Zoho (live), our Fireflies calls, the TLS team and advisors${cfg.dm ? ', her LinkedIn messages' : ''}, and endorsements between ${cfg.who} and them, and ranked by the chance of a real conversation learned from our own results. `), numBtn(fresh.length, 'New strong or possible fits', fresh), document.createTextNode(' of them are new strong or possible fits: not in Zoho and not yet talking to us.'));
+    head.p.replaceChildren(numBtn(all.length, 'Every connection', all), document.createTextNode(` connections from ${cfg.whose} LinkedIn export${asof ? ' of ' + dayF(asof) : ''}, each checked against Zoho (live), our Fireflies calls, the TLS team and advisors${cfg.dm ? ', her LinkedIn messages' : ''}, and endorsements between ${cfg.who} and them, and ${weak ? 'put in the order to start with' : 'ranked by the chance of a real conversation learned from our own results'}. `), numBtn(fresh.length, 'New strong or possible fits', fresh), document.createTextNode(' of them are new strong or possible fits: not in Zoho and not yet talking to us.'));
     const tile = (cls, label, n, hint, fn) => {
       const b = el('button', 'cc-mn-stat ' + cls);
       b.type = 'button';
@@ -538,8 +551,9 @@
       return b;
     };
     stats.replaceChildren(
-      tile('cc-mn-sA', 'Best bets, researched', best.length, 'high chance and a High fit on the web: approach first', () => pickList('Best bets, researched High', best)),
-      tile('cc-mn-sB', `Above-average chance, ${LIKELY}%+`, hot.length, `${LIKELY_X}× our average of ${AVG}%: research these next`, () => pickList(`Above-average chance, ${LIKELY}%+`, hot)),
+      tile('cc-mn-sA', 'Best bets, researched', best.length, `${weak ? '' : 'high chance and '}a High fit on the web: approach first`, () => pickList('Best bets, researched High', best)),
+      weak ? tile('cc-mn-sB', 'Endorsed or recommended', tied.length, tieRaw ? `such people reached a conversation ${pctF(tieRaw.yes.raw)} of the time, others ${pctF(tieRaw.no.raw)}` : `an endorsement between ${cfg.who} and them`, () => pickList('Endorsed or recommended', tied))
+        : tile('cc-mn-sB', `Above-average chance, ${LIKELY}%+`, hot.length, `${LIKELY_X}× our average of ${AVG}%: research these next`, () => pickList(`Above-average chance, ${LIKELY}%+`, hot)),
       tile('cc-mn-sKnown', 'Known to us, not in Zoho', knownN, 'on our calls or team: add to Zoho', () => known.s.scrollIntoView({ behavior: 'smooth', block: 'start' })),
       tile('cc-mn-sIn', 'Already in Zoho', inZoho, 'matched by LinkedIn profile or name', () => goList({ scope: 'zoho', grade: new Set(), type: null, crm: null, sort: 'chance' })),
     );
@@ -550,7 +564,7 @@
     const m = rows(K + '_model')[0];
     if (!m || !m.n) { learn.p.textContent = `Not enough of ${cfg.modelWho} connections are in our campaigns yet to learn from.`; learnBody.replaceChildren(); learnTake.replaceChildren(); return; }
     const pool0 = modelPool();
-    learn.p.replaceChildren(document.createTextNode('Measured live on the '), numBtn(m.n, `${cfg.modelWho} connections in our B2B campaign or Founder Network`, pool0), document.createTextNode(` of ${cfg.modelWho} connections already in our B2B campaign or Founder Network: `), numBtn(m.ok, 'Progressed: Priority 1, signed or met', pool0.filter((r) => r.progressed), pctF(m.base)), document.createTextNode(' of them reached Priority 1, signed, or had a meeting. This is what the chances below are built on.'));
+    learn.p.replaceChildren(document.createTextNode('Measured live on the '), numBtn(m.n, `${cfg.modelWho} connections in our B2B campaign or Founder Network`, pool0), document.createTextNode(` of ${cfg.modelWho} connections already in our B2B campaign or Founder Network: `), numBtn(m.ok, 'Progressed: Priority 1, signed or met', pool0.filter((r) => r.progressed), pctF(m.base)), document.createTextNode(` of them reached Priority 1, signed, or had a meeting.${weak ? '' : ' This is what the chances below are built on.'}`));
     const pool = pool0;
     const block = (title, entries) => {
       const w = el('div', 'cc-mn-learnblock');
@@ -585,12 +599,16 @@
     const o = m.byAge.old; const n2 = m.byAge.new; const md = m.byAge.mid;
     if (n2.n && (o.n || md.n)) {
       const older = { ok: o.ok + md.ok, n: o.n + md.n };
-      take.push(`People ${cfg.modelWho2} have known since before 2026 progress at ${pctF(older.ok / older.n)}, against ${pctF(n2.raw)} for this year’s new connections: the existing network is worth more than cold connects.`);
+      take.push(`People ${cfg.modelWho2} ${cfg.modelWho2 === 'we' ? 'have' : 'has'} known since before 2026 progress at ${pctF(older.ok / older.n)}, against ${pctF(n2.raw)} for connections made since: the existing network is worth more than cold connects.`);
     }
     if (m.byTie.yes.n && m.byTie.no.n) take.push(`Where ${cfg.modelWho2} and the person endorsed or recommended each other, ${pctF(m.byTie.yes.raw)} progressed, against ${pctF(m.byTie.no.raw)} without.`);
     const ga = m.byGrade.A; const gc = m.byGrade.C;
-    if (ga.n && gc.n && Math.abs((ga.raw || 0) - (gc.raw || 0)) < 0.08) take.push(`A job title alone predicts little (strong fits ${pctF(ga.raw)}, weak fits ${pctF(gc.raw)}), so the ranking leans on relationship and kind of partner, not title.`);
-    if (m.test) {
+    if (ga.n && gc.n && Math.abs((ga.raw || 0) - (gc.raw || 0)) < 0.08 && !weak) take.push(`A job title alone predicts little (strong fits ${pctF(ga.raw)}, weak fits ${pctF(gc.raw)}), so the ranking leans on relationship and kind of partner, not title.`);
+    if (weak && ga.n && gc.n) take.push(`The grade says what someone could bring us, not how likely they are to talk: ${pctF(ga.raw)} of the strong fits progressed, ${pctF(gc.raw)} of the weak ones.`);
+    if (weak && m.test) {
+      const t = m.test;
+      take.push(`No chance is shown for each person at the moment. Tested on people it had not seen, it was no guide: the top fifth progressed ${pctF(t.top)} and the bottom fifth ${pctF(t.bottom)} (${t.auc.toFixed(2)}, where 0.50 is a coin toss). The lists start with the people ${cfg.who} endorsed or who endorsed ${cfg.who === 'Mack' ? 'him' : 'her'}, then a High fit on the web, then the grade, then the longest connection.`);
+    } else if (m.test) {
       const t = m.test;
       take.push(`Tested on people it wasn’t trained on: the top fifth by chance progressed ${pctF(t.top)}, the bottom fifth ${pctF(t.bottom)}${t.auc != null ? ` (AUC ${t.auc.toFixed(2)})` : ''}. The ranking ${t.auc >= 0.7 ? 'separates well' : 'is a real but modest signal'}, so the research below and ${cfg.who}’s own judgment still matter.`);
     }
@@ -600,13 +618,14 @@
   /* ---------- most likely, with research ---------- */
   let likelyAll = false;
   const drawLikely = (all) => {
-    const pool = all.filter((r) => r.scope === 'new' && r.chance != null && researched(r) && resFit(r) !== 'Low')
-      .sort((a, b) => Number(b.tie) - Number(a.tie) || b.chance - a.chance || (a.brief.check === 'confirmed' ? -1 : 1) - (b.brief.check === 'confirmed' ? -1 : 1) || String(a.connected).localeCompare(String(b.connected)));
+    likely.t.textContent = weak ? 'Looked up on the web: who to approach first' : 'Most likely to become partners';
+    const pool = all.filter((r) => r.scope === 'new' && (weak ? r.fit === 'A' || r.fit === 'B' : r.chance != null) && researched(r) && resFit(r) !== 'Low')
+      .sort(weak ? startWith : (a, b) => Number(b.tie) - Number(a.tie) || b.chance - a.chance || (a.brief.check === 'confirmed' ? -1 : 1) - (b.brief.check === 'confirmed' ? -1 : 1) || String(a.connected).localeCompare(String(b.connected)));
     const lows = all.filter((r) => r.scope === 'new' && resFit(r) === 'Low').length;
     const waiting = all.filter((r) => r.scope === 'new' && r.brief && r.brief.check === 'none').length;
     const lowL = all.filter((r) => r.scope === 'new' && resFit(r) === 'Low');
     const waitL = all.filter((r) => r.scope === 'new' && r.brief && r.brief.check === 'none');
-    likely.p.replaceChildren(document.createTextNode(`New people with the highest chance, each looked up on the web, those who endorsed or recommended ${cfg.who} (or ${cfg.pron} them) first: current role, firm, who they serve, risks, and how ${cfg.who} should open. `), numBtn(pool.length, 'Researched, not ruled out', pool), document.createTextNode(' shown'),
+    likely.p.replaceChildren(document.createTextNode(`New ${weak ? 'strong and possible fits' : 'people with the highest chance'}, each looked up on the web, those who endorsed or recommended ${cfg.who} (or ${cfg.pron} them) first: current role, firm, who they serve, risks, and how ${cfg.who} should open. `), numBtn(pool.length, 'Researched, not ruled out', pool), document.createTextNode(' shown'),
       ...(lows ? [document.createTextNode('; '), numBtn(lows, 'Ruled out by research', lowL), document.createTextNode(' ruled out by research (competitor, inactive or outside our market) and moved down the list')] : []),
       ...(waiting ? [document.createTextNode('; '), numBtn(waiting, cfg.waitLabel, waitL), document.createTextNode(` ${cfg.waitText}`)] : []), document.createTextNode('.'));
     likelyHelp.replaceChildren(...(pool.length ? [bookmarkHelp()] : []));
@@ -618,7 +637,7 @@
       const who = el('div', 'cc-mn-bwho');
       who.append(personLink(r), el('span', 'cc-mn-brole', b.current_role && b.current_role !== 'Not found' ? b.current_role : [r.position, r.company].filter(Boolean).join(' at ')));
       const tags = el('div', 'cc-mn-btags');
-      tags.append(chanceBadge(r), el('span', 'cc-mn-ptype', TYPE_NAME[r.type] || r.type));
+      tags.append(...(weak ? [gradePill(r.fit)] : [chanceBadge(r)]), el('span', 'cc-mn-ptype', oneKind(r.type)));
       if (b.fit_after_research) tags.append(el('span', 'cc-mn-rfit cc-mn-rfit-' + b.fit_after_research.toLowerCase(), `Research: ${b.fit_after_research}`));
       if (b.check === 'partial') { const w = el('span', 'cc-mn-rfit cc-mn-rfit-medium', 'Role not confirmed'); w.title = 'The web research couldn’t confirm their current role. Check their LinkedIn profile before reaching out.'; tags.append(w); }
       top.append(who, tags);
@@ -740,23 +759,25 @@
   const drawKinds = () => {
     const all = rows(K + '_ranked');
     const fits = all.filter((r) => r.scope === 'new' && (r.fit === 'A' || r.fit === 'B'));
-    kinds.p.textContent = 'Strong and possible fits not in Zoho and not yet talking to us, by kind of partner, with the average chance for each kind. Select a row to list them.';
+    kinds.p.textContent = `Strong and possible fits not in Zoho and not yet talking to us, by kind of partner, ${weak ? 'the kinds with the most strong fits first' : 'with the average chance for each kind'}. Select a row to list them.`;
     const groups = TYPES.map(([k, label]) => {
       const l = fits.filter((r) => r.type === k);
       const avg = l.length ? l.reduce((s, r) => s + (r.chance || 0), 0) / l.length : 0;
       return { k, label, n: l.length, a: l.filter((r) => r.fit === 'A').length, hot: l.filter((r) => r.chance >= LIKELY).length, avg };
-    }).filter((g) => g.n).sort((x, y) => y.avg - x.avg);
+    }).filter((g) => g.n).sort((x, y) => (weak ? y.a - x.a || y.n - x.n : y.avg - x.avg));
     const peak = Math.max(1, ...groups.map((g) => g.n));
     kindsBody.replaceChildren(...groups.map((g) => {
       const row = el('button', 'cc-mn-bar');
       row.type = 'button';
       row.setAttribute('aria-pressed', String(st.type === g.k));
       const track = el('span', 'cc-mn-track');
-      const fa = el('i', 'cc-mn-fa'); fa.style.width = (g.hot / peak) * 100 + '%';
-      const fb = el('i', 'cc-mn-fb'); fb.style.width = ((g.n - g.hot) / peak) * 100 + '%';
+      const dark = weak ? g.a : g.hot;
+      const fa = el('i', 'cc-mn-fa'); fa.style.width = (dark / peak) * 100 + '%';
+      const fb = el('i', 'cc-mn-fb'); fb.style.width = ((g.n - dark) / peak) * 100 + '%';
       track.append(fa, fb);
-      row.append(el('span', 'cc-mn-blab', g.label), track, el('span', 'cc-mn-bnum', `${Math.round(g.avg)}% avg chance`), el('span', 'cc-mn-bnew', `${intF(g.n)} people · ${intF(g.hot)} at ${LIKELY}%+`));
-      row.title = `${g.label}: ${g.n} new strong or possible fits, ${g.hot} with a ${LIKELY}%+ chance; average chance ${Math.round(g.avg)}%. Select to list them.`;
+      row.append(el('span', 'cc-mn-blab', g.label), track, ...(weak ? [el('span', 'cc-mn-bnum', `${intF(g.a)} strong`), el('span', 'cc-mn-bnew', `${intF(g.n)} people`)]
+        : [el('span', 'cc-mn-bnum', `${Math.round(g.avg)}% avg chance`), el('span', 'cc-mn-bnew', `${intF(g.n)} people · ${intF(g.hot)} at ${LIKELY}%+`)]));
+      row.title = weak ? `${g.label}: ${g.n} new fits, ${g.a} of them strong. Select to list them.` : `${g.label}: ${g.n} new strong or possible fits, ${g.hot} with a ${LIKELY}%+ chance; average chance ${Math.round(g.avg)}%. Select to list them.`;
       row.addEventListener('click', () => goList({ scope: 'new', type: st.type === g.k ? null : g.k, grade: new Set(['A', 'B']), sort: 'chance' }));
       return row;
     }));
@@ -772,7 +793,7 @@
       && (!q || `${r.name} ${r.position} ${r.company} ${r.why} ${r.refer} ${(researched(r) && r.brief.why) || ''}`.toLowerCase().includes(q)));
   };
   const sorters = {
-    chance: (a, b) => (b.chance ?? -1) - (a.chance ?? -1) || a.fit.localeCompare(b.fit) || String(a.connected).localeCompare(String(b.connected)),
+    chance: (a, b) => (weak ? startWith(a, b) : 0) || (b.chance ?? -1) - (a.chance ?? -1) || a.fit.localeCompare(b.fit) || String(a.connected).localeCompare(String(b.connected)),
     connected: (a, b) => String(a.connected).localeCompare(String(b.connected)),
     newest: (a, b) => String(b.connected).localeCompare(String(a.connected)),
     name: (a, b) => String(a.name).localeCompare(String(b.name)),
@@ -805,7 +826,7 @@
     search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value; st.page = 0; drawList(true); }, 180); });
     const res = chip('Researched only', st.researched, () => { st.researched = !st.researched; st.page = 0; drawList(); });
     const sortSel = el('select', 'cc-mn-select'); sortSel.setAttribute('aria-label', 'Sort');
-    sortSel.append(new Option('Sort: most likely first', 'chance'), new Option('Sort: longest-standing connection', 'connected'), new Option('Sort: newest connection', 'newest'), new Option('Sort: name', 'name'));
+    sortSel.append(new Option(weak ? 'Sort: who to start with' : 'Sort: most likely first', 'chance'), new Option('Sort: longest-standing connection', 'connected'), new Option('Sort: newest connection', 'newest'), new Option('Sort: name', 'name'));
     sortSel.value = st.sort;
     sortSel.addEventListener('change', () => { st.sort = sortSel.value; st.page = 0; drawList(); });
     const reset = el('button', 'cc-go', 'Reset filters'); reset.type = 'button';
@@ -819,7 +840,7 @@
   const download = (lst) => {
     const B = (r, k) => (researched(r) && r.brief[k]) || '';
     const cols = [['Name', (r) => r.name], ['LinkedIn', (r) => r.url], ['Position', (r) => r.position], ['Company', (r) => r.company], ['Connected', (r) => r.connected],
-      ['Chance %', (r) => (r.chance == null ? '' : r.chance)], ['Grade', (r) => r.fit], ['Kind of partner', (r) => TYPE_NAME[r.type] || r.type], ['Why', (r) => r.why], ['Could refer', (r) => r.refer],
+      ...(weak ? [] : [['Chance %', (r) => (r.chance == null ? '' : r.chance)]]), ['Grade', (r) => r.fit], ['Kind of partner', (r) => oneKind(r.type)], ['Why', (r) => r.why], ['Could refer', (r) => r.refer],
       ['Relationship', (r) => relLine(r)], ['Research fit', (r) => B(r, 'fit_after_research')], ['Role confirmed', (r) => (researched(r) ? (r.brief.check === 'confirmed' ? 'Yes' : 'No') : '')], ['Sources', (r) => (researched(r) ? (r.brief.sources || []).join(' ') : '')], ['Current role (research)', (r) => B(r, 'current_role')], ['Location', (r) => B(r, 'location')],
       ['Company (research)', (r) => B(r, 'company')], ['Why them (research)', (r) => B(r, 'why')], ['Risks', (r) => B(r, 'risks')], ['Approach', (r) => B(r, 'approach')], ['Opener', (r) => B(r, 'opener')],
       ['In Zoho', (r) => (r.zoho_id ? (r.crm === 'b2b' ? `B2B campaign${r.priority ? ' P' + r.priority : ''}` : CRM_NAME[r.crm]) : (r.rel ? REL_NAME[r.rel] + ', not in Zoho' : 'Not in Zoho'))], ['Zoho link', (r) => (r.zoho_id ? ZOHO + 'Contacts/' + r.zoho_id : '')]];
@@ -852,7 +873,7 @@
     list.p.textContent = st.pick ? `The people behind the number you selected. Reset filters or pick a scope tab to go back to the full list. Nothing here is written to Zoho.` : `${sc[2][0].toUpperCase()}${sc[2].slice(1)}. ${parts.length ? 'Showing: ' + parts.join(', ') + '.' : 'Showing every grade.'} Nothing here is written to Zoho.`;
     const tbl = el('table', 'cc-tbl cc-mn-tbl');
     const thead = el('thead'); const hr = el('tr');
-    ['Chance', 'Grade', 'Name', 'Title and company', 'Kind of partner', 'Why', 'Relationship', 'Status', 'Connected'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
+    [...(weak ? [] : ['Chance']), 'Grade', 'Name', 'Title and company', 'Kind of partner', 'Why', 'Relationship', 'Status', 'Connected'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
     thead.append(hr); tbl.append(thead);
     const tb = el('tbody');
     slice.forEach((r) => {
@@ -864,7 +885,7 @@
       const why = el('td', 'cc-mn-whycell', (researched(r) && r.brief.why) || r.why || '—');
       if (resFit(r)) why.prepend(el('span', 'cc-mn-rfit cc-mn-rfit-' + resFit(r).toLowerCase(), `Research: ${resFit(r)}`), document.createTextNode(' '));
       const z = el('td'); z.append(crmCell(r));
-      tr.append(ch, g, n, role, el('td', null, TYPE_NAME[r.type] || r.type || '—'), why, el('td', 'cc-mn-whycell', relLine(r) || '—'), z, el('td', 'cc-mn-date', dayF(r.connected)));
+      tr.append(...(weak ? [] : [ch]), g, n, role, el('td', null, oneKind(r.type) || '—'), why, el('td', 'cc-mn-whycell', relLine(r) || '—'), z, el('td', 'cc-mn-date', dayF(r.connected)));
       tb.append(tr);
     });
     tbl.append(tb);
@@ -892,6 +913,7 @@
     }
     parts.forEach((p) => { p.hidden = false; });
     const m = rows(K + '_model')[0];
+    weak = !m || Boolean(m.weak);
     if (m && m.base) { AVG = Math.round(m.base * 100); LIKELY = Math.round(m.base * LIKELY_X * 100); }
     const all = rows(K + '_ranked');
     drawHead(all);
@@ -901,7 +923,7 @@
     drawKnown(all);
     drawKinds();
     drawList();
-    foot.textContent = `How this works: every connection was read and graded by hand against the partners who have signed with us or reached Priority 1. Zoho is matched live by LinkedIn profile, else by first and last name (credentials, bracketed nicknames and middle initials ignored; records holding the whole name in Last Name included; short first-name forms such as Matt for Matthew only with a distinctive last name or the same company). We know someone when they were on a Fireflies call with us from Sep 2025 (an attendee whose name or email address is exactly theirs, or their first name at their own company’s domain; meeting titles are never used; calls with Asinpa and job interviews are left out), when the team’s Outlook holds mail or meetings with them (${cfg.outlookNote}), or when they are on the TLS website’s team or advisors list (matched by LinkedIn profile). Endorsements and recommendations come from ${cfg.whose} LinkedIn export.${cfg.footExtra} The chance comes from a logistic regression fitted live on ${cfg.modelWho} connections already in our campaigns (kind of partner, when they connected, endorsements, grade), so it changes as they progress; web research then nudges it up for a High fit and down for a Low one. Researched briefs use public web sources as of the research date; check before outreach. Nothing on this tab is written to Zoho.`;
+    foot.textContent = `How this works: every connection was read and graded by hand against the partners who have signed with us or reached Priority 1. Zoho is matched live by LinkedIn profile, else by first and last name (credentials, bracketed nicknames and middle initials ignored; records holding the whole name in Last Name included; short first-name forms such as Matt for Matthew only with a distinctive last name or the same company). We know someone when they were on a Fireflies call with us from Sep 2025 (an attendee whose name or email address is exactly theirs, or their first name at their own company’s domain; meeting titles are never used; calls with Asinpa and job interviews are left out), when the team’s Outlook holds mail or meetings with them (${cfg.outlookNote}), or when they are on the TLS website’s team or advisors list (matched by LinkedIn profile). Endorsements and recommendations come from ${cfg.whose} LinkedIn export.${cfg.footExtra} ${weak ? `A chance for each person, fitted live on ${cfg.modelWho} connections already in our campaigns, is worked out and tested at every build and shows only when it holds up on people it had not seen (${AUC_MIN.toFixed(2)} or better, where 0.50 is a coin toss).` : `The chance comes from a logistic regression fitted live on ${cfg.modelWho} connections already in our campaigns (kind of partner, when they connected, endorsements, grade), so it changes as they progress; web research then nudges it up for a High fit and down for a Low one.`} Researched briefs use public web sources as of the research date; check before outreach. Nothing on this tab is written to Zoho.`;
   };
 
   return { draw, personLink, gradePill, crmCell, chip };
@@ -971,7 +993,7 @@
     const take = [];
     if (rb.n) take.push(`People both of you know progress at ${pf(rb)} (${rb.ok} of ${rb.n} in our campaigns), against ${pf(rm)} for Mack’s connections only (${rm.ok} of ${rm.n}) and ${pf(rs)} for Shruti’s only (${rs.ok} of ${rs.n}). A second connection on our team is a signal worth ranking on.`);
     const ms = rows('sn_model')[0];
-    if (ms && ms.n) take.push(`Shruti’s chances come from a model fitted on both networks’ campaign contacts (${intF(ms.n)} people, ${pctF(ms.base)} progressed), because her own campaign pool is small; Mack’s chances still use his own.`);
+    if (ms && ms.n) take.push(`${ms.weak ? 'What makes a difference in Shruti’s network is read from' : 'Shruti’s chances come from a model fitted on'} both networks’ campaign contacts (${intF(ms.n)} people, ${pctF(ms.base)} progressed), because her own campaign pool is small; Mack’s ${ms.weak ? 'is read from' : 'chances still use'} his own.`);
     const oldS = Sh.filter((r) => yearOf(r.connected) && yearOf(r.connected) < 2026);
     if (oldS.length) take.push(`${intF(oldS.length)} of Shruti’s connections date from before 2026, mostly film and media; only ${intF(oldS.filter((r) => r.fit === 'A').length)} grade as strong fits, and web research confirmed few of them. Her value is the 2026 B2B connections and the conversations she’s already having.`);
     const wrongOwner = sZ.filter((r) => !r.zoho_assigned && r.zoho_by === 'LinkedIn profile' && !r.insider);

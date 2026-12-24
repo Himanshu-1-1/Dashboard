@@ -281,7 +281,7 @@
       const re = el('td'); re.append(pill(r)); if (r.reaction.quote) re.append(el('small', 'cc-fu-quote', `“${r.reaction.quote.slice(0, 90)}${r.reaction.quote.length > 90 ? '…' : ''}”`));
       const msg = el('td');
       const open = st.open.has(r.id);
-      const mb = btn('cc-chip cc-days-btn', r.draft ? (r.draft.kind === 'reply' ? 'Reply' : 'Message') : 'Not drafted', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
+      const mb = btn('cc-chip cc-days-btn', (r.draft ? r.draft.kind === 'reply' : r.reach.owed) ? 'Reply' : 'Message', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
       mb.setAttribute('aria-expanded', String(open));
       msg.append(mb);
       if (r.reach.owed && r.reply && r.reply.msg) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = F.closedRef(r.id, r.reply.msg); msg.append(na); }

@@ -198,14 +198,24 @@
   const RUNS = /\b(owner|founder|co-?founder|ceo|chief executive|president|managing (partner|director)|principal)\b/i;
   const SELLS = /\b(sales|business development|biz ?dev|revenue|partnerships?|channel|account (executive|manager)|alliances?|go[- ]to[- ]market|growth)\b/i;
   const PARTNER_KIND = /consult|msp|managed|staffing|recruit|agency|reseller|integrator|advis|coach|connector|banker|accountant|\bcpa\b|attorney|lawyer|broker|fractional|implement/i;
+  /* The kinds the LinkedIn review uses, in words for one person (network.js keeps the plural headings). */
+  const KIND_NAME = { COACH: 'Business coach or peer group', SALES_BD: 'Sales or business development', MGMT_CONSULT: 'Management or operations consultant', ADVISOR_FIN: 'Finance, legal or M&A advisor', FRACTIONAL: 'Fractional or interim executive',
+    STAFFING: 'Staffing or recruiting', IT_SERVICES: 'IT services, MSP or software firm', ERP_CRM: 'ERP or CRM consultant', AGENCY: 'Marketing or digital agency', VENDOR_ALLIANCE: 'Software vendor alliances', INVESTOR: 'Investor',
+    ENTERPRISE_EXEC: 'Executive at an operating company', EMPLOYEE: 'Employee', OWNER_SMB: 'Owner of a smaller company', HEALTHCARE_EXEC: 'Healthcare executive', STUDENT: 'Student' };
+  function kindName(k) {
+    const t = str(k).trim(); if (!t) return '';
+    if (KIND_NAME[t.toUpperCase()]) return KIND_NAME[t.toUpperCase()];
+    if (!/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(t)) return t; /* words already */
+    const w = t.replace(/_/g, ' ').toLowerCase(); return w[0].toUpperCase() + w.slice(1);
+  }
   function businessOf(b) {
-    const x = b || {}; let v = 0; const reasons = [];
+    const x = b || {}; let v = 0; const reasons = []; const kind = kindName(x.kind);
     const fit = str(x.fit).toUpperCase();
     if (fit === 'X') return { v: 0, band: 'Low', reasons: ['Graded not a prospect on LinkedIn'] };
     if (fit === 'A') { v += 0.30; reasons.push('LinkedIn grade A'); } else if (fit === 'B') { v += 0.18; reasons.push('LinkedIn grade B'); } else if (fit === 'C') { v += 0.05; reasons.push('LinkedIn grade C'); }
     const runs = RUNS.test(str(x.title)); const sells = SELLS.test(str(x.title));
     if (runs && sells) { v += 0.25; reasons.push('Runs a firm and sells'); } else if (sells) { v += 0.15; reasons.push('Sells for a living'); } else if (runs) { v += 0.15; reasons.push('Runs their firm'); }
-    if (x.kind && PARTNER_KIND.test(str(x.kind))) { v += 0.10; reasons.push(str(x.kind)); }
+    if (kind && PARTNER_KIND.test(kind)) { v += 0.10; reasons.push(kind); }
     if (x.intros > 0) { v += 0.15; reasons.push(`Introduced ${x.intros}`); }
     if (x.referred > 0) { v += 0.20; reasons.push(`Referred ${x.referred} deal${x.referred === 1 ? '' : 's'}`); }
     if (x.clientDeals > 0) { v += 0.15; reasons.push('Client deal on their company'); }
@@ -447,7 +457,7 @@
     return box === first[0] || (rest.length > 0 && (box === words.map((w) => w[0]).join('') || box === first[0] + rest[rest.length - 1][0]));
   }
 
-  const api = { SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

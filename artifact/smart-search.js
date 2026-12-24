@@ -27,6 +27,9 @@
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[address]')
     .replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]');
 
+  /* what our LinkedIn review calls them, in words (follow-rank.js holds the names) */
+  const kindName = (k) => (root && root.CC_FOLLOW && root.CC_FOLLOW.kindName ? root.CC_FOLLOW.kindName(k) : str(k).replace(/_/g, ' ').toLowerCase());
+
   const KINDS = ['does', 'leads', 'supplies', 'sources'];
   const FITS = ['strong', 'good', 'possible'];
   const ROLES = ['does', 'leads', 'supplies', 'sources', 'knows'];
@@ -108,7 +111,7 @@
       if (p.firmWhat) lines.push(line('web', p.firmWhat));
       if (p.firm || p.fcaps) lines.push(line('firm', [p.fcaps ? String(p.fcaps).replace(/;/g, ', ') : '', p.firm || ''].filter(Boolean).join('. ')));
       if (p.detail) lines.push(line('map', p.detail));
-      if (p.gwhy || p.grefer || p.gtype) lines.push(line('review', [p.gtype, p.gwhy, p.grefer ? 'Could refer: ' + p.grefer : ''].filter(Boolean).join('. ')));
+      if (p.gwhy || p.grefer || p.gtype) lines.push(line('review', [kindName(p.gtype), p.gwhy, p.grefer ? 'Could refer: ' + p.grefer : ''].filter(Boolean).join('. ')));
       if (p.li && skillLabel) {
         const e = (p.li.e || []).map(skillLabel).filter(Boolean);
         const m = (p.li.m || []).map(skillLabel).filter(Boolean);
