@@ -180,7 +180,8 @@ Everyone else keeps the message they had.
 
 **Everyone's message written in one afternoon, and what reading them showed** (Hemang, Dec 24, 2026: "draft any and all messages that you can"; and his standing request of Dec 23, to focus on the drafts "and how those should and can be improved"; branch `plan-by-hand`).
 Eight runs between 1:27 and 2:21 PM IST wrote 1,193 messages; each of the 1,087 people on the list has one written by the rules in force (version d6), and none was left waiting or failed.
-Until then 198 people nobody is about to write to still had one written by older rules.
+The daily run on `main` at 4:15 PM then wrote 46 of them again by the old rules, because this branch was not merged yet; one run after the merge puts them right (see The daily jobs by hand in `claude-and-jobs.md`).
+Before that afternoon, 198 people nobody is about to write to still had one written by older rules.
 More than 150 were read in full afterwards, every reply we owe and every message around a meeting among them.
 Most were good: they answer what was asked, name the right day and say what they rest on.
 These faults were found and put right:

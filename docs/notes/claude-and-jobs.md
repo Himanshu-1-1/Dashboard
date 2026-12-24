@@ -105,6 +105,11 @@ The first run on it, that hour's scan: 10 answers, 29,000 tokens read and 3,000 
 No laptop has to be on for it: the jobs and the token are on GitHub.
 Only the bot's history comes from Hemang's laptop, at about 6 minutes past each hour (IST) while it is on, so a run reads what was last sent.
 
+**The first daily run on it** (Dec 24, 2026, 4:15 PM IST, on `main`): done in three and a half minutes with 63 answers through the plan, 59 of them for 46 messages and 4 for missed follow-ups, about 900,000 tokens read, none failed and none left waiting.
+The deal review and the call scores had nothing new to read.
+The weekly sales research stopped for lack of credit, as expected, and kept its last copy.
+The site was rebuilt after it.
+
 ## The daily jobs by hand
 
 **The daily jobs by hand, one part at a time, with as much of the plan as it gives until a set time** (Hemang, Dec 24, 2026, 1:22 PM IST: "draft as many messages as you can right now. My usage limit will be resetting at … 2:30 IST. And before that, I would like for you to draft any and all messages that you can", then "not just drafts, anything else that is required, you can go ahead and use it"; built on branch `plan-by-hand`).
@@ -117,6 +122,8 @@ The share each run has of the plan (80 answers for messages) is right for a sche
 - In code: `CLAUDE_PLAN_MAX` and `CLAUDE_PLAN_UNTIL` (`claude_api.mjs`), `CLAUDE_PLAN_PARALLEL` (`claude_plan.mjs`, 4 when not set).
   An answer that says too many requests without naming a limit is only crowded, and is asked again after a longer wait; one that names the limit ends the run and keeps its work.
 - A run started without either input is what it was.
+- **A run from a branch writes to the same place as `main`.** The branch had read some histories better and written those messages again; the daily run on `main` two hours later read them the old way, took the messages for out of date and wrote 46 of them again by the old rules, and one person the branch had found was off the list.
+  So a branch that changes how a history is read is merged before the next 4:15 PM IST run, or the messages are run once more after the merge.
 
 *Started like this:* `gh workflow run deal-signals.yml -R Himanshu-1-1/Dashboard --ref main -f part=messages -f until=2026-12-24T08:56:30Z`
 
