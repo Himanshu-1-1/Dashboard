@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
 import { correctMail, deriveAll, mailSides, rowsOf } from './feed_derive.mjs';
+import { wishDays } from './wish_days.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
 import { digestLines } from './li_chat.mjs';
@@ -210,6 +211,11 @@ if (sealedFiles.length) {
       sealed.mail_days = d.mail_days;
       /* Dec 23, 2026: who the bot's untied records are, so Ask Claude reads someone's whole history and not one copy's */
       sealed.feed_ties = d.feed_ties;
+      /* Dec 24, 2026: who has wished whom and when, for the Wishes tab (days only, never the words) */
+      try {
+        sealed.wish_days = wishDays(feedObj, d.match);
+        console.log(`Wishes: ${sealed.wish_days.length} days on which a wish was exchanged with ${new Set(sealed.wish_days.map((r) => r.z)).size} contacts.`);
+      } catch (err) { console.log(`::warning::the wishes already exchanged could not be worked out (${err.message}); the Wishes tab goes out without them.`); }
       /* Dec 23, 2026: the feed's email counts, without the mail a calendar or a system sent in someone's name */
       if (Array.isArray(sealed.b2b_mail)) {
         const b2b = new Set(contacts.filter((c) => [].concat(c.Tag || []).some((t) => String((t && t.name) || t) === B2B_TAG)).map((c) => String(c.id)));

@@ -17,6 +17,13 @@
      nz_dismiss      ref "<the bot's 16-hex key>" (Hemang, Dec 22, 2026): leave this person off People we talk with
                      who are not in Zoho for everyone; their messages still count as follow-ups. Restorable.
 
+     wish_sent       ref "<Zoho contact id>|<occasion>-<year>" (Hemang, Dec 24, 2026): a teammate sent this person the wish
+                     for that occasion (artifact/wishes.js names them), so nobody sends a second one. The mark holds who,
+                     when and, when it is known, the channel; never the words. It is no follow-up and no answer: it moves
+                     no count and closes nothing that is owed;
+     wish_on         ref "<Zoho contact id>|<occasion>": a teammate says this person keeps that occasion, so they are on its
+                     list every year; wish_off, same ref: leave them out of it. One or the other, never both.
+
    Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
    or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
    set and clear is logged with who and when. Nothing here touches Zoho, and nothing is deleted from the log. Stored:
@@ -34,6 +41,9 @@ const KINDS = {
   sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true },
   missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/ },
   nz_dismiss: { re: /^[0-9a-f]{16}$/ },
+  wish_sent: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})-20\\d{2}$`), channel: 'maybe', wish: true },
+  wish_on: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_off', wish: true },
+  wish_off: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_on', wish: true },
 };
 export const CHANNELS = ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'];
 export const SENT_BACK = KINDS.sent.back;
@@ -41,6 +51,11 @@ export const SENT_BACK = KINDS.sent.back;
 const SENT_KEEP_DAYS = 120;
 const PER_DAY = 300;
 const LIST_MAX = 5000;
+/* Wishes go out by the hundred in a few days, so they have a limit and a list of their own and never crowd the other marks
+   out. A sent one is read for this many days: longer than any occasion is offered. */
+const WISH_PER_DAY = 2000;
+const WISH_KEEP_DAYS = 60;
+const WISH_LIST_MAX = 8000;
 
 export class MarkRefused extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -71,24 +86,26 @@ const allowed = (may) => { if (!may) throw new MarkRefused(403, 'forbidden', 'Th
 
 export async function listMarks(env) {
   const from = ctDay(new Date(Date.now() - SENT_KEEP_DAYS * 86400000));
-  const rows = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE kind <> 'sent' OR substr(ref, instr(ref, '|') + 1) >= ?2 ORDER BY at DESC LIMIT ?1").bind(LIST_MAX, from).all();
-  return (rows.results || []).map((r) => ({ kind: r.kind, ref: r.ref, by: r.by, at: r.at, note: r.note || null }));
+  const rows = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) <> 'wish_' AND (kind <> 'sent' OR substr(ref, instr(ref, '|') + 1) >= ?2) ORDER BY at DESC LIMIT ?1").bind(LIST_MAX, from).all();
+  const wishes = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) = 'wish_' AND (kind <> 'wish_sent' OR at >= ?2) ORDER BY at DESC LIMIT ?1").bind(WISH_LIST_MAX, new Date(Date.now() - WISH_KEEP_DAYS * 86400000).toISOString()).all();
+  return [...(rows.results || []), ...(wishes.results || [])].map((r) => ({ kind: r.kind, ref: r.ref, by: r.by, at: r.at, note: r.note || null }));
 }
 
 export async function setMark(env, now, who, may, body) {
   allowed(may);
   const { kind, ref, spec } = check(body, now);
-  const note = spec.channel ? channelOf(body.note) : cleanNote(body.note);
+  const note = spec.channel === 'maybe' ? (str(body.note).trim() ? channelOf(body.note) : null) : spec.channel ? channelOf(body.note) : cleanNote(body.note);
   const at = now.toISOString();
   const had = await env.DB.prepare('SELECT by, at, note FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref).first();
   if (had) return { ok: true, repeated: true, mark: { kind, ref, by: had.by, at: had.at, note: had.note || null } };
-  const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM mark_log WHERE by = ?1 AND substr(at, 1, 10) = ?2').bind(who.name, at.slice(0, 10)).first();
-  if (today && Number(today.n) >= PER_DAY) throw new MarkRefused(429, 'limit', 'That is a lot of marks for one day. Try again tomorrow, or ask Hemang.');
+  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM mark_log WHERE by = ?1 AND substr(at, 1, 10) = ?2 AND (substr(kind, 1, 5) = 'wish_') = ?3").bind(who.name, at.slice(0, 10), spec.wish ? 1 : 0).first();
+  if (today && Number(today.n) >= (spec.wish ? WISH_PER_DAY : PER_DAY)) throw new MarkRefused(429, 'limit', 'That is a lot of marks for one day. Try again tomorrow, or ask Hemang.');
   const batch = [
     env.DB.prepare('INSERT INTO marks (kind, ref, by, at, note) VALUES (?1, ?2, ?3, ?4, ?5)').bind(kind, ref, who.name, at, note),
     env.DB.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES (?1, ?2, ?3, ?4, 'set', ?5)").bind(kind, ref, who.name, at, note),
   ];
-  /* A day is either "did not happen" or "did happen": setting one takes the other away. */
+  /* A day is either "did not happen" or "did happen", and a person is on an occasion's list or left out of it: setting one
+     takes the other away. */
   if (spec.other) {
     const was = await env.DB.prepare('SELECT 1 AS one FROM marks WHERE kind = ?1 AND ref = ?2').bind(spec.other, ref).first();
     if (was) batch.unshift(

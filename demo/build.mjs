@@ -81,7 +81,7 @@ html = html.replace(/<meta name="robots"[^>]*>\n?/, '');
 html = html.replace('<head>', '<head>\n<meta name="robots" content="noindex">');
 
 // Tabs the demo hides or locks never run, so their scripts and stylesheets stay out of the build.
-const LEFT_OUT = ['bbtrack', 'legal-read', 'legal', 'brand-rules', 'brand', 'users', 'activity', 'accounting', 'payroll-rules', 'payroll', 'invoices', 'cos', 'ops', 'roleday', 'gaps-rules', 'gaps', 'nonzoho'];
+const LEFT_OUT = ['bbtrack', 'legal-read', 'legal', 'brand-rules', 'brand', 'users', 'activity', 'accounting', 'payroll-rules', 'payroll', 'invoices', 'cos', 'ops', 'roleday', 'gaps-rules', 'gaps', 'nonzoho', 'wishes', 'wishes-tab'];
 LEFT_OUT.forEach((name) => {
   const tag = `<script src="${name}.js"></script>`;
   if (!html.includes(tag)) fail(`site/index.html no longer loads ${name}.js; update LEFT_OUT in demo/build.mjs.`);
@@ -109,7 +109,7 @@ const silence = (startsWith, tag) => {
 
 // Hidden tabs keep their structure, for the page's scripts that draw into it, but none of their words, and an
 // unnamed button, so nothing in the page's markup describes them.
-const HIDDEN_TABS = ['mc', 'bb', 'legal'];
+const HIDDEN_TABS = ['mc', 'bb', 'legal', 'ws'];
 HIDDEN_TABS.forEach((id) => {
   silence(`<section class="cc-page" id="${id}"`, 'section');
   const btn = new RegExp(`(<button[^>]*data-tab="${id}"[^>]*>)[\\s\\S]*?(</button>)`);

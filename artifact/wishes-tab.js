@@ -1,0 +1,326 @@
+/* The Wishes tab (under People), and “Send a Christmas wish” at the top of a contact card and of a suggested message
+   (Hemang, Dec 24, 2026; docs/notes/wishes.md). The rules (which occasion, who, in what order, the wordings) are in
+   wishes.js. This file draws, and changes nothing but the team's own ticks.
+
+   One box does the work in all three places: a menu of every message there is for this person (the ones Claude wrote for
+   them, the wordings that are ready for anyone, on a card their suggested message too), the text, which can be edited, and
+   the ways to send it: WhatsApp opens with the words typed in, LinkedIn opens with them copied, email opens in the mail
+   app. Nothing is sent from here.
+
+   Who has been wished already comes from the messages themselves (`wish_days`, worked out by the hourly build) and from
+   Mark sent, a tick everyone sees (`wish_sent`, backend/marks.js). A tick is no follow-up and closes nothing that is owed.
+   Undo: drop this file and wishes.css, the tab's button and section in site/index.html, and the wish kinds in marks.js. */
+(() => {
+  'use strict';
+  const W = window.CC_WISH; const dash = window.dash;
+  if (window.CC_WISHES || !dash || !W) return;
+  const TAB = 'ws'; const PAGE = 20; const AHEAD = 45; /* how many days ahead a birthday is listed */
+  const NONE = [];
+  const str = (v) => (v == null ? '' : String(v));
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const btn = (cls, text, run) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(b); }); return b; };
+  const num = (n) => Number(n || 0).toLocaleString('en-US');
+  const people1 = (n) => (n === 1 ? '1 person' : `${num(n)} people`);
+  const dayF = (day) => (day ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '');
+  const dayLong = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
+  const rowsOf = (id) => { try { const d = dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : NONE; } catch (err) { return NONE; } };
+  const marks = () => window.CC_MARKS || { can: () => false, rev: () => 0, get: () => null, list: () => NONE };
+  const partial = () => Boolean(window.CC_SCOPE && window.CC_SCOPE.full === false);
+
+  dash.loader('wish_people', {
+    description: 'Zoho Contacts with a Birthday (the month and the day, never the year) or a Geography, one row each.',
+    fn: ({ answer }) => {
+      const a = typeof answer === 'string' ? (answer.trim() ? JSON.parse(answer) : {}) : (answer || {});
+      if (a.status === 'error' || (a.code && !a.data)) throw new Error(a.message || a.code || 'Zoho CRM refused the query');
+      const body = a.data && !Array.isArray(a.data) ? a.data : a;
+      const rows = (Array.isArray(body.data) ? body.data : []).map((r) => ({ id: str(r.id), bday: /^\d\d-\d\d$/.test(str(r.Birthday)) ? r.Birthday : null, place: r.Other_Country || null }));
+      return { columns: ['id', 'bday', 'place'], rows, cut: Boolean(body.info && body.info.more_records) };
+    },
+  });
+
+  /* ---------- the people ---------- */
+  const SOURCES = ['qa_contact_rows', 'touch_all', 'fn_drafts', 'wish_days', 'wish_people', 'wish_drafts'];
+  const ms = (v) => Date.parse(v) || 0;
+  /* The name their own suggested message greets them by: the daily job has already worked out how they are called. */
+  const greeted = (d) => { const m = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))[ ,]+(\p{Lu}[\p{L}'’-]+)\s*[,!.]/iu.exec(str(d && d.message)); return m && !/^(?:there|all|team|both|everyone|sir|madam|folks)$/i.test(m[1]) ? m[1] : ''; };
+  /* A birthday from Zoho, or the day we last wished them on, a belated wish only when there is nothing better. */
+  const birthdayOf = (own, days) => { if (own) return { md: own, from: 'zoho' }; const d = days.slice().sort((a, b) => Number(Boolean(a.late)) - Number(Boolean(b.late)) || b.d.localeCompare(a.d))[0]; return d ? { md: d.d.slice(5), from: d.late ? 'late' : 'said', day: d.d } : null; };
+  let memo = { src: null, rev: -1, map: new Map() };
+  const people = () => {
+    const src = SOURCES.map(rowsOf); const rev = marks().rev();
+    if (memo.src && memo.rev === rev && src.every((s, i) => s === memo.src[i])) return memo.map;
+    const [contacts, touch, drafts, days, more] = src;
+    const T = new Map(touch.filter((t) => str(t.key).startsWith('z:')).map((t) => [str(t.key).slice(2), t]));
+    const D = new Map(drafts.filter((d) => d && d.kind_row === 'draft' && d.zid).map((d) => [str(d.zid), d]));
+    const M = new Map(more.map((r) => [str(r.id), r]));
+    const S = new Map(); const B = new Map();
+    days.forEach((r) => {
+      const z = str(r.z);
+      if (r.k === 'birthday') { if (!B.has(z)) B.set(z, []); B.get(z).push(r); }
+      const s = S.get(z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [], ch: {} };
+      (r.by === 'us' ? o.us : o.them).push(r.d); if (r.ch) o.ch[r.by + r.d] = r.ch; S.set(z, s);
+    });
+    const sets = (kind) => marks().list(kind).reduce((o, m) => { const [z, k] = str(m.ref).split('|'); if (!o.has(z)) o.set(z, new Set()); o.get(z).add(k); return o; }, new Map());
+    const on = sets('wish_on'); const off = sets('wish_off');
+    const map = new Map();
+    contacts.forEach((z) => {
+      const id = str(z.id); const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
+      const said = [t && t.in && { at: t.in.at, ch: t.in.ch }, t && t.out && { at: t.out.at, ch: t.out.ch, by: t.out.by }, t && t.call && { at: t.call, ch: 'a call' }, t && t.held && { at: t.held, ch: 'a meeting' }, d && d.last && { at: d.last, ch: '' }].filter((x) => x && ms(x.at)).sort((a, b) => ms(b.at) - ms(a.at));
+      const last = said[0] || null;
+      const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []);
+      map.set(id, {
+        id, name: z.name, call: greeted(d) || W.firstName(z.first, z.name), title: z.title, company: z.account, priority: z.priority, camps: z.camps || [], staff: Boolean(z.staff), dnc: Boolean(z.dnc),
+        talked: said.length > 0 || Number(z.meetings) > 0, lastAt: last ? last.at : null, last, channel: d ? d.channel : last && /^(?:LinkedIn|Email|WhatsApp)$/.test(last.ch) ? last.ch : '', from: d ? d.from : '',
+        land, bday: b ? b.md : null, bdayFrom: b, seen: S.get(id) || {}, on: on.get(id) || null, off: off.get(id) || null,
+        phone: W.phoneOf(z.raw_mobile, land) || W.phoneOf(z.raw_phone, land), noCode: Boolean((z.raw_mobile || z.raw_phone) && !W.phoneOf(z.raw_mobile, land) && !W.phoneOf(z.raw_phone, land)),
+        email: z.email || z.email2 || null, linkedin: /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(z.linkedin)) ? z.linkedin : null, linked: z.li === 'Connected', draft: d || null,
+      });
+    });
+    memo = { src, rev, map };
+    return map;
+  };
+  /* what the daily job wrote for someone, by person and occasion of a year */
+  let wrote = { src: null, map: new Map(), run: null };
+  const written = () => {
+    const src = rowsOf('wish_drafts');
+    if (wrote.src !== src) wrote = { src, map: new Map(src.filter((r) => r && r.kind_row === 'wish' && r.zid).map((r) => [str(r.zid) + '|' + r.k, r])), run: src.find((r) => r && r.kind_row === 'run') || null };
+    return wrote;
+  };
+
+  /* ---------- one person's wish ---------- */
+  const refOf = (p, w) => `${p.id}|${W.tag(w.key, w.day)}`;
+  /* where it stands: sent by a tick, sent as the messages show, or wished by them and not answered */
+  const stateOf = (p, w) => {
+    const m = marks().get('wish_sent', refOf(p, w)); const s = W.said(W.get(w.key), w.day, p); const seen = (p.seen || {})[w.key] || { ch: {} };
+    if (m) return { k: 'marked', day: W.dayOf(ms(m.at)), by: m.by, ch: m.note || '' };
+    if (s.ours) return { k: 'seen', day: s.ours, ch: seen.ch['us' + s.ours] || '' };
+    if (s.theirs) return { k: 'theirs', day: s.theirs, ch: seen.ch['them' + s.theirs] || '' };
+    return { k: 'open' };
+  };
+  const stateText = (st) => (st.k === 'marked' ? `Sent ${dayF(st.day)} by ${st.by}${st.ch ? ' on ' + st.ch : ''}`.replace('on Email', 'by email').replace('on Call', 'by phone') : st.k === 'seen' ? `Already wished on ${dayF(st.day)}${st.ch ? ', ' + st.ch : ''}` : st.k === 'theirs' ? `They wished you on ${dayF(st.day)}${st.ch ? ', ' + st.ch : ''}` : '');
+  const optionsOf = (p, w) => {
+    const tag = W.tag(w.key, w.day); const d = written().map.get(p.id + '|' + tag); const out = []; const who = p.call || p.name;
+    if (d && d.phase === (w.days >= 0 ? 'on' : 'after')) {
+      /* only one that remembers something of theirs is called written for them */
+      if (d.warm) out.push({ id: tag + ':c1', label: d.basis ? `Written for ${who}` : 'A warm wish by Claude', text: d.warm, claude: d });
+      if (d.short) out.push({ id: tag + ':c2', label: d.basis ? `Written for ${who}, shorter` : 'A short wish by Claude', text: d.short, claude: d });
+    }
+    W.ready(w.key, { id: p.id, first: p.call, talked: p.talked, days: w.days, day: w.day }).forEach((r) => out.push({ id: tag + ':' + r.id, label: r.label, text: r.text }));
+    return out;
+  };
+  const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+  const picks = new Map(); /* what is chosen and typed for a person, so a redraw loses nothing: key -> { id, edits } */
+  const pickOf = (key) => { if (!picks.has(key)) picks.set(key, { id: null, edits: new Map(), used: '' }); return picks.get(key); };
+  const copy = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')));
+  const flash = (b, text) => { const was = b.dataset.was || b.textContent; b.dataset.was = was; b.textContent = text; setTimeout(() => { b.textContent = was; }, 1600); };
+
+  /* The box: `list` holds the wishes offered (one on the tab, every one in season on a card). */
+  const wishBox = (p, list, { card = false, onSent } = {}) => {
+    const key = p.id + '|' + (card ? 'card' : refOf(p, list[0])); const st = pickOf(key);
+    const groups = list.map((w) => ({ w, name: W.get(w.key).name, options: optionsOf(p, w) }));
+    if (card && p.draft && p.draft.message) groups.push({ w: null, name: 'Their next message', options: [{ id: 'draft', label: `${KIND[p.draft.kind] || 'Suggested message'}, ${p.draft.channel} from ${p.draft.from}`, text: (p.draft.subject ? `Subject: ${p.draft.subject}\n\n` : '') + str(p.draft.message) }] });
+    const all = groups.flatMap((g) => g.options.map((o) => ({ ...o, w: g.w })));
+    const cur = () => all.find((o) => o.id === st.id) || all[0];
+    const textOf = (o) => (st.edits.has(o.id) ? st.edits.get(o.id) : o.text);
+    const box = el('div', 'cc-ws-box');
+    const sel = el('select', 'cc-ws-sel'); sel.setAttribute('aria-label', `Message for ${p.name}`);
+    groups.forEach((g) => { const host = groups.length > 1 ? el('optgroup') : sel; if (host !== sel) { host.label = g.name; sel.append(host); } g.options.forEach((o) => { const x = el('option', null, o.label); x.value = o.id; host.append(x); }); });
+    const ta = el('textarea', 'cc-ws-ta'); ta.setAttribute('aria-label', `Message for ${p.name}, editable`);
+    const size = () => { ta.rows = Math.min(14, Math.max(2, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / (window.innerWidth < 760 ? 34 : 68))), 0))); };
+    const acts = el('div', 'cc-ws-acts'); const note = el('p', 'cc-ws-note');
+    const body = () => { const t = ta.value.trim(); const m = /^Subject: ([^\n]*)\n+([\s\S]*)$/.exec(t); return m ? { subject: m[1], text: m[2] } : { subject: cur().w ? W.subject(cur().w.key, p.call, cur().w.days, cur().w.day) : '', text: t }; };
+    const link = (label, href, how, tip) => { const a = el('a', 'cc-go', label); a.href = href(); a.target = '_blank'; a.rel = 'noopener noreferrer'; if (tip) a.title = tip; const fresh = () => { a.href = href(); }; a.addEventListener('mousedown', fresh); a.addEventListener('focus', fresh); a.addEventListener('click', (e) => { e.stopPropagation(); fresh(); st.used = how; drawActs(); }); return a; };
+    const ways = () => {
+      const out = [];
+      if (p.phone) out.push(['WhatsApp', link('Open in WhatsApp', () => `https://wa.me/${p.phone.digits}?text=${encodeURIComponent(body().text)}`, 'WhatsApp', `Opens WhatsApp for +${p.phone.digits} with the message typed in. You press send.`)]);
+      if (p.linkedin) { const b = btn('cc-go', 'Copy and open LinkedIn', () => { copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C')); window.open(p.linkedin, '_blank', 'noopener'); st.used = 'LinkedIn'; setTimeout(drawActs, 1700); }); b.title = p.linked ? 'Copies the message and opens their profile, where Message is.' : 'Copies the message and opens their profile. Zoho does not say you are connected yet.'; out.push(['LinkedIn', b]); }
+      if (p.email) { const a = link('Email', () => { const x = body(); return `mailto:${encodeURIComponent(p.email)}?subject=${encodeURIComponent(x.subject)}&body=${encodeURIComponent(x.text)}`; }, 'Email', 'Opens your mail app with the subject and the message.'); a.removeAttribute('target'); out.push(['Email', a]); }
+      const first = out.findIndex(([k]) => k === p.channel); if (first > 0) out.unshift(...out.splice(first, 1));
+      return out.map(([, n]) => n);
+    };
+    function drawActs() {
+      const o = cur(); acts.replaceChildren(...ways(), btn('cc-go', 'Copy', (b) => copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C'))));
+      if (o.w) {
+        const s = stateOf(p, o.w);
+        if (s.k === 'marked') { acts.append(el('span', 'cc-ws-done', stateText(s))); if (marks().can()) acts.append(btn('cc-ws-link', 'Undo', (b) => save(b, () => marks().clear('wish_sent', refOf(p, o.w))))); }
+        else if (marks().can()) { const b = btn('cc-go cc-ws-mark' + (st.used ? ' cc-ws-hot' : ''), 'Mark sent', () => save(b, () => marks().set('wish_sent', refOf(p, o.w), st.used || undefined).then(() => { if (onSent) onSent(); }))); b.title = 'Tick them off for everyone. A message on LinkedIn, WhatsApp or email that the bot reads is ticked off by itself, usually within the hour.'; acts.append(b); }
+      }
+      note.replaceChildren();
+      if (o.claude) note.append(o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
+      else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
+      else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
+      if (p.noCode && !p.phone) note.append(note.childNodes.length ? ' ' : '', 'Their phone number in Zoho has no country code, so WhatsApp cannot open it.');
+      note.hidden = !note.childNodes.length;
+    }
+    const save = (b, run) => { b.disabled = true; const old = acts.querySelector('.cc-ws-err'); if (old) old.remove(); Promise.resolve().then(run).then(() => { if (box.isConnected) drawActs(); }).catch((err) => { b.disabled = false; acts.append(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); };
+    const show = () => { const o = cur(); sel.value = o.id; ta.value = textOf(o); size(); drawActs(); };
+    sel.addEventListener('change', (e) => { e.stopPropagation(); st.id = sel.value; show(); });
+    ta.addEventListener('input', () => { const o = cur(); if (ta.value === o.text) st.edits.delete(o.id); else st.edits.set(o.id, ta.value); size(); });
+    box.append(sel, ta, acts, note); show();
+    return box;
+  };
+
+  /* ---------- the line at the top of a contact card and of a suggested message ---------- */
+  const open = new Set();
+  const strip = (p) => {
+    const list = W.dueFor(p, Date.now()); if (!list.length) return null;
+    const w = list.find((x) => !['marked', 'seen'].includes(stateOf(p, x).k)) || list[0]; const s = stateOf(p, w);
+    const d = el('details', 'cc-ws-strip'); d.dataset.wsZid = p.id; d.dataset.norl = '1'; d.open = open.has(p.id);
+    d.addEventListener('click', (e) => e.stopPropagation());
+    const sm = el('summary'); sm.append(el('b', null, `Send ${W.get(w.key).a}`));
+    const t = stateText(s) || (w.days > 1 ? `${W.get(w.key).name} is in ${w.days} days` : w.days === 1 ? 'Tomorrow' : w.days === 0 ? 'Today' : `${W.get(w.key).name} was ${w.days === -1 ? 'yesterday' : -w.days + ' days ago'}`);
+    sm.append(' ', el('span', 'cc-ws-state cc-ws-s-' + s.k, t)); d.append(sm);
+    const fill = () => { if (d.open && !d.querySelector('.cc-ws-box')) d.append(wishBox(p, [w, ...list.filter((x) => x !== w)], { card: true })); };
+    d.addEventListener('toggle', () => { if (d.open) open.add(p.id); else open.delete(p.id); fill(); });
+    fill();
+    return d;
+  };
+  const mount = () => {
+    if (partial()) return; /* a login with part of the data holds none of this */
+    const pnl = document.querySelector('dialog.cc-fd-dlg[open] .cc-fd-panel'); const head = pnl && pnl.querySelector('.cc-fd-head');
+    if (head && !head.dataset.ws) {
+      const a = head.querySelector('a[href*="/Contacts/"]'); const m = a && /\/Contacts\/(\d+)/.exec(a.getAttribute('href') || ''); const p = m && people().get(m[1]);
+      if (p || people().size) head.dataset.ws = '1';
+      const s = p && strip(p); if (s) head.after(s);
+    }
+    document.querySelectorAll('textarea.cc-ft-ta[data-zid]:not([data-ws]), textarea.cc-fu-ta[data-zid]:not([data-ws])').forEach((ta) => {
+      if (ta.closest('dialog.cc-fd-dlg') || !ta.parentElement) return; /* the card has its own, at its top */
+      const p = people().get(str(ta.dataset.zid)); if (!p) { if (people().size) ta.dataset.ws = '1'; return; }
+      ta.dataset.ws = '1'; const s = strip(p); if (s) ta.parentElement.prepend(s);
+    });
+    /* a row whose message is not written yet: the wish can go out all the same */
+    document.querySelectorAll('.cc-ask-slot[data-write-zid]:not([data-write-again]):not([data-ws])').forEach((slot) => {
+      if (slot.closest('dialog.cc-fd-dlg') || !slot.parentElement) return;
+      const p = people().get(str(slot.dataset.writeZid)); if (!p) { if (people().size) slot.dataset.ws = '1'; return; }
+      slot.dataset.ws = '1'; if (slot.parentElement.querySelector('.cc-ws-strip')) return; const s = strip(p); if (s) slot.parentElement.prepend(s);
+    });
+  };
+  const restrip = () => document.querySelectorAll('details.cc-ws-strip[data-ws-zid]').forEach((d) => {
+    if (d.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+    const p = people().get(d.dataset.wsZid); const s = p && strip(p); if (s) d.replaceWith(s); else d.remove();
+  });
+
+  /* ---------- the tab ---------- */
+  const view = { key: null, q: '', by: '', shown: new Map(), add: '' };
+  const root = () => document.getElementById('ws-root');
+  /* the day an occasion is next on; for someone's birthday, their own */
+  const wishFor = (key, p, today) => { const n = W.next(W.get(key), today, p && p.bday); return n ? { key, label: W.get(key).label, day: n.day, days: n.days } : null; };
+  const listOf = (key, today) => {
+    const o = W.get(key); const base = key === 'birthday' ? null : wishFor(key, null, today); const out = { todo: [], done: [], off: [], later: 0, w: base };
+    if (!o || (key !== 'birthday' && !base)) return out;
+    people().forEach((p) => {
+      if (p.off && p.off.has(key) && !p.staff && !p.dnc) { out.off.push(p); return; }
+      if (!W.listed(o, p)) return;
+      const w = base || wishFor(key, p, today); if (!w) return;
+      if (key === 'birthday' && w.days > AHEAD) { out.later += 1; return; }
+      const s = stateOf(p, w); const row = { p, w, s };
+      if (s.k === 'marked' || s.k === 'seen') out.done.push(row); else out.todo.push(row);
+    });
+    return out;
+  };
+  const BDAY = [{ k: 'past', name: 'Just passed', t: (d) => d < 0 }, { k: 'today', name: 'Today', t: (d) => d === 0 }, { k: 'week', name: 'In the next 7 days', t: (d) => d > 0 && d <= 7 }, { k: 'later', name: `Up to ${AHEAD} days ahead`, t: (d) => d > 7 }];
+  const grouped = (key, rows) => {
+    if (key === 'birthday') return BDAY.map((g) => ({ ...g, rows: rows.filter((r) => g.t(r.w.days)).sort((a, b) => a.w.days - b.w.days || W.order(a.p, b.p)) })).filter((g) => g.rows.length);
+    return W.GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => W.groupOf(r.p, r.s.k === 'theirs') === g.k).sort((a, b) => W.order(a.p, b.p)) })).filter((g) => g.rows.length);
+  };
+  const WAY = { WhatsApp: (p) => p.phone, LinkedIn: (p) => p.linkedin, Email: (p) => p.email };
+  const matches = (p) => { const q = view.q.trim().toLowerCase(); return (!q || `${p.name} ${p.company || ''} ${p.title || ''}`.toLowerCase().includes(q)) && (!view.by || Boolean(WAY[view.by](p))); };
+  const CAMP = { fn: 'Founder Network', rp: 'B2B', icp: 'ICP', mc: 'Medical Courier' };
+  const whenText = (key, w) => (w.days === 0 ? 'today' : w.days === 1 ? 'tomorrow' : w.days < 0 ? (w.days === -1 ? 'yesterday' : `${-w.days} days ago`) : `${W.get(key).about ? 'about ' : ''}${dayF(w.day)}`);
+  const nameBtn = (p) => { const b = btn('cc-ws-name', p.name, () => { if (window.CC_BRIEF) window.CC_BRIEF(p.id); }); b.dataset.norl = '1'; b.title = 'Open their card'; return b; };
+  const lastText = (p) => (p.last ? `Last contact ${new Date(p.last.at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', ...(W.dayOf(ms(p.last.at)).slice(0, 4) === W.dayOf(Date.now()).slice(0, 4) ? {} : { year: 'numeric' }) })}${p.last.ch ? (/^a /.test(p.last.ch) ? `, ${p.last.ch}` : ` on ${p.last.ch}`).replace('on Email', 'by email') : ''}${p.last.by ? ` (${p.last.by})` : ''}` : p.talked ? 'You have met' : 'No conversation on record');
+  const whyOn = (key, p) => {
+    const o = W.get(key);
+    if (key === 'birthday') return p.bdayFrom.from === 'zoho' ? `Birthday ${dayF('2024-' + p.bday)}, from Zoho` : `Birthday ${p.bdayFrom.from === 'late' ? 'just before' : 'about'} ${dayF('2024-' + p.bday)}: you wished them on ${new Date(p.bdayFrom.day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}`;
+    if (p.on && p.on.has(key)) return 'Added by the team';
+    if (o.who !== 'shared') return '';
+    const s = p.seen[key]; return s && s.them.length ? `They wished you a happy ${o.name} before` : s ? `You wished them a happy ${o.name} before` : 'It is a public holiday where they are';
+  };
+  const rowOf = (key, r, i) => {
+    const li = el('li', 'cc-ws-row'); li.dataset.i = String(i); const who = el('div', 'cc-ws-who'); who.append(nameBtn(r.p));
+    const sub = [r.p.title, r.p.company].filter(Boolean).join(', '); if (sub) who.append(el('span', 'cc-ws-sub', sub));
+    const camp = [r.p.priority ? 'Priority ' + r.p.priority : '', ...r.p.camps.map((c) => CAMP[c])].filter(Boolean).join(' · '); if (camp) who.append(el('span', 'cc-ws-sub', camp));
+    who.append(el('span', 'cc-ws-sub', lastText(r.p)));
+    if (r.s.k === 'theirs') who.append(el('span', 'cc-ws-theirs', stateText(r.s)));
+    if (key === 'birthday') who.append(el('span', 'cc-ws-when', r.w.days === 0 ? 'Today' : r.w.days < 0 ? whenText(key, r.w) : `${dayLong(r.w.day)}, in ${r.w.days} ${r.w.days === 1 ? 'day' : 'days'}`));
+    const why = whyOn(key, r.p); if (why) who.append(el('span', 'cc-ws-sub', why));
+    if (marks().can() && r.s.k !== 'marked') { const b = btn('cc-ws-link', 'Leave out', () => { b.disabled = true; marks().set('wish_off', `${r.p.id}|${key}`).catch((err) => { b.disabled = false; b.after(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); }); b.title = `Take them off the ${W.get(key).name} list for everyone, this year and later. It can be put back below.`; who.append(b); }
+    li.append(who, wishBox(r.p, [r.w], { onSent: () => { view.focus = i; } }));
+    return li;
+  };
+  const GID = { answer: 'ws-g-answer', 1: 'ws-g-1', 99: 'ws-g-99', 3: 'ws-g-3', rest: 'ws-g-rest', past: 'ws-g-past', today: 'ws-g-today', week: 'ws-g-week', later: 'ws-g-later' }; /* the list beside the page (rail.js) names them */
+  const section = (key, g, from) => {
+    const sec = el('section', 'cc-ws-group'); sec.id = GID[g.k]; const n = Math.min(g.rows.length, view.shown.get(g.k) || PAGE);
+    const h = el('h3', null, g.name); h.append(' ', el('span', 'cc-ws-n', num(g.rows.length))); sec.append(h);
+    const ul = el('ul', 'cc-ws-list'); g.rows.slice(0, n).forEach((r, i) => ul.append(rowOf(key, r, from + i))); sec.append(ul);
+    if (n < g.rows.length) sec.append(btn('cc-go', `Show ${Math.min(PAGE, g.rows.length - n)} more of ${num(g.rows.length - n)}`, () => { view.shown.set(g.k, n + PAGE); draw(); }));
+    return { sec, n };
+  };
+  const adder = (key, L) => {
+    const box = el('div', 'cc-ws-add'); const inp = el('input', 'cc-ws-in'); inp.type = 'search'; inp.placeholder = `Add someone to ${W.get(key).name}`; inp.setAttribute('aria-label', inp.placeholder); inp.value = view.add;
+    const res = el('ul', 'cc-ws-found'); const have = new Set([...L.todo, ...L.done].map((r) => r.p.id));
+    const find = () => {
+      const q = view.add.trim().toLowerCase(); res.replaceChildren(); if (q.length < 2) return;
+      const hit = [...people().values()].filter((p) => !p.staff && !p.dnc && `${p.name} ${p.company || ''}`.toLowerCase().includes(q)).sort((a, b) => W.order(a, b)).slice(0, 6);
+      hit.forEach((p) => { const li = el('li'); if (have.has(p.id)) li.append(el('span', null, `${p.name}${p.company ? ', ' + p.company : ''}`), el('span', 'cc-ws-sub', 'on the list')); else { const b = btn('cc-ws-link', `${p.name}${p.company ? ', ' + p.company : ''}`, () => { b.disabled = true; marks().set('wish_on', `${p.id}|${key}`).then(() => { view.add = ''; draw(); }).catch((err) => { b.disabled = false; b.after(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); }); li.append(b); } res.append(li); });
+      if (!hit.length) res.append(el('li', 'cc-ws-sub', 'Nobody in Zoho by that name.'));
+    };
+    inp.addEventListener('input', () => { view.add = inp.value; find(); }); find(); box.append(inp, res); return box;
+  };
+  const RULE = {
+    everyone: 'Everyone at Priority 1, 99 or 3, and everyone else you have talked with. Priority 9, 11 and 33 and Do Not Contact are left out.',
+    us: 'The same people as for Christmas, without those Zoho or their phone number places outside the United States.',
+    shared: 'Only people who have exchanged this wish with you before, people in a country where the day is a public holiday, and anyone the team adds. Nobody is ever picked by their name.',
+    birthday: 'Birthdays come from the Birthday field in Zoho, and from the days you wished someone a happy birthday before. Fill in Birthday on a contact in Zoho and they appear here within the hour.',
+  };
+  const auto = (today) => { const c = W.coming(Date.now()).filter((x) => x.days != null); const s = c.find((x) => W.inSeason(W.get(x.key), x.days)); return (s || c[0] || { key: 'christmas' }).key; };
+  let pending = false;
+  const typing = () => { const a = document.activeElement; const r = root(); return Boolean(r && a && r.contains(a) && /^(?:TEXTAREA|SELECT)$/.test(a.tagName)); };
+  function draw() {
+    const r = root(); if (!r) return;
+    if (typing()) { pending = true; return; }
+    pending = false; const hadQ = document.activeElement && document.activeElement.classList.contains('cc-ws-q');
+    if (partial()) { r.replaceChildren(el('p', 'cc-ws-note', 'This list is not part of your data.')); return; }
+    const today = W.dayOf(Date.now()); const key = view.key || auto(today); const o = W.get(key);
+    const top = el('div', 'cc-card'); top.id = 'ws-top'; const hd = el('div', 'cc-card-head'); hd.append(el('h2', null, 'Wishes'), el('p', null, 'Who to wish next, in order, with the message ready. Nothing is sent from here: it opens in WhatsApp, LinkedIn or your mail app, and you press send.'));
+    const bar = el('div', 'cc-ws-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Occasion');
+    const chip = (k, name, sub) => { const b = btn('cc-chip', name, () => { view.key = k; view.shown.clear(); view.add = ''; draw(); }); b.setAttribute('aria-pressed', String(k === key)); if (sub) b.append(' ', el('span', 'cc-ws-chipn', sub)); return b; };
+    const c = W.coming(Date.now()); const soon = c.filter((x) => x.days != null); const bd = listOf('birthday', today);
+    soon.forEach((x, i) => { bar.append(chip(x.key, x.name, whenText(x.key, x))); if (i === 1) bar.append(chip('birthday', 'Birthdays', bd.todo.length ? `${bd.todo.length} soon` : 'none soon')); });
+    const gone = c.filter((x) => x.days == null); top.append(hd, bar);
+    if (gone.length) top.append(el('p', 'cc-ws-note', `${gone.map((x) => x.name).join(', ')}: the next day is not in the calendar yet. It follows the moon; ask for it to be added.`));
+
+    const L = key === 'birthday' ? bd : listOf(key, today); const card = el('div', 'cc-card'); const h = el('div', 'cc-card-head');
+    const title = key === 'birthday' ? 'Birthdays' : `${o.name}, ${o.about ? 'about ' : ''}${dayLong(L.w ? L.w.day : today)}`;
+    const theirs = L.todo.filter((x) => x.s.k === 'theirs').length; const pers = L.todo.filter((x) => optionsOf(x.p, x.w).some((y) => y.claude && y.claude.basis)).length;
+    h.append(el('h2', null, title), el('p', null, [`${people1(L.todo.length)} to wish`, L.done.length ? `${num(L.done.length)} already wished` : '', theirs ? `${num(theirs)} wished you first` : '', pers ? `${num(pers)} with a message written from your conversations` : '', L.later ? `${num(L.later)} more later in the year` : ''].filter(Boolean).join(' · ')), el('p', null, RULE[o.who]));
+    card.append(h);
+    const tools = el('div', 'cc-ws-tools'); const q = el('input', 'cc-ws-in cc-ws-q'); q.type = 'search'; q.placeholder = 'Find someone on this list'; q.setAttribute('aria-label', q.placeholder); q.value = view.q; let wait = null;
+    q.addEventListener('input', () => { view.q = q.value; clearTimeout(wait); wait = setTimeout(draw, 180); });
+    const by = el('select', 'cc-ws-in'); by.setAttribute('aria-label', 'Show people you can reach by'); [['', 'Any way to reach them'], ...Object.keys(WAY).map((k) => [k, `${k} (${num(L.todo.filter((x) => WAY[k](x.p)).length)})`])].forEach(([v, t]) => { const x = el('option', null, t); x.value = v; by.append(x); }); by.value = view.by;
+    by.addEventListener('change', () => { view.by = by.value; by.blur(); draw(); });
+    tools.append(q, by); if (marks().can() && key !== 'birthday') tools.append(adder(key, L)); card.append(tools);
+    const rows = L.todo.filter((x) => matches(x.p)); let at = 0;
+    grouped(key, rows).forEach((g) => { const s = section(key, g, at); at += s.n; card.append(s.sec); });
+    if (!rows.length) card.append(el('p', 'cc-ws-note', L.todo.length ? 'Nobody on this list matches.' : key === 'birthday' ? `No birthday in the next ${AHEAD} days.` : L.done.length ? 'Everyone on this list has been wished.' : 'Nobody is on this list yet.'));
+    const fold = (id, name, list, line) => { if (!list.length) return; const d = el('details', 'cc-ws-fold'); d.dataset.fold = id; d.id = id === 'fDone' ? 'ws-done' : 'ws-off'; d.open = Boolean(view[id]); d.addEventListener('toggle', () => { view[id] = d.open; }); d.append(el('summary', null, `${name} (${num(list.length)})`)); const ul = el('ul', 'cc-ws-lines'); list.slice(0, 400).forEach((x) => ul.append(line(x))); d.append(ul); card.append(d); };
+    fold('fDone', 'Already wished', L.done.filter((x) => matches(x.p)).sort((a, b) => b.s.day.localeCompare(a.s.day) || W.order(a.p, b.p)), (x) => { const li = el('li'); li.append(nameBtn(x.p), el('span', 'cc-ws-sub', stateText(x.s))); if (x.s.k === 'marked' && marks().can()) li.append(btn('cc-ws-link', 'Undo', (b) => { b.disabled = true; marks().clear('wish_sent', refOf(x.p, x.w)).catch(() => { b.disabled = false; }); })); return li; });
+    fold('fOff', 'Left out by the team', L.off.filter(matches), (p) => { const li = el('li'); li.append(nameBtn(p)); if (marks().can()) li.append(btn('cc-ws-link', 'Put back', (b) => { b.disabled = true; marks().clear('wish_off', `${p.id}|${key}`).catch(() => { b.disabled = false; }); })); return li; });
+    const run = written().run; card.append(el('p', 'cc-ws-note', `${run ? `Claude last wrote personal wishes on ${dayF(W.dayOf(ms(run.at)))}. ` : ''}Who has been wished is read from LinkedIn, WhatsApp and email each hour, and from Mark sent.`));
+    r.replaceChildren(top, card);
+    if (hadQ) { const f = r.querySelector('.cc-ws-q'); if (f) { f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length); } }
+    if (view.focus != null) { const n = r.querySelector(`.cc-ws-row[data-i="${view.focus}"] .cc-ws-acts > *`); view.focus = null; if (n) n.focus({ preventScroll: true }); }
+  }
+
+  /* ---------- start ---------- */
+  let queued = false;
+  const queue = () => { if (queued) return; queued = true; (window.requestAnimationFrame || setTimeout)(() => { queued = false; try { mount(); } catch (err) { /* the card and the draft stand on their own */ } }); };
+  window.CC_WISHES = { due: (zid) => { const p = people().get(str(zid)); return p ? W.dueFor(p, Date.now()) : []; }, bday: (zid) => { const p = people().get(str(zid)); return p ? p.bday : null; }, open: (key) => { view.key = key || null; if (typeof dash.showTab === 'function') dash.showTab(TAB); draw(); } };
+  const start = () => {
+    dash.onData(draw, TAB);
+    new MutationObserver(queue).observe(document.body, { childList: true, subtree: true }); queue();
+    document.addEventListener('cc-wishes', () => { if (root() && root().childNodes.length) draw(); restrip(); });
+    document.addEventListener('focusout', () => { if (pending) setTimeout(() => { if (pending && !typing()) draw(); }, 0); });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

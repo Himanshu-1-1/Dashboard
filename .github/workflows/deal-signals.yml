@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: "Only one part of the run: messages, deals, missed or calls. Empty: all of it."
+        description: "Only one part of the run: messages, deals, missed, wishes or calls. Empty: all of it."
         type: string
         default: ""
       until:
@@ -39,7 +39,7 @@ jobs:
     env:  # empty on the daily run (scripts/claude_api.mjs, scripts/claude_plan.mjs)
       CLAUDE_PLAN_UNTIL: ${{ inputs.until }}
       CLAUDE_PLAN_MAX: ${{ inputs.until && '5000' || '' }}
-      CLAUDE_PLAN_PARALLEL: ${{ inputs.until && (inputs.part == 'messages' && '10' || '4') || '' }}
+      CLAUDE_PLAN_PARALLEL: ${{ inputs.until && ((inputs.part == 'messages' || inputs.part == 'wishes') && '10' || '4') || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -206,6 +206,49 @@ jobs:
           git add missed.sealed.json missed_state.sealed.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Missed follow-ups read $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" missed-snapshot
+
+      # Personal wishes for the holidays and birthdays that are near (scripts/wishes.mjs; Hemang, Dec 24, 2026): for the people
+      # on an occasion's list whom we have talked with, in the order of the Wishes tab. It reads the bot's history, the
+      # suggested messages of this run (who talks with them and where) and its own last run. Nothing is asked of Claude, and
+      # nothing is pushed, while no occasion is near. Its own budget (WISHES_MAX_CALLS, default 60 people a run).
+      - name: Write the wishes
+        id: wishes
+        if: always() && steps.gate.outputs.run == 'true' && (!inputs.part || inputs.part == 'wishes')
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          DEAL_SIGNALS_MODEL: ${{ vars.DEAL_SIGNALS_MODEL }}
+          WISHES_MODEL: ${{ vars.WISHES_MODEL }}
+          WISHES_MAX_CALLS: ${{ inputs.until && '5000' || vars.WISHES_MAX_CALLS }}
+          WISHES_PARALLEL: ${{ inputs.until && '10' || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          win="$RUNNER_TEMP/win"; rm -rf "$win"; mkdir -p "$win"
+          cp "$RUNNER_TEMP/in/cos.sealed.json" "$win/" 2>/dev/null || true
+          for b in drafts wishes; do
+            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
+              git show "FETCH_HEAD:$b.sealed.json" > "$win/$b.sealed.json"
+            fi
+          done
+          node scripts/wishes.mjs --zoho "$RUNNER_TEMP/review.json" --in "$win" --out "$RUNNER_TEMP/wishes"
+
+      - name: Seal and push to wishes-snapshot
+        if: always() && steps.gate.outputs.run == 'true' && steps.wishes.outcome == 'success' && (!inputs.part || inputs.part == 'wishes')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/wishes/wish_drafts.json" ] || { echo "No wishes this run."; exit 0; }
+          pub="$RUNNER_TEMP/pubw"; rm -rf "$pub"; mkdir -p "$pub"
+          node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/wishes.sealed.json" wish_drafts="$RUNNER_TEMP/wishes/wish_drafts.json"
+          rm -rf "$RUNNER_TEMP/wishes" "$RUNNER_TEMP/win"
+          cd "$pub"
+          git init -q
+          git checkout -q --orphan wishes-snapshot
+          git add wishes.sealed.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Wishes $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" wishes-snapshot
 
       # The Sales process tab (Hemang, Dec 16, 2026). Two steps, each with its own budget; a failure in either never stops
       # the other steps. scripts/call_scores.mjs reads each recorded call with someone outside the team once and keeps a

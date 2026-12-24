@@ -1,0 +1,47 @@
+/* Wishes (wishes-tab.js; Hemang, Dec 24, 2026): the tab, and the line at the top of a contact card and of a draft. Page tokens only. */
+#ws-root { display: grid; gap: var(--cds-gap-md); }
+.cc-ws-bar, .cc-ws-tools, .cc-ws-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cc-ws-tools { align-items: flex-start; }
+.cc-ws-chipn { margin-left: 6px; opacity: .72; }
+.cc-ws-in, .cc-ws-sel { font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.cc-ws-tools .cc-ws-in { width: 15rem; max-width: 100%; }
+.cc-ws-add { position: relative; }
+.cc-ws-found { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.cc-ws-found:empty { display: none; }
+.cc-ws-found li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.cc-ws-group { display: grid; gap: 4px; }
+.cc-ws-group > h3 { margin: 6px 0 0; font-size: 14px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.cc-ws-n { font-weight: 400; color: var(--color-fg-muted); }
+.cc-ws-group > .cc-go { justify-self: start; margin-top: 6px; }
+.cc-ws-list, .cc-ws-lines { list-style: none; margin: 0; padding: 0; }
+.cc-ws-row { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); gap: 8px 20px; padding: 14px 0; border-top: 1px solid var(--color-border-line); }
+.cc-ws-who { display: grid; gap: 2px; align-content: start; justify-items: start; min-width: 0; }
+.cc-ws-name, .cc-ws-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-fg); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.cc-ws-name { font-weight: 600; }
+.cc-ws-link { font-size: 13px; color: var(--color-fg-muted); }
+.cc-ws-name:hover, .cc-ws-link:hover { text-decoration-color: currentColor; }
+.cc-ws-name:focus-visible, .cc-ws-link:focus-visible, .cc-ws-in:focus-visible, .cc-ws-sel:focus-visible, .cc-ws-ta:focus-visible, .cc-ws-strip > summary:focus-visible, .cc-ws-fold > summary:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-ws-link[disabled] { opacity: .5; cursor: default; }
+.cc-ws-sub { font-size: 12.5px; line-height: 1.4; color: var(--color-fg-muted); overflow-wrap: anywhere; }
+.cc-ws-when { font-size: 13px; font-weight: 600; }
+.cc-ws-theirs { font-size: 12.5px; font-weight: 600; color: var(--color-ok); }
+.cc-ws-box { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.cc-ws-sel { max-width: 100%; }
+.cc-ws-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 10px; resize: vertical; field-sizing: content; min-height: 3.9em; }
+.cc-ws-acts a.cc-go { text-decoration: none; }
+.cc-ws-acts > :first-child, .cc-ws-hot { font-weight: 600; border-color: var(--color-fg); }
+.cc-ws-done { font-size: 13px; color: var(--color-ok); font-weight: 600; }
+.cc-ws-err { font-size: 13px; color: var(--color-bad); }
+.cc-ws-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--color-fg-muted); }
+.cc-ws-note[hidden] { display: none; }
+.cc-ws-fold > summary { cursor: pointer; font-size: 13px; color: var(--color-fg-muted); padding: 4px 0; }
+.cc-ws-lines { display: grid; gap: 6px; padding: 6px 0; }
+.cc-ws-lines li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-size: 14px; }
+.cc-ws-strip { border: 1px solid var(--color-border-line); border-radius: 8px; background: var(--color-panel); margin: 0 0 10px; white-space: normal; }
+.cc-ws-strip > summary { cursor: pointer; padding: 9px 12px; font-size: 14px; }
+.cc-ws-strip > summary b { font-weight: 600; }
+.cc-ws-state { margin-left: 10px; font-size: 12.5px; color: var(--color-fg-muted); }
+.cc-ws-s-theirs, .cc-ws-s-marked { color: var(--color-ok); font-weight: 600; }
+.cc-ws-strip > .cc-ws-box { padding: 2px 12px 12px; }
+.cc-fd-panel > .cc-ws-strip { margin: 0; }
+@media (max-width: 760px) { .cc-ws-row { grid-template-columns: 1fr; } .cc-ws-tools .cc-ws-in, .cc-ws-add { width: 100%; } .cc-ws-state { display: block; margin: 2px 0 0; } .cc-ws-acts > .cc-go { flex: 1 1 auto; text-align: center; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; } }

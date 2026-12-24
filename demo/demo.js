@@ -19,7 +19,7 @@
      written rules, the campaigns that are not part of the demo. LIVE.tabs is the tabs the login was given on the
      Logins screen: those are open, every other tab shows as locked. */
   const LIVE = window.__DEMO_LIVE__ && typeof window.__DEMO_LIVE__ === 'object' ? window.__DEMO_LIVE__ : null;
-  const HIDDEN = new Set(['mc', 'bb', 'legal']);
+  const HIDDEN = new Set(['mc', 'bb', 'legal', 'ws']);
   const LOCKED = {
     acct: { title: 'Accounting', what: 'Invoices to raise each month from signed work and logged hours, payroll matched to the time clock, and a month-end checklist your accountant ticks off.' },
     cos: { title: 'AI assistant history', what: 'Every email, message, call and calendar entry with a contact in one searchable history, with the commitments your team made along the way.' },

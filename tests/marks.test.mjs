@@ -132,3 +132,27 @@ test('a Possibly missed flag can be marked not needed: one flag, for everyone, a
   const team = await call('POST', '/marks', { user: 'Team', body: { kind: 'missed_skip', ref } });
   assert.equal(team.status, 403);
 });
+
+/* ---------- wishes (Dec 24, 2026) ---------- */
+test('a wish that was sent is ticked once for everyone, by person, occasion and year, with a channel only when one is known', async () => {
+  const { call, rows } = setup(); const ref = `${C1}|christmas-2026`;
+  const a = await call('POST', '/marks', { body: { kind: 'wish_sent', ref, note: 'WhatsApp' } }); assert.equal(a.status, 200); assert.equal(a.json.mark.note, 'WhatsApp');
+  assert.equal((await call('POST', '/marks', { user: 'Mack', body: { kind: 'wish_sent', ref } })).json.repeated, true); assert.equal((await call('POST', '/marks', { body: { kind: 'wish_sent', ref: `${C1}|new_year-2027` } })).json.mark.note, null);
+  assert.equal((await call('POST', '/marks', { body: { kind: 'wish_sent', ref: `${C1}|diwali-2026`, note: 'Pigeon' } })).status, 400);
+  for (const bad of [`${C1}|christmas`, `${C1}|christmas-26`, 'x|christmas-2026', `${C1}|Christmas Day-2026`]) assert.equal((await call('POST', '/marks', { body: { kind: 'wish_sent', ref: bad } })).status, 400, bad);
+  assert.deepEqual((await call('GET', '/marks', { user: 'Devjet' })).json.marks.map((m) => m.ref).sort(), [ref, `${C1}|new_year-2027`]); assert.equal((await call('POST', '/marks', { user: 'Devjet', body: { kind: 'wish_sent', ref } })).status, 403);
+  assert.equal((await call('POST', '/marks/clear', { body: { kind: 'wish_sent', ref } })).status, 200); assert.equal(rows('marks').length, 1); assert.equal(rows('mark_log').length, 3);
+});
+
+test('someone is on an occasion’s list or left out of it, never both', async () => {
+  const { call } = setup(); const ref = `${C1}|diwali`; await call('POST', '/marks', { body: { kind: 'wish_on', ref } }); await call('POST', '/marks', { body: { kind: 'wish_off', ref } });
+  assert.deepEqual((await call('GET', '/marks')).json.marks.map((m) => m.kind), ['wish_off']);
+});
+
+test('wishes have a limit and a list of their own, so hundreds of them never crowd out or use up the other marks', async () => {
+  const { call, env } = setup(); const log = env.DB.sqlite.prepare("INSERT INTO mark_log (kind, ref, by, at, what, note) VALUES ('wish_sent', ?, 'Shruti', ?, 'set', NULL)"); const put = env.DB.sqlite.prepare("INSERT INTO marks (kind, ref, by, at, note) VALUES ('wish_sent', ?, 'Shruti', ?, NULL)");
+  const at = new Date().toISOString(); for (let i = 0; i < 400; i += 1) { log.run(`${7000000000 + i}|christmas-2026`, at); put.run(`${7000000000 + i}|christmas-2026`, at); }
+  put.run('7999999999|christmas-2025', new Date(Date.now() - 200 * 864e5).toISOString());
+  assert.equal((await call('POST', '/marks', { body: { kind: 'noacct_dismiss', ref: C1 } })).status, 200, 'four hundred wishes today leave the other marks alone'); assert.equal((await call('POST', '/marks', { body: { kind: 'wish_sent', ref: `${C1}|christmas-2026` } })).status, 200);
+  const list = (await call('GET', '/marks')).json.marks; assert.equal(list.length, 402); assert.ok(!list.some((m) => /christmas-2025/.test(m.ref)), 'last year’s are not read any more');
+});

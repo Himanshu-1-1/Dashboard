@@ -96,8 +96,8 @@
   /* An address, a phone number, a join link or a passcode is blanked in whatever a question starts from: a record comes
      blanked already, the lists and the screen do not. */
   const hide = (t) => { const D = window.CC_ASK_DATA; return D && D.blank ? D.blank(t) : str(t); };
-  const converse = async (body, say) => {
-    const D = lookups(); const steps = []; const read = []; const ask = Object.assign({}, body, { context: hide(body.context) });
+  const converse = async (body, say, quick) => {
+    const D = quick ? null : lookups(); /* a quick one is answered from the record sent with it */ const steps = []; const read = []; const ask = Object.assign({}, body, { context: hide(body.context) });
     for (let i = 0; i < ROUNDS_MOST; i += 1) {
       const j = await api('POST', '/ask', D ? Object.assign({}, ask, { lookups: true, steps }) : ask);
       lastUsage = j.usage || lastUsage;
@@ -402,26 +402,30 @@
     const paint = () => {
       scope.textContent = `Claude starts from ${st.what || opts.what()}${lookups() ? ', ' + CAN_LOOK : ''}.`;
       log.replaceChildren();
-      st.turns.forEach((t) => { log.append(el('p', 'cc-ask-q', t.q), answerNode(t.a, t.read)); });
+      st.turns.forEach((t) => { log.append(el('p', 'cc-ask-q', t.show || t.q), answerNode(t.a, t.read)); });
       if (st.busy) { log.append(el('p', 'cc-ask-q', st.busy), el('p', 'cc-ask-wait', st.stage || 'Claude is reading the records…')); }
       if (st.err) log.append(el('p', 'cc-ask-err', st.err));
       starters.replaceChildren();
-      if (!st.turns.length && !st.busy) opts.starters().forEach((q) => starters.append(btn('cc-chip cc-ask-starter', q, () => go(q))));
+      if (!st.turns.length && !st.busy) opts.starters().forEach((q) => { const b = btn('cc-chip cc-ask-starter', q.label || q, () => go(q)); if (q.tip) b.title = q.tip; starters.append(b); });
       if (st.turns.length && !st.busy) starters.append(btn('cc-chip', 'Start over', () => { st.turns = []; st.err = ''; st.pack = null; st.start = null; st.ids = []; st.what = ''; paint(); ta.focus(); }));
       ta.disabled = Boolean(st.busy); send.disabled = Boolean(st.busy);
       if (ta.value !== st.typed) ta.value = st.typed;
       ident().then((id) => { foot.textContent = id ? usageLine(id) : NO_LOGIN; if (!id) { ta.disabled = true; send.disabled = true; } });
       log.scrollTop = log.scrollHeight;
     };
+    /* A button can ask for more than it says: { label, ask, quick }. A quick one starts from the newest part of the record
+       alone (that many characters) and looks nothing up; what is asked after it starts from the whole record again. */
     const go = async (q) => {
-      const ask = str(q).trim(); /* a pasted email keeps its lines */
+      const b = q && typeof q === 'object' ? q : { ask: q };
+      const ask = str(b.ask).trim(); /* a pasted email keeps its lines */
       if (!ask || st.busy) return;
-      st.busy = ask; st.err = ''; st.typed = ''; st.stage = 'Gathering the records…'; paint();
+      st.busy = b.label || ask; st.err = ''; st.typed = ''; st.stage = 'Gathering the records…'; paint();
       try {
         /* a follow-up within a few minutes starts from the same records, word for word */
         const fresh = Boolean(st.turns.length && st.pack && Date.now() - st.packAt < PACK_FRESH_MS);
-        const ids = [...new Set([...st.ids, ...namedIn(ask, opts.zid)])].slice(-NAMED_MOST);
-        let pack = fresh && ids.join() === st.ids.join() ? st.pack : null;
+        const ids = b.quick ? st.ids : [...new Set([...st.ids, ...namedIn(ask, opts.zid)])].slice(-NAMED_MOST);
+        let pack = b.quick ? await opts.pack(b.quick) : fresh && ids.join() === st.ids.join() ? st.pack : null;
+        if (b.quick && (!pack || !pack.text)) throw new Error('There is nothing on record to write from yet. Wait for the data to load and try again.');
         if (!pack) {
           const start = fresh ? st.start : await opts.pack();
           if (!start || !start.text) throw new Error('There is nothing on this screen for Claude to read yet. Wait for the data to load and try again.');
@@ -431,9 +435,9 @@
         }
         const say = (t) => { st.stage = t; (st.live || paint)(); };
         st.what = pack.what; say('Claude is reading the records…');
-        const j = await converse({ kind: opts.kind, ask, context: pack.text, screen: pack.screen || opts.screen || '', turns: st.turns.slice(-6).map((t) => ({ q: t.q, a: t.a })) }, say);
-        st.turns.push({ q: ask, read: j.read, a: str(j.answer) + (j.cut ? '\n(The answer was cut off at its length limit. Ask for the rest.)' : '') });
-      } catch (err) { st.err = err && err.message ? err.message : 'Something went wrong. Try again.'; st.typed = ask; }
+        const j = await converse({ kind: opts.kind, ask, context: pack.text, screen: pack.screen || opts.screen || '', turns: st.turns.slice(-6).map((t) => ({ q: t.q, a: t.a })) }, say, Boolean(b.quick));
+        st.turns.push({ q: ask, show: b.label || '', read: j.read, a: str(j.answer) + (j.cut ? '\n(The answer was cut off at its length limit. Ask for the rest.)' : '') });
+      } catch (err) { st.err = err && err.message ? err.message : 'Something went wrong. Try again.'; st.typed = b.label ? '' : ask; }
       st.busy = false; st.stage = '';
       /* the box may have been redrawn while Claude was working: repaint whichever copy is on the page now */
       (st.live || paint)();
@@ -496,8 +500,8 @@
     box.append(chat('person:' + zid, {
       kind: 'person', screen: 'the contact brief', zid, placeholder: `Ask about ${first}, or ask for a message to send…`,
       what: () => `everything on record with ${z.name}`,
-      starters: () => ['Where do we stand with them?', 'What should we say next, and on which channel?', 'Draft a short follow-up.'],
-      pack: () => personPack(zid),
+      starters: () => [...(window.CC_WISH ? window.CC_WISH.buttons(first, Date.now(), window.CC_WISHES ? window.CC_WISHES.due(zid) : undefined, window.CC_WISHES ? window.CC_WISHES.bday(zid) : null) : []), 'Where do we stand with them?', 'What should we say next, and on which channel?', 'Draft a short follow-up.'],
+      pack: (max) => personPack(zid, max),
     }).root);
     /* under Insights, so the brief still opens on where things stand (Hemang, Dec 7, 2026) */
     (pnl.querySelector('.cc-fd-ins') || head).after(box);

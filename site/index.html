@@ -765,7 +765,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
+  const DS_DEFAULTS = { wish_days: [], wish_people: [], wish_drafts: [], coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -1447,6 +1447,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
       <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
       <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-ws" data-tab="ws" aria-controls="ws">Wishes</button>
     </div>
     <div class="cc-tabgroup" role="tablist" aria-label="Business and legal" data-group="biz"><span class="cc-tabgroup-h" aria-hidden="true">Business and legal</span>
       <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
@@ -2160,6 +2161,10 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   </section>
   <section class="cc-page" id="qa" role="tabpanel" aria-labelledby="tab-qa" hidden><link rel="stylesheet" href="qa.css"><div class="cc-qa-root" id="qa-root"></div></section>
   <section class="cc-page" id="mn" role="tabpanel" aria-labelledby="tab-mn" hidden><link rel="stylesheet" href="network.css"><div class="cc-mn-root" id="mn-root"></div></section>
+  <!-- Wishes (Hemang, Dec 24, 2026): who to wish for the next holiday or birthday, in order, with the message ready
+       (wishes.js, wishes-tab.js). Its stylesheet also dresses the line at the top of a contact card and of a draft. -->
+  <section class="cc-page" id="ws" role="tabpanel" aria-labelledby="tab-ws" hidden><link rel="stylesheet" href="wishes.css"><div id="ws-root"></div></section>
+
   <section class="cc-page" id="res" role="tabpanel" aria-labelledby="tab-res" hidden><link rel="stylesheet" href="resources.css"><link rel="stylesheet" href="rowlinks.css"></section>
   <section class="cc-page" id="pt" role="tabpanel" aria-labelledby="tab-pt" hidden><link rel="stylesheet" href="partners.css"></section>
   <section class="cc-page" id="cos" role="tabpanel" aria-labelledby="tab-cos" hidden><link rel="stylesheet" href="cos.css"><div class="cc-cos-root" id="cos-root"></div></section>
@@ -7596,6 +7601,8 @@ dash.calc('attention', {
 <script src="fn-today.js"></script>
 <script src="rowlinks.js"></script>
 <script src="ask-data.js"></script>
+<script src="wishes.js"></script>
+<script src="wishes-tab.js"></script>
 <script src="ask.js"></script>
 <script src="zoho-change.js"></script>
 <script src="deal-edit.js"></script>
