@@ -68,12 +68,13 @@ A person already wished moves to **Already wished** at the foot of the list, wit
 `scripts/wishes.mjs`, a step of `deal-signals.yml` (by itself: `-f part=wishes`).
 
 - For the people on a list whom we have talked with, for the occasions near, in the order of the tab: one message with a true detail from what was said, one short. 60 people a run (`WISHES_MAX_CALLS`), more with `until`.
+- It reads what the suggested messages read (Hemang, that evening: "Wishes needs to use this as well"): messages and call summaries from the bot's history, the notes and WhatsApp chats filed on the contact in Zoho, where things stand, and what lands with them. The newest come first; older things they said that a wish could remember (a trip, a graduation, a new shop), and small talk of theirs on recorded calls, are added after, so the latest business does not crowd them out. Something about the person is worth more than something about their business.
 - One request a person, so no two histories are ever in one request. Written once an occasion, and again when the day has passed.
 - The words a detail rests on must stand in the record. A question, a link, business ("let's reconnect in January") or a missing name sends it back once; what still fails is dropped and the ready wordings stand.
 - Sealed onto the orphan `wishes-snapshot` branch.
 
 *What it costs*: about 1 cent a person on API credit, or the Claude plan when credit is out. Out of season nothing is asked.
-On the evening it was built, about 660 people were due one, 136 of them at Priority 1 or 99.
+People we have never talked with keep the ready wordings: there is nothing true to say that only fits them.
 
 ### The tick
 

@@ -14,7 +14,8 @@
 // asks for nothing, offers nothing, links to nothing and mentions no open work. One more try, then what still fails is
 // dropped and the ready wordings stand.
 //
-// Inputs: the JSON of `python scripts/fetch_zoho.py --set review` (match_people, wish_people) and sealed files:
+// Inputs: the JSON of `python scripts/fetch_zoho.py --set review` (match_people, wish_people, contact_notes, wa_threads: the
+// notes and chats filed in Zoho, so a wish rests on the same conversations as a suggested message) and sealed files:
 // cos.sealed.json (the bot's history), drafts.sealed.json (who talks with them, on which channel, where things stand) and
 // wishes.sealed.json (the last run). Output: wish_drafts.json, a run row and one row a person and occasion; nothing is
 // written when no occasion is near. The workflow seals it onto the orphan wishes-snapshot branch. Runs in
@@ -30,9 +31,11 @@ import { makeClaude } from './claude_api.mjs';
 import { callName, dateWords, weekday } from './draft_facts.mjs';
 import { matchPeople, OUR_REL, scrub } from './feed_derive.mjs';
 import { openFeed } from './open_feed.mjs';
+import { cutTail } from './mail_words.mjs';
 import { SAYS, wishDays } from './wish_days.mjs';
 
 const W = createRequire(import.meta.url)('../artifact/wishes.js');
+const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js');
 const str = (v) => (v == null ? '' : String(v));
 const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const PROMPT_V = 'w1';
@@ -44,7 +47,7 @@ For each occasion you are given, write two messages.
 - warm: two or three short sentences. It greets them by name, gives the wish, and holds one true detail that fits only this person.
 - short: one or two short sentences: the wish by itself, friendly and plain, with no detail.
 
-The detail comes from the record: something they told us about their work or life that they would be glad we remembered, something we did together that went well, something they are looking forward to. Copy the words it rests on into quote, exactly as they stand in the record and in one piece, 4 to 30 words. When nothing in the record suits a wish, leave quote and detail empty and write a sincere warm message without one: that is a good answer. Never invent, guess or stretch a detail. Never use an illness, a loss, a family trouble, money, a complaint, a delay, a lost deal, or anything told in confidence.
+The detail comes from the record: something they told us about their life or work that they would be glad we remembered, something we did together that went well, something they are looking forward to. Something about them as a person is worth more than something about their business. Copy the words it rests on into quote, exactly as they stand in the record and in one piece, 4 to 30 words. When nothing in the record suits a wish, leave quote and detail empty and write a sincere warm message without one: that is a good answer. Never invent, guess or stretch a detail. Never use an illness, a loss, a family trouble, money, a complaint, a delay, a lost deal, or anything told in confidence.
 
 A wish asks for nothing. No question, no request, no offer, no link, no meeting, no next step, nothing about work that is open, late or being sold. “Let’s connect in the new year” and “looking forward to working together” do not belong in it.
 
@@ -75,17 +78,27 @@ export function wrongWith(text, { key, days, call, kind }) {
 /* The words a detail rests on must stand in the record, in one piece. */
 export const stands = (quote, record) => { const q = norm(quote); return q.split(' ').length >= 3 && norm(record).includes(q); };
 
-/* What was said between us and one person, newest first, as the writer reads it. */
-export function recordOf(items, { max = 9000, one = 600 } = {}) {
-  const out = []; let size = 0;
+/* What was said between us and one person, as the writer reads it: the newest first, and after that the older things they
+   said that a wish could remember (a trip, a daughter's graduation, a new shop), which the latest business would crowd out. */
+const PERSONAL = /\b(?:famil(?:y|ies)|daughters?|sons?|kids?|children|wife|husband|baby|twins|grand(?:sons?|daughters?|kids?|children|parents?|mother|father)|parents|mom|dad|wedding|married|anniversary|graduat\w+|college|vacation|holidays?|trip|travel\w*|flight|cruise|beach|mountains?|marathon|golf|cricket|football|soccer|basketball|tennis|fishing|hiking|garden\w*|cook(?:ing|ed)|music|concert|dog|puppy|cat|new (?:house|home|job|role|office|shop|store|place|book|baby|chapter)|moved|moving|retir\w+|promot\w+|awards?|launched|opened|celebrat\w+|birthday|weekend|thanksgiving|christmas|diwali|proud|excited)\b/i;
+const HOW = { us: 'from our side', them: 'from them', call: 'summary of a call', said: 'they said on a call', note: 'our note of a conversation' };
+const around = (text, re, n) => { const t = scrub(text); const m = re.exec(t); if (!m || t.length <= n) return t.slice(0, n); const from = Math.max(0, m.index - Math.round(n * 0.4)); return t.slice(from, from + n); };
+export function recordOf(items, { max = 6000, one = 600, more = 3000 } = {}) {
+  const line = (x, body) => `[${str(x.at).slice(0, 10)}, ${x.ch}, ${HOW[x.who]}] ${body}`; const out = []; const old = []; let size = 0; let left = 0; let full = false;
   for (const x of items.slice().sort((a, b) => str(b.at).localeCompare(str(a.at)))) {
-    const body = scrub(x.text).slice(0, x.who === 'call' ? 1200 : one); if (!body) continue;
-    const block = `[${str(x.at).slice(0, 10)}, ${x.ch}, ${x.who === 'us' ? 'from our side' : x.who === 'them' ? 'from them' : 'summary of a call'}] ${body}`;
-    if (size + block.length > max) break;
-    out.push(block); size += block.length;
+    const body = x.who === 'said' ? '' : scrub(x.text).slice(0, x.who === 'call' ? 1200 : one); const block = body ? line(x, body) : '';
+    if (block && !full && size + block.length <= max) { out.push(block); size += block.length; continue; }
+    if (block) full = true;
+    if (x.who === 'us' || !PERSONAL.test(str(x.text))) continue;
+    const bit = line(x, around(x.text, PERSONAL, 320)); if (left + bit.length <= more) { old.push(bit); left += bit.length; }
   }
-  return out.join('\n');
+  return out.concat(old.length ? ['Also on record, and worth remembering:', ...old] : []).join('\n');
 }
+/* what one person said themselves on a recorded call that a wish could remember */
+const theirLines = (text, name) => {
+  const first = norm(name).split(' ')[0]; if (first.length < 3) return [];
+  return str(text).split('\n').map((l) => /^\s*([^:]{2,50}):\s*(.{30,})$/.exec(l)).filter((m) => m && norm(m[1]).split(' ')[0] === first && PERSONAL.test(m[2])).map((m) => m[2].slice(0, 400)).slice(0, 6);
+};
 
 async function main() {
   const ENV = process.env;
@@ -126,21 +139,36 @@ async function main() {
     const s = seen.get(r.z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [] }; (r.by === 'us' ? o.us : o.them).push(r.d); seen.set(r.z, s);
     if (r.k === 'birthday' && !r.late) wished.set(r.z, r.d.slice(5));
   }
-  const said = new Map(); const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', telegram: 'Telegram' };
+  /* everything the suggested messages read about a conversation: messages and calls from the bot's history, the notes and the
+     WhatsApp chats filed on the contact in Zoho; each message once, however many of them hold it */
+  const said = new Map(); const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', telegram: 'Telegram' }; const held = new Set();
+  const put = (z, x) => { const words = norm(x.text).slice(0, 90); if (!words) return; const key = `${z}|${words}`; if (held.has(key)) return; held.add(key); if (!said.has(z)) said.set(z, []); said.get(z).push(x); };
   for (const it of feed.items || []) {
     const parts = Array.isArray(it.p) ? it.p : []; const outside = [...new Set(parts.filter(([pid]) => person.has(pid) && !ours(pid)).map((x) => x[0]))];
     if (!outside.length || outside.length > 3 || it.crowd || it.auto || Date.parse(it.at) > nowMs) continue;
-    const call = it.src === 'fireflies'; if (!call && !LABEL[it.src]) continue;
-    const text = call ? str(it.sum) : str(it.text); if (!text.trim()) continue;
     const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from;
-    for (const pid of outside) { const m = match.get(pid); if (!m) continue; const z = str(m.zid); if (!said.has(z)) said.set(z, []); if (call || ours(sender) || sender === pid) said.get(z).push({ at: it.at, ch: call ? 'Call' : LABEL[it.src], who: call ? 'call' : ours(sender) ? 'us' : 'them', text }); }
+    for (const pid of outside) {
+      const m = match.get(pid); if (!m) continue; const z = str(m.zid);
+      if (it.src === 'fireflies') { if (str(it.sum).trim()) put(z, { at: it.at, ch: 'Call', who: 'call', text: str(it.sum) }); theirLines(it.text, person.get(pid).name).forEach((text) => put(z, { at: it.at, ch: 'Call', who: 'said', text })); continue; }
+      if (!LABEL[it.src] || !(ours(sender) || sender === pid)) continue;
+      put(z, { at: it.at, ch: LABEL[it.src], who: ours(sender) ? 'us' : 'them', text: it.src === 'm365_mail' ? cutTail(str(it.text)) : str(it.text) });
+    }
   }
+  const lookupId = (v) => (v && typeof v === 'object' ? str(v.id) : str(v)); const NOTE_CH = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', text: 'Text' };
+  for (const r of dsOpt('contact_notes') || []) {
+    try {
+      const row = { ...r, Parent_Id_id: lookupId(r.Parent_Id) }; if (!NOTES.isBotNote(row)) continue; const n = NOTES.parseNote(row); const z = str(n.contactId); if (!z || !n.on) continue;
+      if (n.exact && Array.isArray(n.messages) && n.messages.length) n.messages.forEach((x) => { if (!x.unknown) put(z, { at: x.on || n.on, ch: NOTE_CH[n.channel] || 'Chat', who: x.ours ? 'us' : 'them', text: str(x.text) }); });
+      else put(z, { at: n.on, ch: 'Note', who: 'note', text: str(n.story) });
+    } catch (err) { /* a note that cannot be read says nothing */ }
+  }
+  for (const t of dsOpt('wa_threads') || []) if (!t.internal && !t.group) (t.msgs || []).forEach((x) => { if (x.side === 'ours' || x.side === 'theirs') put(str(t.zid), { at: x.at, ch: 'WhatsApp', who: x.side === 'ours' ? 'us' : 'them', text: str(x.t) }); });
   const OWN = /tech\s*transpire|true\s*lean|akhani/i; const account = (z) => (z.Account_Name && typeof z.Account_Name === 'object' ? str(z.Account_Name.name) : str(z.Account_Name));
   const teamZ = new Set([...match].filter(([pid]) => ours(pid)).map(([, m]) => str(m.zid)));
   const people = contacts.map((z) => {
-    const id = str(z.id); const d = draftOf.get(id); const h = said.get(id) || []; const m = more.get(id) || {}; const last = h.reduce((a, x) => (str(x.at) > a ? str(x.at) : a), '');
+    const id = str(z.id); const d = draftOf.get(id); const h = said.get(id) || []; const m = more.get(id) || {}; const last = h.reduce((v, x) => (str(x.at) > v ? str(x.at) : v), '');
     return { id, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name), title: str(z.Title), company: account(z), rel: [].concat(z.Relationship_Type || []).join(', '), priority: z.Priority, owner: str(z.Assigned),
-      staff: OWN.test(account(z)) || teamZ.has(id), dnc: z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true', talked: h.length > 0, lastAt: last, land: W.landOf(m.Other_Country), bday: /^\d\d-\d\d$/.test(str(m.Birthday)) ? m.Birthday : wished.get(id) || null, seen: seen.get(id) || {}, h, d };
+      staff: OWN.test(account(z)) || teamZ.has(id), dnc: z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true', talked: h.length > 0 || Boolean(d && d.last), lastAt: last || str(d && d.last), land: W.landOf(m.Other_Country), bday: /^\d\d-\d\d$/.test(str(m.Birthday)) ? m.Birthday : wished.get(id) || null, seen: seen.get(id) || {}, h, d };
   });
 
   /* ---------- who is due one ---------- */
@@ -163,9 +191,10 @@ async function main() {
   const TEAM = Object.keys(VOICE); let written = 0; let failed = 0; let dropped = 0; let again = 0;
   const writeOne = async (p) => {
     const from = p.d && TEAM.includes(p.d.from) ? p.d.from : TEAM.includes(p.owner) ? p.owner : 'Mack';
-    const newest = p.h.slice().sort((a, b) => str(b.at).localeCompare(str(a.at)))[0]; const channel = p.d ? p.d.channel : newest && newest.ch !== 'Call' ? newest.ch : 'LinkedIn';
-    const call = callName({ first: p.first, name: p.name, h: p.h.filter((x) => x.who !== 'call') }); const sit = (p.d && p.d.sit) || {};
-    const record = [sit.who, sit.stands, sit.agreed_quote].filter(Boolean).map((x) => 'Our note: ' + scrub(x)).concat(recordOf(p.h)).join('\n');
+    const newest = p.h.filter((x) => x.who === 'us' || x.who === 'them').sort((a, b) => str(b.at).localeCompare(str(a.at)))[0]; const channel = p.d ? p.d.channel : newest ? newest.ch : 'LinkedIn';
+    const call = callName({ first: p.first, name: p.name, h: p.h.filter((x) => x.who === 'us' || x.who === 'them') }); const sit = (p.d && p.d.sit) || {};
+    /* where things stand and what lands with them, as the daily run has read it from their whole history */
+    const record = [sit.who, sit.stands, sit.agreed_quote, ...(Array.isArray(sit.works) ? sit.works : []).flatMap((x) => [x && x.what, x && x.quote])].filter(Boolean).map((x) => 'Our note: ' + scrub(x)).concat(recordOf(p.h)).filter(Boolean).join('\n');
     const user = [
       `Today is ${weekday(today)}, ${dateWords(today)} (Central time).`,
       `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}.${p.rel ? ` We know them as: ${p.rel}.` : ''} ${call ? `Greet them as ${call}.` : 'Their own name is not on record, so greet them without one.'}`,

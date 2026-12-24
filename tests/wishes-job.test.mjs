@@ -33,7 +33,7 @@ const items = [
 ].sort((a, b) => (a.at < b.at ? 1 : -1));
 const inputs = (before = null) => {
   mkdirSync(join(dir, 'in'), { recursive: true });
-  writeFileSync(join(dir, 'review.json'), JSON.stringify({ datasets: { match_people: rows(all), contact_notes: rows([]), wish_people: rows([]) } }));
+  writeFileSync(join(dir, 'review.json'), JSON.stringify({ datasets: { match_people: rows(all), contact_notes: rows([]), wish_people: rows([]), wa_threads: rows([{ zid: '4004', chat: 'Devon', group: false, internal: false, msgs: [{ at: '2026-11-02T15:00:00Z', side: 'theirs', by: 'Devon', t: 'We just got back from three weeks in Patagonia.' }, { at: '2026-11-03T15:00:00Z', side: 'ours', by: 'Mack', t: 'Send pictures!' }] }, { zid: '4005', group: true, msgs: [{ at: '2026-11-02T15:00:00Z', side: 'theirs', t: 'hello all' }] }]) } }));
   seal('cos.sealed.json', { datasets: {}, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify({ v: 1, people, items, meetings: [], commitments: [], chat_names: {} }))).toString('base64') } });
   seal('drafts.sealed.json', { datasets: { fn_drafts: [{ kind_row: 'run' }, { kind_row: 'draft', zid: '4002', from: 'Shruti', channel: 'WhatsApp', message: 'x', sit: { who: 'Runs a bakery', stands: 'Waiting on the menu' } }] } });
   if (before) seal('wishes.sealed.json', { datasets: { wish_drafts: before } }); else rmSync(join(dir, 'in', 'wishes.sealed.json'), { force: true });
@@ -49,30 +49,31 @@ const run = (env = {}) => new Promise((resolve) => {
 });
 const nameOf = (user) => (/Greet them as (\w+)/.exec(user) || [])[1];
 const fine = (user) => {
-  const who = nameOf(user); const quote = { Avery: 'daughter starts at the robotics lab', Blake: 'opened its second shop on Elm Street', Gale: 'enjoy the lake house' }[who] || '';
+  const who = nameOf(user); const quote = { Avery: 'daughter starts at the robotics lab', Blake: 'opened its second shop on Elm Street', Gale: 'enjoy the lake house', Devon: 'three weeks in Patagonia' }[who] || '';
   const wish = { christmas: 'merry Christmas and happy holidays', new_year: 'happy new year' };
   return { quote, detail: 'a detail of ' + who, wishes: [...user.matchAll(/^- (\w+): /gm)].map(([, k]) => ({ occasion: k, warm: `Hi ${who}, ${wish[k]}! What a year for you and yours.`, short: `${wish[k][0].toUpperCase()}${wish[k].slice(1)}, ${who}!` })) };
 };
 
 test('it writes for the people on the list we have talked with, those who wished us first ahead, then by priority', async () => {
   inputs(); answer = fine; const r = await run(); assert.equal(r.code, 0, r.log);
-  assert.deepEqual(asked.map(nameOf), ['Gale', 'Blake', 'Avery'], 'not the one already wished, never talked with, Do Not Contact or left out of the campaigns');
-  const [head, ...w] = r.rows; assert.equal(head.written, 3); assert.equal(head.waiting, 0); assert.equal(w.length, 3);
+  assert.deepEqual(asked.map(nameOf), ['Gale', 'Blake', 'Devon', 'Avery'], 'not the one already wished, Do Not Contact or left out of the campaigns; a chat filed in Zoho is a conversation too');
+  const [head, ...w] = r.rows; assert.equal(head.written, 4); assert.equal(head.waiting, 0); assert.equal(w.length, 4);
+  assert.match(asked[2], /WhatsApp, from them\] We just got back from three weeks in Patagonia/);
   const blake = w.find((x) => x.zid === '4002'); assert.deepEqual([blake.k, blake.phase, blake.from, blake.channel, blake.basis], ['christmas-2026', 'on', 'Shruti', 'WhatsApp', 'a detail of Blake']);
   assert.match(asked[1], /Today is Thursday, December 24, 2026/); assert.match(asked[1], /- christmas: Today is Christmas Eve\. Say both merry Christmas and happy holidays\./); assert.match(asked[1], /Our note: Runs a bakery/);
   assert.doesNotMatch(r.log, /Avery|Blake|robotics|bakery/, 'the log names nobody');
 });
 
 test('nobody is written for twice, and only what changed is asked for again', async () => {
-  inputs(); answer = fine; const first = await run(); inputs(first.rows); const again = await run(); assert.equal(asked.length, 0); assert.equal(again.rows.length, 4);
-  const later = await run({ WISHES_NOW: '2026-12-26T11:00:00Z' }); assert.deepEqual(asked.map(nameOf), ['Gale', 'Casey', 'Blake', 'Avery'], 'the day has passed, so the words change, and the next occasion has come near'); assert.match(asked[0], /christmas: Christmas Day was yesterday/); assert.match(asked[0], /new_year: New Year’s Day is in 6 days/); assert.doesNotMatch(asked[1], /- christmas/, 'someone already wished for Christmas gets the New Year alone');
+  inputs(); answer = fine; const first = await run(); inputs(first.rows); const again = await run(); assert.equal(asked.length, 0); assert.equal(again.rows.length, 5);
+  const later = await run({ WISHES_NOW: '2026-12-26T11:00:00Z' }); assert.deepEqual(asked.map(nameOf), ['Gale', 'Casey', 'Blake', 'Devon', 'Avery'], 'the day has passed, so the words change, and the next occasion has come near'); assert.match(asked[0], /christmas: Christmas Day was yesterday/); assert.match(asked[0], /new_year: New Year’s Day is in 6 days/); assert.doesNotMatch(asked[1], /- christmas/, 'someone already wished for Christmas gets the New Year alone');
   assert.deepEqual(later.rows.filter((x) => x.zid === '4002').map((x) => `${x.k} ${x.phase}`), ['christmas-2026 on', 'christmas-2026 after', 'new_year-2027 on']);
 });
 
 test('a detail that is not in the record, a question or business sends it back once; what still fails is left out', async () => {
   inputs(); let k = 0;
   answer = (user) => { k += 1; const f = fine(user); if (!/cannot be sent as it is/.test(user)) return { ...f, quote: 'you told me about your sailing trip', wishes: [{ occasion: 'christmas', warm: `Hi ${nameOf(user)}, merry Christmas and happy holidays! Shall we schedule a call?`, short: f.wishes[0].short }] }; return nameOf(user) === 'Avery' ? { ...f, quote: 'still made up words here' } : f; };
-  const r = await run(); assert.equal(k, 6); const back = asked.find((u) => /cannot be sent/.test(u)); assert.match(back, /asks a question/); assert.match(back, /talks business/); assert.match(back, /does not stand in the record/);
+  const r = await run(); assert.equal(k, 8); const back = asked.find((u) => /cannot be sent/.test(u)); assert.match(back, /asks a question/); assert.match(back, /talks business/); assert.match(back, /does not stand in the record/);
   const avery = r.rows.find((x) => x.zid === '4001'); assert.equal(avery.warm, null); assert.ok(avery.short); assert.equal(avery.basis, ''); assert.ok(r.rows.find((x) => x.zid === '4002').warm);
 });
 
@@ -81,7 +82,7 @@ test('with no occasion near nothing is asked and nothing is written', async () =
 });
 
 test('a run has a limit, and the rest wait', async () => {
-  inputs(); answer = fine; const r = await run({ WISHES_MAX_CALLS: '1' }); assert.equal(asked.length, 1); assert.equal(r.rows[0].waiting, 2);
+  inputs(); answer = fine; const r = await run({ WISHES_MAX_CALLS: '1' }); assert.equal(asked.length, 1); assert.equal(r.rows[0].waiting, 3);
 });
 
 test('what is wrong with a message', () => {
@@ -95,4 +96,10 @@ test('what is wrong with a message', () => {
 test('the record is newest first, without addresses and numbers, and stops at its size', () => {
   const r = recordOf([{ at: '2026-12-01T00:00:00Z', ch: 'Email', who: 'them', text: 'Old one, write to a@b.example or 214 555 0100' }, { at: '2026-12-05T00:00:00Z', ch: 'LinkedIn', who: 'us', text: 'New one' }]);
   assert.match(r, /^\[2026-12-05, LinkedIn, from our side\] New one\n\[2026-12-01, Email, from them\] Old one/); assert.doesNotMatch(r, /a@b|0100/); assert.equal(recordOf([{ at: '2026-12-01', ch: 'Email', who: 'them', text: 'x'.repeat(500) }], { max: 100 }), '');
+});
+
+test('an older personal word is kept when the latest business would crowd it out, and what they said on a call counts', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ at: `2026-12-${String(10 + (i % 10)).padStart(2, '0')}T0${i % 10}:00:00Z`, ch: 'Email', who: 'them', text: `Invoice line ${i} ` + 'x'.repeat(500) }));
+  const r = recordOf([...many, { at: '2026-03-01T00:00:00Z', ch: 'LinkedIn', who: 'them', text: 'My son graduated from flight school and we are very proud.' }, { at: '2026-03-02T00:00:00Z', ch: 'LinkedIn', who: 'us', text: 'Our weekend was fine' }, { at: '2026-04-01T00:00:00Z', ch: 'Call', who: 'said', text: 'We are moving to the coast in the summer' }]);
+  assert.match(r, /worth remembering:\n\[2026-04-01, Call, they said on a call\] We are moving/); assert.match(r, /My son graduated from flight school/); assert.doesNotMatch(r, /Our weekend/); assert.ok(r.length < 9500);
 });
