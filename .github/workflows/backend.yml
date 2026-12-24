@@ -142,12 +142,21 @@ jobs:
           echo "$health" | grep -q "\"root\":\"$root\"" || { echo "::error::The Worker does not hold the key root MAIL_KEY gives, so sign-in would hand out the wrong key."; exit 1; }
           code=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/ping.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"ping"}')
           echo "Signed-in test ask: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:j.answer,usage:j.usage}))' "$RUNNER_TEMP/ping.json")"
-          [ "$code" = "200" ] || { echo "::error::A signed-in ask did not go through."; exit 1; }
-          # A real question on made-up records: the model thinks before it answers, so this proves an answer comes back with text.
-          code=$(curl -sS --max-time 120 -o "$RUNNER_TEMP/q.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"insights","ask":"Which of these two made-up partners replied most recently? One short sentence.","context":"Test Partner A | Priority 1 | last reply Dec 1\nTest Partner B | Priority 1 | last reply Dec 5","screen":"Deploy check"}')
-          echo "Test question: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:String(j.answer||"").slice(0,200),cut:j.cut}))' "$RUNNER_TEMP/q.json")"
-          [ "$code" = "200" ] || { echo "::error::A real question did not get an answer."; exit 1; }
-          node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!String(j.answer||"").trim()){console.log("::error::The answer to a real question came back empty.");process.exit(1)}' "$RUNNER_TEMP/q.json"
+          # When the Claude account cannot pay for requests, the answer says so. That is no fault of this deploy, and
+          # stopping there left every check below undone (Dec 24, 2026): warn, leave the two test asks out, and go on.
+          unpaid=""
+          if [ "$code" != "200" ]; then
+            grep -q 'has reached its spend limit' "$RUNNER_TEMP/ping.json" || { echo "::error::A signed-in ask did not go through."; exit 1; }
+            unpaid=1
+            echo "::warning::The Claude account is out of credit or at its spend limit, so the two test asks are left out. Everything else is checked."
+          fi
+          if [ -z "$unpaid" ]; then
+            # A real question on made-up records: the model thinks before it answers, so this proves an answer comes back with text.
+            code=$(curl -sS --max-time 120 -o "$RUNNER_TEMP/q.json" -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"kind":"insights","ask":"Which of these two made-up partners replied most recently? One short sentence.","context":"Test Partner A | Priority 1 | last reply Dec 1\nTest Partner B | Priority 1 | last reply Dec 5","screen":"Deploy check"}')
+            echo "Test question: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:String(j.answer||"").slice(0,200),cut:j.cut}))' "$RUNNER_TEMP/q.json")"
+            [ "$code" = "200" ] || { echo "::error::A real question did not get an answer."; exit 1; }
+            node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!String(j.answer||"").trim()){console.log("::error::The answer to a real question came back empty.");process.exit(1)}' "$RUNNER_TEMP/q.json"
+          fi
           bad=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/ask" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H 'x-cc-auth: AAAA' -d '{"kind":"ping"}')
           [ "$bad" = "401" ] || { echo "::error::An ask with a wrong login was not refused (HTTP $bad)."; exit 1; }
           echo "A wrong login is refused: HTTP $bad"

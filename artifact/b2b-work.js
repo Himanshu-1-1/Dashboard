@@ -139,7 +139,9 @@
       /* the pauses: a day after we write, until the day they named, and nobody chased who declined */
       const reach = w.reach || {};
       const drop = w.band === 'Hold' ? HELD : w.band === 'Resting' ? (reach.wait ? PUT_OFF : PAUSED) : null;
-      const live = drop ? reasons.filter((r) => !drop.has(r.kind)) : reasons;
+      /* somebody who already agreed to meet is not also asked for a first meeting */
+      const agreed = reasons.some((r) => r.kind === 'meet' && /^Book /.test(r.step));
+      const live = reasons.filter((r) => !(drop && drop.has(r.kind)) && !(agreed && r.kind === 'meet' && !/^Book /.test(r.step)));
       live.sort((a, b) => ORDER.get(a.kind) - ORDER.get(b.kind) || (b.at || 0) - (a.at || 0) || (a.i || 0) - (b.i || 0));
 
       const row = { key: 'z:' + id, id, nz: false, name: str(w.name), company: str(w.account), title: str(w.title), priority: str(w.priority), owner: str(w.owner), reasons: live, w, plan, met: Number(w.meetings) || 0,
