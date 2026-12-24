@@ -19,35 +19,31 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.CC_RAIL_RULES = api;
 }(typeof window !== 'undefined' ? window : null, () => {
-  /* By id, or by class where a card has no id. An empty name leaves it out. Cards side by side under one name are one line. */
+  /* By tab, then by id, or by class where a card has no id. An empty name leaves the card out. Cards side by side under one
+     name are one line. A tab keeps to one line of code here: the demo's build takes out the lines of the tabs it hides. */
   const NAMES = {
-    /* My day */
-    '.cc-md-hero': '', '#md-gaps': '', '#md-finished': 'Finished projects',
-    /* Overview */
-    '#attention': 'Backlog', '#ov-rp': 'Each campaign', '#ov-icp': 'Each campaign', '#ov-fn': 'Each campaign', '#ov-mc': 'Each campaign', '#ov-river': 'How each one flows', '#ov-targets': 'Targets', '#definitions': 'How it is counted',
-    /* B2B: the drill opens under the section it came from, so it is not a place of its own */
-    '#b2-list': '',
-    /* Founder Network */
-    '.cc-ft-ov': 'Who is in it', '#ft-clients': 'Clients in the network', '#ft-tg': 'Named on Telegram', '#ft-missed': 'Follow-ups we missed', '#cc-ms-fn': 'Possibly missed', '#ft-log': 'Followed up with', '#ft-deals': 'Possible deals', '#ft-suggest': 'Suggested people', '#ft-pace': 'Scorecard',
-    '#ft-stages': 'Where each stands', '#ft-activation': 'Agreements',
-    /* ICP Prospecting, Medical Courier, Box Byte */
-    '#hero-icp': 'At a glance', '#ic-math': 'Reaching the targets', '#ic-fit': 'ICP fit', '#hero-mc': 'At a glance', '#bbt-funnel': 'Outreach so far', '#bbt-zoho': 'Leads in Zoho', '#bb-profiles': 'Leads by profile', '#bb-batch': 'Planning file',
-    '#bb-held': 'Not messaged, and why', '#bb-messages-card': 'Messages they wrote',
-    /* Sales process */
-    '.cc-gp-hero': 'Where it is held back', '.cc-gp-howto': 'How it is worked out',
-    /* Referrals, Deals, Pipeline, Accounting */
-    '#cc-pv-launch': 'Partner view', '#hero-ref': 'At a glance', '#ref-howto': 'How to record one', '#dl-kpis': 'At a glance', '#cc-c90': '90-day campaign', '#pipe-stage': 'By stage and campaign', '#acct-finished': 'May be finished',
-    '#accounting': 'Deals to bill and settle',
-    /* Quality Assurance, the networks, Warm Intros, Chief of Staff */
-    '.cc-qa-hero': 'Score', '.cc-qa-plan': 'Clean-up plan', '.cc-mn-head': 'At a glance', '.cc-mn-learn': 'What starts a conversation', '.cc-mn-likely': 'Who to approach first', '.cc-mn-known': 'Known, not in Zoho', '.cc-mn-types': 'Where partners are',
-    '.cc-mn-list': 'The whole list', '#wi-kpis': 'At a glance', '#wi-list': 'Target accounts', '#wi-conc': 'Who opens doors', '#wi-schema': 'Recording introductions', '.cc-cos-head': '', '.cc-cos-body': '',
-    /* Find a resource and Platform Providers are one card each, so their parts are the sections (INSIDE) */
-    '.cc-res-box': 'Search', '.cc-res-shortbox': 'Shortlist', '.cc-res-facets': '', '.cc-res-ai': 'Claude’s search', '.cc-res-results': 'Results', '.cc-res-demand': 'What we are asked for', '.cc-res-browsegrid': 'Function and industry', '.cc-res-grid': 'By capability',
-    '.cc-pt-box': 'Search', '.cc-pt-needs': 'What we must have', '.cc-pt-first': 'Who to call first', '.cc-pt-tblwrap': 'Firms',
+    myday: { '.cc-md-hero': '', '#md-gaps': '', '#md-finished': 'Finished projects' },
+    overview: { '#attention': 'Backlog', '#ov-rp': 'Each campaign', '#ov-icp': 'Each campaign', '#ov-fn': 'Each campaign', '#ov-mc': 'Each campaign', '#ov-river': 'How each one flows', '#ov-targets': 'Targets', '#definitions': 'How it is counted' },
+    today: { '#b2-list': '' }, /* the drill opens under the section it came from, so it is not a place of its own */
+    fn: { '.cc-ft-ov': 'Who is in it', '#ft-clients': 'Clients in the network', '#ft-tg': 'Named on Telegram', '#ft-missed': 'Follow-ups we missed', '#cc-ms-fn': 'Possibly missed', '#ft-log': 'Followed up with', '#ft-deals': 'Possible deals', '#ft-suggest': 'Suggested people', '#ft-pace': 'Scorecard', '#ft-stages': 'Where each stands', '#ft-activation': 'Agreements' },
+    icp: { '#hero-icp': 'At a glance', '#ic-math': 'Reaching the targets', '#ic-ask': 'Who to ask', '#ic-fit': 'ICP fit', '#icp-priority': 'By Priority' },
+    mc: { '#hero-mc': 'At a glance' },
+    bb: { '#bbt-funnel': 'Outreach so far', '#bbt-zoho': 'Leads in Zoho', '#bb-profiles': 'Leads by profile', '#bb-batch': 'Planning file', '#bb-held': 'Not messaged, and why', '#bb-messages-card': 'Messages they wrote' },
+    gaps: { '.cc-gp-hero': 'Where it is held back', '.cc-gp-howto': 'How it is worked out' },
+    res: { '.cc-res-box': 'Search', '.cc-res-shortbox': 'Shortlist', '.cc-res-facets': '', '.cc-res-ai': 'Claude’s search', '.cc-res-results': 'Results', '.cc-res-demand': 'What we are asked for', '.cc-res-browsegrid': 'Function and industry', '.cc-res-grid': 'By capability' },
+    pt: { '.cc-pt-box': 'Search', '.cc-pt-needs': 'What we must have', '.cc-pt-first': 'Who to call first', '.cc-pt-tblwrap': 'Firms' },
+    mn: { '.cc-mn-head': 'At a glance', '.cc-mn-learn': 'What starts a conversation', '.cc-mn-likely': 'Who to approach first', '.cc-mn-known': 'Known, not in Zoho', '.cc-mn-types': 'Where partners are', '.cc-mn-list': 'The whole list' },
+    wi: { '#wi-kpis': 'At a glance', '#wi-list': 'Target accounts', '#wi-conc': 'Who opens doors', '#wi-schema': 'Recording introductions' },
+    deals: { '#dl-kpis': 'At a glance', '#cc-c90': '90-day campaign' },
+    pipeline: { '#pipe-stage': 'By stage and campaign' },
+    ref: { '#cc-pv-launch': 'Partner view', '#hero-ref': 'At a glance', '#ref-howto': 'How to record one' },
+    acct: { '#acct-finished': 'May be finished', '#accounting': 'Deals to bill and settle' },
+    qa: { '.cc-qa-hero': 'Score', '.cc-qa-plan': 'Clean-up plan' },
+    cos: { '.cc-cos-head': '', '.cc-cos-body': '' },
   };
   /* the tabs with views of their own, and where the buttons that turn them are */
   const VIEWS = { today: '.cc-bw-bar', cos: '.cc-cos-views', mn: '.cc-mn-views', fn: '.cc-fx-nav' };
-  const INSIDE = ['res', 'pt'];
+  const INSIDE = ['res', 'pt']; /* one card each, so its parts are the sections */
   const BOX = '.cc-card, section, article';
 
   const one = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
@@ -57,20 +53,21 @@
     const cut = t.replace(/\s+[—–]\s.*$/, '').replace(/^([^:]{6,}): .*$/, '$1').trim();
     return cut || t;
   };
-  /* the name kept for a card, by its id first; null when it has none */
-  const nameOf = (id, classes, more) => {
-    const own = more || {};
-    if (id && Object.prototype.hasOwnProperty.call(own, id)) return own[id];
-    const key = [id ? '#' + id : ''].concat((classes || []).map((c) => '.' + c)).find((k) => k && Object.prototype.hasOwnProperty.call(NAMES, k));
-    return key == null ? null : NAMES[key];
+  /* the name kept for a card of a tab, by its id first; null when it has none. `more` is the tab's own list, by id. */
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const nameOf = (tab, id, classes, more) => {
+    if (id && more && has(more, id)) return more[id];
+    const own = has(NAMES, tab) ? NAMES[tab] : {};
+    const key = [id ? '#' + id : ''].concat((classes || []).map((c) => '.' + c)).find((k) => k && has(own, k));
+    return key == null ? null : own[key];
   };
   /* neighbors under one name are one line, which goes to the first of them */
   const merge = (list) => list.reduce((out, x) => { const last = out[out.length - 1]; if (last && last.name === x.name) last.nodes.push(...x.nodes); else out.push({ name: x.name, nodes: [...x.nodes] }); return out; }, []);
 
-  /* How far down the window a section's top has to come for it to be the one being read: near the top, and lower and
-     lower over the last screenful, so the last sections of a page, whose tops never reach the top, get their turn. */
+  /* How far down the window a section's top has to come for it to be the one being read: a third of the way, and lower
+     and lower over the last screenful, so the last sections of a page, whose tops never get that far, have their turn. */
   const lineAt = ({ y, vh, max }) => {
-    const base = Math.min(240, Math.round(vh * 0.22));
+    const base = Math.min(400, Math.round(vh / 3));
     const reach = Math.min(vh, max);
     const left = Math.max(0, max - y);
     if (reach <= 0 || left >= reach) return base;
@@ -120,7 +117,7 @@
     const inside = R.INSIDE.includes(page.id); const out = [];
     const walk = (n, depth) => {
       for (const c of n.children) {
-        const name = R.nameOf(c.id, [...c.classList], more);
+        const name = R.nameOf(page.id, c.id, [...c.classList], more);
         if (name === '' || (name == null && PLAIN.test(c.tagName)) || !seen(c)) continue;
         if (name) { out.push({ name, nodes: [c] }); continue; }
         if (c.matches(R.BOX) && !(inside && c.classList.contains('cc-card'))) { const h = headingOf(c); if (h) out.push({ name: h, nodes: [c] }); continue; }

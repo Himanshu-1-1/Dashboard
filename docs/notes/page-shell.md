@@ -162,12 +162,12 @@ Its heading is the tab's name with its campaign dot, and goes back to the top, w
 Under it stand the sections on screen, in the page's order; the one being read is marked, and choosing one goes to it, 20 px under the top of the window, with an outline on it for a second.
 A tab with views of its own (B2B's Work, Meetings and Numbers; Chief of Staff; the networks; the Founder Network's classic views) lists the views, and the sections of the open one under it; choosing another presses the page's own button.
 **Nothing is listed by hand.**
-The sections are read from the page as it stands: every card, section or article outside another one, by the short name kept for its id or class in `NAMES`, else by its own heading without a count in brackets or anything after a dash or a colon.
+The sections are read from the page as it stands: every card, section or article outside another one, by the short name kept for its id or class in `NAMES` (one line of code a tab), else by its own heading without a count in brackets or anything after a dash or a colon.
 An empty name leaves a card out (the My day greeting, the B2B drill, the Chief of Staff header), and neighbors under one name are one line (the four campaign cards of the Overview, B2B's four partnership deal cards).
 Find a resource and Platform Providers are one card each, so their parts are listed (`INSIDE`).
 The B2B tab's short names stand in `PLACE` (`b2b-work.js`), beside the view each section belongs to; its row of links uses the same ones.
 It is read again, at most six times a second, when something in the page is added, shown or hidden, and drawn again only when it would say something else.
-**Which section is marked:** the last whose top has passed a line 22% down the window (240 px at most); over the last screenful of the page the line slides to the bottom of the window, or the last sections, which never reach the top, would never be marked.
+**Which section is marked:** the last whose top has passed a line a third of the way down the window (400 px at most); over the last screenful of the page the line slides to the bottom of the window, or the last sections, which never reach the top, would never be marked.
 Of cards side by side it is the first.
 A section that was chosen stays marked until the page scrolls again.
 **Room:** the page is 1,320 px wide and the list stands in the margin, so from about 1,920 px nothing moves.
@@ -175,5 +175,9 @@ On a narrower window the page moves right and gets narrower by what is missing (
 A button beside the tab's name hides it (`cc-rail-shut-v1`, per browser): the page gets its width back and only the button stays, in the margin.
 Under 1,200 px, on a phone and on paper there is no list, and nothing changed there.
 While it shows, the row of links at the top of Numbers is not drawn, since it says the same; without it the row is back.
-Checked with `tests/rail.test.mjs` (7: naming, the marked section, that every name still belongs to something on the page, that every B2B section has a short name) and a page suite of its own on made-up data (`/tmp/zc/t-rail.cjs`, outside the repo: 31, at six widths from 1,200 to 2,560 px and three below, all 19 tabs, every one of 132 lines pressed, scrolling, views, hiding, the keyboard, new data, a low window, paper).
+The demo has the list too; its build takes the names of the tabs it hides or locks out of the file (`unname` in `demo/build.mjs`), and fails if a tab's names stop being one line.
+Checked with `tests/rail.test.mjs` (7: naming, the marked section, that every name still belongs to something on the page, that every B2B section has a short name) and a page suite of its own on made-up data (`/tmp/zc/t-rail.cjs`, outside the repo: 39, at six widths from 1,200 to 2,560 px and three below, all 19 tabs, every one of 132 lines pressed, scrolling, views, hiding, the keyboard, new data, a low window, paper).
+The older page suites give what `main` gives at the same hour.
+Looked at on the live data without deploying it (Chrome, signed in as Hemang, 2,560 px, nothing pressed that saves): all 19 tabs list their sections, 72 lines on five tabs each went to their section, reading the page takes 2 ms at most, no page error.
+Not known: how it sits with Mack and Shruti, whose windows are narrower and give up width to it; the hide button is for that.
 To undo: drop the two files, their two tags in `site/index.html`, and their names in `refresh.yml` and `.gitignore`.

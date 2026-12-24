@@ -125,8 +125,15 @@ silence('<article class="cc-card" id="ov-mc">', 'article');
 html = html.replace(" Medical Courier's backlog is on its own tab.", '');
 
 /* ------------------------------------------------------------------ scripts and styles, minified and renamed */
+// The list beside the page keeps short names for every tab's sections: those of the tabs the demo hides or locks go.
+const UNNAMED = [...HIDDEN_TABS, 'gaps', 'acct', 'cos'];
+const unname = (text) => {
+  const t = UNNAMED.reduce((x, id) => x.replace(new RegExp(`^    ${id}: \\{[^\\n]*\\},\\n`, 'm'), ''), text);
+  if (t === text || new RegExp(`^ *(${UNNAMED.join('|')}): \\{`, 'm').test(t)) fail('artifact/rail.js no longer keeps the names of a tab on one line.');
+  return t;
+};
 const srcOf = (name) => {
-  for (const dir of ['demo', 'artifact']) { const p = join(root, dir, name); if (existsSync(p)) return scrub(readFileSync(p, 'utf8')); }
+  for (const dir of ['demo', 'artifact']) { const p = join(root, dir, name); if (existsSync(p)) { const text = readFileSync(p, 'utf8'); return scrub(name === 'rail.js' ? unname(text) : text); } }
   return fail(`the page loads ${name}, which is in neither demo/ nor artifact/.`);
 };
 const written = new Map();
