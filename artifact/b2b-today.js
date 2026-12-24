@@ -100,6 +100,8 @@
   const CLOSE_ORDER = 7;
   const ctD = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const TASK_OWNER = /^\s*(mack|shruti|harsh|hemang|pulkit)\b/i;
+  /* a day as people write it: Oct 14, with the year when it is not this one */
+  const plainDay = (d) => (/^\d{4}-\d\d-\d\d$/.test(String(d)) ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(String(d).slice(0, 4) === String(new Date().getUTCFullYear()) ? {} : { year: 'numeric' }) }) : String(d));
   const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const dayMs = (s) => Date.parse(String(s).slice(0, 10) + 'T00:00:00Z');
   const tier = (t) => {
@@ -256,11 +258,11 @@
           return;
         }
         if (t.days_overdue > TASK_STALE) {
-          add({ ...base, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Re-date or close “${s}”`, why_now: `Due ${t.due}, ${t.days_overdue} days late: too old to be today’s work. Close it if it’s done or no longer needed; otherwise give it a new due date.`, stale: true, done: 'Closed, or re-dated with the real next step', record: 'Task status and due date' });
+          add({ ...base, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Re-date or close “${s}”`, why_now: `Due ${plainDay(t.due)}, ${t.days_overdue} days late: too old to be today’s work. Close it if it’s done or no longer needed; otherwise give it a new due date.`, stale: true, done: 'Closed, or re-dated with the real next step', record: 'Task status and due date' });
           return;
         }
         add({ ...base, order: reply ? 1 : agree ? 3 : 2, type: reply ? 'Reply' : agree ? 'Agreement' : 'Follow-up', sop: reply ? 3 : agree ? 5 : 3,
-          action: s, why_now: t.days_overdue ? `Task due ${t.due}, ${t.days_overdue} ${t.days_overdue === 1 ? 'day' : 'days'} late` : 'Task due today',
+          action: s, why_now: t.days_overdue ? `Task due ${plainDay(t.due)}, ${t.days_overdue} ${t.days_overdue === 1 ? 'day' : 'days'} late` : 'Task due today',
           done: reply ? 'Your reply is sent' : agree ? 'The agreement step is done' : 'The follow-up is sent', record: 'Close the task; set the next one with a due date' });
       });
       agreements.filter((a) => a.kind === 'Referral agreement' && (a.state === 'Out for signature' || /^Expired/.test(a.state)) && a.contact_id && ppl.has(String(a.contact_id))).forEach((a) => {
@@ -335,21 +337,15 @@
 
   dash.calc('b2b_weeks', {
     title: 'B2B meetings by week',
-    description: 'Meetings with B2B prospects in each of the last 12 weeks (Monday start, Central time), by meeting date. Meetings entered late raise past weeks after the fact.',
-    inputs: ['meetings', 'b2b_people'],
-    fn: (meetings, b2b_people) => {
-      const ids = new Set(b2b_people.map((p) => p.id));
+    description: 'Meetings held with B2B prospects in each of the last 12 weeks (Monday start, Central time), one per prospect per day, by the same rule as every other meeting count (mtg_people).',
+    inputs: ['mtg_people'],
+    fn: (mtg_people) => {
       const monday = (s) => { const d = new Date(String(s).slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
       const now = monday(todayCT());
       const weeks = Array.from({ length: 12 }, (_, i) => { const d = new Date(now + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 7 * (11 - i)); return d.toISOString().slice(0, 10); });
-      const count = new Map(weeks.map((w) => [w, 0]));
-      meetings.forEach((m) => {
-        if (!m.Start_DateTime || !m.Who_Id_id || !ids.has(String(m.Who_Id_id))) return;
-        const ct = new Date(m.Start_DateTime).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-        const w = monday(ct);
-        if (count.has(w)) count.set(w, count.get(w) + 1);
-      });
-      return weeks.map((w) => ({ week: w, meetings: count.get(w) }));
+      const by = new Map(weeks.map((w) => [w, []]));
+      mtg_people.forEach((p) => p.sources.forEach((x) => { const w = by.get(monday(x.day)); if (w) w.push({ id: p.id, name: p.name, account: p.account, account_id: p.account_id, assigned: p.assigned, day: x.day, seen: [x.zoho && 'Zoho', x.outlook && 'team calendar', x.fireflies && 'recording'].filter(Boolean).join(', ') }); }));
+      return weeks.map((w) => ({ week: w, meetings: by.get(w).length, list: by.get(w) }));
     },
   });
 
@@ -402,16 +398,16 @@
         if (a.task_id && !a.stale && a.type !== 'Close in Zoho' && a.task_created && outDay && outDay >= a.task_created) {
           if (a.task_kind === 'reply' || a.task_kind === 'follow-up') {
             return [{ ...a, order: CLOSE_ORDER, type: 'Close in Zoho', sop: 3, action: `Close “${a.action}” if it’s done`, probably_done: true,
-              why_now: `We emailed them on ${outDay}${m.last_out_by ? ' (' + m.last_out_by + '@)' : ''}, after this task was created on ${a.task_created}${inDay && inDay > outDay ? `; they wrote again on ${inDay}` : ''}`,
+              why_now: `We emailed them on ${plainDay(outDay)}${m.last_out_by ? ' (' + m.last_out_by + '@)' : ''}, after this task was created on ${plainDay(a.task_created)}${inDay && inDay > outDay ? `; they wrote again on ${plainDay(inDay)}` : ''}`,
               done: 'The task is closed, or re-dated if something is still owed', record: 'Task status; a new task if a next step is owed' }];
           }
-          return [{ ...a, why_now: `${a.why_now}; we emailed them on ${outDay} since the task was created` }];
+          return [{ ...a, why_now: `${a.why_now}; we emailed them on ${plainDay(outDay)} since the task was created` }];
         }
         if (a.type === 'Meeting ask' && nextMtg.has(a.id)) return [];
         if (a.type === 'Revive deal') {
           const recent = [outDay, inDay].filter(Boolean).sort().pop();
           if (recent && (Date.parse(todayCT()) - Date.parse(recent)) / 864e5 <= STALE_DAYS) {
-            return [{ ...a, action: `Update the ${a.action.replace(/^Move the | deal forward$/g, '')} deal in Zoho`, why_now: `${a.why_now}, but there was email on ${recent}: record the stage and next step`, done: 'Stage and next step match the conversation' }];
+            return [{ ...a, action: `Update the ${a.action.replace(/^Move the | deal forward$/g, '')} deal in Zoho`, why_now: `${a.why_now}, but there was email on ${plainDay(recent)}: record the stage and next step`, done: 'Stage and next step match the conversation' }];
           }
         }
         return [a];
@@ -478,7 +474,7 @@
         const why = (lead) => `${lead}${p.note ? ': ' + p.note : ''}`;
         if (p.reply_needed && p.last_in && ago(p.last_in) <= LI_REPLY_DAYS && !metSince && p.status !== 'said_yes') {
           out.push({ ...base, in_at: p.last_in, key: 'LI|' + p.id, order: 1, type: 'Reply', sop: 3, action: 'Answer their LinkedIn message, or close the loop',
-            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`They wrote on LinkedIn ${ago(p.last_in)} days ago`), late: ago(p.last_in),
+            why: p.priority ? `P${p.priority}` : 'Campaign contact', why_now: why(`They wrote on LinkedIn ${ago(p.last_in) === 0 ? 'today' : ago(p.last_in) === 1 ? 'yesterday' : ago(p.last_in) + ' days ago'}`), late: ago(p.last_in),
             done: 'Your reply is sent on LinkedIn', record: 'Note the reply in Zoho; set the next task with a due date' });
         }
         if (p.status === 'said_yes' && !metSince) {
@@ -516,13 +512,7 @@
     return m ? decodeURIComponent(m[1]).toLowerCase() : null;
   };
   const nameKey = (r) => String(r.Full_Name || [r.First_Name, r.Last_Name].filter(Boolean).join(' ')).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const workdays = (from, to) => {
-    let n = 0;
-    const d = new Date(from + 'T00:00:00Z');
-    const end = new Date(to + 'T00:00:00Z');
-    while (d <= end) { const w = d.getUTCDay(); if (w !== 0 && w !== 6) n += 1; d.setUTCDate(d.getUTCDate() + 1); }
-    return n;
-  };
+  const workdays = (from, to) => CC_RULES.workdays(from, to); /* weekends and the page's days off left out */
 
   const coqlRows = ({ answer }) => {
     const a = typeof answer === 'string' ? (answer.trim() ? JSON.parse(answer) : {}) : (answer || {});
@@ -862,20 +852,62 @@
   /* Meetings come from two places: Zoho Events (Meeting Status Completed counts once its start time has passed) and the
      team's Outlook calendars (dataset b2b_cal, synced on weekdays: a past, uncancelled event with the prospect as guest or
      booking customer, or named in the subject). A Central-time day with a meeting from either source counts once. */
+  /* The one meeting rule (Hemang, Dec 24, 2026: the same question had three answers, 26, 49 and 68, on three cards).
+     A day counts when Zoho says Completed, an uncancelled team-calendar entry has passed, a call of 5+ minutes was
+     recorded, or the team said it took place; never a day CC_MEET_VOID rules out (a mark, a no-show recording, a note
+     saying it was missed). One Central-time day counts once. mtg_people reads it for the B2B campaign and met_days for
+     everyone else in Zoho; nothing else on the page works a meeting count out for itself. */
+  const heldOf = (id, o) => {
+    const held = new Map();
+    const mark = (t, src, extra) => {
+      const d = ctDate(t);
+      const h = held.get(d) || { day: d, t, zoho: false, outlook: false, fireflies: false, cals: new Set() };
+      h.t = Math.min(h.t, t);
+      h[src] = true;
+      if (extra) extra.split(',').forEach((x) => x && h.cals.add(x));
+      held.set(d, h);
+    };
+    (o.done || []).forEach((t) => mark(t, 'zoho'));
+    /* only Zoho holds it and nothing confirms it: it counts when the team said it took place */
+    (o.open || []).forEach((t) => { if (teamSaysHeld(id, ctDate(t))) mark(t, 'zoho'); });
+    let next = o.next == null ? null : o.next;
+    let cancelled = 0;
+    (o.cal || []).forEach((m) => {
+      const t = Date.parse(m.at);
+      if (!Number.isFinite(t)) return;
+      if (m.cancelled === true || m.cancelled === 'true') { if (t <= o.now) cancelled += 1; return; }
+      if (t > o.now) { if (next == null || t < next) next = t; return; }
+      mark(t, 'outlook', m.cals);
+    });
+    (o.ff || []).forEach((t) => { if (t <= o.now) mark(t, 'fireflies'); });
+    /* A meeting that did not take place never counts (marks.js on the public site; Dec 9, 2026). */
+    const V = window.CC_MEET_VOID;
+    if (V) held.forEach((h, d) => { if (V(id, d, h)) held.delete(d); });
+    return { held, list: [...held.values()].sort((x, y) => x.t - y.t), next, cancelled };
+  };
+  /* The team calendars, by contact: the bot's own list of B2B prospects' meetings (b2b_cal), then the build's list for
+     everyone in Zoho (meet_days, scripts/feed_derive.mjs) for a day the first one says nothing about. */
+  const calByContact = (b2b_cal, meet_days) => {
+    const cal = new Map(); const known = new Set();
+    const of = (k) => { if (!cal.has(k)) cal.set(k, { as_of: null, checked: false, meetings: [] }); return cal.get(k); };
+    (b2b_cal || []).forEach((r) => {
+      const c = of(String(r.Zoho_Id));
+      if (!c.checked) { c.checked = true; c.as_of = r.as_of || null; }
+      if (r.at) { c.meetings.push(r); const t = Date.parse(r.at); if (Number.isFinite(t)) known.add(String(r.Zoho_Id) + '|' + ctDate(t)); }
+    });
+    (meet_days || []).forEach((r) => { if (r.zid && !known.has(String(r.zid) + '|' + r.day)) of(String(r.zid)).meetings.push({ at: r.at, cals: r.cals, cancelled: false }); });
+    return cal;
+  };
+
   dash.calc('mtg_people', {
     title: 'B2B prospects by meetings held',
     description: 'One row per B2B prospect: days with a meeting held (Zoho Meeting Status Completed, a past uncancelled meeting on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a recorded call of 5+ minutes with them on it, from the Fireflies list, its summaries or the build’s own match of who was on each call; a past Zoho meeting nothing else confirms counts only when the team marked that it took place; a day whose only recording is short and one-sided does not count; one per Central-time day, with the source of each), the day they entered each meeting-count stage, the next meeting booked in Zoho or Outlook, meetings held that Zoho does not show as Completed, and past Zoho meetings not marked Completed that nothing else confirms.',
-    inputs: ['b2b_base', 'b2b_added', 'b2b_meetings', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days'],
-    fn: (b2b_people, b2b_added, b2b_meetings, b2b_cal, b2b_ff, ff_summaries, call_days) => {
+    inputs: ['b2b_base', 'b2b_added', 'b2b_meetings', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days'],
+    fn: (b2b_people, b2b_added, b2b_meetings, b2b_cal, b2b_ff, ff_summaries, call_days, meet_days) => {
       const ff = ffHeld(b2b_ff, ff_summaries, call_days);
       const now = Date.now();
       const added = new Map(b2b_added.map((r) => [String(r.id), r]));
-      const cal = new Map();
-      (b2b_cal || []).forEach((r) => {
-        const k = String(r.Zoho_Id);
-        if (!cal.has(k)) cal.set(k, { as_of: r.as_of || null, meetings: [] });
-        if (r.at) cal.get(k).meetings.push(r);
-      });
+      const cal = calByContact(b2b_cal, meet_days);
       const by = new Map();
       b2b_meetings.forEach((m) => {
         const id = m.Who_Id_id ? String(m.Who_Id_id) : null;
@@ -891,32 +923,7 @@
       return b2b_people.map((p) => {
         const b = by.get(p.id) || { done: new Map(), next: null, unmarked: [] };
         const c = cal.get(p.id);
-        const held = new Map();
-        const mark = (t, src, extra) => {
-          const d = ctDate(t);
-          const h = held.get(d) || { day: d, t, zoho: false, outlook: false, fireflies: false, cals: new Set() };
-          h.t = Math.min(h.t, t);
-          h[src] = true;
-          if (extra) extra.split(',').forEach((x) => x && h.cals.add(x));
-          held.set(d, h);
-        };
-        b.done.forEach((t) => mark(t, 'zoho'));
-        /* only Zoho holds it and nothing confirms it: it counts when the team said it took place */
-        b.unmarked.forEach((u) => { if (teamSaysHeld(p.id, ctDate(u.t))) mark(u.t, 'zoho'); });
-        let next = b.next;
-        let cancelled = 0;
-        (c ? c.meetings : []).forEach((m) => {
-          const t = Date.parse(m.at);
-          if (!Number.isFinite(t)) return;
-          if (m.cancelled === true || m.cancelled === 'true') { if (t <= now) cancelled += 1; return; }
-          if (t > now) { if (next == null || t < next) next = t; return; }
-          mark(t, 'outlook', m.cals);
-        });
-        (ff.get(p.id) || []).forEach((t) => { if (t <= now) mark(t, 'fireflies'); });
-        /* A meeting that did not take place never counts (marks.js on the public site; Dec 9, 2026). */
-        const V = window.CC_MEET_VOID;
-        if (V) held.forEach((h, d) => { if (V(p.id, d, h)) held.delete(d); });
-        const list = [...held.values()].sort((x, y) => x.t - y.t);
+        const { held, list, next, cancelled } = heldOf(p.id, { now, done: [...b.done.values()], open: b.unmarked.map((u) => u.t), next: b.next, cal: c ? c.meetings : [], ff: ff.get(p.id) });
         const days = list.map((h) => h.day);
         /* Every Central-time day on which Zoho already holds a meeting for this contact that isn't marked
            Completed. Unlike `unmarked` below this is NOT filtered by `held`: a day a calendar also saw is
@@ -942,11 +949,62 @@
           unmarked: unmarked.map((u) => ({ at: new Date(u.t).toISOString(), day: ctDate(u.t), status: u.status })),
           sources: list.map((h) => ({ day: h.day, zoho: h.zoho, outlook: h.outlook, fireflies: h.fireflies, cals: [...h.cals].join(',') })),
           to_log: toLog, to_mark: toLog.filter((h) => h.open), to_create: toLog.filter((h) => !h.open),
-          cal_checked: Boolean(c), cal_as_of: c ? c.as_of || null : null, cal_cancelled: cancelled,
+          cal_checked: Boolean(c && c.checked), cal_as_of: c ? c.as_of || null : null, cal_cancelled: cancelled,
         };
       });
     },
   });
+
+  /* Everyone in Zoho we have met, or are booked to meet, by the one meeting rule above. A B2B prospect's row is
+     mtg_people's own, so the B2B tab, the Overview, the Founder Network and the 90-day card can never disagree. */
+  dash.calc('met_days', {
+    title: 'Meetings held, everyone in Zoho',
+    description: 'One row per Zoho contact with a meeting held or booked: the Central-time days a meeting was held (Zoho Completed, a passed team-calendar entry nobody cancelled, a recorded call of 5+ minutes, or the team saying it took place), the last one and the next one booked. The same rule for every campaign; a B2B prospect’s row is the one the B2B tab counts.',
+    inputs: ['mtg_people', 'meetings', 'fn_events', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days', 'cal_all'],
+    fn: (mtg_people, meetings, fn_events, b2b_cal, b2b_ff, ff_summaries, call_days, meet_days, cal_all) => {
+      const now = Date.now();
+      const out = [];
+      const row = (id, n, days, last, next, sources) => out.push({ id, n, days, first: days[0] || null, last, next, sources });
+      const done = new Set();
+      mtg_people.forEach((p) => { const id = String(p.id); done.add(id); if (p.n || p.next) row(id, p.n, p.days, p.last, p.next, p.sources); });
+      const by = new Map();
+      const of = (id) => { if (!by.has(id)) by.set(id, { done: [], open: [], next: null }); return by.get(id); };
+      const seenEvent = new Set();
+      [...(meetings || []), ...(fn_events || [])].forEach((m) => {
+        const id = m.Who_Id_id ? String(m.Who_Id_id) : null; const t = Date.parse(m.Start_DateTime);
+        if (!id || done.has(id) || !Number.isFinite(t)) return;
+        const k = m.id != null ? String(m.id) : id + '|' + t;
+        if (seenEvent.has(k)) return; seenEvent.add(k);
+        const b = of(id);
+        if (t > now) { if (b.next == null || t < b.next) b.next = t; } else if (String(m.Meeting_Status || '') === 'Completed') b.done.push(t); else b.open.push(t);
+      });
+      /* booked on a team calendar (cal_all looks two weeks ahead) */
+      (cal_all || []).forEach((m) => {
+        const t = Date.parse(m.at);
+        if (Number.isFinite(t) && t > now) (m.people || []).forEach((x) => { if (x.zid && !done.has(String(x.zid))) { const b = of(String(x.zid)); if (b.next == null || t < b.next) b.next = t; } });
+      });
+      const ff = ffHeld(b2b_ff, ff_summaries, call_days);
+      /* the calls imported by hand for the Founder Network (fn.js): a few of their guests are people the bot does not know */
+      const soft = (id) => { const d = dash.data(id); return d && d.status === 'ok' ? d.data || [] : []; };
+      const calls = new Map(soft('fn_ff_meetings').map((m) => [String(m.id), m]));
+      soft('fn_ff_links').forEach((l) => {
+        const id = String(l.person || ''); const m = calls.get(String(l.meeting)); const t = m ? Date.parse(m.date) : NaN;
+        if (!/^\d+$/.test(id) || done.has(id) || !Number.isFinite(t) || Number(m.minutes) < 5) return;
+        ff.set(id, [...(ff.get(id) || []), t]);
+      });
+      const cal = calByContact(b2b_cal, meet_days);
+      [ff, cal].forEach((m) => m.forEach((v, id) => { if (!done.has(id)) of(id); }));
+      by.forEach((b, id) => {
+        const h = heldOf(id, { now, done: b.done, open: b.open, next: b.next, cal: cal.has(id) ? cal.get(id).meetings : [], ff: ff.get(id) });
+        const days = h.list.map((x) => x.day);
+        if (days.length || h.next != null) row(id, days.length, days, days.length ? days[days.length - 1] : null, h.next == null ? null : new Date(h.next).toISOString(), h.list.map((x) => ({ day: x.day, zoho: x.zoho, outlook: x.outlook, fireflies: x.fireflies, cals: [...x.cals].join(',') })));
+      });
+      return out;
+    },
+  });
+  /* contact id → its met_days row, for the scripts that ask about one person at a time */
+  let metMemo = { src: null, map: new Map() };
+  window.CC_MET = (id) => { const d = dash.data('met_days'); if (d.status !== 'ok') return null; if (metMemo.src !== d.data) metMemo = { src: d.data, map: new Map(d.data.map((r) => [r.id, r])) }; return metMemo.map.get(String(id)) || { id: String(id), n: 0, days: [], first: null, last: null, next: null, sources: [] }; };
 
   /* Partner meetings, 3 a weekday (Hemang, Nov 3, 2026): meetings with B2B prospects at Priority 1 or 99 from three
      sources, one row per prospect per Central-time day. Held: a Fireflies recording marked held, a past uncancelled
@@ -959,8 +1017,8 @@
   dash.calc('mt3_meetings', {
     title: 'Partner meetings from Fireflies, Outlook and Zoho',
     description: `One row per B2B prospect at Priority ${MT3_PRIORITIES.join(' or ')} per Central-time day with a meeting in any source. Held: a recorded call (the Fireflies list, or a summarized call of 5+ minutes), a past uncancelled event on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a past Zoho Meeting with Meeting Status Completed or that the team marked as having taken place. Scheduled: a future uncancelled Outlook event or a future Zoho Meeting. Cancelled: only cancelled Outlook copies that day. Not confirmed: a past Zoho Meeting still Scheduled or blank that nothing else confirms. Only held and scheduled count toward the target of ${MT3_TARGET} a weekday from ${MT3_START}.`,
-    inputs: ['b2b_base', 'b2b_added', 'b2b_cal', 'b2b_meetings', 'b2b_ff', 'ff_summaries', 'call_days'],
-    fn: (b2b_people, b2b_added, b2b_cal, b2b_meetings, b2b_ff, ff_summaries, call_days) => {
+    inputs: ['b2b_base', 'b2b_added', 'b2b_cal', 'b2b_meetings', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days'],
+    fn: (b2b_people, b2b_added, b2b_cal, b2b_meetings, b2b_ff, ff_summaries, call_days, meet_days) => {
       const now = Date.now();
       const ppl = new Map(b2b_people.filter((p) => MT3_PRIORITIES.includes(String(p.priority))).map((p) => [String(p.id), p]));
       const own = new Map(b2b_added.map((r) => [String(r.id), r.Assigned || null]));
@@ -977,12 +1035,12 @@
         if (extra.cals) extra.cals.split(',').filter(Boolean).forEach((c) => d.cals.add(c));
       };
       ffHeld(b2b_ff, ff_summaries, call_days).forEach((list, zid) => list.forEach((t) => { if (t <= now) add(zid, t, 'held', { src: 'Fireflies' }); }));
-      (b2b_cal || []).forEach((r) => {
+      calByContact(b2b_cal, meet_days).forEach((c, zid) => c.meetings.forEach((r) => {
         const t = Date.parse(r.at);
         if (!r.at || !Number.isFinite(t)) return;
-        if (r.cancelled === true || r.cancelled === 'true') add(r.Zoho_Id, t, 'off', { cals: r.cals });
-        else add(r.Zoho_Id, t, t <= now ? 'held' : 'sched', { src: 'Outlook', cals: r.cals });
-      });
+        if (r.cancelled === true || r.cancelled === 'true') add(zid, t, 'off', { cals: r.cals });
+        else add(zid, t, t <= now ? 'held' : 'sched', { src: 'Outlook', cals: r.cals });
+      }));
       (b2b_meetings || []).forEach((m) => {
         const t = Date.parse(m.Start_DateTime);
         if (!m.Who_Id_id || !Number.isFinite(t)) return;
@@ -1426,7 +1484,8 @@
   const stepsCard = card('b2-steps', 'What to do next', 'Worked out from today’s data, most urgent first. Select a step for its list.');
   const stepsBody = el('ol', 'cc-b2-steps');
   stepsCard.append(stepsBody);
-  grid1.append(funnelCard, stepsCard);
+  /* the steps stand on their own and the funnel sits beside where meetings come from, so each can take its place in the
+     tab's three views (b2b-work.js, Dec 24, 2026) */
   const nextCard = card('b2-next', 'Do this next', 'The first item in today’s queue, with everything needed to do it right.', 'cc-b2-nextcard');
   const nextBody = el('div', 'cc-b2-nextbody');
   nextCard.append(nextBody);
@@ -1579,16 +1638,16 @@
   const monBody = el('div', 'cc-b2-wrap');
   const monMore = el('div', 'cc-tools');
   monCard.append(monTools, monBody, monMore);
-  const grid2 = el('div', 'cc-grid');
   const segCard = card('b2-seg', 'Where meetings and signings come from', 'Share of each group that has met us, and how many signed. It describes the past; it does not prove a cause, and small groups can mislead.');
   const segBody = el('div', 'cc-b2-seg');
   const segNote = el('p', 'cc-b2-insight');
   segCard.append(segBody, segNote);
-  const weekCard = card('b2-weeks', 'Meetings with B2B prospects, last 12 weeks', 'By meeting date. Meetings logged late raise past weeks after the fact, so the latest weeks can look low.');
+  const weekCard = card('b2-weeks', 'Meetings with B2B prospects, last 12 weeks', 'Meetings held, one per prospect per day, by the rule the rest of this tab uses: Zoho, the team calendars and recorded calls.');
   const weekBody = el('div', 'cc-b2-weeks');
   const weekNote = el('p', 'cc-b2-insight');
   weekCard.append(weekBody, weekNote);
-  grid2.append(segCard, weekCard);
+  grid1.id = 'b2-shape';
+  grid1.append(funnelCard, segCard);
   const dqCard = card('b2-dq', 'Data that limits this page', 'Missing data is shown as missing, never as zero. Fix these in Zoho and the counts above become trustworthy.');
   const dqBody = el('ul', 'cc-b2-dq');
   dqCard.append(dqBody);
@@ -1657,7 +1716,7 @@
   };
 
   /* Partner meetings sits right above the SOP library (Hemang, Nov 4, 2026). */
-  root.append(pf, score, p3, na, plan, mtg, pmCard, rw, rb, mailCard, liCard, grid1, drill, nextCard, queueCard, monCard, grid2, mt3, sopCard, dqCard, br);
+  root.append(pf, score, p3, na, plan, mtg, pmCard, rw, rb, mailCard, liCard, grid1, drill, nextCard, queueCard, stepsCard, monCard, weekCard, mt3, sopCard, dqCard, br);
   /* SOP links: an animated playbook page instead of the word. The link keeps its title and aria-label. */
   const SOP_ICON = '<svg class="cc-sop-ico" viewBox="0 0 32 36" aria-hidden="true" focusable="false">'
     + '<g class="cc-sop-spark"><circle cx="27" cy="5" r="1.4"/><circle cx="4" cy="9" r="1"/><circle cx="29" cy="15" r="1"/><path d="M24 2.5v3M22.5 4h3"/></g>'
@@ -1686,6 +1745,7 @@
     const b = e.target.closest('[data-sop]');
     if (!b) return;
     const d = root.querySelector('#b2-sop-' + b.dataset.sop);
+    if (d && window.CC_B2_VIEW) window.CC_B2_VIEW.reveal(d); /* the library may be in another view of the tab */
     if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); const s = d.querySelector('summary'); if (s) s.focus({ preventScroll: true }); }
   });
 
@@ -2183,16 +2243,13 @@
         col.querySelector('.cc-b2-wbar').append(b);
         col.title = `Week of ${dayF(w.week)}: ${w.meetings} meetings. Select to list them.`;
         press(col, () => {
-          const ids = peopleById();
-          const end = new Date(new Date(w.week + 'T00:00:00Z').getTime() + 7 * 864e5).toISOString().slice(0, 10);
-          const list = rows('meetings').filter((m) => m.Start_DateTime && m.Who_Id_id && ids.has(String(m.Who_Id_id)) && ctDay(m.Start_DateTime) >= w.week && ctDay(m.Start_DateTime) < end)
-            .sort((a, b2) => String(a.Start_DateTime).localeCompare(String(b2.Start_DateTime)));
           showTable(`Meetings with B2B prospects, week of ${dayF(w.week)}`, [
-            ['When (CT)', (m) => new Date(m.Start_DateTime).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })],
-            ['Meeting', (m) => m.Event_Title],
-            ['With', (m) => link('Contacts', m.Who_Id_id, m.Who_Id || ids.get(String(m.Who_Id_id)).name)],
-            ['Company', (m) => { const p = ids.get(String(m.Who_Id_id)); return p && p.account_id ? link('Accounts', p.account_id, p.account) : (p && p.account) || 'No company'; }],
-          ], list, 'Every meeting logged in Zoho against a B2B prospect that week, by meeting date.');
+            ['Day (CT)', (m) => fullDayF(m.day)],
+            ['With', (m) => link('Contacts', m.id, m.name)],
+            ['Company', (m) => (m.account_id ? link('Accounts', m.account_id, m.account) : m.account || 'No company')],
+            ['CRM Owner', (m) => m.assigned || 'Not assigned'],
+            ['Seen in', (m) => m.seen],
+          ], w.list.slice().sort((a, b2) => a.day.localeCompare(b2.day) || String(a.name).localeCompare(String(b2.name))), 'Every meeting held with a B2B prospect that week, once per prospect per day.');
         });
         weekBody.append(col);
       });
@@ -2403,9 +2460,12 @@
     /* Weeks: sent and received, paired bars. */
     mailWeeks.replaceChildren();
     if (wk.length) {
-      const peak = Math.max(1, ...wk.map((w) => Math.max(w.sent, w.received)));
-      wk.forEach((w, i) => {
-        const col = el('div', 'cc-b2-mcol' + (i === wk.length - 1 ? ' cc-b2-wnow' : ''));
+      /* the dataset keeps every week since the mailboxes were read; the chart is the last 12, one row of bars (Dec 24,
+         2026: 39 weeks wrapped into four rows and no bar had room to show) */
+      const wk12 = wk.slice(-12);
+      const peak = Math.max(1, ...wk12.map((w) => Math.max(w.sent, w.received)));
+      wk12.forEach((w, i) => {
+        const col = el('div', 'cc-b2-mcol' + (i === wk12.length - 1 ? ' cc-b2-wnow' : ''));
         const bars = el('span', 'cc-b2-mbars');
         const bs = el('i', 'cc-b2-msent'); bs.style.height = (w.sent / peak) * 100 + '%';
         const br = el('i', 'cc-b2-mrecv'); br.style.height = (w.received / peak) * 100 + '%';
@@ -3407,7 +3467,9 @@
   let mt3Open = null;
   let mt3InfoOpen = false;
   const mt3Add = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const mt3Wk = (d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6; };
+  const mt3Wk = (d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6 && !CC_RULES.daysOff.has(d); };
+  /* the last working day of a week, for "by Friday" */
+  const mt3Last = (from, to) => { let x = to; while (x > from && !mt3Wk(x)) x = mt3Add(x, -1); return x; };
   const mt3Mon = (d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return mt3Add(d, -((w + 6) % 7)); };
   const mt3Step = (d, dir) => { let x = mt3Add(d, dir); while (!mt3Wk(x)) x = mt3Add(x, dir); return x; };
   const mt3Days = (from, to) => { const out = []; for (let d = from; d <= to; d = mt3Add(d, 1)) out.push(d); return out; };
@@ -3500,7 +3562,7 @@
     const wGap = Math.max(0, wTarget - wH - wS);
     const tone = !wTarget ? 'off' : wH >= wTarget ? 'met' : wGap ? 'bad' : 'ok';
     const thisWeek = wFrom <= today;
-    const fri = mt3WeekF(wTo);
+    const fri = mt3WeekF(mt3Last(wFrom, wTo));
     const weekName = thisWeek ? 'this week' : `the week of ${dayF(wFrom)}`;
     mt3.classList.remove('cc-mt3-t-met', 'cc-mt3-t-ok', 'cc-mt3-t-bad', 'cc-mt3-t-off');
     mt3.classList.add('cc-mt3-t-' + tone);
@@ -3521,7 +3583,7 @@
       const l = onDay(d); const h = held(l); const sc = sched(l); const s = stateOf(d);
       const left = Math.max(0, MT3_TARGET - h - sc);
       const num = d < today ? h : d === today ? h : sc;
-      const sub = s === 'off' ? 'no target' : s === 'met' ? 'met' : s === 'missed' ? 'missed' : s === 'booked' ? 'fully booked'
+      const sub = s === 'off' ? (CC_RULES.daysOff.has(d) ? 'day off' : 'no target') : s === 'met' ? 'met' : s === 'missed' ? 'missed' : s === 'booked' ? 'fully booked'
         : d === today ? (left ? `${sc ? `${sc} booked, ` : ''}${left} to book` : `${sc} still to come`) : `${left} to book`;
       const b = openBtn(el('button', 'cc-mt3-day cc-mt3-' + s + (d === today ? ' is-today' : '')), 'day-' + d, `Meetings on ${mt3WeekF(d)}`, all.filter((m) => m.day === d));
       b.setAttribute('aria-label', `${mt3WeekF(d)}${d === today ? ', today' : ''}: ${h} held, ${sc} booked. ${MT3_STATE[s]}.`);
@@ -3550,7 +3612,7 @@
       const makeUp = Math.max(0, aGap - openN);
       const slots = open.map((x) => `${x.d === today ? 'today' : mt3WeekF(x.d).replace(/,.*/, '')} ${x.n}`).join(', ');
       const li1 = el('li');
-      li1.append(el('b', null, `Book ${intF(aGap)} ${aGap === 1 ? 'meeting' : 'meetings'} by ${mt3WeekF(aTo)}`),
+      li1.append(el('b', null, `Book ${intF(aGap)} ${aGap === 1 ? 'meeting' : 'meetings'} by ${mt3WeekF(mt3Last(aFrom, aTo))}`),
         document.createTextNode(`${aFrom === wFrom ? '' : ' (this week is covered; this is next week)'}: ${slots}${makeUp ? `${slots ? ', plus ' : ''}${makeUp} to make up for days already missed` : ''}.`));
       steps.append(li1);
     } else {
@@ -3712,6 +3774,8 @@
   ];
   const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]+\S*$/, '') + '…' : t; };
   const agRank = { 'Out for signature': 3, 'Expired, not re-sent': 2, Signed: 4 };
+  /* the next step for each Priority 1 partner, for the one list of who to contact (b2b-work.js) */
+  window.CC_B2B_PLAN = () => { const E = planEnricher(); return new Map(rows('p1_meet_plan').map((r) => { const x = E.enrich(r); return [String(x.id), x]; })); };
   const drawPlan = () => {
     const st = state(['p1_meet_plan']);
     if (st !== 'ok') { planOwners.replaceChildren(); planTiles.replaceChildren(); planList.hidden = true; planGap.hidden = true; return; }
@@ -3982,7 +4046,7 @@
     ['CRM Owner', (r) => r.assigned || 'Not assigned'],
     ['Referral Partner Deal', pmDealCell],
     ['Referral Agreement', rpAgrCell],
-    ['Why it is live', (r) => (r.motion && r.motion.length ? r.motion.join('; ') : 'nothing since the meeting')],
+    ['Why it is live', (r) => (r.done ? 'their deal is signed or ended' : r.motion && r.motion.length ? r.motion.join('; ') : 'nothing since the meeting')],
   ];
   const PM_PERIODS = [['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
   /* Open work only (Mack, Oct 28, 2026): a deal at Closed, Closed Lost or Closed Lost to Competition isn't shown here, and a
@@ -4134,6 +4198,9 @@
     const signed = all.filter((p) => p.signed);
     const unsigned = all.filter((p) => !p.signed);
     const incomplete = signed.filter((p) => p.gaps.length);
+    /* signed in Zoho Sign, and no partnership deal at Closed: on no box above, so the card says so */
+    const held = new Set(all.map((p) => String(p.contact_id || '')));
+    const noDeal = rows('b2b_people').filter((p) => p.signed && !held.has(String(p.id)));
     const cats = [...(signed.some((p) => p.meetings === 0) ? [[0, '0 meetings', (n) => n === 0]] : []), [1, '1 meeting', (n) => n === 1], [2, '2 meetings', (n) => n === 2], [3, '3 meetings', (n) => n === 3], [4, '4+ meetings', (n) => n >= 4]];
     rwPanel.replaceChildren(...RW_GROUPS.map(([g, label, keep]) => {
       const mine = signed.filter(keep);
@@ -4159,9 +4226,16 @@
     const flag = (n, text, fn) => { const b = el('button', 'cc-rw-flag'); b.type = 'button'; b.append(el('b', null, intF(n)), document.createTextNode(' ' + text)); b.addEventListener('click', fn); return b; };
     rwFlags.replaceChildren(
       ...(unsigned.length ? [flag(unsigned.length, `Closed deal${unsigned.length === 1 ? '' : 's'} without a signed agreement (not counted)`, rwFix('Closed Referral Partner deals without a signed agreement', unsigned, 'unsigned'))] : []),
+      ...(noDeal.length ? [flag(noDeal.length, `signed partner${noDeal.length === 1 ? '' : 's'} with no partnership deal at Closed (not counted above)`, () => showTable('Signed in Zoho Sign, with no partnership deal at Closed', [
+        ['Partner', (p) => link('Contacts', p.id, p.name)],
+        ['Company', (p) => (p.account_id ? link('Accounts', p.account_id, p.account || 'Account') : p.account || 'No Account')],
+        ['Assigned', (p) => assignedOf(p.id)],
+        ['Partnership deal', (p) => (p.deal_id ? link('Potentials', p.deal_id, p.deal_stage || p.deal_name || 'Deal') : 'None in Zoho')],
+        ['What to fix', (p) => (p.deal_id ? 'Move the deal to Closed: the agreement is signed' : 'Create their Reseller/ Referral Partner deal at Closed: the agreement is signed')],
+      ], noDeal, 'They count as signed partners everywhere else on this dashboard.'))] : []),
       ...(incomplete.length ? [flag(incomplete.length, `signed partner${incomplete.length === 1 ? '' : 's'} with incomplete meeting history`, rwFix('Signed partners with incomplete meeting history', incomplete, 'gaps'))] : []),
     );
-    rwFlags.hidden = !unsigned.length && !incomplete.length;
+    rwFlags.hidden = !unsigned.length && !incomplete.length && !noDeal.length;
     rwNote.textContent = 'A meeting counts when Zoho marks it Completed, it is an uncancelled event on a team Outlook calendar, or Fireflies recorded 5+ minutes with the partner; one per day (Central time), up to and including the day the agreement was signed. Founder Network is the partner’s Relationship Type in Zoho. Each partner counts once.';
   };
 
@@ -4278,17 +4352,23 @@
     const raw = rows('b2b_partner_deals');
     const motionOf = pmMotion();
     const active = raw.map(pmActive).filter(Boolean).map((r) => ({ ...r, motion: motionOf(r) }));
-    const leftOut = raw.length - active.length;
-    pmOwner = ownerTabs(pmOwners, active, pmOwner, (o) => { pmReopen = pmOpenNow(); pmOwner = o; pmSel = null; drawPm(); });
+    /* met, and their deals are all signed or ended: nothing to do here, but they are met, so the count of partners met is
+       the same number as on the funnel and the Overview (Hemang, Dec 24, 2026) */
+    const ended = raw.filter((r) => !pmActive(r)).map((r) => ({ ...r, motion: [], done: true }));
+    const leftOut = ended.length;
+    pmOwner = ownerTabs(pmOwners, [...active, ...ended], pmOwner, (o) => { pmReopen = pmOpenNow(); pmOwner = o; pmSel = null; drawPm(); });
     const ownerTag = pmOwner === 'All' ? '' : pmOwner + ': ';
-    const everyone = pmOwner === 'All' ? active : active.filter((r) => ownerOf(r) === pmOwner);
+    const mine = (r) => pmOwner === 'All' || ownerOf(r) === pmOwner;
+    const everyone = active.filter(mine);
+    const finished = ended.filter(mine);
+    const metAll = [...everyone, ...finished];
     const op = {};
     const opener = (key, fn) => { op[key] = () => { pmOpenKey = key; fn(); pmOpenTitle = drillTitle(); }; return op[key]; };
     const from = pmStart(pmPeriod);
     const periodName = (PM_PERIODS.find(([k]) => k === pmPeriod) || [])[1];
     const inPeriod = (r) => !from || (r.first && r.first >= from && r.first <= todayCT());
     pmTools.replaceChildren(...PM_PERIODS.map(([k, label]) => {
-      const n = everyone.filter((r) => { const f = pmStart(k); return !f || (r.first && r.first >= f && r.first <= todayCT()); }).length;
+      const n = metAll.filter((r) => { const f = pmStart(k); return !f || (r.first && r.first >= f && r.first <= todayCT()); }).length;
       const b = el('button', 'cc-chip', `${label} (${intF(n)})`);
       b.type = 'button'; b.setAttribute('aria-pressed', String(pmPeriod === k));
       b.addEventListener('click', () => { if (pmPeriod === k) return; pmReopen = pmOpenNow(); pmPeriod = k; drawPm(); });
@@ -4325,9 +4405,10 @@
     const ringGroups = [
       { k: 'made', cls: 'ok', label: 'Referral Partner Deal Created', list: allMadeL, title: 'Referral Partner deal created', note: 'Met partners whose Referral Partner deal names them as the contact. ' + PM_OWNER_NOTE },
       { k: 'other', cls: 'other', label: 'Another kind of deal', list: allOtherL, title: 'Met partners with another kind of deal', note: 'Met partners with no Referral Partner deal but a deal of another type linked to them or on their company (Platform Provider, client work and so on). ' + PM_OWNER_NOTE },
+      { k: 'done', cls: 'done', label: 'Signed or Ended', list: finished, title: 'Met partners whose deals are signed or ended', note: 'Met partners whose deals are all at Closed (signed), Closed Lost or Closed Lost to Competition, so there is nothing to open here. Signed partners are in Referral Partner Deals — Closed Won below. ' + PM_OWNER_NOTE },
       { k: 'miss', cls: 'bad', label: 'Referral Partner Deal Not Created', list: allMissL, title: 'Referral Partner deal not created', note: 'Met partners with no Referral Partner deal linked to them. Create the deal in Zoho as SOP 002 sets out (Deal Type Reseller/ Referral Partner, Stage Identify, Amount $0.00, their company as Account Name and this person as Contact Name); they drop off this list at the next refresh. ' + PM_OWNER_NOTE },
     ];
-    const pctOf = (n) => (everyone.length ? Math.round((n / everyone.length) * 100) : 0);
+    const pctOf = (n) => (metAll.length ? Math.round((n / metAll.length) * 100) : 0);
     const met = el('div', 'cc-pm-ring');
     const R = 108; const C = 2 * Math.PI * R; const GAP = ringGroups.filter((g) => g.list.length).length > 1 ? 3 : 0;
     const NS = 'http://www.w3.org/2000/svg';
@@ -4342,14 +4423,14 @@
     ringGroups.forEach((g) => {
       const n = g.list.length;
       if (!n) return;
-      const len = (n / everyone.length) * C;
+      const len = (n / metAll.length) * C;
       const a = document.createElementNS(NS, 'circle');
       a.setAttribute('cx', '120'); a.setAttribute('cy', '120'); a.setAttribute('r', String(R));
       a.setAttribute('class', 'cc-pm-arc cc-pm-arc-' + g.cls);
       a.setAttribute('stroke-dasharray', `${Math.max(0.5, len - GAP)} ${C}`);
       a.setAttribute('stroke-dashoffset', String(-(at + GAP / 2)));
       a.setAttribute('tabindex', '0'); a.setAttribute('role', 'button');
-      a.setAttribute('aria-label', `${g.label}: ${intF(n)} of ${intF(everyone.length)} partners met (${pctOf(n)}%). Open the list.`);
+      a.setAttribute('aria-label', `${g.label}: ${intF(n)} of ${intF(metAll.length)} partners met (${pctOf(n)}%). Open the list.`);
       a.dataset.k = g.k;
       at += len;
       arcs[g.k] = a;
@@ -4362,8 +4443,8 @@
     const splitLine = () => {
       cSplit.replaceChildren();
       ringGroups.forEach((g) => {
-        if (!g.list.length && g.k === 'other') return;
-        const w = el('span', 'cc-pm-ckey cc-pm-ckey-' + g.cls); w.dataset.k = g.k; w.title = 'Show this group'; w.append(el('i'), document.createTextNode(`${intF(g.list.length)} ${g.k === 'made' ? 'with a deal' : g.k === 'miss' ? 'without' : 'other deal'}`));
+        if (!g.list.length && (g.k === 'other' || g.k === 'done')) return;
+        const w = el('span', 'cc-pm-ckey cc-pm-ckey-' + g.cls); w.dataset.k = g.k; w.title = 'Show this group'; w.append(el('i'), document.createTextNode(`${intF(g.list.length)} ${g.k === 'made' ? 'with a deal' : g.k === 'miss' ? 'without' : g.k === 'done' ? 'signed or ended' : 'other deal'}`));
         cSplit.append(w);
       });
     };
@@ -4375,13 +4456,13 @@
       Object.entries(arcs).forEach(([key, a]) => { a.classList.toggle('cc-pm-arc-on', key === k); a.classList.toggle('cc-pm-arc-sel', key === pmSel); });
       [['made', ok], ['miss', gap], ['other', otherLine]].forEach(([key, node]) => { if (node) node.classList.toggle('cc-pm-linked', key === k && !from); });
       if (!g) {
-        cLabel.textContent = 'Partners Met'; cNum.textContent = intF(everyone.length);
+        cLabel.textContent = 'Partners Met'; cNum.textContent = intF(metAll.length);
         cSub.textContent = 'Unique contacts with a meeting held, all time' + (pmOwner === 'All' ? '' : `; CRM Owner ${pmOwner}`); splitLine();
-        center.setAttribute('aria-label', `Partners met, all time: ${intF(everyone.length)}. Open the list.`);
+        center.setAttribute('aria-label', `Partners met, all time: ${intF(metAll.length)}. Open the list.`);
         return;
       }
       cLabel.textContent = g.label; cNum.textContent = intF(g.list.length);
-      cSub.textContent = `${pctOf(g.list.length)}% of ${intF(everyone.length)} partners met`;
+      cSub.textContent = `${pctOf(g.list.length)}% of ${intF(metAll.length)} partners met`;
       cSplit.replaceChildren(document.createTextNode(pmSel === g.k ? 'Selected: its list is open below' : 'Select to list them'));
     };
     pmRefreshRing = readout;
@@ -4407,7 +4488,7 @@
     });
     center.addEventListener('click', opener('center', () => {
       pmSel = null; readout();
-      showTable(ownerTag + 'Partners met', pmCols, pmSort(everyone), 'Every May 2026 - 100 B2B contact with at least one meeting held (Zoho Completed, or on a team Outlook calendar for Priority 1 and 99), most recent meeting first. ' + PM_OWNER_NOTE);
+      showTable(ownerTag + 'Partners met', pmCols, pmSort(metAll), 'Every May 2026 - 100 B2B contact with at least one meeting held (Completed in Zoho, on a team calendar, or a recorded call), most recent meeting first. ' + PM_OWNER_NOTE);
     }));
     met.append(svg, center);
     const metWrap = el('div', 'cc-pm-left');
@@ -4497,18 +4578,20 @@
     readout();
     const right = el('div', 'cc-pm-right');
     const periodLine = el('p', 'cc-pm-period');
+    const metIn = metAll.filter(inPeriod);
     if (from) {
-      const b = el('button', 'cc-pm-prev', `${intF(all.length)} ${all.length === 1 ? 'partner' : 'partners'} first met ${periodName.toLowerCase()}`);
+      const b = el('button', 'cc-pm-prev', `${intF(metIn.length)} ${metIn.length === 1 ? 'partner' : 'partners'} first met ${periodName.toLowerCase()}`);
       b.type = 'button';
-      b.addEventListener('click', opener('period', () => showTable(ownerTag + 'Partners met, ' + periodName.toLowerCase(), pmCols, pmSort(all), `Partners${scope}, most recent meeting first. ` + PM_OWNER_NOTE)));
+      b.addEventListener('click', opener('period', () => showTable(ownerTag + 'Partners met, ' + periodName.toLowerCase(), pmCols, pmSort(metIn), `Partners${scope}, most recent meeting first. ` + PM_OWNER_NOTE)));
       periodLine.append(b, document.createTextNode(` (since ${fullDayF(from)}). Their deals as they stand today:`));
     } else periodLine.textContent = 'Every partner met so far. Their deals as they stand today:';
     right.append(pmTools, periodLine, pair, otherLine, quietLine, allLine);
     pmBody.replaceChildren(metWrap, right);
     if (from) {
       const series = pmSeries(pmPeriod).map(([a, b, label], i, arr) => {
-        const list = everyone.filter((r) => r.first && r.first >= a && r.first <= b);
-        return { a, b, label, now: i === arr.length - 1, list, made: list.filter((r) => r.created), other: list.filter((r) => !r.created && r.other), miss: list.filter((r) => !r.created && !r.other) };
+        const list = metAll.filter((r) => r.first && r.first >= a && r.first <= b);
+        const live = list.filter((r) => !r.done);
+        return { a, b, label, now: i === arr.length - 1, list, made: live.filter((r) => r.created), other: live.filter((r) => !r.created && r.other), miss: live.filter((r) => !r.created && !r.other), done: list.filter((r) => r.done) };
       });
       const peak = Math.max(1, ...series.map((x) => x.list.length));
       const chart = el('div', 'cc-pm-chart');
@@ -4516,7 +4599,7 @@
       chart.setAttribute('aria-label', `Partners first met in each of the last five ${pmPeriod === 'week' ? 'weeks' : pmPeriod === 'month' ? 'months' : 'years'}, split by Referral Partner deal`);
       const head = el('div', 'cc-pm-chead');
       const key = el('p', 'cc-pm-key');
-      key.append(el('span', 'cc-pm-k cc-pm-k-ok', 'Deal created'), el('span', 'cc-pm-k cc-pm-k-bad', 'Deal not created'), ...(series.some((x) => x.other.length) ? [el('span', 'cc-pm-k cc-pm-k-other', 'Other deal type')] : []));
+      key.append(el('span', 'cc-pm-k cc-pm-k-ok', 'Deal created'), el('span', 'cc-pm-k cc-pm-k-bad', 'Deal not created'), ...(series.some((x) => x.other.length) ? [el('span', 'cc-pm-k cc-pm-k-other', 'Other deal type')] : []), ...(series.some((x) => x.done.length) ? [el('span', 'cc-pm-k cc-pm-k-done', 'Signed or ended')] : []));
       head.append(el('h3', null, `${periodName} against the four before it`), key);
       const cols = el('div', 'cc-pm-cols');
       series.forEach((x, xi) => {
@@ -4525,27 +4608,27 @@
         const total = el('button', 'cc-pm-total', intF(x.list.length));
         total.type = 'button';
         total.setAttribute('aria-label', `${x.label}: ${intF(x.list.length)} partners first met (${range}). Open the list.`);
-        pmTip(total, 'var(--b2-c1)', `${x.label}: ${intF(x.list.length)} first met`, [range, `${intF(x.made.length)} created, ${intF(x.miss.length)} not created` + (x.other.length ? `, ${intF(x.other.length)} another kind of deal` : ''), 'Select to list them']);
+        pmTip(total, 'var(--b2-c1)', `${x.label}: ${intF(x.list.length)} first met`, [range, `${intF(x.made.length)} created, ${intF(x.miss.length)} not created` + (x.other.length ? `, ${intF(x.other.length)} another kind of deal` : '') + (x.done.length ? `, ${intF(x.done.length)} signed or ended` : ''), 'Select to list them']);
         total.addEventListener('click', opener(`col:${xi}:total`, () => showTable(ownerTag + `Partners met, ${x.label.toLowerCase()}`, pmCols, pmSort(x.list), `Partners first met ${range}, most recent meeting first. ` + PM_OWNER_NOTE)));
         const bar = el('div', 'cc-pm-bar');
         bar.style.height = (x.list.length / peak) * 100 + '%';
-        [['miss', 'cc-pm-seg-bad', 'without a Referral Partner deal', 'not created'], ['other', 'cc-pm-seg-other', 'with another kind of deal', 'other deal type'], ['made', 'cc-pm-seg-ok', 'with a Referral Partner deal', 'created']].forEach(([k, cls, words, short]) => {
+        [['miss', 'cc-pm-seg-bad', 'without a Referral Partner deal', 'not created'], ['other', 'cc-pm-seg-other', 'with another kind of deal', 'other deal type'], ['done', 'cc-pm-seg-done', 'whose deals are signed or ended', 'signed or ended'], ['made', 'cc-pm-seg-ok', 'with a Referral Partner deal', 'created']].forEach(([k, cls, words, short]) => {
           const n = x[k].length;
           if (!n) return;
           const seg = el('button', 'cc-pm-seg ' + cls);
           seg.type = 'button';
           seg.style.flexGrow = String(n);
           seg.setAttribute('aria-label', `${x.label}: ${intF(n)} ${words}. Open the list.`);
-          pmTip(seg, k === 'made' ? 'var(--color-ok)' : k === 'miss' ? 'var(--color-bad)' : 'var(--color-fg-muted)', k === 'made' ? 'Referral Partner deal created' : k === 'miss' ? 'Referral Partner deal not created' : 'Another kind of deal',
+          pmTip(seg, k === 'made' ? 'var(--color-ok)' : k === 'miss' ? 'var(--color-bad)' : 'var(--color-fg-muted)', k === 'made' ? 'Referral Partner deal created' : k === 'miss' ? 'Referral Partner deal not created' : k === 'done' ? 'Signed or ended' : 'Another kind of deal',
             [`${x.label} (${range})`, `${intF(n)} of ${intF(x.list.length)} partners first met (${Math.round((n / x.list.length) * 100)}%)`, 'Select to list them']);
           if (n && x.list.length / peak > 0.25) seg.textContent = intF(n);
-          seg.addEventListener('click', opener(`col:${xi}:${k}`, () => showTable(ownerTag + (k === 'other' ? `Other deal type, ${x.label.toLowerCase()}` : `Referral Partner deal ${short}, ${x.label.toLowerCase()}`), pmCols, pmSort(x[k]), `Partners first met ${range} ${words}. ` + PM_OWNER_NOTE)));
+          seg.addEventListener('click', opener(`col:${xi}:${k}`, () => showTable(ownerTag + (k === 'other' ? `Other deal type, ${x.label.toLowerCase()}` : k === 'done' ? `Signed or ended, ${x.label.toLowerCase()}` : `Referral Partner deal ${short}, ${x.label.toLowerCase()}`), pmCols, pmSort(x[k]), `Partners first met ${range} ${words}. ` + PM_OWNER_NOTE)));
           bar.append(seg);
         });
         const track = el('div', 'cc-pm-track');
         track.append(bar);
         const lab = el('p', 'cc-pm-clabel', x.label);
-        const sub = el('small', null, x.list.length ? `${intF(x.made.length)} created, ${intF(x.miss.length)} not` + (x.other.length ? `, ${intF(x.other.length)} other` : '') : 'Nobody met');
+        const sub = el('small', null, x.list.length ? `${intF(x.made.length)} created, ${intF(x.miss.length)} not` + (x.other.length ? `, ${intF(x.other.length)} other` : '') + (x.done.length ? `, ${intF(x.done.length)} signed or ended` : '') : 'Nobody met');
         lab.append(sub);
         col.append(total, track, lab);
         cols.append(col);
@@ -4559,9 +4642,9 @@
     }
     const loose = missing.filter((r) => r.company_deals.length).length;
     const ownerLine = pmOwner === 'All' ? '' : `Showing partners ${ownerLabel(pmOwner)}. `;
-    const closedParts = leftOut ? [' Deals at Closed, Closed Lost or Closed Lost to Competition aren’t shown, and ', nb(intF(leftOut), () => showTable('Met partners whose deals are all closed or lost', pmCols, pmSort(raw.filter((r) => !pmActive(r))), 'Left out of this section (all owners). Signed partners are in Referral Partner Deals — Closed Won below.')), ` met ${leftOut === 1 ? 'partner whose deals are' : 'partners whose deals are'} all closed or lost ${leftOut === 1 ? 'is' : 'are'} left out (all owners); signed partners are in Referral Partner Deals — Closed Won below.`] : [' Deals at Closed, Closed Lost or Closed Lost to Competition aren’t shown here.'];
+    const closedParts = [' The two cards count open deals only. Partners whose deals are all signed or ended are in the ring and nowhere else here; signed partners are in Referral Partner Deals — Closed Won below.'];
     const closedLine = '';
-    pmNote.textContent = ownerLine + `Met means at least one meeting held: marked Completed in Zoho, or (for Priority 1 and 99) a past uncancelled meeting on a team Outlook calendar${from ? `; ${periodName.toLowerCase()} counts partners whose first meeting falls in it (Central time${pmPeriod === 'week' ? ', weeks start Monday' : ''}), and their deals as they stand today` : ''}; ${intF(all.length)} = ${intF(made.length)} created + ${intF(missing.length)} not created${others.length ? ` + ${intF(others.length)} with another kind of deal` : ''}. A deal counts only when its Deal Type is Referral Partner and its Contact Name is the person we met; a deal on the same company linked to someone else, or to no contact, doesn’t count; a met partner whose only deal is of another type (Platform Provider, client work) isn’t counted as missing one${loose ? ` (${intF(loose)} met ${loose === 1 ? 'partner has' : 'partners have'} one; the list shows it so the link can be fixed)` : ''}.` + closedLine;
+    pmNote.textContent = ownerLine + `Met means at least one meeting held: Completed in Zoho, a passed team-calendar entry nobody cancelled, or a recorded call${from ? `; ${periodName.toLowerCase()} counts partners whose first meeting falls in it (Central time${pmPeriod === 'week' ? ', weeks start Monday' : ''}), and their deals as they stand today` : ''}; ${intF(metIn.length)} = ${intF(made.length)} created + ${intF(missing.length)} not created${quiet.length ? ` + ${intF(quiet.length)} gone quiet` : ''}${others.length ? ` + ${intF(others.length)} with another kind of deal` : ''}${metIn.length - all.length ? ` + ${intF(metIn.length - all.length)} signed or ended` : ''}. A deal counts only when its Deal Type is Referral Partner and its Contact Name is the person we met; a deal on the same company linked to someone else, or to no contact, doesn’t count; a met partner whose only deal is of another type (Platform Provider, client work) isn’t counted as missing one${loose ? ` (${intF(loose)} met ${loose === 1 ? 'partner has' : 'partners have'} one; the list shows it so the link can be fixed)` : ''}.` + closedLine;
     closedParts.forEach((x) => pmNote.append(typeof x === 'string' ? document.createTextNode(x) : x));
     if (pmReopen) {
       const k = pmReopen;

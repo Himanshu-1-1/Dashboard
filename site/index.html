@@ -517,7 +517,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     window.CC_PERMS = new Set(user && Array.isArray(user.perms) ? user.perms : []);
     /* Sales, Accounting, Legal (the Logins screen): My day draws a section for each role the person holds */
     window.CC_ROLES = new Set(user && Array.isArray(user.roles) && user.roles.length ? user.roles : ['sales']);
-    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage), roles: [...window.CC_ROLES], scope: scopeSig(user) } : null;
+    current = user ? { name: user.name, perms: [...window.CC_PERMS], tabs: Array.isArray(user.tabs) ? user.tabs : null, team, manage: Boolean(user.manage), owner: Boolean(user.owner), roles: [...window.CC_ROLES], scope: scopeSig(user) } : null;
     applyTabs(current ? current.tabs : null);
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) { lockBtn.textContent = user ? `${team ? 'Team passcode' : user.name} · Sign out` : 'Sign out'; lockBtn.title = user ? `Signed in as ${team ? 'the team (shared passcode)' : user.name}. Sign out of this device.` : 'Sign out of this device'; }
@@ -557,7 +557,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const before = JSON.stringify(current);
     const tabs = Array.isArray(u.tabs) ? u.tabs : null;
     window.CC_ROLES = new Set(Array.isArray(u.roles) && u.roles.length ? u.roles : ['sales']);
-    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage), roles: [...window.CC_ROLES], scope: scopeSig(u) };
+    current = { name: u.name, perms: Array.isArray(u.perms) ? u.perms : [], tabs, team: Boolean(u.team), manage: Boolean(u.manage), owner: Boolean(u.owner), roles: [...window.CC_ROLES], scope: scopeSig(u) };
     window.CC_PERMS = new Set(current.perms);
     const { kept, ...rest } = saved;
     session.set({ ...rest, user: u }, kept);
@@ -765,7 +765,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
+  const DS_DEFAULTS = { coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -825,8 +825,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   const canonWon = (s) => WON_KEY[String(s || '').trim().toLowerCase()] || s;
   const WON_LATER = { includes: (s) => Boolean(WON_KEY[String(s || '').trim().toLowerCase()]) };
   const isWonStage = (s) => s === 'Closed' || WON_LATER.includes(s);
-  const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
-  const withRows = (ds, rows) => (Array.isArray(ds) ? rows : { ...ds, data: { ...ds.data, data: rows } });
+  /* the fetch writes { data: { data: rows } }, the demo's firm { data: rows }, a sealed file the rows alone */
+  const rowsIn = (ds) => (Array.isArray(ds) ? ds : ds && Array.isArray(ds.data) ? ds.data : ds && ds.data && Array.isArray(ds.data.data) ? ds.data.data : null);
+  const withRows = (ds, rows) => (Array.isArray(ds) ? rows : Array.isArray(ds.data) ? { ...ds, data: rows } : { ...ds, data: { ...ds.data, data: rows } });
   const foldWonStages = (out, from) => {
     Object.keys(out).forEach((id) => {
       const rows = rowsIn(out[id]);
@@ -926,7 +927,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   </div>
 </div>
 <style>
-.cc { display: grid; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); color: var(--color-fg); }
+.cc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); color: var(--color-fg); }
 .cc * { box-sizing: border-box; }
 .cc h1, .cc h2, .cc h3 { margin: 0; text-wrap: balance; }
 .cc p { margin: 0; }
@@ -936,14 +937,18 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 .cc-takeaway b, .cc-insight b { font-weight: var(--cds-font-weight-medium); }
 .cc-meta { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 
-.cc-tabs { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); border-bottom: 1px solid var(--color-border-line); }
-.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) var(--cds-pad-md); font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.cc-tabs { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 0; border-bottom: 1px solid var(--color-border-line); clip-path: inset(-6px -6px -6px 0); }
+.cc-tabgroup { display: flex; flex-wrap: wrap; align-items: baseline; }
+.cc-tabgroup-h { flex: none; padding-right: 6px; font-size: var(--cds-font-size-caption); font-weight: 600; color: var(--color-fg); }
+.cc-tabgroup + .cc-tabgroup { position: relative; }
+.cc-tabgroup + .cc-tabgroup::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 1px; background: var(--color-border-line); }
+.cc-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: var(--cds-pad-sm) 9px; font: inherit; color: var(--color-fg-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .cc-tab:hover { color: var(--color-fg); }
 .cc-tab[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 .cc-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .cc-tab:focus-visible, .cc-go:focus-visible, .cc-chip:focus-visible, .cc-sort:focus-visible, .cc-search:focus-visible, .cc-hit:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 
-.cc-page { display: grid; gap: var(--cds-gap-md); }
+.cc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-intro { color: var(--color-fg-muted); max-width: 74ch; line-height: 1.5; }
 .cc-grid { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .cc-grid-3 { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
@@ -1374,7 +1379,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 .cc-gate-card button:disabled { opacity: .6; cursor: progress; }
 .cc-gate-msg { min-height: 1.2em; color: var(--color-bad) !important; }
 .cc-head { position: relative; }
-.cc-lockbtn { position: absolute; top: 4px; right: 0; width: auto; font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
+.cc-lockbtn { position: absolute; top: 12px; right: 0; width: auto; font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
 .cc-lockbtn:hover { color: var(--color-fg); }
 .cc-lockbtn:disabled { opacity: .6; cursor: progress; }
 @media (max-width: 640px) { .cc-lockbtn { position: static; justify-self: start; } }
@@ -1384,14 +1389,17 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <header class="cc-head">
     <h1>Campaign Command Center</h1>
     <button type="button" class="cc-lockbtn" id="cc-lock" hidden title="Sign out of this device">Sign out</button>
-    <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Rebuilt hourly from Zoho. Dates are Central time. Targets come from the 2026 campaign tracking sheets; the pace line assumes the campaigns run Aug 17 to Dec 18, 2026.</p>
+    <button type="button" class="cc-menubtn" id="cc-menubtn" aria-expanded="false" aria-controls="cc-tabs"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg><span>Menu</span></button>
+    <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Dates are Central time. Campaign targets run through Jan 31, 2027.</p>
   </header>
 
+  <link rel="stylesheet" href="nav.css">
   <link rel="stylesheet" href="search.css">
   <link rel="stylesheet" href="meetbrief.css">
   <link rel="stylesheet" href="ask.css">
   <link rel="stylesheet" href="missed.css">
   <link rel="stylesheet" href="zoho-change.css">
+  <link rel="stylesheet" href="deal-edit.css">
   <link rel="stylesheet" href="marks.css">
   <link rel="stylesheet" href="drafts-learn.css">
   <link rel="stylesheet" href="activity.css">
@@ -1401,26 +1409,36 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
   <link rel="stylesheet" href="bbtrack.css">
   <div class="cc-find" id="cc-find"></div>
 
-  <nav class="cc-tabs" role="tablist" aria-label="Campaigns">
-    <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref"><i class="cc-dot" data-hue="rp"></i>Referrals</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-icp" data-tab="icp" aria-controls="icp"><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
-    <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
+  <!-- The tabs under four headings (Hemang, Dec 24, 2026: 19 in two rows with nothing to group them). Every tab is one
+       click away, as before; on a phone the same list opens from Menu (nav.js, nav.css). -->
+  <nav class="cc-tabs" id="cc-tabs" aria-label="Tabs">
+    <div class="cc-tabgroup" role="tablist" aria-label="Work" data-group="work"><span class="cc-tabgroup-h" aria-hidden="true">Work</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-myday" data-tab="myday" aria-controls="myday">My day</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-today" data-tab="today" aria-controls="today"><i class="cc-dot" data-hue="rp"></i>B2B</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-fn" data-tab="fn" aria-controls="fn"><i class="cc-dot" data-hue="fn"></i>Founder Network</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-cos" data-tab="cos" aria-controls="cos">Chief of Staff</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="Campaigns" data-group="camp"><span class="cc-tabgroup-h" aria-hidden="true">Campaigns</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="overview">Overview</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-gaps" data-tab="gaps" aria-controls="gaps">Sales process</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-ref" data-tab="ref" aria-controls="ref"><i class="cc-dot" data-hue="rp"></i>Referrals</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-icp" data-tab="icp" aria-controls="icp"><i class="cc-dot" data-hue="icp"></i>ICP Prospecting</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-mc" data-tab="mc" aria-controls="mc"><i class="cc-dot" data-hue="mc"></i>Medical Courier</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-bb" data-tab="bb" aria-controls="bb"><i class="cc-dot" data-hue="bb"></i>Box Byte</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="People" data-group="people"><span class="cc-tabgroup-h" aria-hidden="true">People</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-res" data-tab="res" aria-controls="res">Find a resource</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-pt" data-tab="pt" aria-controls="pt">Platform Providers</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-mn" data-tab="mn" aria-controls="mn">Mack’s Network</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-wi" data-tab="wi" aria-controls="wi">Warm Intros</button>
+    </div>
+    <div class="cc-tabgroup" role="tablist" aria-label="Business" data-group="biz"><span class="cc-tabgroup-h" aria-hidden="true">Business</span>
+      <button type="button" class="cc-tab" role="tab" id="tab-deals" data-tab="deals" aria-controls="deals">Deals</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-pipeline" data-tab="pipeline" aria-controls="pipeline">Pipeline</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-acct" data-tab="acct" aria-controls="acct">Accounting</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-legal" data-tab="legal" data-nostart aria-controls="legal" hidden>Legal review</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-qa" data-tab="qa" aria-controls="qa">Quality Assurance</button>
+    </div>
   </nav>
 
   <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><link rel="stylesheet" href="ops.css"><div class="cc-md-root" id="md-root"></div></section>
@@ -1466,7 +1484,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
             <span class="cc-ring-cap">Connections vs target</span>
             <span class="cc-pacenote" data-pace="icp"></span>
           </div>
-          <dl class="cc-campstats"><div><dt>Executives</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=total" data-fmt="int">—</span></dd></div><div><dt>Connected</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=connected" data-fmt="int">—</span></dd></div><div><dt>Meetings logged</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=meetings" data-fmt="int">—</span></dd></div></dl>
+          <dl class="cc-campstats"><div><dt>Executives</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=total" data-fmt="int">—</span></dd></div><div><dt>Connected</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=connected" data-fmt="int">—</span></dd></div><div><dt>Meetings held</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=meetings" data-fmt="int">—</span></dd></div></dl>
         </div>
         <div class="cc-spark" data-campaign="icp">
           <div class="cc-spark-top"><span>Open ICP client deals, by month created · select a month</span><span class="cc-spark-now"></span></div>
@@ -1482,7 +1500,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
             <span class="cc-ring-cap">Meetings vs target</span>
             <span class="cc-pacenote" data-pace="fn"></span>
           </div>
-          <dl class="cc-campstats"><div><dt>Contacts</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=total" data-fmt="int">—</span></dd></div><div><dt>Meetings logged</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=meetings" data-fmt="int">—</span></dd></div><div><dt>Open opportunities</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=opps" data-fmt="int">—</span></dd></div></dl>
+          <dl class="cc-campstats"><div><dt>Contacts</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=total" data-fmt="int">—</span></dd></div><div><dt>Meetings held</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=meetings" data-fmt="int">—</span></dd></div><div><dt>Open opportunities</dt><dd><span class="dash-skeleton" data-source="funnel" data-field="value" data-where="campaign=fn&amp;step=opps" data-fmt="int">—</span></dd></div></dl>
         </div>
         <div class="cc-spark" data-campaign="fn">
           <div class="cc-spark-top"><span>Open opportunities, by month created · select a month</span><span class="cc-spark-now"></span></div>
@@ -1522,7 +1540,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <p class="cc-insight" id="ins-targets"></p>
       </article>
       <article class="cc-card" id="ov-meetings">
-        <div class="cc-card-head"><h2>Meetings per week</h2><p>Every meeting in Zoho since the campaigns started, by who it was with. Faded columns are booked ahead. Select a week to list its meetings.</p></div>
+        <div class="cc-card-head"><h2>Meetings per week</h2><p>Every meeting held since Aug 17, by who it was with: in Zoho and marked Completed, on a team calendar, or recorded. Faded columns are booked ahead. Select a week to list its meetings.</p></div>
         <div class="cc-legend" id="leg-meetings"></div>
         <div class="cc-svgchart dash-skeleton" id="chart-meetings" data-source="meetings_weekly"></div>
         <p class="cc-insight" id="ins-meetings"></p>
@@ -1532,7 +1550,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <article class="cc-card" id="definitions">
       <div class="cc-card-head"><h2>How each campaign is counted</h2><p>The rules this page applies to Zoho CRM records.</p></div>
       <ul class="cc-notes">
-        <li>Every campaign leaves out Priority 9 (inactive) and 11 (do not contact). Anyone whose Relationship Type includes Founder Network counts only in the Founder Network, even if they carry another campaign's tag.</li>
+        <li>Every campaign leaves out Priority 9 (inactive), 11 (do not contact) and 33 (partnership ended). Someone in both B2B and the Founder Network counts in both, so the two totals overlap by those people. In ICP Prospecting, anyone in the Founder Network is left out.</li>
         <li>B2B Campaign: contacts tagged “May 2026 - 100 B2B”. Referral partnership deals are every deal whose Deal Type is Reseller/ Referral Partner, whoever the contact is.</li>
         <li>ICP Prospecting: contacts tagged “2026ICP”; target accounts are accounts tagged “2026ICP”. A client deal is ICP when its contact or account carries the tag.</li>
         <li>Founder Network: contacts whose Relationship Type includes Founder Network. Their opportunities are client deals with one of these contacts. Next steps are their open Zoho tasks.</li>
@@ -1541,12 +1559,13 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <li>Deals are sorted by Deal Type: Reseller/ Referral Partner is a referral partnership, Platform Provider Agreement is a platform we resell, everything else is client work. Deals with no Deal Type count nowhere until one is set.</li>
         <li>Referred deals: client deals with Referred By Contact or Referred By Account filled in (counted once each), plus deals marked External Referral that have no referrer recorded yet. They count for the B2B Campaign, never ICP.</li>
         <li>Backlog: agreements come from Zoho Sign (referral agreements and the Akhani MNDA; a party counts as signed once any copy is signed, and recalled or draft copies are ignored). Overdue tasks are open Zoho tasks past their due date, credited to the campaign of their contact. A deal is stale when it is open and has not been updated for 14 days or more.</li>
-        <li>Meetings come from Zoho Meetings linked to a contact. A meeting with no contact attached can't be credited to any campaign. The ICP sheet's “Contacted” step has no field in Zoho yet, so it isn't shown.</li>
+        <li>Meetings count the days each person met us, and a person counts once a day. A day counts when Zoho says the meeting is Completed, when an entry on a team calendar has passed and nobody cancelled it, or when a call of 5 minutes or more was recorded, unless the team marked that it did not take place. Every tab uses this one list. Campaign targets count from Aug 17, 2026 to Jan 31, 2027.</li>
+        <li>The ICP sheet's “Contacted” step has no field in Zoho yet, so it isn't shown.</li>
       </ul>
     </article>
   </section>
 
-  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="nonzoho.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
+  <section class="cc-page" id="today" role="tabpanel" aria-labelledby="tab-today" hidden><link rel="stylesheet" href="b2b-today.css"><link rel="stylesheet" href="period.css"><link rel="stylesheet" href="spoke.css"><link rel="stylesheet" href="nonzoho.css"><link rel="stylesheet" href="p3check.css"><link rel="stylesheet" href="p99check.css"><link rel="stylesheet" href="upcoming.css"><link rel="stylesheet" href="p1move.css"><link rel="stylesheet" href="follow.css"><link rel="stylesheet" href="b2b-work.css"><link rel="stylesheet" href="rowlinks.css"><div class="cc-b2-root" id="b2-root"></div>
   <!-- Moved from the B2B Campaign tab (Hemang, Dec 20, 2026): mounted after Business from Referral Partners by the
        script below b2b-today.js. Card ids are kept, since the drills and charts find them by id. -->
   <div class="cc-b2-camp" id="b2-camp">
@@ -1572,11 +1591,11 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <p class="cc-insight" id="ins-rp-stages"></p>
       </article>
       <article class="cc-card" id="rp-deals-card">
-        <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements with the next action for their stage.</p></div>
+        <div class="cc-card-head"><h3>Partnership deals in motion</h3><p>Open and on-hold agreements, with the next step their meetings and their agreement in Zoho Sign call for.</p></div>
         <p class="cc-state" hidden></p>
         <div class="cc-scroll">
-          <table class="cc-tbl" id="rp-deals" data-source="deals_tagged" data-row-key="id">
-            <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
+          <table class="cc-tbl" id="rp-deals" data-source="rp_motion" data-row-key="id">
+            <thead><tr><th data-field="deal">Deal</th><th data-field="contact" class="cc-hide-narrow">Contact</th><th data-field="stage">Stage</th><th data-field="met">Met</th><th data-field="next_action">Next action</th><th data-field="updated" class="cc-hide-narrow">Updated</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -1648,7 +1667,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 
   <section class="cc-page" id="icp" role="tabpanel" aria-labelledby="tab-icp" hidden>
     <p class="cc-intro">Is the LinkedIn sequence turning connections at target accounts into meetings and deals?</p>
-    <p class="cc-takeaway" id="takeaway-icp"><b data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=connected" data-fmt="int" class="dash-skeleton">—</b> executives connected, <b data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=meetings" data-fmt="int" class="dash-skeleton">—</b> meetings logged against a target of <b data-source="funnel" data-field="target" data-where="campaign=icp&amp;step=meetings" data-fmt="int" class="dash-skeleton">—</b>.</p>
+    <p class="cc-takeaway" id="takeaway-icp"><b data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=connected" data-fmt="int" class="dash-skeleton">—</b> executives connected, <b data-source="funnel" data-field="value" data-where="campaign=icp&amp;step=meetings" data-fmt="int" class="dash-skeleton">—</b> meetings held against a target of <b data-source="funnel" data-field="target" data-where="campaign=icp&amp;step=meetings" data-fmt="int" class="dash-skeleton">—</b>.</p>
     <article class="cc-card cc-hero" id="hero-icp">
       <div class="cc-hero-body">
           <div class="cc-ringwrap" data-ring="icp" data-step="connected" data-drill="hero-icp">
@@ -1657,7 +1676,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
             <span class="cc-pacenote" data-pace="icp"></span>
           </div><div class="cc-ringwrap" data-ring="icp" data-step="meetings" data-drill="hero-icp">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="icp" data-step="meetings"></div>
-            <span class="cc-ring-cap">Meetings logged</span>
+            <span class="cc-ring-cap">Meetings held</span>
             <span class="cc-pacenote" data-pace="icp"></span>
           </div><div class="cc-ringwrap" data-ring="icp" data-step="deals" data-drill="hero-icp">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="icp" data-step="deals"></div>
@@ -1680,7 +1699,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
         <ol class="cc-ic-steps dash-skeleton" id="ic-steps-list" data-source="icp_backlog_people"></ol>
       </article>
       <article class="cc-card" id="ic-math">
-        <div class="cc-card-head"><h3>Can the targets be reached?</h3><p>The tracking-sheet targets against the acceptance rate so far and the days left until Dec 18.</p></div>
+        <div class="cc-card-head"><h3>Can the targets be reached?</h3><p>The tracking-sheet targets against the acceptance rate so far and the days left until Jan 31, 2027.</p></div>
         <div class="cc-ic-math dash-skeleton" id="ic-math-body" data-source="icp_backlog_people"></div>
         <p class="cc-insight" id="ins-ic-math"></p>
       </article>
@@ -1754,7 +1773,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       <div class="cc-hero-body">
           <div class="cc-ringwrap" data-ring="fn" data-step="meetings" data-drill="hero-fn">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="fn" data-step="meetings"></div>
-            <span class="cc-ring-cap">Meetings logged</span>
+            <span class="cc-ring-cap">Meetings held</span>
             <span class="cc-pacenote" data-pace="fn"></span>
           </div><div class="cc-ringwrap" data-ring="fn" data-step="opps" data-drill="hero-fn">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="fn" data-step="opps"></div>
@@ -1958,10 +1977,10 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <div class="cc-tools" style="justify-content: space-between">
       <p class="cc-intro">Every deal in Zoho as a board, with the numbers behind it. Amounts appear only where the deal has one in Zoho. Ages count days since the deal was last updated, in Central time.</p>
       <div class="cc-tools" role="group" aria-label="Deal Type">
-        <button type="button" class="cc-chip" data-dl-kind="All" aria-pressed="false">All</button>
+        <button type="button" class="cc-chip" data-dl-kind="All" aria-pressed="true">All</button>
         <button type="button" class="cc-chip" data-dl-kind="Client" aria-pressed="false">Client</button>
         <button type="button" class="cc-chip" data-dl-kind="Partnership" aria-pressed="false">Partnership</button>
-        <button type="button" class="cc-chip" data-dl-kind="Platform provider" aria-pressed="true">Platform</button>
+        <button type="button" class="cc-chip" data-dl-kind="Platform provider" aria-pressed="false">Platform</button>
       </div>
     </div>
     <article class="cc-card" id="dl-kpis">
@@ -2724,6 +2743,49 @@ const CC_RULES = {
     return null;
   },
 };
+/* The campaign period every scorecard is paced over. The targets were set for Aug 17 to Dec 18, 2026; Hemang carried the
+   same numbers on to Jan 31, 2027, the day the 90-day campaign ends (Dec 24, 2026). fn-engine.js keeps its own copy of the two dates (campaign): change both. */
+CC_RULES.period = { start: '2026-08-17', end: '2027-01-31', startLabel: 'Aug 17', endLabel: 'Jan 31' };
+/* Weekdays nobody works: the days the 90-day sheet leaves out (spoke.js SHEET_OFF), for every "working days left". */
+CC_RULES.daysOff = new Set(['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-12-25', '2027-01-01', '2027-01-18']);
+/* Working days from one plain day to another, both counted. */
+CC_RULES.workdays = (from, to) => {
+  let n = 0;
+  for (let t = Date.parse(from + 'T12:00:00Z'), end = Date.parse(to + 'T12:00:00Z'); t <= end; t += 864e5) {
+    const d = new Date(t); const wd = d.getUTCDay();
+    if (wd && wd !== 6 && !CC_RULES.daysOff.has(d.toISOString().slice(0, 10))) n += 1;
+  }
+  return n;
+};
+/* A campaign's contacts grouped by LinkedIn status, Priority and meetings, from the same rows its lists show
+   (campaign_people), so a count and the list it opens are always the same people. */
+const CC_GROUP = (people, c) => {
+  const by = new Map();
+  for (const r of people) {
+    if (r.campaign !== c) continue;
+    const li = r.li_status === 'Not requested' ? null : r.li_status;
+    const pr = r.priority === 'Not set' ? null : r.priority;
+    const k = [li, pr, r.meetings, r.meetings_since, r.li_only].join('|');
+    const g = by.get(k) || { LI_Connect: li, Priority: pr, Total_Meetings_Created: r.meetings, meetings_since: r.meetings_since, li_only: r.li_only, count: 0 };
+    g.count += 1;
+    by.set(k, g);
+  }
+  return [...by.values()];
+};
+/* Meetings held with one contact, by the page's one meeting rule (met_days, b2b-today.js): days ever, days since the
+   campaign began, and the next one booked. Zoho's own counter stands in only when the meeting lists did not load. */
+const CC_METBY = () => {
+  const d = dash.data('met_days');
+  const map = d && d.status === 'ok' ? new Map(d.data.map((r) => [String(r.id), r])) : null;
+  return (id, zohoCount) => {
+    if (!map) return { n: Number(zohoCount || 0), since: Number(zohoCount || 0), last: null, next: null };
+    const r = map.get(String(id));
+    return r ? { n: r.n, since: r.days.filter((x) => x >= CC_RULES.period.start).length, last: r.last, next: r.next } : { n: 0, since: 0, last: null, next: null };
+  };
+};
+/* Someone in both campaigns counts in each (Hemang, Dec 24, 2026: "Both campaigns"): each number is the whole campaign,
+   and the two overlap by the people Mack vouches for who also carry the B2B tag. */
+CC_RULES.fnInB2B = (rows) => (rows || []).filter((r) => CC_RULES.isFN(r.Relationship_Type) && CC_RULES.hasTag(r.Tag, CC_RULES.tags.rp) && !CC_RULES.excluded(r.Priority));
 CC_RULES.openStages = ['Identify', 'Discovery', 'Proposals', 'Hold'];
 CC_RULES.lostStages = ['Closed Lost', 'Closed Lost to Competition'];
 CC_RULES.isOpen = (d) => CC_RULES.openStages.includes(d.stage);
@@ -2828,7 +2890,7 @@ const WI = {
   /* Where the account stands and the next step, in proportion to the evidence. */
   status: (t, best) => {
     const nm = best ? best.name : '';
-    if (t.met) return { key: 'met', label: 'Meeting logged here', tone: 'ok', action: 'Someone here has met us. Ask them who else should be in the conversation.' };
+    if (t.met) return { key: 'met', label: 'Met someone here', tone: 'ok', action: 'Someone here has met us. Ask them who else should be in the conversation.' };
     if (!best) return t.industry
       ? { key: 'none', label: 'No path found', tone: 'none', action: 'No warm path in Zoho. Use cold outreach, or record who knows them.' }
       : { key: 'none', label: 'No path found', tone: 'none', action: 'Set the industry in Zoho so peers can be matched; otherwise use cold outreach.' };
@@ -2911,6 +2973,8 @@ const WI = {
     const referred = new Map();
     refLinks.forEach((l) => { if (l.Referred_By_Contact_id) push(referred, l.Referred_By_Contact_id, l); });
 
+    /* meetings by the page's one rule, for the evidence behind each path */
+    const metOf = CC_METBY(); const metN = (r) => metOf(r.id, r.Total_Meetings_Created).n;
     const people = intro.map((r) => {
       const types = String(r.Relationship_Type || '').split(', ').filter(Boolean);
       const primary = WI.ORDER.find((x) => types.includes(x)) || types[0] || 'Not set';
@@ -2919,9 +2983,9 @@ const WI = {
       const campaignSide = !partnerish && !types.includes('Personal') && (CC_RULES.hasTag(r.Tag, CC_RULES.tags.icp) || Boolean(atT && atT.campaigns.includes('mc')));
       const ind = r['Account_Name.Industries'] || r.Industry || null;
       const cls = CC_IND.classify(ind);
-      const meetings = r.Total_Meetings_Created || 0;
+      const meetings = metN(r);
       const ev = [];
-      if (meetings) ev.push(meetings === 1 ? 'A meeting with us is logged' : meetings + ' meetings with us are logged');
+      if (meetings) ev.push(meetings === 1 ? 'Has met us once' : 'Has met us on ' + meetings + ' days');
       if (r.LI_Connect === 'Connected') ev.push('Accepted our LinkedIn request');
       if (signed.has(r.id)) ev.push('Signed our ' + (signed.get(r.id) === 'MNDA' ? 'MNDA' : 'referral agreement'));
       const refs = referred.get(r.id) || [];
@@ -2940,14 +3004,14 @@ const WI = {
     });
 
     const addIn = (t, x) => { if (t && !t.inside.some((y) => y.id === x.id)) t.inside.push(x); };
-    icpPeople.forEach((p) => addIn(targets.get(p.Account_Name_id), { id: p.id, name: p.Full_Name || '—', title: p.Title || null, li: p.LI_Connect || 'Not sent', meetings: p.Total_Meetings_Created || 0, priority: p.Priority || null, rel: null }));
+    icpPeople.forEach((p) => addIn(targets.get(p.Account_Name_id), { id: p.id, name: p.Full_Name || '—', title: p.Title || null, li: p.LI_Connect || 'Not sent', meetings: metN(p), priority: p.Priority || null, rel: null }));
     mcContacts.forEach((c) => {
       if (CC_RULES.excluded(c.Priority) || CC_RULES.isFN(c.Relationship_Type)) return;
-      addIn(targets.get(c.Account_Name_id), { id: c.id, name: c.Full_Name || '—', title: null, li: c.LI_Connect || 'Not sent', meetings: c.Total_Meetings_Created || 0, priority: c.Priority || null, rel: c.Relationship_Type || null });
+      addIn(targets.get(c.Account_Name_id), { id: c.id, name: c.Full_Name || '—', title: null, li: c.LI_Connect || 'Not sent', meetings: metN(c), priority: c.Priority || null, rel: c.Relationship_Type || null });
     });
     b2b.forEach((c) => {
       const t = targets.get(c.Account_Name_id);
-      if (t && b2bOnly(t)) addIn(t, { id: c.id, name: c.Full_Name || '—', title: c.Title || null, li: c.LI_Connect || 'Not sent', meetings: c.Total_Meetings_Created || 0, priority: c.Priority || null, rel: c.Relationship_Type || null });
+      if (t && b2bOnly(t)) addIn(t, { id: c.id, name: c.Full_Name || '—', title: c.Title || null, li: c.LI_Connect || 'Not sent', meetings: metN(c), priority: c.Priority || null, rel: c.Relationship_Type || null });
     });
     people.forEach((p) => {
       if (p.excluded === 'Campaign contact' && p.at_target) addIn(targets.get(p.account_id), { id: p.id, name: p.name, title: p.title, li: p.li, meetings: p.meetings, priority: null, rel: p.rel });
@@ -2993,7 +3057,7 @@ const WI = {
         if (!(x.li === 'Connected' || x.meetings > 0)) continue;
         const facts = ['Works at ' + t.account + ' (Zoho)'];
         if (x.li === 'Connected') facts.push('Accepted our LinkedIn request');
-        if (x.meetings) facts.push(x.meetings === 1 ? 'A meeting with us is logged' : x.meetings + ' meetings with us are logged');
+        if (x.meetings) facts.push(x.meetings === 1 ? 'Has met us once' : 'Has met us on ' + x.meetings + ' days');
         const q = [];
         if (!x.meetings) q.push('Connected only; no conversation is recorded. Ask who owns the area rather than for a favor.');
         if (String(x.rel || '').includes('Client')) q.push('Zoho also labels them Client; what that label means isn’t recorded.');
@@ -3075,7 +3139,6 @@ dash.calc('deals_tagged', {
   fn: (deals, referral_links) => {
     const R = CC_RULES;
     const linked = new Set(referral_links.map((l) => l.id));
-    const nextFor = { Identify: 'Book the first meeting', Discovery: 'Send the agreement and company overview', Proposals: 'Follow up for signature', Hold: 'Revive it or close it', Closed: 'Ask for the first referral' };
     return deals.map((d) => {
       const kind = R.dealKind(d.Deal_Type);
       const referred = linked.has(d.id) || d.Lead_Source === 'External Referral';
@@ -3091,7 +3154,6 @@ dash.calc('deals_tagged', {
         id: d.id, deal: d.Deal_Name, deal_type: d.Deal_Type || 'Not set', kind, campaign, stage: d.Stage,
         account: d.Account_Name, contact: d.Contact_Name, contact_id: d.Contact_Name_id ?? null, amount: d.Amount ?? 0,
         account_id: d.Account_Name_id ?? null, referred: d.Lead_Source === 'External Referral',
-        next_action: kind === 'Partnership' ? (nextFor[d.Stage] || '') : '',
         created: d.Created_Time, updated: d.Modified_Time,
         loss_reason: d.Reason_For_Loss__s || null, next_step: d.Next_Step || null, priority: d.Priority || null,
         last_activity: d.Last_Activity_Time || null, closing: d.Completion_Date || null,
@@ -3194,13 +3256,15 @@ dash.calc('boxbyte_people', {
   inputs: ['boxbyte_contacts', 'boxbyte_leads', 'deals_tagged'],
   fn: (boxbyte_contacts, boxbyte_leads, deals_tagged) => {
     const profileOf = new Map(boxbyte_leads.filter((l) => l.contact_id).map((l) => [String(l.contact_id), l.profile]));
+    const metOf = CC_METBY();
     return boxbyte_contacts.map((c) => {
+      const met = metOf(c.id, c.Total_Meetings_Created).n;
       const mine = deals_tagged.filter((d) => d.kind === 'Client' && d.contact_id === c.id);
       return {
         contact_id: c.id, name: c.Full_Name, company: c.Account_Name, title: c.Title,
         profile: profileOf.get(String(c.id)) || 'Not in the batch file',
         linkedin: c.LI_Connect || 'Not set', connected: c.LI_Connect === 'Connected',
-        meetings: c.Total_Meetings_Created || 0, met: (c.Total_Meetings_Created || 0) >= 1,
+        meetings: met, met: met >= 1,
         deals: mine.length, won: mine.filter((d) => d.stage === 'Closed').length,
       };
     });
@@ -3311,6 +3375,14 @@ dash.calc('mc_people', {
     })),
 });
 
+/* Apart from mc_people, because the meeting rule is worked out from lists that read mc_people themselves. */
+dash.calc('mc_people_met', {
+  title: 'Medical Courier contacts, with the days we met',
+  description: 'The Medical Courier contacts with the days a meeting was held, by the same rule as every other campaign.',
+  inputs: ['mc_people'],
+  fn: (mc_people) => { const met = CC_METBY(); return mc_people.map((p) => ({ ...p, meetings: met(p.contact_id, p.meetings).n })); },
+});
+
 dash.calc('courier_phases', {
   title: 'Courier outreach by phase',
   description: 'Companies in each phase of the Medical Courier prospects sheet: emailed (then split into replied, followed up with no reply, and emailed once), not emailed, and not marked either way. Replies and follow-ups count only for companies marked emailed.',
@@ -3399,11 +3471,65 @@ dash.calc('agreements', {
   },
 });
 
+/* Who has signed, counted once for every tab (Dec 24, 2026: Overview read 15, the partnership deals at Closed, and the B2B tab
+   16, the people): a signed referral agreement in Zoho Sign or a partnership deal at Closed, one row a partner. A company-only
+   agreement counts when nobody at that company is on the list already. */
+dash.calc('signed_partners', {
+  title: 'Signed partners',
+  description: 'One row per partner with a signed referral agreement in Zoho Sign or a Reseller/ Referral Partner deal at Closed, with what each of the two shows.',
+  inputs: ['deals_tagged', 'agreements'],
+  fn: (deals_tagged, agreements) => {
+    const by = new Map();
+    const deals = deals_tagged.filter((d) => d.kind === 'Partnership');
+    const put = (key, row) => { by.set(key, { key, ...(by.get(key) || {}), ...row }); };
+    deals.filter((d) => d.stage === 'Closed').forEach((d) => put(String(d.contact_id || d.account_id || d.id), { contact_id: d.contact_id || null, partner: d.contact || d.account || d.deal, account: d.account || null, account_id: d.account_id || null, deal: d.deal, deal_id: d.id, deal_stage: 'Closed' }));
+    agreements.filter((a) => a.kind === 'Referral agreement' && a.state === 'Signed').forEach((a) => {
+      const own = a.contact_id ? by.get(String(a.contact_id)) : [...by.values()].find((r) => r.account_id && String(r.account_id) === String(a.account_id));
+      const at = own ? own.key : String(a.contact_id || a.account_id);
+      const best = own ? null : deals.filter((d) => (a.contact_id ? String(d.contact_id) === String(a.contact_id) : a.account_id && String(d.account_id) === String(a.account_id)))[0];
+      put(at, { signed_on: a.completed || a.sent || null, doc_id: a.doc_id, ...(own ? {} : { contact_id: a.contact_id, partner: a.partner, account: a.account === '—' ? null : a.account, account_id: a.account_id, deal: best ? best.deal : null, deal_id: best ? best.id : null, deal_stage: best ? best.stage : 'No deal' }) });
+    });
+    return [...by.values()].map((r) => ({ signed_on: null, doc_id: null, ...r })).sort((a, b) => String(a.partner).localeCompare(String(b.partner)));
+  },
+});
+
+/* What a partnership deal needs next, from the records and not from its stage alone: 11 of 20 deals at Identify said "Book
+   the first meeting" for people we had already met, and several at Proposals said "Send the agreement" while a copy was
+   out or had expired (Hemang, Dec 24, 2026). The agreement decides first, then the meetings. */
+dash.calc('rp_motion', {
+  title: 'Partnership deals in motion',
+  description: 'Each open or on-hold Reseller/ Referral Partner deal with its contact, the days we have met them, their referral agreement in Zoho Sign, and the next step those records call for.',
+  inputs: ['deals_tagged', 'agreements'],
+  fn: (deals_tagged, agreements) => {
+    const metOf = CC_METBY();
+    const ct = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' });
+    const dayF = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '');
+    const refs = agreements.filter((a) => a.kind === 'Referral agreement');
+    const byContact = new Map(refs.filter((a) => a.contact_id).map((a) => [String(a.contact_id), a]));
+    const byAccount = new Map(refs.filter((a) => !a.contact_id && a.account_id).map((a) => [String(a.account_id), a]));
+    return deals_tagged.filter((d) => d.kind === 'Partnership' && d.stage !== 'Closed' && !['Closed Lost', 'Closed Lost to Competition'].includes(d.stage)).map((d) => {
+      const m = d.contact_id ? metOf(d.contact_id, 0) : { n: 0, last: null, next: null };
+      const a = (d.contact_id && byContact.get(String(d.contact_id))) || (d.account_id && byAccount.get(String(d.account_id))) || null;
+      const met = m.n ? `${m.n} ${m.n === 1 ? 'day' : 'days'}, last ${dayF(m.last)}` : 'Not yet';
+      let next;
+      if (a && a.state === 'Signed') next = `Signed${a.completed ? ' on ' + dayF(a.completed) : ''}: move the deal to Closed`;
+      else if (a && a.state === 'Out for signature') next = a.days_left != null && a.days_left < 0 ? `Chase the signature: its deadline was ${dayF(a.deadline)}` : `Chase the signature${a.sent ? ': sent ' + dayF(a.sent) : ''}`;
+      else if (a && /^Expired/.test(a.state)) next = `Send the agreement again: the copy${a.sent ? ' sent ' + dayF(a.sent) : ''} ran out`;
+      else if (d.stage === 'Hold') next = m.next ? `They have a meeting on ${ct(m.next)}: decide there whether to go on` : 'Revive it or close it';
+      else if (!d.contact_id) next = 'Add the contact to the deal, so meetings and the agreement can be found';
+      else if (m.next) next = m.n ? `Meet on ${ct(m.next)}, then send the agreement` : `First meeting is booked for ${ct(m.next)}`;
+      else if (m.n) next = 'Send the agreement: they have met us and none is on record';
+      else next = 'Book the first meeting';
+      return { id: d.id, deal: d.deal, contact: d.contact, contact_id: d.contact_id, stage: d.stage, updated: d.updated, met, met_n: m.n, agreement: a ? a.state : 'None', next_action: next };
+    });
+  },
+});
+
 dash.calc('li_fixes_rp', {
   title: 'B2B contacts connected on LinkedIn, not in Zoho',
-  description: 'B2B campaign contacts that Mack’s LinkedIn export shows as connected while Zoho’s LI Connect says otherwise.',
-  inputs: ['li_sync', 'wi_b2b_people'],
-  fn: (li_sync, wi_b2b_people) => CC_LI.fixes(li_sync, wi_b2b_people),
+  description: 'B2B campaign contacts, those also in the Founder Network included, that Mack’s LinkedIn export shows as connected while Zoho’s LI Connect says otherwise.',
+  inputs: ['li_sync', 'wi_b2b_people', 'wi_introducers'],
+  fn: (li_sync, wi_b2b_people, wi_introducers) => CC_LI.fixes(li_sync, [...wi_b2b_people, ...CC_RULES.fnInB2B(wi_introducers)]),
 });
 
 dash.calc('li_fixes_fn', {
@@ -3422,31 +3548,32 @@ dash.calc('li_fixes_icp', {
 
 dash.calc('rp_contacts_li', {
   title: 'B2B contacts by LinkedIn status, with LinkedIn-only connections',
-  description: 'Zoho’s B2B counts by LinkedIn status, Priority and meetings, with each contact connected on LinkedIn but not in Zoho moved to Connected.',
-  inputs: ['rp_contacts', 'li_fixes_rp'],
-  fn: (rp_contacts, li_fixes_rp) => CC_LI.adjust(rp_contacts, li_fixes_rp),
+  description: 'The campaign’s contacts by LinkedIn status, Priority and meetings held, counted from the same rows its lists show; a contact connected on LinkedIn but not in Zoho counts as Connected.',
+  inputs: ['campaign_people'],
+  fn: (campaign_people) => CC_GROUP(campaign_people, 'rp'),
 });
 
 dash.calc('fn_contacts_li', {
   title: 'Founder Network contacts by LinkedIn status, with LinkedIn-only connections',
-  description: 'Zoho’s Founder Network counts by LinkedIn status, Priority and meetings, with each contact connected on LinkedIn but not in Zoho moved to Connected.',
-  inputs: ['fn_contacts', 'li_fixes_fn'],
-  fn: (fn_contacts, li_fixes_fn) => CC_LI.adjust(fn_contacts, li_fixes_fn),
+  description: 'The campaign’s contacts by LinkedIn status, Priority and meetings held, counted from the same rows its lists show; a contact connected on LinkedIn but not in Zoho counts as Connected.',
+  inputs: ['campaign_people'],
+  fn: (campaign_people) => CC_GROUP(campaign_people, 'fn'),
 });
 
 dash.calc('icp_contacts_li', {
   title: 'ICP contacts by LinkedIn status, with LinkedIn-only connections',
-  description: 'Zoho’s ICP counts by LinkedIn status, Priority and meetings, with each contact connected on LinkedIn but not in Zoho moved to Connected.',
-  inputs: ['icp_contacts', 'li_fixes_icp'],
-  fn: (icp_contacts, li_fixes_icp) => CC_LI.adjust(icp_contacts, li_fixes_icp),
+  description: 'The campaign’s contacts by LinkedIn status, Priority and meetings held, counted from the same rows its lists show; a contact connected on LinkedIn but not in Zoho counts as Connected.',
+  inputs: ['campaign_people'],
+  fn: (campaign_people) => CC_GROUP(campaign_people, 'icp'),
 });
 
 dash.calc('campaign_people', {
   title: 'Campaign contacts, one row each',
-  description: 'Every contact counted in the B2B, ICP and Founder Network funnels, one row per campaign and contact: title, company, Priority, LinkedIn status (Zoho’s, or Connected when Mack’s LinkedIn export shows a connection Zoho hasn’t recorded) and meetings logged. The people behind the funnel, target and Priority counts.',
+  description: 'Every contact counted in the B2B, ICP and Founder Network funnels, one row per campaign and contact (someone in both B2B and the Founder Network has a row in each): title, company, Priority, LinkedIn status (Zoho’s, or Connected when Mack’s LinkedIn export shows a connection Zoho hasn’t recorded) and the days a meeting was held. The people behind the funnel, target and Priority counts.',
   inputs: ['wi_b2b_people', 'wi_icp_people', 'wi_icp_people_2', 'wi_introducers', 'li_sync'],
   fn: (wi_b2b_people, wi_icp_people, wi_icp_people_2, wi_introducers, li_sync) => {
     const on = CC_LI.map(li_sync);
+    const met = CC_METBY();
     const out = [];
     const add = (c, list) => {
       const seen = new Set();
@@ -3457,14 +3584,16 @@ dash.calc('campaign_people', {
         const zli = r.LI_Connect && r.LI_Connect !== '-None-' ? String(r.LI_Connect) : null;
         const liOnly = zli !== 'Connected' && on.has(id);
         const pr = r.Priority != null && r.Priority !== '' && r.Priority !== '-None-' ? String(r.Priority) : null;
+        const m = met(id, r.Total_Meetings_Created);
         out.push({
           key: c + '|' + id, campaign: c, id, name: r.Full_Name || '—', title: r.Title || null, account: r.Account_Name || null, account_id: r.Account_Name_id || null,
           priority: pr || 'Not set', priority_label: pr ? 'P' + pr : 'Not set', li_status: liOnly ? 'Connected' : zli || 'Not requested',
-          li: liOnly ? 'Connected on LinkedIn; Zoho says ' + (zli || 'nothing') : zli || 'Not requested', meetings: Number(r.Total_Meetings_Created || 0),
+          li: liOnly ? 'Connected on LinkedIn; Zoho says ' + (zli || 'nothing') : zli || 'Not requested', li_only: liOnly,
+          meetings: m.n, meetings_since: m.since, last_met: m.last, next_meeting: m.next, last_activity: r.Last_Activity_Time || null,
         });
       });
     };
-    add('rp', wi_b2b_people);
+    add('rp', [...wi_b2b_people, ...CC_RULES.fnInB2B(wi_introducers)]);
     add('icp', [...wi_icp_people, ...wi_icp_people_2]);
     add('fn', wi_introducers.filter((r) => CC_RULES.isFN(r.Relationship_Type) && !CC_RULES.excluded(r.Priority)));
     return out;
@@ -3474,17 +3603,16 @@ dash.calc('campaign_people', {
 dash.calc('backlog', {
   title: 'Backlog by campaign',
   description: 'What each campaign is behind on, counted live: lapsed or unsigned agreements, overdue tasks, open deals not updated for 14 days or more, people connected but never met, priority contacts with no next step or LinkedIn request, thin target accounts, courier accounts with no contact, and courier prospects not yet emailed or followed up (from the prospects sheet). Where this dashboard has Mack’s LinkedIn export, people it shows as connected count as connected, and each campaign lists those Zoho hasn’t recorded. Each count is the length of the list its item opens.',
-  inputs: ['agreements', 'tasks_tagged', 'deals_tagged', 'rp_backlog_people', 'icp_backlog_people', 'fn_backlog_people', 'fn_next', 'icp_account_list', 'mc_account_list', 'courier_sends', 'li_sync', 'li_fixes_rp', 'li_fixes_icp', 'li_fixes_fn'],
-  fn: (agreements, tasks_tagged, deals_tagged, rp_backlog_people, icp_backlog_people, fn_backlog_people, fn_next, icp_account_list, mc_account_list, courier_sends, li_sync, li_fixes_rp, li_fixes_icp, li_fixes_fn) => {
+  inputs: ['agreements', 'tasks_tagged', 'deals_tagged', 'campaign_people', 'icp_backlog_people', 'fn_next', 'icp_account_list', 'mc_account_list', 'courier_sends', 'li_sync', 'li_fixes_rp', 'li_fixes_icp', 'li_fixes_fn'],
+  fn: (agreements, tasks_tagged, deals_tagged, campaign_people, icp_backlog_people, fn_next, icp_account_list, mc_account_list, courier_sends, li_sync, li_fixes_rp, li_fixes_icp, li_fixes_fn) => {
     const STALE_DAYS = 14;
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
     const t0 = Date.parse(today + 'T00:00:00Z');
     const stale = (d) => CC_RULES.isOpen(d) && d.updated && (t0 - Date.parse(String(d.updated).slice(0, 10) + 'T00:00:00Z')) / 864e5 >= STALE_DAYS;
     const n = (rows, keep) => rows.filter(keep).length;
-    const met = (r) => r.Total_Meetings_Created || 0;
     const synced = li_sync.length > 0;
     const icpFixed = new Set(li_fixes_icp.map((f) => f.id));
-    const unmetFix = (list) => list.filter((f) => !f.Total_Meetings_Created).length;
+    const unmet = (c) => n(campaign_people, (r) => r.campaign === c && r.li_status === 'Connected' && !r.meetings);
     const overdue = (c) => tasks_tagged.filter((x) => x.campaign_key === c && x.overdue).length;
     const client = (name) => deals_tagged.filter((d) => d.kind === 'Client' && d.campaign === name);
     const ref = agreements.filter((a) => a.kind === 'Referral agreement');
@@ -3498,11 +3626,11 @@ dash.calc('backlog', {
       row('rp', 'agreements_out', ref.filter((a) => a.state === 'Out for signature').length, 'warn'),
       row('rp', 'signed_deal_open', signedDealOpen.length, 'warn'),
       row('rp', 'stale_deals', deals_tagged.filter((d) => d.kind === 'Partnership' && stale(d)).length, 'warn'),
-      row('rp', 'connected_unmet', n(rp_backlog_people, (r) => r.LI_Connect === 'Connected' && !met(r)) + unmetFix(li_fixes_rp), 'warn'),
-      row('rp', 'connected_no_priority', n(rp_backlog_people, (r) => r.LI_Connect === 'Connected' && !r.Priority) + li_fixes_rp.filter((f) => !f.Priority).length, 'warn'),
+      row('rp', 'connected_unmet', unmet('rp'), 'warn'),
+      row('rp', 'connected_no_priority', n(campaign_people, (r) => r.campaign === 'rp' && r.li_status === 'Connected' && r.priority === 'Not set'), 'warn'),
       ...(synced ? [row('rp', 'li_unrecorded', li_fixes_rp.length, 'warn')] : []),
       row('icp', 'tasks_overdue', overdue('icp'), 'bad'),
-      row('icp', 'connected_unmet', n(icp_backlog_people, (r) => r.LI_Connect === 'Connected' && !met(r)) + unmetFix(li_fixes_icp), 'warn'),
+      row('icp', 'connected_unmet', unmet('icp'), 'warn'),
       ...(synced ? [row('icp', 'li_unrecorded', li_fixes_icp.length, 'warn')] : []),
       row('icp', 'p13_no_request', n(icp_backlog_people, (r) => ['1', '3'].includes(r.Priority) && !r.LI_Connect && !icpFixed.has(String(r.id))), 'warn'),
       row('icp', 'requests_pending', n(icp_backlog_people, (r) => r.LI_Connect === 'Requested' && !icpFixed.has(String(r.id))), 'warn'),
@@ -3512,7 +3640,7 @@ dash.calc('backlog', {
       row('fn', 'tasks_overdue', overdue('fn'), 'bad'),
       row('fn', 'opps_on_hold', client('Founder Network').filter((d) => d.stage === 'Hold').length, 'warn'),
       row('fn', 'stale_deals', client('Founder Network').filter(stale).length, 'warn'),
-      row('fn', 'connected_unmet', n(fn_backlog_people, (r) => r.LI_Connect === 'Connected' && !met(r)) + unmetFix(li_fixes_fn), 'warn'),
+      row('fn', 'connected_unmet', unmet('fn'), 'warn'),
       ...(synced ? [row('fn', 'li_unrecorded', li_fixes_fn.length, 'warn')] : []),
       row('mc', 'not_emailed', courier_sends.filter((s) => s.emailed !== true).length, 'warn'),
       row('mc', 'emailed_once', courier_sends.filter((s) => s.emailed === true && s.followed_up !== true && s.replied !== true).length, 'bad'),
@@ -3528,7 +3656,7 @@ dash.calc('backlog', {
 dash.calc('funnel', {
   title: 'Campaign funnels',
   description: 'Each campaign’s steps counted from its contacts, accounts and deals (LinkedIn connections also from Mack’s export where this dashboard has it), beside the 2026 targets from the campaign tracking sheets. Client deal steps count the open pipeline only (Identify, Discovery, Proposals, Hold); partnership deals leave out lost agreements but keep signed ones. Referred deals are those in Referred deals, counted once each. Medical Courier email steps come from the prospects sheet.',
-  inputs: ['rp_contacts_li', 'fn_contacts_li', 'icp_contacts_li', 'icp_accounts', 'mc_accounts', 'mc_people', 'courier_sends', 'deals_tagged', 'referrals'],
+  inputs: ['rp_contacts_li', 'fn_contacts_li', 'icp_contacts_li', 'icp_accounts', 'mc_accounts', 'mc_people_met', 'courier_sends', 'deals_tagged', 'referrals'],
   fn: (rp_contacts_li, fn_contacts_li, icp_contacts_li, icp_accounts, mc_accounts, mc_people, courier_sends, deals_tagged, referrals) => {
     const count = (rows, keep) => rows.filter(keep).reduce((t, r) => t + (r.count || 0), 0);
     const met = (r) => r.Total_Meetings_Created || 0;
@@ -3538,7 +3666,7 @@ dash.calc('funnel', {
       connected: count(rows, (r) => r.LI_Connect === 'Connected'),
       met1: count(rows, (r) => met(r) >= 1),
       met4: count(rows, (r) => met(r) >= 4),
-      meetings: rows.reduce((t, r) => t + (r.count || 0) * met(r), 0),
+      meetings: rows.reduce((t, r) => t + (r.count || 0) * (r.meetings_since || 0), 0),
     });
     const rp = reach(rp_contacts_li);
     const fn = reach(fn_contacts_li);
@@ -3547,6 +3675,7 @@ dash.calc('funnel', {
     const client = (c) => deals_tagged.filter((d) => d.kind === 'Client' && d.campaign === c);
     const referred = [...new Map(referrals.map((r) => [r.deal_id, r])).values()];
     const won = (list) => list.filter((d) => d.stage === 'Closed');
+    const sp = dash.data('signed_partners');
     const row = (campaign, step, value, target) => ({ campaign, step, value, target, progress: target ? value / target : null });
     const mcAccounts = mc_accounts.reduce((t, r) => t + (r.count || 0), 0);
     const open = (list) => list.filter(CC_RULES.isOpen);
@@ -3560,7 +3689,7 @@ dash.calc('funnel', {
       row('rp', 'met4', rp.met4, 50),
       row('rp', 'partner_deals', partner.filter(CC_RULES.notLost).length, 50),
       row('rp', 'agreements', partner.filter((d) => d.stage === 'Proposals' || d.stage === 'Closed').length, 50),
-      row('rp', 'signed', won(partner).length, null),
+      row('rp', 'signed', sp.status === 'ok' ? sp.data.length : won(partner).length, null),
       row('rp', 'referred', referred.length, 20),
       row('rp', 'referred_won', won(referred).length, 3),
       row('rp', 'referred_value', won(referred).reduce((t, d) => t + (d.amount || 0), 0), 200000),
@@ -3616,8 +3745,8 @@ dash.calc('funnel_drops', {
 
 dash.calc('priority_mix', {
   title: 'Contacts by Priority',
-  description: 'Contacts in each campaign summed by their Priority (1, 3, 5, 9, 11 or not set), with each Priority’s share.',
-  inputs: ['rp_contacts', 'fn_contacts', 'icp_contacts'],
+  description: 'Contacts in each campaign summed by their Priority (1, 3, 5, 99 for a signed partner, or not set), with each Priority’s share.',
+  inputs: ['rp_contacts_li', 'fn_contacts_li', 'icp_contacts_li'],
   fn: (rp_contacts, fn_contacts, icp_contacts) => {
     const out = [];
     for (const [campaign, rows] of [['rp', rp_contacts], ['fn', fn_contacts], ['icp', icp_contacts]]) {
@@ -3627,7 +3756,7 @@ dash.calc('priority_mix', {
         by.set(p, (by.get(p) || 0) + (r.count || 0));
       }
       const total = [...by.values()].reduce((t, n) => t + n, 0);
-      for (const p of ['1', '3', '5', '9', '11', 'Not set']) if (by.get(p)) out.push({ campaign, priority: p, contacts: by.get(p), share: total ? by.get(p) / total : 0 });
+      for (const p of ['1', '3', '5', '99', '9', '11', '33', 'Not set']) if (by.get(p)) out.push({ campaign, priority: p, contacts: by.get(p), share: total ? by.get(p) / total : 0 });
     }
     return out;
   },
@@ -3749,29 +3878,37 @@ dash.calc('campaign_monthly', {
 });
 
 dash.calc('meetings_tagged', {
-  title: 'Meetings by campaign',
-  description: 'Each meeting with its week (Monday start, Central time) and the campaign of the contact it was with, by the same rules as the campaign counts.',
-  inputs: ['meetings', 'mc_people'],
-  fn: (meetings, mc_people) => {
-    const courier = new Set(mc_people.map((p) => p.contact_id));
+  title: 'Meetings held by campaign',
+  description: 'One row per person per Central-time day a meeting was held since the campaigns began (the same rule as every other meeting count: Zoho Completed, a passed team-calendar entry nobody cancelled, or a recorded call), with its week (Monday start) and the campaign of the person it was with. Someone in both B2B and the Founder Network is shown as in both, so each meeting is on the chart once.',
+  inputs: ['met_days', 'qa_contact_rows', 'mc_people'],
+  fn: (met_days, qa_contact_rows, mc_people) => {
+    const who = new Map(qa_contact_rows.map((r) => [String(r.id), r]));
+    const courier = new Set(mc_people.map((p) => String(p.contact_id)));
     const weekOf = (s) => {
       const d = new Date(String(s).slice(0, 10) + 'T00:00:00Z');
       d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
       return d.toISOString().slice(0, 10);
     };
-    const groupOf = (m) => {
-      if (!m.Who_Id) return 'No contact linked';
-      if (CC_RULES.excluded(m['Who_Id.Priority'])) return 'Contact not in a campaign';
-      if (CC_RULES.isFN(m['Who_Id.Relationship_Type'])) return 'Founder Network';
-      if (courier.has(m.Who_Id_id)) return 'Medical Courier';
-      if (CC_RULES.hasTag(m['Who_Id.Tag'], CC_RULES.tags.rp)) return 'B2B Campaign';
-      if (CC_RULES.hasTag(m['Who_Id.Tag'], CC_RULES.tags.icp)) return 'ICP Prospecting';
-      return 'Contact not in a campaign';
+    const groupOf = (r) => {
+      if (!r || CC_RULES.excluded(r.priority)) return 'Contact not in a campaign';
+      const c = r.camps || [];
+      if (c.includes('fn')) return c.includes('rp') ? 'In both B2B and Founder Network' : 'Founder Network';
+      if (courier.has(String(r.id))) return 'Medical Courier';
+      if (c.includes('rp')) return 'B2B Campaign';
+      return c.includes('icp') ? 'ICP Prospecting' : 'Contact not in a campaign';
     };
-    return meetings.filter((m) => m.Start_DateTime).map((m) => ({
-      id: m.id, when: m.Start_DateTime, week: weekOf(m.Start_DateTime), title: m.Event_Title || 'Untitled meeting',
-      contact: m.Who_Id || 'No contact linked', group: groupOf(m),
-    }));
+    const out = [];
+    for (const m of met_days) {
+      const r = who.get(String(m.id));
+      for (const x of m.sources) {
+        if (x.day < CC_RULES.period.start) continue;
+        out.push({
+          id: m.id + '|' + x.day, contact_id: m.id, when: x.day, week: weekOf(x.day), contact: r ? r.name : 'A Zoho contact', account: (r && r.account) || null, group: groupOf(r),
+          seen: [x.zoho && 'Zoho', x.outlook && 'Outlook', x.fireflies && 'Recording'].filter(Boolean).join(', '),
+        });
+      }
+    }
+    return out;
   },
 });
 
@@ -3798,7 +3935,7 @@ dash.calc('contact_breakdown', {
 
 dash.calc('meetings_weekly', {
   title: 'Meetings per week',
-  description: 'Meetings counted by week (Monday start, Central time) and by the campaign of the contact they were with.',
+  description: 'Meetings held, counted by week (Monday start, Central time) and by the campaign of the person they were with.',
   inputs: ['meetings_tagged'],
   fn: (meetings_tagged) => {
     const by = new Map();
@@ -3815,14 +3952,14 @@ dash.calc('meetings_weekly', {
 });
 
 dash.calc('meeting_totals', {
-  title: 'Meetings since Aug 17',
-  description: 'All meetings since Aug 17, those with a contact in any campaign, and each group’s total.',
+  title: 'Meetings held since Aug 17',
+  description: 'Every meeting held since Aug 17 with someone in Zoho, those with someone in a campaign, and each group’s total.',
   inputs: ['meetings_weekly'],
   fn: (meetings_weekly) => {
     const by = new Map();
     for (const r of meetings_weekly) by.set(r.group, (by.get(r.group) || 0) + r.meetings);
     const all = [...by.values()].reduce((t, n) => t + n, 0);
-    const campaign = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'Medical Courier'].reduce((t, g) => t + (by.get(g) || 0), 0);
+    const campaign = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'In both B2B and Founder Network', 'Medical Courier'].reduce((t, g) => t + (by.get(g) || 0), 0);
     return [{ group: 'All', meetings: all }, { group: 'Campaign contacts', meetings: campaign }, ...[...by.entries()].map(([group, meetings]) => ({ group, meetings }))];
   },
 });
@@ -3839,12 +3976,13 @@ dash.calc('fn_next', {
       list.push(t);
       byContact.set(t.Who_Id_id, list);
     }
+    const metOf = CC_METBY();
     return fn_people.map((p) => {
       const tasks = (byContact.get(p.id) || []).slice().sort((a, b) => String(a.Due_Date || '9999-12-31').localeCompare(String(b.Due_Date || '9999-12-31')));
       const next = tasks[0];
       return {
         contact_id: p.id, contact: p.Full_Name, account: p.Account_Name, priority: p.Priority,
-        owner: p.Assigned || 'Unassigned', meetings: p.Total_Meetings_Created || 0,
+        owner: p.Assigned || 'Unassigned', meetings: metOf(p.id, p.Total_Meetings_Created).n,
         next_step: next ? next.Subject : 'No next step set', due: next ? next.Due_Date : null,
         open_tasks: tasks.length,
       };
@@ -3891,19 +4029,22 @@ dash.calc('attention', {
 <script>
 (() => {
   const root = document.querySelector('.cc');
-  const META = {"rp": {"name": "B2B Campaign", "reach": [["total", "Partner prospects in CRM"], ["invited", "LinkedIn invite sent"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["total", "Partner prospects in CRM"], ["met1", "Met at least once"], ["met4", "4 or more meetings"], ["partner_deals", "Partnership deals, not lost"], ["agreements", "Agreement sent or signed"], ["signed", "Partners signed"], ["referred", "Client deals referred to us"], ["referred_won", "Referred deals won"], ["referred_value", "Referred contract value won"]]}, "icp": {"name": "ICP Prospecting", "reach": [["total", "Executives tagged 2026ICP"], ["invited", "LinkedIn invite sent"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["accounts", "Target accounts"], ["total", "Executives tagged 2026ICP"], ["connected", "Connected on LinkedIn"], ["meetings", "Meetings logged"], ["met4", "4 or more meetings"], ["deals", "Open client deals"]]}, "fn": {"name": "Founder Network", "reach": [["total", "Founder Network contacts"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["total", "Founder Network contacts"], ["meetings", "Meetings logged"], ["opps", "Open client opportunities"]]}, "mc": {"name": "Medical Courier", "reach": [["accounts", "Target courier accounts"], ["emailed", "Emailed (prospects sheet)"], ["replied", "Replied (prospects sheet)"], ["met1", "Contacts met at least once"], ["deal_accounts", "Companies with an open deal"]], "outcome": [["accounts", "Target courier accounts"], ["contacts", "Contacts added (one per account)"], ["emailed", "Initial emails sent (sheet)"], ["followed_up", "Follow-ups sent (sheet)"], ["meetings", "Meetings logged"], ["deals", "Open deals"]]}};
+  const META = {"rp": {"name": "B2B Campaign", "reach": [["total", "Partner prospects in CRM"], ["invited", "LinkedIn invite sent"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["total", "Partner prospects in CRM"], ["met1", "Met at least once"], ["met4", "4 or more meetings"], ["partner_deals", "Partnership deals, not lost"], ["agreements", "Agreement sent or signed"], ["signed", "Partners signed"], ["referred", "Client deals referred to us"], ["referred_won", "Referred deals won"], ["referred_value", "Referred contract value won"]]}, "icp": {"name": "ICP Prospecting", "reach": [["total", "Executives tagged 2026ICP"], ["invited", "LinkedIn invite sent"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["accounts", "Target accounts"], ["total", "Executives tagged 2026ICP"], ["connected", "Connected on LinkedIn"], ["meetings", "Meetings held"], ["met4", "4 or more meetings"], ["deals", "Open client deals"]]}, "fn": {"name": "Founder Network", "reach": [["total", "Founder Network contacts"], ["connected", "Connected on LinkedIn"], ["met1", "Met at least once"], ["met4", "4 or more meetings"]], "outcome": [["total", "Founder Network contacts"], ["meetings", "Meetings held"], ["opps", "Open client opportunities"]]}, "mc": {"name": "Medical Courier", "reach": [["accounts", "Target courier accounts"], ["emailed", "Emailed (prospects sheet)"], ["replied", "Replied (prospects sheet)"], ["met1", "Contacts met at least once"], ["deal_accounts", "Companies with an open deal"]], "outcome": [["accounts", "Target courier accounts"], ["contacts", "Contacts added (one per account)"], ["emailed", "Initial emails sent (sheet)"], ["followed_up", "Follow-ups sent (sheet)"], ["meetings", "Meetings held"], ["deals", "Open deals"]]}};
   const CAMPAIGN_KEY = { 'B2B Campaign': 'rp', 'ICP Prospecting': 'icp', 'Founder Network': 'fn', 'Medical Courier': 'mc' };
   const HUE = { rp: dash.colors[0], icp: dash.colors[1], fn: dash.colors[2], bb: dash.colors[3], mc: dash.colors[6] };
   const hueOf = (key) => HUE[key] || 'var(--cds-chart-muted)';
   const CAMPAIGN_ORDER = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'Medical Courier', 'Unattributed'];
   const CAMPAIGN_COLOR = { 'B2B Campaign': HUE.rp, 'ICP Prospecting': HUE.icp, 'Founder Network': HUE.fn, 'Medical Courier': HUE.mc, 'Unattributed': 'var(--cds-chart-muted)' };
-  const MEETING_GROUPS = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'Medical Courier', 'Contact not in a campaign', 'No contact linked'];
+  const MEETING_GROUPS = ['B2B Campaign', 'In both B2B and Founder Network', 'Founder Network', 'ICP Prospecting', 'Medical Courier', 'Contact not in a campaign'];
   const STAGES = ['Identify', 'Discovery', 'Proposals', 'Hold', 'Closed', 'Closed Lost', 'Closed Lost to Competition'];
   const STAGE_SHORT = { 'Closed Lost to Competition': 'Lost to rival', 'Closed Lost': 'Lost', Closed: 'Won' };
+  /* on a phone seven stage names share about 300 px */
+  const STAGE_TINY = { Identify: 'Ident.', Discovery: 'Disc.', Proposals: 'Prop.', 'Closed Lost to Competition': 'Rival' };
+  const stageLab = (s) => ((window.matchMedia && window.matchMedia('(max-width: 560px)').matches && STAGE_TINY[s]) || STAGE_SHORT[s] || s);
   const LOST = ['Closed Lost', 'Closed Lost to Competition'];
-  const PRIORITY = { '1': 'Active pursuit', '3': 'Priority outreach', '5': 'Backlog', '9': 'Inactive', '11': 'Do not contact', 'Not set': 'Not set' };
-  const START = Date.UTC(2026, 7, 17);
-  const END = Date.UTC(2026, 11, 18);
+  const PRIORITY = { '1': 'Active pursuit', '3': 'Priority outreach', '5': 'Backlog', '99': 'Signed partner', '9': 'Inactive', '11': 'Do not contact', '33': 'Partnership ended', 'Not set': 'Not set' };
+  const START = Date.parse(CC_RULES.period.start + 'T00:00:00Z');
+  const END = Date.parse(CC_RULES.period.end + 'T00:00:00Z');
   const todayCT = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const pace = Math.max(0, Math.min(1, (Date.parse(todayCT + 'T00:00:00Z') - START) / (END - START)));
 
@@ -3921,11 +4062,12 @@ dash.calc('attention', {
     return id && /^\d+$/.test(String(id)) ? ZOHO_ORG + module + '/' + id : null;
   };
   const partnerLink = (r) => (r.contact_id ? ['Contacts', 'contact_id'] : ['Accounts', 'account_id']);
-  const fmt = (v, kind) => {
+  const fmt = (v, kind, r) => {
     /* A deal with no Amount in Zoho says so and asks for it, rather than showing a dash or a $0 that reads as a real
        zero (Hemang, Nov 10, 2026). 0 counts as missing: `deals_tagged` stores Amount as 0 when the field is empty,
-       and no deal here is genuinely worth nothing. Checked before the blank test so null reaches this branch. */
-    if (kind === 'deal_amount') return v == null || v === '' || Number(v) === 0 ? 'Enter amount in CRM' : moneyF(v);
+       and no deal here is genuinely worth nothing. Checked before the blank test so null reaches this branch. A
+       partner's or platform provider's own agreement carries no amount, so none is asked for (Dec 24, 2026). */
+    if (kind === 'deal_amount') return v == null || v === '' || Number(v) === 0 ? (r && (r.kind === 'Partnership' || r.kind === 'Platform provider') ? '—' : 'Enter amount in CRM') : moneyF(v);
     if (v == null || v === '') return '—';
     if (kind === 'pct') return pctF(v);
     if (kind === 'money') return moneyF(v);
@@ -4036,7 +4178,7 @@ dash.calc('attention', {
     t.addEventListener('click', () => show(t.dataset.tab, true));
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const shown = tabs.filter((x) => !x.hidden);
+      const shown = tabs.filter((x) => !x.hidden && !x.hasAttribute('data-away'));
       const at = shown.indexOf(t);
       if (at < 0 || !shown.length) return;
       const next = shown[(at + (e.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
@@ -4419,7 +4561,7 @@ dash.calc('attention', {
 
   const drawMeetings = () => {
     const box = root.querySelector('#chart-meetings');
-    const colors = { 'B2B Campaign': HUE.rp, 'ICP Prospecting': HUE.icp, 'Founder Network': HUE.fn, 'Medical Courier': HUE.mc, 'Contact not in a campaign': 'var(--cds-chart-muted)', 'No contact linked': resolve('var(--color-border-line)') };
+    const colors = { 'B2B Campaign': HUE.rp, 'ICP Prospecting': HUE.icp, 'Founder Network': HUE.fn, 'Medical Courier': HUE.mc, 'In both B2B and Founder Network': `color-mix(in oklab, ${HUE.rp} 50%, ${HUE.fn})`, 'Contact not in a campaign': 'var(--cds-chart-muted)' };
     legendInto(root.querySelector('#leg-meetings'), MEETING_GROUPS.map((g) => [colors[g], g]));
     if (!visible(box)) return;
     const rows = chartReady(box, 'meetings_weekly');
@@ -4440,10 +4582,8 @@ dash.calc('attention', {
     const tot = rowsOf('meeting_totals');
     const all = tot && tot.find((r) => r.group === 'All');
     const camp = tot && tot.find((r) => r.group === 'Campaign contacts');
-    const none = tot && tot.find((r) => r.group === 'No contact linked');
     if (all && camp) {
-      const parts = ['Only ', b('meeting_totals', 'meetings', { group: 'Campaign contacts' }, camp.meetings, 'int'), ' of ', b('meeting_totals', 'meetings', { group: 'All' }, all.meetings, 'int'), ' meetings since Aug 17 were with a contact in one of the campaigns.'];
-      if (none) parts.push(' ', b('meeting_totals', 'meetings', { group: 'No contact linked' }, none.meetings, 'int'), ' have no contact attached, so no campaign gets credit for them.');
+      const parts = [b('meeting_totals', 'meetings', { group: 'Campaign contacts' }, camp.meetings, 'int'), ' of ', b('meeting_totals', 'meetings', { group: 'All' }, all.meetings, 'int'), ' meetings held since Aug 17 were with someone in a campaign. A person met twice in a day counts once.'];
       said(root.querySelector('#ins-meetings'), parts);
     }
   };
@@ -4461,7 +4601,7 @@ dash.calc('attention', {
         xs, series: ['Deals'], head: 'Deals by stage',
         value: (s) => d3.sum(mine.filter((r) => r.stage === s), (r) => r.deals),
         color: (_, s) => stageColor(hue, s),
-        xLabel: (s, long) => (long ? s : (STAGE_SHORT[s] || s)),
+        xLabel: (s, long) => (long ? s : stageLab(s)),
         picked: picked[drill], onPick: (s) => pick(drill, s),
       });
     }
@@ -4479,7 +4619,7 @@ dash.calc('attention', {
       xs, series: CAMPAIGN_ORDER, head: 'Deals by stage and campaign',
       value: (s, c) => d3.sum(rows.filter((r) => r.stage === s && r.campaign === c), (r) => r.deals),
       color: (c) => CAMPAIGN_COLOR[c],
-      xLabel: (s, long) => (long ? s : (STAGE_SHORT[s] || s)),
+      xLabel: (s, long) => (long ? s : stageLab(s)),
       picked: picked['pipe-stage'], onPick: (s) => pick('pipe-stage', s),
     });
     const t = rowsOf('pipeline_totals');
@@ -4903,8 +5043,11 @@ dash.calc('attention', {
     }
     const liRows = (camp, keep) => (rowsOf('li_fixes_' + camp) || []).filter(keep).map((f) => ({ ...f, LI_Connect: 'Connected', li_label: 'Connected on LinkedIn ' + liDayF(f.connected_on) + '; Zoho says ' + (f.zoho_li || 'nothing') }));
     const icpFixed = new Set((rowsOf('li_fixes_icp') || []).map((f) => f.id));
-    if (item === 'connected_unmet') return people({ rp: 'rp_backlog_people', icp: 'icp_backlog_people', fn: 'fn_backlog_people' }[c], (r) => r.LI_Connect === 'Connected' && !(r.Total_Meetings_Created || 0), null, liRows(c, (f) => !f.Total_Meetings_Created));
-    if (item === 'connected_no_priority') return people('rp_backlog_people', (r) => r.LI_Connect === 'Connected' && !r.Priority, null, liRows('rp', (f) => !f.Priority));
+    /* from the rows the count itself is made of (campaign_people) */
+    const activity = new Map(['rp_backlog_people', 'icp_backlog_people', 'fn_backlog_people'].flatMap((id) => (rowsOf(id) || []).map((r) => [String(r.id), r.Last_Activity_Time || null])));
+    const campPeople = (keep) => ({ ...people('campaign_people', () => false, null, (rowsOf('campaign_people') || []).filter((r) => r.campaign === c && keep(r)).map((r) => ({ id: r.id, Full_Name: r.name, Title: r.title, Account_Name: r.account, Account_Name_id: r.account_id, Priority: r.priority === 'Not set' ? null : r.priority, li_label: r.li, Last_Activity_Time: r.last_activity || activity.get(r.id) || null }))) });
+    if (item === 'connected_unmet') return campPeople((r) => r.li_status === 'Connected' && !r.meetings);
+    if (item === 'connected_no_priority') return campPeople((r) => r.li_status === 'Connected' && r.priority === 'Not set');
     if (item === 'p13_no_request') return people('icp_backlog_people', (r) => ['1', '3'].includes(r.Priority) && !r.LI_Connect && !icpFixed.has(String(r.id)));
     if (item === 'requests_pending') return people('icp_backlog_people', (r) => r.LI_Connect === 'Requested' && !icpFixed.has(String(r.id)));
     if (item === 'li_unrecorded') return people('li_fixes_' + c, () => false, 'From Mack’s LinkedIn export. Zoho doesn’t mark these people Connected, so the public site doesn’t count them. Open each in Zoho and set LI Connect to Connected; the item clears on the next load.', liRows(c, () => true));
@@ -4969,7 +5112,7 @@ dash.calc('attention', {
   };
 
   /* Overview: rings, sparks, river */
-  const RIVER_STAGES = [['reached', 'Reached', 'Reached'], ['connected', 'Connected on LinkedIn', 'Connected'], ['met', 'Met at least once', 'Met'], ['deals', 'Deals or agreements', 'Deals'], ['won', 'Won or signed', 'Won']];
+  const RIVER_STAGES = [['reached', 'Reached', 'All'], ['connected', 'Connected on LinkedIn', 'Connected'], ['met', 'Met at least once', 'Met'], ['deals', 'Deals or agreements', 'Deals'], ['won', 'Won or signed', 'Won']];
   const drawRings = () => {
     const funnel = rowsOf('funnel');
     root.querySelectorAll('.cc-ringwrap').forEach((wrap) => {
@@ -5166,7 +5309,8 @@ dash.calc('attention', {
     'mc|deal_accounts': (d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d),
     'mc|won': (d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && d.stage === 'Closed',
   };
-  const CAMP_COLS = [['name', 'Contact', null, false, false, ['Contacts', 'id']], ['title', 'Title', null, true], ['account', 'Company', null, false, false, ['Accounts', 'account_id']], ['priority_label', 'Priority'], ['li', 'LinkedIn'], ['meetings', 'Meetings', 'int', false, true]];
+  const SIGNED_COLS = [['partner', 'Partner', null, false, false, ['Contacts', 'contact_id']], ['account', 'Company', null, false, false, ['Accounts', 'account_id']], ['sign', 'Signed in Zoho Sign', 'date'], ['deal_stage', 'Partnership deal', null, false, false, ['Potentials', 'deal_id']]];
+  const CAMP_COLS = [['name', 'Contact', null, false, false, ['Contacts', 'id']], ['title', 'Title', null, true], ['account', 'Company', null, false, false, ['Accounts', 'account_id']], ['priority_label', 'Priority'], ['li', 'LinkedIn'], ['meetings', 'Days met', 'int', false, true]];
   const campByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const campSpec = (c, title, keep, note, order) => ({
     title, swatch: hueOf(c), source: 'campaign_people', rowKey: 'key', cols: CAMP_COLS,
@@ -5179,7 +5323,7 @@ dash.calc('attention', {
     connected: (r) => r.li_status === 'Connected',
     met1: (r) => r.meetings >= 1,
     met4: (r) => r.meetings >= 4,
-    meetings: (r) => r.meetings >= 1,
+    meetings: (r) => r.meetings_since >= 1,
   };
   const ACC_COLS = [['Account_Name', 'Account', null, false, false, ['Accounts', 'id']], ['Industries', 'Industry', null, true], ['Priority', 'Priority'], ['Count_of_associated_Contacts', 'Contacts in Zoho', 'int', false, true]];
   const accSpec = (title, swatch, source) => ({
@@ -5190,7 +5334,13 @@ dash.calc('attention', {
   const stepSpec = (c, s) => {
     if (['rp', 'icp', 'fn'].includes(c) && CAMP_STEP[s]) {
       const title = META[c].name + ' · ' + stepLabel(c, s);
-      return campSpec(c, title, CAMP_STEP[s], s === 'meetings' ? 'The figure counts meetings logged in Zoho; the list shows the people they were with.' : null);
+      const spec = campSpec(c, title, CAMP_STEP[s], s === 'meetings' ? 'The figure adds up the days a meeting was held since Aug 17; the list shows the people they were with.' : null, s === 'meetings' ? (a, b) => b.meetings_since - a.meetings_since || campByName(a, b) : null);
+      if (s === 'meetings') spec.cols = [...CAMP_COLS.slice(0, -1), ['meetings_since', 'Since Aug 17', 'int', false, true], ['meetings', 'Ever', 'int', false, true]];
+      return spec;
+    }
+    if (c === 'rp' && s === 'signed' && rowsOf('signed_partners')) {
+      return { title: META.rp.name + ' · ' + stepLabel(c, s), swatch: hueOf(c), source: 'signed_partners', rowKey: 'key', cols: SIGNED_COLS, rows: rowsOf('signed_partners').map((r) => ({ ...r, sign: r.signed_on ? r.signed_on : null })),
+        note: 'Signed means a referral agreement signed in Zoho Sign or a partnership deal at Closed. Where only one of the two is there, the other is a record to fix.' };
     }
     if (s === 'accounts' && (c === 'icp' || c === 'mc')) return accSpec(META[c].name + ' · ' + stepLabel(c, s), hueOf(c), c === 'icp' ? 'icp_account_list' : 'mc_account_list');
     const title = META[c].name + ' · ' + stepLabel(c, s);
@@ -5208,13 +5358,13 @@ dash.calc('attention', {
       if (s === 'replied') return { title, swatch, source: 'courier_sends', rowKey: 'row_id', cols: SEND_COLS, rows: sendRows((x) => x.replied === true), note };
       if (s === 'accounts') return { title, swatch, source: 'mc_accounts', rowKey: 'Priority', cols: [['Priority', 'Account Priority'], ['count', 'Accounts', 'int', false, true]], rows: (rowsOf('mc_accounts') || []).slice().sort((a, b) => Number(a.Priority) - Number(b.Priority)), note: 'Accounts tagged 2026MedicalCourier in Zoho, by their Priority.' };
       const keep = { connected: (p) => p.linkedin === 'Connected', met1: (p) => p.meetings >= 1, meetings: (p) => p.meetings >= 1 }[s] || (() => true);
-      return { title, swatch, source: 'mc_people', rowKey: 'contact_id', cols: MC_PEOPLE_COLS, rows: (rowsOf('mc_people') || []).filter(keep).sort((a, b) => b.meetings - a.meetings || String(a.contact).localeCompare(String(b.contact))) };
+      return { title, swatch, source: 'mc_people_met', rowKey: 'contact_id', cols: MC_PEOPLE_COLS, rows: (rowsOf('mc_people_met') || []).filter(keep).sort((a, b) => b.meetings - a.meetings || String(a.contact).localeCompare(String(b.contact))) };
     }
     if (['met1', 'met4', 'meetings'].includes(s)) {
       const min = s === 'met4' ? 4 : 1;
       const rows = (rowsOf('met_contacts') || []).filter((r) => inCampaign(r, c) && (r.Total_Meetings_Created || 0) >= min)
         .sort((a, b) => (b.Total_Meetings_Created || 0) - (a.Total_Meetings_Created || 0) || String(a.Full_Name).localeCompare(String(b.Full_Name)));
-      return { title, swatch, source: 'met_contacts', rowKey: 'id', cols: MET_COLS, rows, note: 'People with meetings logged in Zoho against their contact record.' };
+      return { title, swatch, source: 'met_contacts', rowKey: 'id', cols: MET_COLS, rows, note: 'People with a meeting held.' };
     }
     if (c === 'icp' && s === 'accounts') {
       return { title, swatch, source: 'icp_accounts', rowKey: 'Priority', cols: [['Priority', 'Account Priority'], ['count', 'Accounts', 'int', false, true]], rows: (rowsOf('icp_accounts') || []).slice().sort((a, b) => Number(a.Priority) - Number(b.Priority)) };
@@ -5261,7 +5411,7 @@ dash.calc('attention', {
       card: '#ov-meetings',
       build: (week) => ({
         title: 'Meetings in the week of ' + day(week), source: 'meetings_tagged', rowKey: 'id',
-        cols: [['when', 'When (CT)', 'datetime'], ['title', 'Meeting'], ['contact', 'With'], ['group', 'Campaign', null, true]],
+        cols: [['when', 'Day (CT)', 'date'], ['contact', 'With', null, false, false, ['Contacts', 'contact_id']], ['account', 'Company'], ['seen', 'Seen in'], ['group', 'Campaign', null, true]],
         rows: (rowsOf('meetings_tagged') || []).filter((m) => m.week === week).sort((a, b) => String(a.when).localeCompare(String(b.when))),
       }),
     },
@@ -5460,9 +5610,9 @@ dash.calc('attention', {
     },
     campaign_river: (q) => { const r = markRow('campaign_river', q); return r && META[q.campaign] ? stepSpec(q.campaign, r.step) : null; },
     meeting_totals: (q) => {
-      const camp = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'Medical Courier'];
+      const camp = ['B2B Campaign', 'ICP Prospecting', 'Founder Network', 'In both B2B and Founder Network', 'Medical Courier'];
       const keep = q.group === 'All' ? () => true : q.group === 'Campaign contacts' ? (m) => camp.includes(m.group) : (m) => m.group === q.group;
-      return { title: 'Meetings since Aug 17 · ' + q.group, source: 'meetings_tagged', rowKey: 'id', cols: [['when', 'When (CT)', 'datetime'], ['title', 'Meeting'], ['contact', 'With'], ['group', 'Campaign', null, true]], rows: (rowsOf('meetings_tagged') || []).filter((m) => String(m.when || '') >= '2026-08-17' && keep(m)).sort((a, b) => String(b.when).localeCompare(String(a.when))) };
+      return { title: 'Meetings held since Aug 17 · ' + q.group, source: 'meetings_tagged', rowKey: 'id', cols: [['when', 'Day (CT)', 'date'], ['contact', 'With', null, false, false, ['Contacts', 'contact_id']], ['account', 'Company'], ['seen', 'Seen in'], ['group', 'Campaign', null, true]], rows: (rowsOf('meetings_tagged') || []).filter((m) => keep(m)).sort((a, b) => String(b.when).localeCompare(String(a.when))) };
     },
     fn_coverage: (q) => (q.priority ? peopleSpec(`Founder Network · Priority ${q.priority} · ${q.state || 'All'}`, priorityColor('fn', q.priority), (r) => r.priority === q.priority && (q.state === 'No next step' ? r.open_tasks === 0 : q.state === 'Has a next step' ? r.open_tasks > 0 : true)) : null),
     attention: (q) => {
@@ -5600,7 +5750,7 @@ dash.calc('attention', {
         const tr = el('tr');
         tr.dataset.key = r[spec.rowKey];
         spec.cols.forEach(([f, , kind, narrow, num, link]) => {
-          const text = fmt(r[f], kind);
+          const text = fmt(r[f], kind, r);
           const href = link && text !== '—' ? zohoUrl(link, r) : null;
           if (!href) { tr.append(el('td', cls(num, narrow), text)); return; }
           const td = el('td', cls(num, narrow));
@@ -5699,7 +5849,9 @@ dash.calc('attention', {
       for (const th of heads) {
         const f = th.dataset.field;
         const td = document.createElement('td');
-        td.textContent = fmt(r[f], (opts.fmt || {})[f]);
+        const text = fmt(r[f], (opts.fmt || {})[f], r);
+        const url = (opts.links || {})[f] ? zohoUrl(opts.links[f], r) : null;
+        if (url && r[f]) { const a = document.createElement('a'); a.className = 'cc-zlink'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; td.append(a); } else td.textContent = text;
         const c = [th.classList.contains('cc-num') ? 'cc-num' : '', th.classList.contains('cc-hide-narrow') ? 'cc-hide-narrow' : '', th.dataset.cellClass || ''].filter(Boolean).join(' ');
         if (c) td.className = c;
         tr.append(td);
@@ -5710,6 +5862,8 @@ dash.calc('attention', {
   };
   const byStageThenRecent = (a, b2) => stageRank(a.stage) - stageRank(b2.stage) || String(b2.updated || '').localeCompare(String(a.updated || ''));
   const dealFmt = { updated: 'date', amount: 'deal_amount' };
+  /* a person's name opens their brief (rowlinks.js) and a deal's name opens it in Zoho, as everywhere else */
+  const dealLinks = { deal: ['Potentials', 'id'], contact: ['Contacts', 'contact_id'] };
 
   const filters = { p1: false, missing: false };
   const chipP1 = root.querySelector('#fn-only-p1');
@@ -5743,13 +5897,13 @@ dash.calc('attention', {
   function drawTables() {
     const deals = rowsOf('deals_tagged') || [];
     const rpTable = root.querySelector('#rp-deals');
-    if (tableState(rpTable, 'deals_tagged') === 'ok') fillTable(rpTable, deals.filter((d) => d.kind === 'Partnership' && d.stage !== 'Closed' && !LOST.includes(d.stage)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(rpTable, 'rp_motion') === 'ok') fillTable(rpTable, (rowsOf('rp_motion') || []).slice().sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const icpTable = root.querySelector('#icp-deals');
-    if (tableState(icpTable, 'deals_tagged') === 'ok') fillTable(icpTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(icpTable, 'deals_tagged') === 'ok') fillTable(icpTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'ICP Prospecting' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const mcTable = root.querySelector('#mc-deals');
-    if (tableState(mcTable, 'deals_tagged') === 'ok') fillTable(mcTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(mcTable, 'deals_tagged') === 'ok') fillTable(mcTable, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Medical Courier' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const fnOpps = root.querySelector('#fn-opps');
-    if (tableState(fnOpps, 'deals_tagged') === 'ok') fillTable(fnOpps, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Founder Network' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt });
+    if (tableState(fnOpps, 'deals_tagged') === 'ok') fillTable(fnOpps, deals.filter((d) => d.kind === 'Client' && d.campaign === 'Founder Network' && CC_RULES.isOpen(d)).sort(byStageThenRecent), { fmt: dealFmt, links: dealLinks });
     const all = root.querySelector('#all-deals');
     if (tableState(all, 'deals_tagged') === 'ok') {
       const q = search.value.trim().toLowerCase();
@@ -5762,7 +5916,7 @@ dash.calc('attention', {
         else x = String(a[f] || '').localeCompare(String(c[f] || ''));
         return x * sortState.dir;
       });
-      fillTable(all, shown, { fmt: dealFmt });
+      fillTable(all, shown, { fmt: dealFmt, links: dealLinks });
     }
     const refTable = root.querySelector('#ref-table');
     if (tableState(refTable, 'referrals') === 'ok') {
@@ -5797,7 +5951,8 @@ dash.calc('attention', {
   const named = hashPlace ? document.getElementById(TAB_ALIAS[hashPlace] || hashPlace) : null;
   const namedPage = named ? named.closest('.cc-page') : null;
   show(namedPage ? namedPage.id : 'overview', false);
-  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => named.scrollIntoView({ block: 'start' }));
+  /* a section of the B2B tab sits in one of its three views (b2b-work.js), which is up once every file has run */
+  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => { if (window.CC_B2_VIEW) window.CC_B2_VIEW.reveal(named); named.scrollIntoView({ block: 'start' }); });
 
   root.querySelectorAll('.cc-goal').forEach((g) => {
     const f = g.querySelector('.cc-fill');
@@ -5825,7 +5980,7 @@ dash.calc('attention', {
   const DL_KEYS = ['dl-kpi', 'dl-stage', 'dl-loss', 'dl-trend', 'dl-dq'];
   const dlMonthF = d3.utcFormat('%b');
   const dlMonthLongF = d3.utcFormat('%B %Y');
-  let dlKind = 'Platform provider';
+  let dlKind = 'All';
   const dlToday = () => parseDay(todayCT).getTime();
   const dlBucket = (age) => (age == null ? null : age < DL_STALE ? 'lt14' : age <= 30 ? '14-30' : age <= 60 ? '31-60' : 'gt60');
   const dlOutcome = (d) => (d.stage === 'Closed' ? 'won' : LOST.includes(d.stage) ? 'lost' : 'open');
@@ -6196,7 +6351,8 @@ dash.calc('attention', {
     const mackOn = new Map();
     [...(rowsOf('li_sync') || []), ...(rowsOf('wi_mack') || [])].forEach((m) => { if (m.Zoho_Id && m.Connected_On && !mackOn.has(String(m.Zoho_Id))) mackOn.set(String(m.Zoho_Id), String(m.Connected_On).slice(0, 10)); });
     const inList = new Set(people.map((r) => r.id));
-    const synced = (rowsOf('wi_icp_people') || []).filter((r) => r.id && !inList.has(r.id) && r.LI_Connect !== 'Connected' && mackOn.has(String(r.id)) && !(r.Total_Meetings_Created > 0));
+    const metOf = CC_METBY(); const metN = (r) => metOf(r.id, r.Total_Meetings_Created).n;
+    const synced = (rowsOf('wi_icp_people') || []).filter((r) => r.id && !inList.has(r.id) && r.LI_Connect !== 'Connected' && mackOn.has(String(r.id)) && !(metN(r) > 0));
     const ppl = people.concat(synced).map((r) => {
       const acc = accById.get(r.Account_Name_id) || {};
       const ind = r['Account_Name.Industries'] || acc.Industries || null;
@@ -6210,7 +6366,7 @@ dash.calc('attention', {
         li: r.LI_Connect !== 'Connected' && mackOn.has(String(r.id)) ? 'Connected' : (r.LI_Connect || 'Not requested'),
         li_zoho: r.LI_Connect || null, li_on: r.LI_Connect !== 'Connected' ? (mackOn.get(String(r.id)) || null) : null, con_on: mackOn.get(String(r.id)) || null,
         li_label: r.LI_Connect !== 'Connected' && mackOn.has(String(r.id)) ? 'Connected on LinkedIn; Zoho says ' + (r.LI_Connect || 'nothing') : (r.LI_Connect || 'Not requested'),
-        met: (r.Total_Meetings_Created || 0) > 0,
+        met: metN(r) > 0,
         act_days: r.Last_Activity_Time ? Math.max(0, Math.round((t0 - parseDay(r.Last_Activity_Time).getTime()) / 864e5)) : null,
       };
     });
@@ -6326,7 +6482,7 @@ dash.calc('attention', {
     const over = d.accounts.filter((a) => a.flags.includes('overloaded'));
     const p13 = d.ppl.filter((p) => p.li === 'Not requested' && ['1', '3'].includes(p.priority)).length;
     const steps = [
-      ['asks', 'Ask ' + intF(d.asks.length) + ' connected executives for a meeting', 'They already accepted. Start with the top 10 in Who to ask below; each has an opener ready. Log every meeting in Zoho so it counts here.'],
+      ['asks', 'Ask ' + intF(d.asks.length) + ' connected executives for a meeting', 'They already accepted. Start with the top 10 in Who to ask below; each has an opener ready. A meeting counts here once it is on a team calendar, recorded, or Completed in Zoho.'],
       ...(d.synced.length ? [['sync', 'Update LI Connect on ' + intF(d.synced.length) + ' ' + (d.synced.length === 1 ? 'contact' : 'contacts') + ' Mack is already connected to', 'His LinkedIn export shows the connection, but Zoho still says Requested or nothing. This dashboard already counts them as connected and they’re in Who to ask below; set LI Connect to Connected so Zoho and the public site agree.']] : []),
       ['queue', 'Send requests to ' + intF(d.queue.length) + ' Priority 1 and 3 executives', [icN('ic-steps', intF(p13), 'Priority 1 and 3 executives never requested', () => icPeopleSpec('Priority 1 and 3 executives never requested', d.ppl.filter((p) => p.li === 'Not requested' && ['1', '3'].includes(p.priority)).sort((a, b) => String(a.priority).localeCompare(String(b.priority)) || String(a.name).localeCompare(String(b.name))))), ' have never been requested; this list caps each company at ' + IC_MAX_PER_ACCOUNT + ' people so no account gets flooded. Lead with a note about their industry, not a generic line.']],
       ['off', 'Review ' + intF(offAccts.length) + ' accounts outside the ICP industries', 'Consulting, IT, advertising, media, non-profit and similar accounts rarely buy. Keep the ones that do, move consulting and IT firms to the B2B partner list, drop the rest.'],
@@ -6366,13 +6522,13 @@ dash.calc('attention', {
     box.replaceChildren(
       row('Connections · target ' + intF(m.target), reach, [
         [intF(d.connected), 'connected today'],
-        ['≈ ' + intF(m.atPace), 'by Dec 18 at the pace since Aug 17 (' + (Math.round(m.perDay * 10) / 10) + ' a day)'],
+        ['≈ ' + intF(m.atPace), 'by Jan 31 at the pace since Aug 17 (' + (Math.round(m.perDay * 10) / 10) + ' a day)'],
         ['≈ ' + intF(m.wholeList), 'if the whole list is requested at ' + icPct(m.rate) + ' acceptance'],
         [m.needRate == null ? '—' : m.needRate > 1 ? 'Not possible' : icPct(m.needRate), 'acceptance needed from the remaining ' + intF(m.left) + ' executives'],
         m.rate ? (() => { const need = Math.ceil(Math.max(0, m.target - d.connected) / m.rate); return ['≈ ' + intF(need), 'more requests needed at today’s rate (' + intF(Math.ceil(m.needReqPerDay || 0)) + ' a day); ' + (need > d.never ? 'only ' + intF(d.never) + ' executives have never been asked' : intF(d.never) + ' executives have never been asked')]; })() : ['—', 'requests needed (no acceptances yet)'],
       ]),
-      row('Meetings · target ' + intF(meetT), meetNow ? null : ['None logged yet', 'cc-ic-bad'], [
-        [intF(meetNow), 'meetings logged with ICP executives'],
+      row('Meetings · target ' + intF(meetT), meetNow ? null : ['None held yet', 'cc-ic-bad'], [
+        [intF(meetNow), 'meetings held with ICP executives'],
         [icPct(meetRate), 'of connections would have to meet us to hit the target'],
         ['≈ ' + intF(Math.round(m.wholeList * 0.25)), 'meetings if 1 in 4 of a realistic ' + intF(m.wholeList) + ' connections meets'],
       ]),
@@ -6387,7 +6543,7 @@ dash.calc('attention', {
       const conn = icpOf(CAMP_STEP.connected, 'Connected on LinkedIn');
       const left = icpOf((r) => r.li_status !== 'Connected' && r.li_status !== 'Email Required', 'Executives not connected yet', 'Pending requests plus executives never asked: the people the remaining connections must come from.');
       const never = icpOf((r) => !['Connected', 'Requested', 'Email Required'].includes(r.li_status), 'Executives never asked', 'No LinkedIn request recorded in Zoho yet.');
-      const met = icpOf(CAMP_STEP.met1, 'Executives met', 'The figure counts meetings logged in Zoho; the list shows the people they were with.');
+      const met = icpOf(CAMP_STEP.met1, 'Executives met', 'The figure counts meetings held; the list shows the people they were with.');
       const deals = () => stepSpec('icp', 'deals');
       const plan = [
         [[conn, 'connected executives'], [conn, 'connected executives this projection grows from'], [left, 'executives the projection assumes are asked'], [left, 'remaining executives'], [never, 'executives never asked']],
@@ -6874,7 +7030,7 @@ dash.calc('attention', {
       ['path', 'With any way in', m.filter((t) => t.best), 'At least one path of any level, verified or not.'],
       ['usable', 'With a usable way in', m.filter((t) => t.vpaths.some(WI.usable)), 'A verified or supported path: the link exists in Zoho.'],
       ['verified', 'With a verified way in', m.filter((t) => t.vpaths.some((p) => p.conf === 'verified')), 'A meeting, accepted connection, signed agreement, won deal or referral is recorded with the introducer.'],
-      ['met', 'Meeting logged at the account', m.filter((t) => t.met), 'Someone at the account has a meeting logged in Zoho.'],
+      ['met', 'Met someone at the account', m.filter((t) => t.met), 'Someone at the account has met us.'],
     ];
     box.replaceChildren(...stages.map(([key, label, rows, def]) => {
       const r = el('div', 'cc-ic-srow');
@@ -7205,12 +7361,13 @@ dash.calc('attention', {
     ['icp_backlog_people', 'wi_icp_people', 'wi_b2b_people', 'mc_contacts', 'wi_introducers'].forEach((id) => (rowsOf(id) || []).forEach((r) => { if (r.id && !zoho.has(r.id)) zoho.set(r.id, r); }));
     const seen = new Set();
     const out = [];
+    const metOf = CC_METBY();
     mack.forEach((c) => {
       const r = c.Zoho_Id ? zoho.get(c.Zoho_Id) : null;
       if (!r || seen.has(r.id)) return;
       seen.add(r.id);
       out.push({ id: r.id, name: r.Full_Name || c.Full_Name || '—', title: r.Title || c.Position || '—', account: r.Account_Name || c.Account_Name || '—', account_id: r.Account_Name_id || c.Account_Name_id || null,
-        zoho: r.LI_Connect || 'Not set', on: c.Connected_On || null, on_label: c.Connected_On ? liDayF(c.Connected_On) : '—', ok: r.LI_Connect === 'Connected', met: (r.Total_Meetings_Created || 0) > 0 });
+        zoho: r.LI_Connect || 'Not set', on: c.Connected_On || null, on_label: c.Connected_On ? liDayF(c.Connected_On) : '—', ok: r.LI_Connect === 'Connected', met: metOf(r.id, r.Total_Meetings_Created).n > 0 });
     });
     return out;
   };
@@ -7265,7 +7422,7 @@ dash.calc('attention', {
     'wi-funnel': { card: '#wi-funnel', build: (k) => {
       const m = wiModel(); if (!m) return null;
       const keep = { all: () => true, known: (t) => t.contacts > 0 || t.inside.length || t.vpaths.some((p) => p.level === 1), path: (t) => t.best, usable: (t) => t.vpaths.some(WI.usable), verified: (t) => t.vpaths.some((p) => p.conf === 'verified'), met: (t) => t.met }[k];
-      return keep ? wiAccSpec({ all: 'Target accounts', known: 'Accounts with a known contact', path: 'Accounts with any way in', usable: 'Accounts with a usable way in', verified: 'Accounts with a verified way in', met: 'Accounts with a meeting logged' }[k], m.filter(keep)) : null;
+      return keep ? wiAccSpec({ all: 'Target accounts', known: 'Accounts with a known contact', path: 'Accounts with any way in', usable: 'Accounts with a usable way in', verified: 'Accounts with a verified way in', met: 'Accounts where someone has met us' }[k], m.filter(keep)) : null;
     } },
     'wi-conc': { card: '#wi-conc', build: (v) => {
       const m = wiModel(); if (!m) return null;
@@ -7381,6 +7538,7 @@ dash.calc('attention', {
 <script src="ask-data.js"></script>
 <script src="ask.js"></script>
 <script src="zoho-change.js"></script>
+<script src="deal-edit.js"></script>
 <script src="marks.js"></script>
 <script src="drafts-learn.js"></script>
 <script src="target.js"></script>
@@ -7388,6 +7546,7 @@ dash.calc('attention', {
 <script src="ops.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
+<script src="b2b-work.js"></script>
 <script src="gaps-rules.js"></script>
 <script src="gaps.js"></script>
 <script src="legal-read.js"></script>
@@ -7397,7 +7556,10 @@ dash.calc('attention', {
 <script src="brand.js"></script>
 <script src="users.js"></script>
 <script src="health.js"></script>
+<script src="nav.js"></script>
 <script src="bbtrack.js"></script>
+<link rel="stylesheet" href="phone.css">
+<script src="phone.js"></script>
 </main>
 </body>
 </html>

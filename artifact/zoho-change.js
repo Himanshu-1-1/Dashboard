@@ -187,8 +187,9 @@
   const fmtPlain = (v) => (v == null || v === '' ? 'Not set' : str(v));
   const fmtOwner = (v) => (v == null || v === '' ? 'Not assigned' : str(v));
   const fmtRoles = (v) => (Array.isArray(v) && v.length ? v.join(', ') : 'None');
-  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Tag: 'B2B tag', Partner_Tier: 'Partner Tier', Capabilities: 'Capabilities' };
-  const FIELD_FMT = { Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain, Tag: (v) => (v ? 'In B2B' : 'Not in B2B'), Partner_Tier: (v) => (v == null || v === '' ? 'No tier' : str(v)),
+  const FIELD_NAME = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Amount: 'Amount', Next_Step: 'Next step', Tag: 'B2B tag', Partner_Tier: 'Partner Tier', Capabilities: 'Capabilities' };
+  const fmtMoney = (v) => (v == null || !(Number(v) > 0) ? 'not set' : '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+  const FIELD_FMT = { Amount: fmtMoney, Next_Step: (v) => (v ? str(v) : 'not set'), Priority: fmtP, LI_Connect: fmtPlain, Assigned: fmtOwner, Relationship_Type: fmtRoles, Status: fmtPlain, Due_Date: (v) => (v ? dayLong(v) : 'No due date'), Meeting_Status: (v) => (v == null || v === '' ? 'Not set' : str(v)), Stage: fmtPlain, Tag: (v) => (v ? 'In B2B' : 'Not in B2B'), Partner_Tier: (v) => (v == null || v === '' ? 'No tier' : str(v)),
     /* what Claude added to an Account's capabilities (backend/caps.js): the areas, and whether the text fields hold anything */
     Capabilities: (v) => (!v || typeof v !== 'object' ? 'Nothing' : [`Areas: ${(v.Capability_Areas || []).join(', ') || 'none'}`, v.Skills_Tools ? 'skills listed' : 'no skills', v.Capability_Notes ? 'notes' : 'no notes', `confidence: ${v.Capability_Confidence || 'not set'}`].join(' · ')) };
   const describe = (c) => {
@@ -338,11 +339,13 @@
     if (r && r.change) showToast(`Changed in Zoho: ${f.who.split(' · ')[0]}, ${f.label} ${f.fmt(r.change.old)} → ${f.fmt(r.change.new)}.`, r.change);
     return r;
   };
+  /* a change on a deal or a company is named by that record, not by a person */
+  const recordName = (c) => { const r = c.module === 'Deals' ? rowsOf('deals_tagged').find((d) => str(d.id) === str(c.record)) : c.module === 'Accounts' ? rowsOf('qa_account_rows').find((a) => str(a.id) === str(c.record)) : null; return r ? one(r.deal || r.name || r.account) : ''; };
   const undo = async (c) => {
     const fmt = FIELD_FMT[c.field] || fmtPlain;
     const p = person(c.about || c.record);
     const r = await confirmChange({
-      title: 'Undo this change in Zoho?', record: p ? whoText(p) : 'The record this change was made on',
+      title: 'Undo this change in Zoho?', record: p ? whoText(p) : recordName(c) || 'The record this change was made on',
       lines: () => [{ k: FIELD_NAME[c.field] || c.field, from: fmt(c.new), to: fmt(c.old) }],
       note: `Made from the dashboard by ${c.by}, ${stampF(c.at)}. Undoing writes the earlier value back to Zoho.`,
       go: 'Undo in Zoho', busy: 'Putting the earlier value back…',
@@ -567,7 +570,7 @@
       brand.value = d.branding;
       brand.addEventListener('change', () => { d.branding = brand.value; d.touched = true; });
       form.append(field('Branding', brand, 'branding'));
-      const next = el('input', 'cc-zc-in'); next.type = 'text'; next.maxLength = 255; next.value = d.next;
+      const next = el('input', 'cc-zc-in'); next.type = 'text'; next.maxLength = Number(state.options && state.options.next_max) || 100; next.value = d.next;
       next.addEventListener('input', () => { d.next = next.value; d.touched = true; });
       form.append(field('Next step', next, 'next'));
       const desc = el('textarea', 'cc-zc-in'); desc.rows = 3; desc.maxLength = 2000; desc.value = d.description;
@@ -668,6 +671,19 @@
         if (tl.length) parts.push(section(`Open tasks (${tl.length})`, listOf(tl.slice(0, 12).map((t) => taskRow(t, p, st, sync, flagged.has(t.id) ? 'On Today’s queue as Close in Zoho' : null)))));
         const ml = meets.filter((m) => !shown.meets.has(m.id));
         if (ml.length) parts.push(section(`Past meetings not marked Completed (${ml.length})`, [listOf(ml.slice(0, 10).map((m) => meetRow(m, p, days.has(ctDay(m.iso))))), ...(ml.length > 10 ? [el('p', 'cc-zc-dim', `The ${ml.length - 10} older ones are in Zoho.`)] : [])]));
+      }
+      if (full && window.CC_DEAL_EDIT) {
+        const all = dealsBy(); const E = window.CC_DEAL_EDIT;
+        const open = [...(all.contact.get(zid) || []), ...((p.account_id && all.account.get(p.account_id)) || [])]
+          .filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i && x.stage !== 'Closed' && !E.isLost(x.stage)).map((x) => E.now(x.id)).filter(Boolean);
+        if (open.length) {
+          parts.push(section(`Open deals on them or their company (${open.length})`, listOf(open.slice(0, 8).map((d) => {
+            const li = el('li', 'cc-zc-item'); const head = el('div', 'cc-zc-itemhead');
+            head.append(link('Potentials', d.id, d.deal), el('small', null, [d.stage, d.type === RP_TYPE ? null : d.amount == null ? 'no Amount' : fmtMoney(d.amount), d.next_step ? 'Next: ' + d.next_step : 'no Next step'].filter(Boolean).join(' · ')));
+            const acts = el('div', 'cc-zc-acts'); acts.append(fixBtn(d.type === RP_TYPE ? 'Set next step' : 'Set amount and next step', () => E.open(d.id, d.type === RP_TYPE || d.amount != null ? 'next' : 'amount')));
+            li.append(head, acts); return li;
+          }))));
+        }
       }
       if (full || (lead && lead.t === 'deal')) parts.push(dealBox(p));
       if (full) {
@@ -775,7 +791,7 @@
       return known.has(key) && known.get(key).src === 'log' ? [doneChip(`${F[2]()} in Zoho`, key)] : [fixBtn(F[1], () => openPerson(zid, lead))];
     }
     if (lead.t === 'deal') {
-      const made = dealsMade(zid).filter((c) => !lead.types || !lead.types.length || (c.new && Array.isArray(c.new.types) && c.new.types.some((t) => lead.types.includes(t))));
+      const made = dealsMade(zid).filter((c) => (lead.only ? one(c.new && c.new.name) === one(lead.name) : !lead.types || !lead.types.length || (c.new && Array.isArray(c.new.types) && c.new.types.some((t) => lead.types.includes(t)))));
       if (made.length) { const c = made[made.length - 1]; const s = el('span', 'cc-zc-done'); s.append(el('span', 'cc-zc-donetext', `Deal created in Zoho by ${c.by}: `), link('Potentials', c.record, 'open it')); return [s]; }
       return [fixBtn('Create deal in Zoho', () => openPerson(zid, lead))];
     }
@@ -922,13 +938,32 @@
       const cell = tr.children[4];
       if (zid && cell) rowBox((box) => cell.append(box), zid, { t: 'b2b' });
     });
+    /* a need with no deal on Path to target (target.js): Create deal, filled in from the need; the row says so only for
+       the deal made from this very need, since one person can have several */
+    document.querySelectorAll('[data-zneed]:not([data-zc])').forEach((slot) => {
+      slot.dataset.zc = '1';
+      let d = null;
+      try { d = JSON.parse(slot.dataset.zneed); } catch (err) { d = null; }
+      if (!d || !/^\d+$/.test(str(d.zid))) return;
+      rowBox((box) => slot.append(box), str(d.zid), { t: 'deal', types: [], only: true, name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 100), description: str(d.description).slice(0, 2000) });
+    });
+    /* one fix named by the list that shows it (b2b-work.js): what it is, and for whom */
+    document.querySelectorAll('[data-zlead]:not([data-zc])').forEach((slot) => {
+      slot.dataset.zc = '1';
+      let d = null;
+      try { d = JSON.parse(slot.dataset.zlead); } catch (err) { d = null; }
+      if (!d || !/^\d+$/.test(str(d.zid)) || !['task', 'priority', 'pick', 'li', 'deal'].includes(d.t)) return;
+      const lead = d.t === 'deal' ? { t: 'deal', types: Array.isArray(d.types) ? d.types.map(str) : [], name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 100), description: str(d.description).slice(0, 2000) }
+        : { t: d.t, id: str(d.id), to: str(d.to), field: str(d.field), why: str(d.why).slice(0, 200), redate: Boolean(d.redate) };
+      rowBox((box) => slot.append(box), str(d.zid), lead);
+    });
     document.querySelectorAll('button.cc-ft-deal[data-zdeal]:not([data-zc])').forEach((b) => {
       b.dataset.zc = '1';
       let d = null;
       try { d = JSON.parse(b.dataset.zdeal); } catch (err) { d = null; }
       if (!d || !/^\d+$/.test(str(d.zid))) return;
       const types = d.kind === 'partner' ? [RP_TYPE] : d.kind === 'platform' ? [PP_TYPE] : [];
-      rowBox((box) => b.after(box), str(d.zid), { t: 'deal', types, name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 255), description: str(d.description).slice(0, 2000) }, (on) => { b.hidden = on; });
+      rowBox((box) => b.after(box), str(d.zid), { t: 'deal', types, name: str(d.name).slice(0, 120), next: str(d.next).slice(0, 100), description: str(d.description).slice(0, 2000) }, (on) => { b.hidden = on; });
     });
   };
 
@@ -1033,6 +1068,15 @@
     createContact: async (value, key) => { const j = await call('POST', '/changes', { kind: 'contact_create', value, key }); absorb(j.change); return j; },
     linkContact: async (id, value, key) => { const j = await call('POST', '/changes', { kind: 'contact_link', id, value, key }); absorb(j.change); return j; },
     options: () => state.options, newKey,
+    /* one field of one deal (deal-edit.js, which asks first in its own dialog): written, logged and laid over the page */
+    saveField: async ({ kind, id, field, value, expect, key }) => {
+      try {
+        const j = await call('POST', '/changes', { kind, id, value, expect, key });
+        if (j.unchanged) { learn(id, field, j.current); refreshUI(); } else absorb(j.change);
+        return j;
+      } catch (err) { if (err.code === 'moved' && err.has) { learn(id, field, err.current); refreshUI(); } throw err; }
+    },
+    toast: (text, change, extra) => showToast(text, change, extra), undoable, isKnown: (record, field) => { const e = known.get(str(record) + '|' + field); return Boolean(e && e.src === 'log'); },
     setAccountTier, valueOf, log: () => state.log.slice(), undo: (c) => undo(c), can: () => state.can, describe, tiers: () => opt('tier', ['Premium', 'Second tier', 'Pursue', 'Not a platform provider']) };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

@@ -11,6 +11,8 @@ on:
     paths:
       - 'backend/**'
       - 'scripts/lock_kdf.mjs'
+      - 'scripts/draft_check.mjs'
+      - 'scripts/mail_words.mjs'
       - '.github/workflows/backend.yml'
 
 permissions:

@@ -68,6 +68,21 @@ test('the account is called out of credit only while the newest job that asked C
   assert.equal(by(run({ ops_run: [{ kind: 'run', at: iso(4) }] }), 'ops').state, 'behind', 'the hourly scan is behind after three hours');
 });
 
+test('a run written on the Claude plan is current, and the indicator still says credit is out (Dec 24, 2026)', () => {
+  const onPlan = { calls: 12, plan: { why: 'credit', calls: 12, answers: 12 } };
+  const s = run({ fn_drafts: [{ kind_row: 'run', at: iso(5), spend: onPlan }, { kind_row: 'draft' }], ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 3, plan: { why: 'credit', calls: 3, answers: 3 } } }] });
+  assert.deepEqual([by(s, 'drafts').state, by(s, 'drafts').plan, by(s, 'ops').state], ['ok', true, 'ok']);
+  const sum = H.summarize(s);
+  assert.deepEqual([sum.level, sum.text, sum.plan, sum.behind.length], ['warn', 'API credit is out', true, 0]);
+  /* a run that used its share, or met the plan's own limit, is behind and says which */
+  const cut = run({ fn_drafts: [{ kind_row: 'run', at: iso(1), spend: { ...onPlan, stopped: 'plan_cap' } }, { kind_row: 'draft' }] });
+  assert.deepEqual([by(cut, 'drafts').state, by(cut, 'drafts').stop], ['behind', 'plan_cap']);
+  assert.match(H.STOP.plan_cap.why, /share of the Claude plan/);
+  assert.equal(H.summarize(run({ ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 1, stopped: 'plan_limit' } }] })).text, 'Claude is out of credit');
+  /* credit is back: the next job that asked the API says so */
+  assert.equal(H.summarize(run({ fn_drafts: [{ kind_row: 'run', at: iso(5), spend: onPlan }, { kind_row: 'draft' }], ops_run: [{ kind: 'run', at: iso(1), spend: { calls: 3 } }] })).level, 'ok');
+});
+
 test('a job with rows but no run time is not known, and the indicator does not call the data current for it alone', () => {
   const s = run({ deal_signals: [{ kind: 'need' }] });
   assert.equal(by(s, 'review').state, 'unknown');

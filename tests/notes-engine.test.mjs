@@ -602,3 +602,25 @@ test('the newest day each side wrote, per contact', () => {
   assert.deepEqual(m.get('9'), { ours: '2026-10-01', theirs: '2026-09-20' }, 'an Unknown sender moves neither side');
   assert.deepEqual(m.get('10'), { ours: '2026-10-03', theirs: null });
 });
+
+/* ---------- settled since (Dec 24, 2026) ---------- */
+test('a step a later message settles leaves Urgent and Soon; one about sending something stays and says we wrote', () => {
+  const mk = (id, person, day, next) => note(id, 'c' + id, `${day}: They wrote on LinkedIn. Next: ${next}`, '2026-12-10T18:00:00Z', `Conversation note: ${person}`);
+  const rows = [
+    mk('1', 'Ada Sample', 'Dec 10, 2026', 'We owe Ada a reply. She is waiting on us.'),
+    mk('2', 'Ben Sample', 'Dec 10, 2026', 'We owe Ben the case studies. He is waiting on us.'),
+    mk('3', 'Cy Sample', 'Dec 10, 2026', 'We owe Cy a reply. He is waiting on us.'),
+    mk('4', 'Di Sample', 'Dec 10, 2026', 'We owe Di a reply. She is waiting on us.'),
+  ];
+  const since = N.sinceIndex({ touch: [
+    { zid: 'c1', out: { at: '2026-12-15T15:00:00Z', ch: 'Email' }, call: null, held: null },
+    { zid: 'c2', out: { at: '2026-12-15T15:00:00Z', ch: 'Email' } },
+    { zid: 'c3', out: { at: '2026-12-10T20:00:00Z', ch: 'LinkedIn' } },
+  ], sent: [{ zid: 'c4', t: Date.parse('2026-12-16T15:00:00Z'), channel: 'Call' }] });
+  const by = Object.fromEntries(N.actionItems(rows, { today: '2026-12-17', since }).map((x) => [x.contactId, x]));
+  assert.equal(by.c1.priority, 'backlog'); assert.match(by.c1.reasons[0], /We wrote to them on Dec 15, after this note, so it reads as settled/);
+  assert.equal(by.c2.priority, 'urgent', 'a message does not show that the case studies went out'); assert.match(by.c2.reasons.join(' '), /We wrote to them on Dec 15, after this note: check whether it went out/);
+  assert.equal(by.c3.priority, 'urgent', 'a message of the same day may be the one the note describes');
+  assert.equal(by.c4.priority, 'backlog', 'an I sent it mark counts');
+  assert.ok(N.actionItems(rows, { today: '2026-12-17' }).every((x) => x.priority === 'urgent'), 'with nothing known about later messages, nothing changes');
+});

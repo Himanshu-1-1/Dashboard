@@ -13,6 +13,7 @@
   const PAGE = 25;
   const CONTACT_IDS = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'];
   const LIVE = ['fn_events', 'fn_tasks', 'deals', 'sign_docs'];
+  const RULES = ['met_days']; /* the page's one list of meetings held (b2b-today.js) */
   const FILES = ['fn_reach', 'fn_tg_people', 'fn_tg_photos', 'fn_tg_log', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook', 'mack_network', 'shruti_network', 'li_dm', 'fn_sources'];
 
   /* ---------- loaders for the two Founder Network queries (same shape as the page's other Zoho queries) ---------- */
@@ -65,6 +66,7 @@
       now,
       contacts,
       fn: contacts.filter((z) => isFN(z.Relationship_Type)),
+      met: d.met_days || null,
       events: d.fn_events || [],
       tasks: d.fn_tasks || [],
       deals: d.deals || [],
@@ -91,7 +93,7 @@
   const flatAction = (a) => ({ key: a.key, founder: a.founder, name: a.name, category: a.category, kind: a.kind, text: a.text, owner: a.owner, due: a.due, status: a.status, status_label: a.statusLabel, next: a.next });
 
   /* The calcs readers can open in Sources. Every input is listed, so a source that fails shows there. */
-  const INPUTS = [...CONTACT_IDS, 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook'];
+  const INPUTS = [...CONTACT_IDS, 'met_days', 'fn_events', 'fn_tasks', 'deals', 'sign_docs', 'mack_network', 'shruti_network', 'li_dm', 'fn_tg_people', 'fn_ff_meetings', 'fn_ff_links', 'fn_outlook'];
   const calcModel = (args) => { const d = {}; INPUTS.forEach((id, i) => { d[id] = args[i]; }); return E.run(buildSrc(d, new Date())); };
   dash.calc('fn_founders', {
     title: 'Founder Network founders', description: 'One row per founder: priority band and score, pipeline stage, identity check, last interaction, next meeting and next action, from Zoho, Telegram, Fireflies, Outlook and LinkedIn by the rules in fn-engine.js.',
@@ -102,7 +104,7 @@
     inputs: INPUTS, fn: (...sources) => { const seen = new Set(); return calcModel(sources).founders.filter((f) => E.isShown(f)).flatMap((f) => f.actions).filter((a) => !seen.has(a.key) && seen.add(a.key)).map(flatAction); },
   });
   dash.calc('fn_targets', {
-    title: 'Founder Network targets', description: 'Each scorecard target against the pace expected by today over Aug 17 to Dec 18, 2026, with its status.',
+    title: 'Founder Network targets', description: 'Each scorecard target against the pace expected by today over Aug 17, 2026 to Jan 31, 2027, with its status.',
     inputs: INPUTS, fn: (...sources) => { const src = {}; INPUTS.forEach((id, i) => { src[id] = sources[i]; }); const s = buildSrc(src, new Date()); return E.targets(E.run(s), s).map((t) => ({ id: t.id, label: t.label, actual: t.actual, target: t.target, expected: t.expected ?? null, status: t.status })); },
   });
 
@@ -208,7 +210,7 @@
   const rowsOf = (id) => { const x = dash.data(id); return x && x.status === 'ok' ? x.data || [] : null; };
   const getModel = () => {
     const d = {}; const keyParts = [E.ctDay(new Date())];
-    for (const id of [...CONTACT_IDS, ...LIVE, ...FILES]) { const r = rowsOf(id); d[id] = r; keyParts.push(r); }
+    for (const id of [...CONTACT_IDS, ...RULES, ...LIVE, ...FILES]) { const r = rowsOf(id); d[id] = r; keyParts.push(r); }
     if (memo.model && memo.key.length === keyParts.length && memo.key.every((x, i) => x === keyParts[i])) return memo.model;
     const ready = d.qa_contacts && d.fn_events && d.fn_tasks;
     if (!ready) return null;
@@ -841,9 +843,9 @@
     const S = E.DEFAULTS;
     const out = el('div', 'cc-fx-stack');
     const a = el('section', 'cc-fx-card');
-    a.append(el('h3', null, 'Targets'), el('p', 'cc-fx-sub', `Mack’s Oct 17 scorecard, ${dayF(S.campaign.start)} to ${dayF(S.campaign.end)}, paced from where each count stood on Aug 17.`));
+    a.append(el('h3', null, 'Targets'), el('p', 'cc-fx-sub', `Mack’s Oct 17 scorecard, ${dayF(S.campaign.start)} to ${dayF(S.campaign.end)} (the numbers were set for Dec 18 and carried on), paced from where each count stood on Aug 17. Everyone in the Founder Network counts, in the B2B campaign or not.`));
     const t = tableWrap(['Target', 'Goal', 'Counted from']);
-    const from = { members: 'Zoho contacts with Founder Network in Relationship Type, not Priority 9 or 11', meetings: 'Days with a meeting held since Aug 17: Zoho Completed, team calendar or Fireflies call, one per founder per day', agreements_sent: 'Referral agreements in Zoho Sign to a Founder Network contact, any state', agreements_signed: 'Those signed', opportunities: 'Open deals (Identify, Discovery, Proposals, Hold) whose contact is a founder', closed: 'Deals at Closed whose contact is a founder' };
+    const from = { members: 'Zoho contacts with Founder Network in Relationship Type, not Priority 9 or 11', meetings: 'Days with a meeting held since Aug 17, one per person per day, by the rule every other card uses: Zoho Completed, a passed team-calendar entry nobody cancelled, or a recorded call', agreements_sent: 'Referral agreements in Zoho Sign to a Founder Network contact, any state', agreements_signed: 'Those signed', opportunities: 'Open deals (Identify, Discovery, Proposals, Hold) whose contact is a founder', closed: 'Deals at Closed whose contact is a founder' };
     S.targets.forEach((x) => { const tr = el('tr'); tr.append(el('td', null, x.label), el('td', null, intF(x.target)), el('td', null, from[x.id])); t.tbody.append(tr); });
     a.append(t.wrap);
     const b = el('section', 'cc-fx-card');
@@ -855,14 +857,14 @@
     const c = el('section', 'cc-fx-card');
     c.append(el('h3', null, 'Priority engine'), el('p', 'cc-fx-sub', `${S.bands.high}+ points is High priority, ${S.bands.normal}+ Normal, below that Nurture. An overdue commitment or a meeting within ${S.prepDays} days makes a founder Urgent; not in Zoho or an unconfirmed identity is Needs review.`));
     const t3 = tableWrap(['Signal', 'Up to', 'Scored from']);
-    c.append(el('p', 'cc-fx-sub', 'Anyone tagged for the B2B campaign is left out everywhere, scorecard included; Shruti tracks them on B2B. Priority 9, 11 and 99 are hidden from every list; signed P99 partners outside B2B still count in the scorecard.'));
+    c.append(el('p', 'cc-fx-sub', 'Anyone tagged for the B2B campaign is left off these lists, because Shruti tracks them on B2B; the scorecard counts them, since they are in both campaigns. Priority 9, 11 and 99 are hidden from every list; signed P99 partners still count in the scorecard.'));
     const why = { strategic: 'Zoho Priority (1 full, 3 most, 5 some); the chat’s priority when Zoho has none', opportunity: 'An open deal, or a referral agreement sent and not signed', relationship: 'Meeting days held, two-way contact, or endorsements on LinkedIn', commitments: 'Any open recorded commitment', intro: 'An introduction or referral mentioned in the notes', recency: `Priority 1 or 3 (Zoho, else the chat) with no interaction for 30+ days, full points past 60`, upcoming: 'A meeting in the next 7 days' };
     Object.entries(S.weights).forEach(([k, v]) => { const tr = el('tr'); tr.append(el('td', null, k[0].toUpperCase() + k.slice(1)), el('td', null, String(v)), el('td', null, why[k])); t3.tbody.append(tr); });
     c.append(t3.wrap);
     const d = el('section', 'cc-fx-card');
     d.append(el('h3', null, 'Action rules'));
     const ul = el('ul', 'cc-fx-rules');
-    [`Zoho tasks for a founder are recorded commitments; more than ${S.taskStaleDays} days overdue asks to close or re-date them`, `A meeting in Zoho or on the team calendar that hasn’t happened yet asks for preparation; due soon within ${S.prepDays} days`, 'A past Zoho meeting still Scheduled or blank asks to record the outcome', 'A team-calendar meeting with no Zoho meeting that day asks to log it in Zoho', `A meeting held ${S.followUpDays} to 60 days ago with no later email, task or meeting asks for a follow-up`, `Priority 1 with no interaction in ${S.reconnectDays.P1} days, or Priority 3 in ${S.reconnectDays.P3}, asks to reconnect, unless a meeting is booked`, 'Asks in Telegram and our team’s action items on a recorded call are proposals until someone confirms them in Zoho', 'Nothing gets an owner or a due date the source doesn’t record']
+    [`Zoho tasks for a founder are recorded commitments; more than ${S.taskStaleDays} days overdue asks to close or re-date them`, `A meeting in Zoho or on the team calendar that hasn’t happened yet asks for preparation; due soon within ${S.prepDays} days`, 'A past Zoho meeting still Scheduled or blank asks to record the outcome, unless a team calendar or a recording shows it took place', 'A meeting on a team calendar or recorded counts as it is; nobody is asked to copy it into Zoho', `A meeting held ${S.followUpDays} to 60 days ago with no later email, task or meeting asks for a follow-up`, `Priority 1 with no interaction in ${S.reconnectDays.P1} days, or Priority 3 in ${S.reconnectDays.P3}, asks to reconnect, unless a meeting is booked`, 'Asks in Telegram and our team’s action items on a recorded call are proposals until someone confirms them in Zoho', 'Nothing gets an owner or a due date the source doesn’t record']
       .forEach((x) => ul.append(el('li', null, x)));
     d.append(ul, el('p', 'cc-fx-sub', 'Set in fn-engine.js; ask for a change.'));
     out.append(a, b, c, d);

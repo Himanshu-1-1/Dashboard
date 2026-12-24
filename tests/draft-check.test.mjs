@@ -1,7 +1,7 @@
 /* What a suggested message may not contain (scripts/draft_check.mjs). Made-up messages only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, moneyLine, problems, subjectRequest, tellSender, timesNamed } from '../scripts/draft_check.mjs';
+import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, hasDay, hasTime, moneyLine, ownSentences, problems, says, sharedWith, subjectRequest, tellSender, timesNamed } from '../scripts/draft_check.mjs';
 import { EXAMPLES, LINKS } from '../backend/voice.mjs';
 
 const EMAIL = (body, sign = 'Best Regards,\nMack') => `Hi Jordan,\n\n${body}\n\n${sign}`;
@@ -114,8 +114,39 @@ test('an offer needs its sentence in the records; thanks for a meeting needs a m
   assert.deepEqual(kinds({ message: EMAIL('Thank you for the call. ' + FINE), met: false }), ['not_met']);
   assert.deepEqual(kinds({ message: EMAIL('Thank you for the call. ' + FINE), met: true }), []);
   assert.deepEqual(kinds({ message: EMAIL('Enjoyed our meeting. ' + FINE), met: false }), ['not_met']);
-  assert.deepEqual(kinds({ message: EMAIL(FINE), ours: EMAIL(FINE.replace('helpful', 'useful')) }), ['repeat']);
-  assert.deepEqual(kinds({ message: EMAIL(FINE), ours: 'Thanks!' }), []);
+  assert.deepEqual(kinds({ message: EMAIL(FINE), before: [EMAIL(FINE.replace('helpful', 'useful'))] }), ['repeat']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE), before: ['Thanks!'] }), []);
+});
+
+test('nothing is said twice: not to the same person, and not to several (Dec 24, 2026)', () => {
+  /* a sentence they already had from us, in a message that is otherwise new */
+  const again = 'We have put the import in the order you asked for, warehouse by warehouse.';
+  assert.deepEqual(kinds({ message: EMAIL(`The new screens are ready to look at. ${again}`), before: ['Hi Jordan,\n\nThanks for the list. ' + again + '\n\nBest Regards,\nMack', 'Hi Jordan,\n\nSomething else from last month about the label printer.\n\nMack'] }), ['said_before']);
+  assert.deepEqual(kinds({ message: EMAIL(FINE + '\n\nLooking forward to hearing how the test run goes for you and the team.'), before: ['Hi Jordan,\n\nA different note about the printer.\n\nLooking forward to hearing how the test run goes for you and the team.\n\nMack'] }), [], 'a closer is said to everybody');
+  /* what a sentence is compared on: its words, without the name it opens on */
+  assert.deepEqual(ownSentences('Kai, what would make the biggest difference for your team this winter?')[0].key, ownSentences('Hi Lane, what would make the biggest difference for your team this winter?')[0].key);
+  assert.deepEqual(ownSentences('Kai, thank you for telling us how things work on your side.'), []);
+  const long = 'You said the month-end close takes your team nine days because every branch keeps its own spreadsheet.';
+  const has = (map) => (key) => map[key] || [];
+  const key = (t) => ownSentences(t)[0].key;
+  assert.deepEqual(sharedWith(long, has({ [key(long)]: ['a'] })), [long], 'one long sentence is enough');
+  const one = 'What does the second week of the month look like?'; const two = 'Which branch would you want to see first?';
+  assert.deepEqual(sharedWith(`${one} ${two}`, has({ [key(one)]: ['a'] })), [], 'one ordinary line in common is no template');
+  assert.deepEqual(sharedWith(`${one} ${two}`, has({ [key(one)]: ['a'], [key(two)]: ['a'] })), [one, two], 'two with one person are');
+  assert.deepEqual(sharedWith(`${one} ${two}`, has({ [key(one)]: ['a'], [key(two)]: ['b'] })), [], 'not one each with two people');
+  assert.deepEqual(sharedWith(`${one} ${two}`, has({ [key(two)]: ['a', 'b'] })), [two], 'and any line two others already have');
+  assert.deepEqual(kinds({ message: EMAIL(long + ' We can show what one shared sheet does to that.'), others: has({ [key(long)]: ['a'] }) }), ['shared']);
+  assert.match(fixRequest(problems({ message: EMAIL(long), subject: 'Nine days', channel: 'Email', from: 'Mack', known: true, met: true, records: '', others: has({ [key(long)]: ['a'] }) }), { message: EMAIL(long) }), /somebody else/);
+});
+
+test('a long record is asked for the days, times and sentences a message names, and agrees with the lists of them', () => {
+  const rec = 'Booked 2027-01-08, a call at 10:00am and 4.30 p.m., Jan 9th, 3 of February, 5/6/2026, then 11/20. "We will send one example, this month."';
+  for (const d of ['1-8', '1-9', '2-3', '5-6', '11-20', '1-7', '6-5', '12-1', '11-2', '1-2']) assert.equal(hasDay(rec, d), daysNamed(rec).has(d), d);
+  for (const t of ['10:00a', '4:30p', '10:00p', '4:00p', '1:00a']) assert.equal(hasTime(rec, t), timesNamed(rec).has(t), t);
+  assert.equal(says(rec, 'We will send one example this month'), true, 'whatever the punctuation');
+  assert.equal(says(rec, 'We will send two examples'), false);
+  assert.equal(says(rec, 'We'), false, 'a word is no sentence');
+  assert.equal(says('ünser Büro ist zu', 'Büro ist zu'), true);
 });
 
 test('the shape of an email, and of a chat message', () => {
@@ -139,4 +170,15 @@ test('what goes back to the writer, and what the sender is told', () => {
   assert.equal(tellSender([{ k: 'no_subject' }]), 'It still needs a subject line.', 'a missing one is');
   assert.match(subjectRequest('Hi Casey,', 'Freight audit'), /<email>\nHi Casey,\n<\/email>[\s\S]*titled "Freight audit"/);
   assert.match(subjectRequest('Hi Casey,', ''), /Answer same_thread with no/);
+});
+
+test('a message signed by another teammate never reaches the sender as it is', () => {
+  const at = (message, from, x) => problems({ message, subject: '', channel: 'LinkedIn', from, known: true, met: true, records: message, before: [], to: 'Jordan', ...x }).filter((f) => f.k === 'wrong_sign');
+  assert.equal(at('Jordan, which warehouse goes first?\n\nShruti', 'Mack').length, 1);
+  assert.ok(at('Jordan, which warehouse goes first?\nThanks, Shruti', 'Mack')[0].hard);
+  assert.equal(at('Jordan, which warehouse goes first?\n\nMack', 'Mack').length, 0);
+  assert.equal(at('Jordan, which warehouse goes first?\nRegards,\nMack Akhani', 'Mack').length, 0);
+  assert.equal(at('Jordan, the outline is ready. I will bring in Shruti', 'Mack').length, 0, 'naming a colleague is not signing');
+  assert.equal(at('The outline is ready.\nThank you, Shruti', 'Mack', { to: 'Shruti' }).length, 0, 'someone we write to can have the same name');
+  assert.match(tellSender(at('Jordan, hello.\n\nShruti', 'Mack')), /signed by somebody else/);
 });

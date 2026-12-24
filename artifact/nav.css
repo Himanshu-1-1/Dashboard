@@ -1,0 +1,77 @@
+/* The tab row's parts that are not on the wide screen's first paint: a tab put away, the dialog that chooses them, and
+   the phone's menu (artifact/nav.js). The four headings themselves are styled in site/index.html, so they never jump. */
+.cc-tab[data-away]:not([aria-selected="true"]) { display: none; }
+.cc-tabgroup:not(:has(.cc-tab:not([hidden]):not([data-away]))):not(:has(.cc-tab[aria-selected="true"]:not([hidden]))) { display: none; }
+.cc-menubtn, .cc-menu-top, .cc-menu-more, .cc-headnote:empty { display: none; }
+.cc-headnote { display: contents; }
+
+.cc-nav-open {
+  font: inherit; font-size: var(--cds-font-size-caption); padding: 8px 14px; border: 1px solid var(--color-border-line);
+  border-radius: 999px; background: transparent; color: var(--color-fg-muted); cursor: pointer;
+}
+.cc-nav-open[hidden] { display: none; }
+.cc-nav-open:hover { color: var(--color-fg); border-color: var(--color-fg-muted); }
+.cc-nav-open:focus-visible, .cc-menubtn:focus-visible, .cc-menu-row:focus-visible, .cc-nav-go:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+
+.cc-nav-dlg { padding: 0; border: 0; background: transparent; color: var(--color-fg); width: 100%; max-width: min(52rem, 94vw); max-height: 92vh; }
+.cc-nav-dlg::backdrop { background: rgba(20, 18, 14, .45); backdrop-filter: blur(2px); }
+.cc-nav-panel { font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); display: grid; gap: 14px; padding: 20px; background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); max-height: 92vh; overflow: auto; }
+.cc-nav-panel h2 { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 24px; }
+.cc-nav-sub { margin: 0; color: var(--color-fg-muted); line-height: 1.5; max-width: 62ch; }
+.cc-nav-grid { display: grid; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); align-items: start; }
+.cc-nav-fs { border: 0; margin: 0; padding: 0; display: grid; gap: 2px; min-width: 0; }
+.cc-nav-fs legend { padding: 0 0 4px; font-weight: 600; font-size: var(--cds-font-size-caption); }
+.cc-nav-check { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; }
+.cc-nav-check input { width: 17px; height: 17px; margin: 0; accent-color: var(--color-fg); }
+.cc-nav-err { margin: 0; color: var(--color-bad); }
+.cc-nav-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.cc-nav-go { font: inherit; font-weight: var(--cds-font-weight-medium); padding: 8px 18px; border: 0; border-radius: 999px; background: var(--color-fg); color: var(--color-bg); cursor: pointer; }
+.cc-nav-go:disabled { opacity: .6; cursor: progress; }
+
+/* ---------- a phone: one bar on top, the tabs behind Menu ---------- */
+@media (max-width: 760px) {
+  /* a stray wide element never moves the page sideways; anything meant to scroll has its own box */
+  html, body { overflow-x: clip; }
+  .cc-shell { padding-block: 0 72px; }
+  .cc { gap: 14px; }
+  .cc-head {
+    position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    margin-inline: -16px; padding: 8px 16px; background: var(--color-bg); border-bottom: 1px solid var(--color-border-line);
+  }
+  .cc-head h1 { flex: 1 1 0; min-width: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-head .cc-lockbtn, .cc-head .cc-meta { display: none; }
+  .cc-menubtn {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 42px; max-width: 52vw; padding: 0 14px 0 11px; font: inherit; font-weight: var(--cds-font-weight-medium);
+    border: 1px solid var(--color-border-line); border-radius: 999px; background: var(--color-panel); color: var(--color-fg); cursor: pointer;
+  }
+  .cc-menubtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cc-menubtn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  .cc-headnote:not(:empty) { display: block; flex: 1 0 100%; }
+  .cc-headnote .cc-health { position: static; box-shadow: none; }
+  .cc-headnote:not(:has(.cc-health-warn, .cc-health-bad)) { display: none; }
+  .cc-reloadfab { display: none; }
+
+  /* the search keeps its own row; the buttons beside it are in the menu */
+  .cc-find .cc-ask-open, .cc-find #cc-usr-open, .cc-find #cc-act-open, .cc-find .cc-nav-open { display: none; }
+
+  .cc-tabs { display: none; clip-path: none; }
+  body.cc-menu-on { overflow: hidden; }
+  .cc-tabs.is-open {
+    display: block; position: fixed; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 32px;
+    background: var(--color-bg); border: 0;
+  }
+  .cc-tabs.is-open .cc-menu-top { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-bottom: 4px; font-size: 16px; }
+  .cc-tabs.is-open .cc-menu-top .cc-go { min-height: 42px; padding-inline: 16px; }
+  .cc-tabs.is-open .cc-tabgroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; padding-block: 10px; }
+  .cc-tabs.is-open .cc-tabgroup + .cc-tabgroup::before { display: none; }
+  .cc-tabs.is-open .cc-tabgroup-h { grid-column: 1 / -1; padding: 0; }
+  .cc-tabs.is-open .cc-tab, .cc-menu-row {
+    min-height: 46px; margin: 0; padding: 8px 12px; text-align: left; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg);
+  }
+  .cc-tabs.is-open .cc-tab[data-away]:not([aria-selected="true"]), .cc-tabs.is-open .cc-tab[hidden] { display: none; }
+  .cc-tabs.is-open .cc-tab[aria-selected="true"] { border-color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 9%, var(--color-panel)); }
+  .cc-tabs.is-open .cc-menu-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--color-border-line); }
+  .cc-menu-row { font: inherit; cursor: pointer; background: transparent; }
+  .cc-menu-row[hidden] { display: none; }
+  .cc-menu-fresh { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.5; }
+}

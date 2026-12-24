@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetTitleSet, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
+import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetDays, meetTitleSet, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
 import { tidyFeed } from '../scripts/feed_tidy.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -35,6 +35,26 @@ test('matchPeople: the bot link, then one exact email, then an exact name at the
   assert.equal(m.has('x1'), false, 'the same name at another company is not matched');
   assert.equal(m.has('r1'), false);
   assert.equal(m.has('me'), false);
+});
+
+test('meetDays: one row a person a day for past calendar meetings, whatever mailbox and whatever campaign', () => {
+  const mt = (id, box, title, when, p, extra = {}) => Object.assign({ id, box, title, at: when, p, external: true }, extra);
+  const feed = { people, meetings: [
+    mt('m1', 'mack@us.test', 'Check in', at(3), ['a1', 'a2']),
+    mt('m2', 'info@us.test', 'Canceled: Check in', at(3), ['a1'], { cancelled: true }),
+    mt('m3', 'mack@us.test', 'Second call', at(3, '20:00'), ['a1']),
+    mt('m4', 'mack@us.test', 'Canceled: Lunch', at(4), ['e1'], { cancelled: true }),
+    mt('m5', 'hemang@us.test', 'Canceled: Lunch', at(4), ['e1'], { cancelled: true }),
+    mt('m6', 'mack@us.test', 'Town hall', at(5), ['e1', 'g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6']),
+    mt('m7', 'mack@us.test', 'Next week', at(17), ['e1']),
+    mt('m8', 'mack@us.test', 'Not in Zoho', at(6), ['r1']),
+    mt('m9', 'mack@us.test', 'Team only', at(6, '16:00'), ['tm']),
+  ] };
+  const rows = meetDays(feed, matchPeople(feed, contacts), NOW);
+  assert.deepEqual(rows.map((r) => [r.zid, r.day]), [['100', '2026-12-03']], 'one of the two copies stands, the second call that day is the same day, and the person the bot holds twice counts once');
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'cals', 'day', 'zid'], 'never a title, a place or a name');
+  assert.ok(/mack/.test(rows[0].cals));
+  assert.deepEqual(deriveAll(feed, contacts, NOW).meet_days.length, 1);
 });
 
 test('calAll: one row a meeting, copies joined, cancelled only when every copy is, titles only with a Contact on it', () => {

@@ -93,6 +93,15 @@
   const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ').split(',')[0].replace(/[^a-z0-9]+/g, ' ').trim();
   const words = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const co = (v) => words(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  /* What a person is called: the name our side greets them by when it can be theirs, else the first whole word of their
+     first name ("B. Ramesh" is Ramesh). `ours` is what we wrote to them, newest first. */
+  const GREETS = [/^\s*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening))[ ,]+(\p{L}[\p{L}'’-]+)/iu, /^\s*(\p{Lu}[\p{L}'’-]+),\s/u];
+  const goesBy = (p, ours) => {
+    const all = one(`${(p.z && p.z.first) || ''} ${str(p.name).split(',')[0]}`).split(' ').filter((a) => norm(a));
+    const fits = (g) => all.some((a) => norm(a).startsWith(norm(g)) || (norm(a).length > 2 && norm(g).startsWith(norm(a))));
+    for (const t of ours) for (const re of GREETS) { const m = re.exec(t); if (m && fits(m[1])) return m[1][0].toUpperCase() + m[1].slice(1); }
+    return all.find((a) => a.replace(/[^\p{L}]/gu, '').length > 1) || one(p.name).split(' ')[0] || '';
+  };
   const parse = (v) => { if (v == null || v === '') return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (err) { return null; } };
   const slugOf = (u) => { const m = /linkedin\.com\/(?:in|pub)\/([^/?#]+)/i.exec(str(u)); try { return m ? decodeURIComponent(m[1]).toLowerCase() : ''; } catch (err) { return m ? m[1].toLowerCase() : ''; } };
 
@@ -150,11 +159,12 @@
     const now = () => env.now();
     const today = () => dayOf(now());
     const N = () => env.notes || null;
+    const kind = (k) => (env.kindName ? env.kindName(str(k)) : str(k)); /* what a LinkedIn review calls them, in words */
     const view = (name, ...args) => { try { const f = (env.view || {})[name]; return typeof f === 'function' ? f(...args) : null; } catch (err) { return null; } };
 
     /* ---------- everything indexed once per build of the data ---------- */
     const groupBy = (list, key) => { const m = new Map(); for (const r of list) { const k = str(key(r)); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
-    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'meetings', 'b2b_cal', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
+    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'met_days', 'meetings', 'b2b_cal', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
     let S = null;
     async function state() {
       const [feed, li] = await Promise.all([env.feed().catch(() => null), env.nonZoho ? env.nonZoho().catch(() => null) : null]);
@@ -398,8 +408,11 @@
         const hit = list.sort((a, b) => b[0] - a[0]).find(([t, src]) => !(own && view('isVoid', id, dayOf(t), { zoho: Boolean(src.zoho), fireflies: Boolean(src.fireflies) })));
         x.met = hit ? hit[0] : 0;
       }
-      /* for B2B partners the dashboard's own count of meetings held stands */
-      for (const r of rows('mtg_people')) { const x = of(str(r.id)); x.n = Number(r.n || 0); x.counted = true; x.met = r.last ? time(r.last) : 0; if (r.next) x.next = time(r.next); }
+      /* the dashboard's own count of meetings held stands: for everyone in Zoho when its shared list is loaded, else for
+         B2B partners */
+      const shared = rows('met_days');
+      if (shared.length) for (const [id, x] of by) if (/^\d+$/.test(id)) { x.n = 0; x.counted = true; x.met = 0; }
+      for (const r of shared.length ? shared : rows('mtg_people')) { const x = of(str(r.id)); x.n = Number(r.n || 0); x.counted = true; x.met = r.last ? time(r.last) : 0; if (r.next) x.next = time(r.next); }
       return by;
     }
     const lastOf = (s, p) => { const x = s.touch.get(p.id); return x ? Math.max(x.in ? x.in.t : 0, x.out ? x.out.t : 0, x.met || 0) : 0; };
@@ -411,7 +424,7 @@
       const x = s.touch.get(p.id) || {};
       const side = (v) => `${dayOf(v.t)} (${v.ch}${v.by ? ', ' + v.by : ''})`;
       return '- ' + [`${p.name} [${p.id}]`, p.title || 'no title', p.company || 'no company', kindWords(p), campWords(p), p.kind === 'contact' ? (p.priority ? 'P' + p.priority : 'no Priority') : '', p.kind === 'contact' ? 'owner ' + (p.owner || 'nobody') : '', p.rel, p.dnc ? 'DO NOT CONTACT' : '', p.staff ? 'one of our own team' : '',
-        p.kind === 'connection' ? [p.conn[0].r.fit && 'graded ' + p.conn[0].r.fit, p.conn[0].r.type].filter(Boolean).join(', ') : [x.met ? `last met ${dayOf(x.met)}${x.counted ? ` (${plural(x.n, 'meeting')} held)` : ''}` : 'never met', x.next ? 'next meeting ' + dayOf(x.next) : '', x.in ? 'they last wrote ' + side(x.in) : 'nothing from them on record', x.out ? 'we last wrote ' + side(x.out) : 'nothing from us on record'].filter(Boolean).join('; ')].filter(Boolean).join(' | ');
+        p.kind === 'connection' ? [p.conn[0].r.fit && 'graded ' + p.conn[0].r.fit, kind(p.conn[0].r.type)].filter(Boolean).join(', ') : [x.met ? `last met ${dayOf(x.met)}${x.counted ? ` (${plural(x.n, 'meeting')} held)` : ''}` : 'never met', x.next ? 'next meeting ' + dayOf(x.next) : '', x.in ? 'they last wrote ' + side(x.in) : 'nothing from them on record', x.out ? 'we last wrote ' + side(x.out) : 'nothing from us on record'].filter(Boolean).join('; ')].filter(Boolean).join(' | ');
     };
     /* A person by id, or by name as someone would write it. `Pat Lee (Northwind)` settles two people of one name. */
     function resolve(s, text) {
@@ -685,12 +698,12 @@
       out.push(`Name: ${p.name} [${id}] | Title: ${p.title || 'not on record'} | Company: ${p.company || 'not on record'}${p.companyId ? ` [${p.companyId}]` : ''}`);
       if (z) {
         out.push(`Priority: ${p.priority || 'not set'} | CRM owner: ${one(z.assigned) || 'not assigned'} | Campaign: ${campWords(p) || 'none'} | Relationship Type: ${p.rel || 'not set'}${z.type ? ' | Contact Type: ' + one(z.type) : ''} | LinkedIn connection in Zoho: ${z.li || 'not set'}${[z.state, z.country].filter(Boolean).length ? ' | Place: ' + [z.state, z.country].filter(Boolean).join(', ') : ''} | In Zoho since ${dayOf(z.created) || 'unknown'}`);
-        out.push(`On file in Zoho: email ${z.raw_email || z.email ? 'yes' : 'no'}, phone ${z.raw_phone || z.phone ? 'yes' : 'no'}, LinkedIn profile ${z.li_slug ? 'yes' : 'no'} (addresses and numbers are not shown to you).`);
+        out.push(`On file in Zoho: email ${z.raw_email || z.email ? 'yes' : 'no'}, phone ${z.raw_phone || z.phone || z.raw_mobile ? 'yes' : 'no'}, LinkedIn profile ${z.li_slug ? 'yes' : 'no'} (addresses and numbers are not shown to you).`);
         if (p.dnc) out.push('DO NOT CONTACT: nobody should write to them.');
         if (p.staff) out.push('This is one of our own team.');
       } else {
         out.push([kindWords(p), p.rel].filter(Boolean).join('; ') + '. So the CRM holds no Priority, owner, deal or task for them.');
-        for (const c of p.conn || []) { const r = c.r; const b = parse(r.brief); out.push([`${c.who}’s LinkedIn connection${r.connected ? ' since ' + dayOf(r.connected) : ''}`, r.fit && `graded ${r.fit} as a partner prospect`, r.type, r.why && 'why: ' + line(r.why, 300), r.refer && 'could refer: ' + line(r.refer, 300)].filter(Boolean).join('; ') + '.'); if (b) out.push('Research on them: ' + line(typeof b === 'object' ? Object.entries(b).filter(([k, v]) => typeof v === 'string' && !/url|source/i.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('. ') : b, 1500)); }
+        for (const c of p.conn || []) { const r = c.r; const b = parse(r.brief); out.push([`${c.who}’s LinkedIn connection${r.connected ? ' since ' + dayOf(r.connected) : ''}`, r.fit && `graded ${r.fit} as a partner prospect`, kind(r.type), r.why && 'why: ' + line(r.why, 300), r.refer && 'could refer: ' + line(r.refer, 300)].filter(Boolean).join('; ') + '.'); if (b) out.push('Research on them: ' + line(typeof b === 'object' ? Object.entries(b).filter(([k, v]) => typeof v === 'string' && !/url|source/i.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('. ') : b, 1500)); }
       }
       const mts = meetingsOf(s, p); const held = mts.filter((m) => m.state.startsWith('held')); const next = mts.filter((m) => m.state === 'booked').reverse(); const other = mts.filter((m) => !m.state.startsWith('held') && m.state !== 'booked');
       const mt = (m) => `${dayOf(m.t)}${m.title ? ` “${m.title}”` : ''}${m.rec ? ' (recorded)' : ''}`;
@@ -707,7 +720,7 @@
         if (dm && dm.status) out.push(`LinkedIn with Shruti, reviewed: ${dm.status}${dm.reply_needed ? ', a reply was owed' : ''}${dm.note ? '; ' + line(dm.note, 240) : ''}.`);
         const conn = [mn && mn.connected && `Mack since ${dayOf(mn.connected)}`, sn && sn.connected && `Shruti since ${dayOf(sn.connected)}`].filter(Boolean);
         if (conn.length) out.push(`Connected on LinkedIn with ${conn.join(' and ')}.`);
-        const g = mn || sn; if (g && g.fit) out.push(`Graded by hand from LinkedIn: ${g.fit}${g.type ? ', ' + g.type : ''}${g.why ? '; ' + line(g.why, 300) : ''}${g.refer ? '; could refer: ' + line(g.refer, 300) : ''}.`);
+        const g = mn || sn; if (g && g.fit) out.push(`Graded by hand from LinkedIn: ${g.fit}${g.type ? ', ' + kind(g.type) : ''}${g.why ? '; ' + line(g.why, 300) : ''}${g.refer ? '; could refer: ' + line(g.refer, 300) : ''}.`);
       }
       const by = rows('introductions').filter((r) => str(r.id) === id && r.Introduced_By_Contact); const to = rows('introductions').filter((r) => str(r.Introduced_By_Contact_id) === id);
       if (by.length) out.push(`Introduced to us by ${by.map((r) => one(r.Introduced_By_Contact)).join(' and ')}.`);
@@ -907,8 +920,8 @@
       targets: () => {
         const lines = []; const c = rows('c90')[0] || null;
         if (c && c.target) {
-          lines.push(`90-day target, ${c.from} to ${c.to}: $${intF(c.revenue)} closed of $${intF(c.target.revenue)}; $${intF(c.openValue)} in ${plural(Number(c.openCount || 0), 'open client deal')} (an amount nobody entered counts as nothing).`);
-          (c.tracks || []).forEach((t) => lines.push(`- ${t.label}: $${intF(t.revenue)} closed${t.target && t.target.revenue ? ` of $${intF(t.target.revenue)}` : ', no target'}; ${plural(Number(t.closed || 0), 'deal')} closed${t.target && t.target.closed ? ` of ${t.target.closed}` : ''}; $${intF(t.openValue)} open in ${plural(Number(t.openCount || 0), 'deal')}.`));
+          lines.push(`90-day target, ${c.from} to ${c.to}: $${intF(c.revenue)} closed of $${intF(c.target.revenue)}; $${intF(c.openValue)} in ${plural(Number(c.openCount || 0), 'client deal')} being worked on (an amount nobody entered counts as nothing)${Number(c.holdCount || 0) ? `; another $${intF(c.holdValue)} in ${plural(Number(c.holdCount), 'deal')} on Hold, which nobody is working` : ''}.`);
+          (c.tracks || []).forEach((t) => lines.push(`- ${t.label}: $${intF(t.revenue)} closed${t.target && t.target.revenue ? ` of $${intF(t.target.revenue)}` : ', no target'}; ${plural(Number(t.closed || 0), 'deal')} closed${t.target && t.target.closed ? ` of ${t.target.closed}` : ''}; $${intF(t.openValue)} open in ${plural(Number(t.openCount || 0), 'deal')}${Number(t.holdCount || 0) ? `, and ${t.holdCount} on Hold` : ''}.`));
         }
         const g = str(view('gaps')); if (g) lines.push(...g.split('\n').filter((l) => l.trim()));
         return lines.length ? { lines, note: 'The dashboard’s own figures.' } : { missing: 'The targets are not part of what this login opens, or have not loaded yet.' };
@@ -947,6 +960,14 @@
       const r = recordOf(s, p, max || SET.pack);
       return { name: p.name, first: first((p.z && p.z.first) || p.name), text: seal(r.text), count: r.count, items: r.items, shown: r.shown };
     }
+    /* What a message written on the spot needs beside the record (ask.js, backend/write.js): what our side last said to
+       them, word for word, so none of it is said again; the name they go by; whether we have talked and met. */
+    async function forMessage(id, max) {
+      const s = await state(); const p = s.reg.byId.get(str(id)); if (!p) return null;
+      const rec = await record(id, max); const x = s.touch.get(p.id) || {};
+      const before = timeline(s, p).filter((e) => e.side === 'us' && e.id && !e.notice && one(e.text)).slice(0, 8).map((e) => cut(seal(tidy(e.text)), 2400));
+      return { ...rec, first: goesBy(p, before), before, known: Boolean(x.in || x.met), met: Boolean(x.met || x.n) };
+    }
     /* The Zoho Contacts a question names in full, so their records can go with it. Read from the contact list alone, so a
        question about nobody does not wait for the bot's history. Two Contacts of one name are left for Claude to ask about. */
     let nameMemo = { src: null, map: new Map() };
@@ -961,7 +982,7 @@
       for (const [k, p] of nameMemo.map) if (p && h.includes(` ${k} `)) out.push(p);
       return out.sort((a, b) => b.name.length - a.name.length).slice(0, most || 3);
     }
-    return { run, record, namedIn, doing, names: Object.keys(tools), lists: Object.keys(LISTS), state };
+    return { run, record, forMessage, namedIn, doing, names: Object.keys(tools), lists: Object.keys(LISTS), state };
   }
 
   const api = { create, tidy, blank, termsOf, passage, norm, SET };
@@ -982,6 +1003,7 @@
     now: () => Date.now(),
     pause: () => new Promise((r) => { setTimeout(r, 0); }),
     notes: root.CC_NOTES,
+    kindName: (k) => (root.CC_FOLLOW && root.CC_FOLLOW.kindName ? root.CC_FOLLOW.kindName(k) : k),
     isFull: () => !(root.CC_SCOPE && root.CC_SCOPE.full === false),
     view: {
       rev: () => call('CC_SENT', 'rev'),

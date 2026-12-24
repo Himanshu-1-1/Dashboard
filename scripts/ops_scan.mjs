@@ -69,8 +69,8 @@ if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/ops_scan.mjs --zoh
    Claude account turns this down, even on the first request, the scan still goes out: every piece keeps its last answer,
    Jira and the deals are read as usual, and the run row says why nothing new was read, which Data health shows. */
 if (!ENV.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY is not set.');
-const claude = makeClaude({ model: MODEL, api: ENV.OPS_API || null });
-const reviewer = makeClaude({ model: REVIEW_MODEL, fallback: MODEL, api: ENV.OPS_API || null });
+const claude = makeClaude({ model: MODEL, api: ENV.OPS_API || null, planMax: 10 }); /* every hour, so its share of the plan is small */
+const reviewer = makeClaude({ model: REVIEW_MODEL, fallback: MODEL, api: ENV.OPS_API || null, planMax: 2 });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -294,6 +294,8 @@ for (const m of [...inbox].sort((a, b) => str(b.at).localeCompare(str(a.at)))) {
   /* only what the reading of the mail called an agreement: an invoice with "Terms: Net 30" in it is not one */
   const r = readings.get(m.id);
   if (!r || !r.contract) continue;
+  /* already signed when it came in: nothing is left to ask for (legal.js arrivedSigned) */
+  if (L.arrivedSigned(m.subject)) continue;
   for (const a of R.contractAttachments(m)) docs.push({ m, a, key: R.docKey(a.text) });
 }
 const seenDoc = new Set();

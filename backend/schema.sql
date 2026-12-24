@@ -36,6 +36,16 @@ CREATE TABLE IF NOT EXISTS draft_log (
   ask TEXT
 );
 CREATE INDEX IF NOT EXISTS draft_log_zid ON draft_log (zid, at);
+-- draft_made: what a message written on the spot was written as (Hemang, Dec 24, 2026): its channel, who it is from and what
+-- the sender has to settle before it goes. It stays beside the message in `drafts` while the team edits it.
+CREATE TABLE IF NOT EXISTS draft_made (
+  zid TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  note TEXT,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL
+);
 -- changes: every change made to Zoho from the dashboard, written before the call to Zoho and closed after it.
 -- Record ids and field values only; no names. old and new are JSON. state: pending | done | failed.
 CREATE TABLE IF NOT EXISTS changes (

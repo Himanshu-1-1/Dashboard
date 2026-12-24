@@ -129,6 +129,8 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   const r = F.scoreOne({ id: 'a', lastOurs: dAgo(9), biz: {}, reply: F.waitingOn({ theirs: later(6) }, NOW) }, NOW);
   assert.equal(r.band, 'Resting');
   assert.equal(r.reach.wait, true);
+  for (const t of ['Not right now, maybe in Q1. Keep me posted.', 'Not at this time, perhaps early next year', 'Probably after the new year', 'Not until March for us']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['Not right now. Please send the pricing first', 'Maybe we can talk about the Q1 rollout', 'Probably best to email me the deck', 'We may need two engineers in January']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
   for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look', 'We haven’t had a chance, our designer was out. Will update you soon', 'Not yet. I plan to do it over the holidays', 'I will send you the lease tomorrow']) assert.equal(F.saysLater(t), true, t);
@@ -425,4 +427,18 @@ test('a mailbox name is read whole: a first name two colleagues share is not eno
   yes('Dana Toll', 'Dana Toll'); yes('toll.dana2', 'Dana Toll'); yes('gregory.hobart', 'Greg Hobart'); yes('greg.hobart', 'Gregory Hobart'); yes('john.q.marsh', 'John Marsh');
   yes('dmarie.toll', 'Dana Marie Toll'); yes('dmt', 'Dana Marie Toll'); yes('kvesna', 'Kira Vesna Zoran'); yes('jose.garcia', 'José García'); yes('dtoll', 'Dana Toll, PMP');
   yes('dana', 'Dana'); no('dana.toll', 'Dana');
+});
+
+test('what kind of partner someone is reads in words, never as a code, and the words decide whether it is one', () => {
+  assert.equal(F.kindName('MGMT_CONSULT'), 'Management or operations consultant');
+  assert.equal(F.kindName('advisor_fin'), 'Finance, legal or M&A advisor');
+  assert.equal(F.kindName('NEW_KIND'), 'New kind', 'a kind nobody has named yet');
+  assert.equal(F.kindName('Fractional CFO'), 'Fractional CFO', 'words stay as they are');
+  assert.equal(F.kindName(null), '');
+  const of = (kind) => F.businessOf({ kind }).reasons;
+  assert.deepEqual(of('MGMT_CONSULT'), ['Management or operations consultant']);
+  assert.deepEqual(of('IT_SERVICES'), ['IT services, MSP or software firm'], 'the rule names MSPs, so an IT firm counts');
+  assert.deepEqual(of('ERP_CRM'), ['ERP or CRM consultant']);
+  for (const k of ['EMPLOYEE', 'INVESTOR', 'ENTERPRISE_EXEC', 'STUDENT', 'SALES_BD']) assert.deepEqual(of(k), [], k);
+  for (const k of ['COACH', 'SALES_BD', 'MGMT_CONSULT', 'ADVISOR_FIN', 'FRACTIONAL', 'STAFFING', 'IT_SERVICES', 'ERP_CRM', 'AGENCY', 'VENDOR_ALLIANCE', 'INVESTOR', 'ENTERPRISE_EXEC', 'EMPLOYEE']) assert.doesNotMatch(F.kindName(k), /_|^[A-Z ]+$/, k);
 });

@@ -45,7 +45,8 @@
     fn: 'The referrer’s Relationship Type is Founder Network.',
     dir: 'No Referred By recorded — business that came direct, or a referrer still to be filled in.',
   };
-  const TRACK_LABEL = { ref: 'Referral Business', fn: 'Founder Network', dir: 'Direct', other: 'Another campaign', none: 'No contact linked' };
+  const TRACK_LABEL = { ref: 'Referral Business', fn: 'Founder Network', dir: 'Direct', other: 'Another campaign' };
+  const MEET_NOTE = 'One row per person per day, by the rule every other card uses: Zoho Completed, a passed team-calendar entry nobody cancelled, or a recorded call. Someone in both campaigns counts in each.';
   /* The sheet's activity targets that nothing in Zoho records, named rather than shown as zero. */
   const NOT_TRACKED = [
     'New engagements (120) and follow-ups (600)',
@@ -72,7 +73,10 @@
     const [y, mo] = key.split('-').map(Number);
     return key + '-' + String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0');
   };
+  /* Working days: weekends and the days the 90-day sheet leaves out (CC_RULES.daysOff) are not among them (Dec 24, 2026:
+     "27 working days left" counted Dec 25, Jan 1 and Jan 18). */
   const weekdays = (from, to) => {
+    if (typeof CC_RULES !== 'undefined' && CC_RULES.workdays) return CC_RULES.workdays(from, to);
     if (noon(to) < noon(from)) return 0;
     let n = 0;
     const end = noon(to);
@@ -88,7 +92,7 @@
 
   dash.calc('c90', {
     title: '90-day sales campaign against target',
-    description: 'The TLS Sales Campaign Goal sheet (Nov 1, 2026 to Jan 31, 2027; $82,500 across Referral Business $60,000 and Founder Network $22,500, $27,500 a month) measured against Zoho. Each client deal (rb_rows: every Deal Type except Reseller/ Referral Partner and Platform Provider Agreement) goes in one track by its referrer: Founder Network when the referring contact’s Relationship Type is Founder Network, Referral Business when any other referrer is recorded, Direct when none is. Revenue is the Amount of deals at stage Closed whose effective won date falls in the window; that date is Zoho’s Closing Date where it holds one, otherwise the moment the deal entered the Closed stage in Zoho’s own Stage History (module DealHistory), which no later edit to the deal moves, and only as a last resort the last-changed date. Deals closed counts the same deals, including those with no Amount, so revenue is a floor. Deals logged counts deals Zoho created in the window, whatever stage they are at now. Open pipeline is every client deal still open, whenever it was created. Pace compares each target with the share of the window’s weekdays that have passed, in Central time.',
+    description: 'The TLS Sales Campaign Goal sheet (Nov 1, 2026 to Jan 31, 2027; $82,500 across Referral Business $60,000 and Founder Network $22,500, $27,500 a month) measured against Zoho. Each client deal (rb_rows: every Deal Type except Reseller/ Referral Partner and Platform Provider Agreement) goes in one track by its referrer: Founder Network when the referring contact’s Relationship Type is Founder Network, Referral Business when any other referrer is recorded, Direct when none is. Revenue is the Amount of deals at stage Closed whose effective won date falls in the window; that date is Zoho’s Closing Date where it holds one, otherwise the moment the deal entered the Closed stage in Zoho’s own Stage History (module DealHistory), which no later edit to the deal moves, and only as a last resort the last-changed date. Deals closed counts the same deals, including those with no Amount, so revenue is a floor. Deals logged counts deals Zoho created in the window, whatever stage they are at now. Open pipeline is every client deal still being worked on, whenever it was created; a deal at Hold is counted apart (hold) and never as money that can close (Dec 24, 2026: $238,000 of the $264,650 open that day was on Hold). Pace compares each target with the share of the window’s weekdays that have passed, in Central time.',
     inputs: ['rb_rows'],
     fn: (rb_rows) => {
       const today = todayCT();
@@ -98,18 +102,21 @@
 
       const won = rb_rows.filter((d) => d.status === 'won' && inWin(d.won_on));
       const made = rb_rows.filter((d) => inWin(d.created));
-      const open = rb_rows.filter((d) => d.status === 'open');
+      /* On Hold is not being worked on, so it never reads as money that can close; it stands on its own line. */
+      const open = rb_rows.filter((d) => d.status === 'open' && d.stage !== 'Hold');
+      const hold = rb_rows.filter((d) => d.status === 'open' && d.stage === 'Hold');
 
       const tracks = TRACKS.map((t) => {
         const mine = (list) => list.filter((d) => trackOf(d) === t.key);
         const w = mine(won);
         const made2 = mine(made);
         const o = mine(open);
+        const h = mine(hold);
         return {
           key: t.key, label: t.label, tone: t.tone, target: t.target, why: TRACK_WHY[t.key],
           revenue: sumAmount(w), closed: w.length, logged: made2.length,
           noAmount: w.filter((d) => !(d.amount > 0)).length,
-          openCount: o.length, openValue: sumAmount(o),
+          openCount: o.length, openValue: sumAmount(o), holdCount: h.length, holdValue: sumAmount(h),
           /* What this track still needs, and whether its own open deals could supply it. Judging the campaign on an
              even weekday pace would be meaningless on a six-deal target: one deal swings it either way. Coverage is
              the question that has an answer — is the money to hit this number already in the pipeline.
@@ -121,7 +128,7 @@
           state: !t.target.revenue ? 'none'
             : sumAmount(w) >= t.target.revenue ? 'met'
               : sumAmount(o) >= t.target.revenue - sumAmount(w) ? 'reachable' : 'short',
-          wonDeals: w, madeDeals: made2, openDeals: o,
+          wonDeals: w, madeDeals: made2, openDeals: o, holdDeals: h,
         };
       });
 
@@ -153,8 +160,8 @@
         target: TOTAL_TARGET,
         revenue: sumAmount(won), closed: won.length, logged: made.length,
         noAmount: won.filter((d) => !(d.amount > 0)).length,
-        openCount: open.length, openValue: sumAmount(open),
-        wonDeals: won, madeDeals: made, openDeals: open,
+        openCount: open.length, openValue: sumAmount(open), holdCount: hold.length, holdValue: sumAmount(hold),
+        wonDeals: won, madeDeals: made, openDeals: open, holdDeals: hold,
         /* The campaign as a whole, by the same three states the bars use, so the top bar cannot drift from them.
            It can read reachable while the verdict reads At risk, and both are true: the total gap is covered by the
            open pipeline, but most of that pipeline is Direct and neither campaign track can reach its own number. */
@@ -170,25 +177,25 @@
 
   dash.calc('c90_meetings', {
     title: '90-day campaign meetings held',
-    description: 'Zoho Meetings with a linked contact whose start time falls inside the campaign window and has already passed, in Central time, split by the contact: Founder Network by Relationship Type, Referral Business by the May 2026 - 100 B2B tag. Meetings with contacts in neither (ICP, Medical Courier, no campaign) and meetings with no linked contact are counted separately and left out of both tracks. The Events query carries no Meeting Status, so a past meeting that was cancelled or never happened still counts here; the P1 meeting frequency section on the B2B tab is the stricter source for B2B prospects.',
-    inputs: ['meetings'],
-    fn: (meetings) => {
+    description: 'Meetings held in the campaign window, by the page’s one meeting rule (met_days: Zoho Completed, a passed team-calendar entry nobody cancelled, or a recorded call; one per person per Central-time day), split by the person: Founder Network by Relationship Type, Referral Business by the May 2026 - 100 B2B tag. Someone in both campaigns counts in each. People in neither (ICP, Medical Courier, no campaign) are counted apart.',
+    inputs: ['met_days', 'qa_contact_rows'],
+    fn: (met_days, qa_contact_rows) => {
       const today = todayCT();
-      const track = (m) => {
-        if (!m.contact_id) return 'none';
-        if (CC_RULES.isFN(m.rel)) return 'fn';
-        if (CC_RULES.hasTag(m.tag, CC_RULES.tags.rp)) return 'ref';
-        return 'other';
-      };
-      return meetings
-        .filter((m) => m.Start_DateTime)
-        .map((m) => ({
-          title: m.Event_Title || 'Meeting', at: ctDay(m.Start_DateTime),
-          contact: m.Who_Id || null, contact_id: m.Who_Id_id ? String(m.Who_Id_id) : null,
-          rel: m['Who_Id.Relationship_Type'] || null, tag: m['Who_Id.Tag'] || null,
-        }))
-        .filter((m) => inWin(m.at) && m.at <= today)
-        .map((m) => ({ ...m, track: track(m) }));
+      const who = new Map(qa_contact_rows.map((r) => [String(r.id), r]));
+      const out = [];
+      met_days.forEach((m) => {
+        const r = who.get(String(m.id));
+        const camps = r && !CC_RULES.excluded(r.priority) ? r.camps || [] : [];
+        const tracks = [camps.includes('fn') && 'fn', camps.includes('rp') && 'ref'].filter(Boolean);
+        m.sources.forEach((x) => {
+          if (!inWin(x.day) || x.day > today) return;
+          (tracks.length ? tracks : ['other']).forEach((track) => out.push({
+            at: x.day, contact: r ? r.name : 'A Zoho contact', contact_id: String(m.id), track, both: tracks.length > 1,
+            seen: [x.zoho && 'Zoho', x.outlook && 'Outlook', x.fireflies && 'Recording'].filter(Boolean).join(', '),
+          }));
+        });
+      });
+      return out;
     },
   });
 
@@ -286,14 +293,14 @@
     const tbl = el('table', 'cc-tbl');
     const thead = el('thead');
     const hr = el('tr');
-    ['Contact', 'Track', 'Date'].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
+    ['Contact', 'Track', 'Date', 'Seen in'].forEach((h) => { const c = el('th', null, h); c.scope = 'col'; hr.append(c); });
     thead.append(hr);
     const tb = el('tbody');
     [...list].sort((a, b) => String(b.at).localeCompare(String(a.at))).forEach((mt) => {
       const tr = el('tr');
       const who = el('td');
       who.append(mt.contact_id ? zLink(mt.contact, 'Contacts', mt.contact_id, 'Open the contact in Zoho CRM') : document.createTextNode('No contact linked'));
-      tr.append(who, el('td', null, TRACK_LABEL[mt.track]), el('td', null, fmtDate(mt.at)));
+      tr.append(who, el('td', null, mt.both ? 'Both' : TRACK_LABEL[mt.track]), el('td', null, fmtDate(mt.at)), el('td', null, mt.seen));
       tb.append(tr);
     });
     tbl.append(thead, tb);
@@ -407,6 +414,7 @@
         t.madeDeals.length ? () => showDeals(t.label + ' — logged in the window', t.madeDeals, t.why) : null));
       facts.append(metric('Open pipeline', moneyF(t.openValue), null,
         t.openDeals.length ? () => showDeals(t.label + ' — open deals', t.openDeals, t.why) : null, 'money'));
+      if (t.holdCount) facts.append(metric('On Hold', moneyF(t.holdValue), null, () => showDeals(t.label + ' — deals on Hold', t.holdDeals, 'Not being worked on, so not counted in what can close.'), 'money'));
       row.append(facts);
 
       if (t.gap > 0) {
@@ -533,7 +541,7 @@
     card.append(el('h4', 'cc-c90-sub', 'Meetings held'));
     const d = dash.data('c90_meetings');
     if (d.status !== 'ok') {
-      card.append(el('p', 'cc-c90-note', d.scope ? 'Zoho Meetings are not part of this login’s data, so meetings are not counted here.' : 'Zoho Meetings aren’t in this build, so meetings can’t be counted here.'));
+      card.append(el('p', 'cc-c90-note', d.scope ? 'Meetings are not part of this login’s data, so they are not counted here.' : 'The meeting lists aren’t in this build, so meetings can’t be counted here.'));
       return card;
     }
     const all = d.data || [];
@@ -541,23 +549,21 @@
     const ref = of('ref');
     const fn = of('fn');
     const other = of('other');
-    const none = of('none');
+    const both = fn.filter((x) => x.both);
     const row = el('div', 'cc-c90-mtgrow');
     row.append(
-      stat('Referral Business', intF(ref.length), 'of 180 target', null, ref.length ? () => showMeetings('Referral Business meetings held', ref, 'Past Zoho Meetings in the window with a contact carrying the B2B tag.') : null),
-      stat('Founder Network', intF(fn.length), 'of 60 target', null, fn.length ? () => showMeetings('Founder Network meetings held', fn, 'Past Zoho Meetings in the window with a Founder Network contact.') : null),
+      stat('Referral Business', intF(ref.length), 'of 180 target', null, ref.length ? () => showMeetings('Referral Business meetings held', ref, MEET_NOTE) : null),
+      stat('Founder Network', intF(fn.length), 'of 60 target', null, fn.length ? () => showMeetings('Founder Network meetings held', fn, MEET_NOTE) : null),
     );
     card.append(row);
-    const left = [];
-    if (other.length) left.push(intF(other.length) + ' with contacts in another campaign');
-    if (none.length) left.push(intF(none.length) + ' with no contact linked');
     const note = el('p', 'cc-c90-note');
-    note.append(document.createTextNode('Counted from Zoho Meetings only, between ' + fmtDate(m.from) + ' and today. The Events query carries no Meeting Status, so a past meeting that was cancelled still counts — the P1 meeting frequency section on the B2B tab is the stricter source for B2B prospects, and it also sees the team’s Outlook calendars, which this does not.'));
-    if (left.length) {
+    note.append(document.createTextNode('Meetings held between ' + fmtDate(m.from) + ' and today, once per person per day, from Zoho, the team calendars and recorded calls.'));
+    if (both.length) note.append(document.createTextNode(' ' + intF(both.length) + ' ' + plural(both.length, 'was', 'were') + ' with someone in both campaigns and ' + plural(both.length, 'counts', 'count') + ' in each.'));
+    if (other.length) {
       note.append(document.createTextNode(' Left out of both: '));
-      const b = el('button', 'cc-c90-open cc-c90-inline', left.join(' and ') + '.');
+      const b = el('button', 'cc-c90-open cc-c90-inline', intF(other.length) + ' with people in another campaign or none.');
       b.type = 'button';
-      b.addEventListener('click', () => showMeetings('Meetings left out of both tracks', [...other, ...none], 'These are in the window but belong to no campaign track, so neither number counts them.'));
+      b.addEventListener('click', () => showMeetings('Meetings left out of both tracks', other, 'Held in the window with someone in ICP, Medical Courier or no campaign, so neither number counts them.'));
       note.append(b);
     }
     card.append(note);
@@ -602,15 +608,17 @@
         '), which counts toward the total but neither track.');
       line(...parts);
     }
+    if (m.holdCount) line(el('strong', null, 'On Hold: '), fig('span', 'cc-c90-inline', moneyF(m.holdValue) + ' in ' + intF(m.holdCount) + ' ' + plural(m.holdCount, 'deal', 'deals'),
+      () => showDeals('Client deals on Hold', m.holdDeals, 'Nobody is working these, so they are not counted in what can close. Revive one by moving it off Hold in Zoho, or close it.')), ', not counted above.');
     const md = dash.data('c90_meetings');
     if (md.status === 'ok') {
       const all = md.data || [];
       const ref = all.filter((x) => x.track === 'ref');
       const fn = all.filter((x) => x.track === 'fn');
       line(el('strong', null, 'Meetings held: '),
-        fig('span', 'cc-c90-inline', intF(ref.length), ref.length ? () => showMeetings('Referral Business meetings held', ref, 'Past Zoho Meetings in the window with a contact carrying the B2B tag.') : null),
+        fig('span', 'cc-c90-inline', intF(ref.length), ref.length ? () => showMeetings('Referral Business meetings held', ref, MEET_NOTE) : null),
         ' of 180 Referral Business, ',
-        fig('span', 'cc-c90-inline', intF(fn.length), fn.length ? () => showMeetings('Founder Network meetings held', fn, 'Past Zoho Meetings in the window with a Founder Network contact.') : null),
+        fig('span', 'cc-c90-inline', intF(fn.length), fn.length ? () => showMeetings('Founder Network meetings held', fn, MEET_NOTE) : null),
         ' of 60 Founder Network.');
     }
     return ul;
@@ -663,9 +671,9 @@
         m.wonDeals.length ? () => showDeals('Closed in the campaign window', m.wonDeals,
           'Every client deal at stage Closed whose won date falls between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + '.') : null),
       stat('Still to close', moneyF(left), 'of the ' + moneyF(m.target.revenue) + ' target'),
-      stat('Open pipeline', moneyF(m.openValue), intF(m.openCount) + ' open ' + plural(m.openCount, 'deal', 'deals') + ' it could come from', null,
+      stat('Open pipeline', moneyF(m.openValue), intF(m.openCount) + ' ' + plural(m.openCount, 'deal', 'deals') + ' being worked on' + (m.holdCount ? '; ' + intF(m.holdCount) + ' more on Hold' : ''), null,
         m.openDeals.length ? () => showDeals('Open client deals', m.openDeals,
-          'Every client deal still open, whenever it was created. This is where the remaining ' + moneyF(left) + ' has to come from.') : null),
+          'Every client deal being worked on, whenever it was created. This is where the remaining ' + moneyF(left) + ' has to come from. Deals on Hold are listed apart.') : null),
       stat('Deals logged', intF(m.logged), 'of ' + intF(m.target.logged) + ' target', m.logged >= m.target.logged ? 'good' : null,
         m.madeDeals.length ? () => showDeals('Deals logged in the campaign window', m.madeDeals,
           'Client deals Zoho created between ' + fmtDate(m.from) + ' and ' + fmtDate(m.to) + ', whatever stage they are at now.') : null),
@@ -716,8 +724,8 @@
   body.append(agreeNote);
   const days = el('p');
   days.append(el('strong', null, 'Working days. '));
-  days.append(document.createTextNode(intF(m.weekdaysTotal) + ' weekdays fall between ' + fmtDate(m.from) + ' and '
-    + fmtDate(m.to) + '. The sheet counts 60, which presumably sets the holidays aside; this page counts every weekday, so the even-pace tick sits slightly later than the sheet’s would. The tick is a reference line only — the verdict is based on whether each track’s open pipeline can reach its number, not on pace.'));
+  days.append(document.createTextNode(intF(m.weekdaysTotal) + ' working days fall between ' + fmtDate(m.from) + ' and '
+    + fmtDate(m.to) + ': weekends, the week of Thanksgiving, Dec 25, Jan 1 and Jan 18 are left out, as on the 90-day sheet. The tick is a reference line only — the verdict is based on whether each track’s open pipeline can reach its number, not on pace.'));
   body.append(days);
   if (m.noAmount) {
     const amt = el('p');

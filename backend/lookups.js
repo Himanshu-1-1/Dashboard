@@ -94,7 +94,7 @@ export const LOOKUP_NAMES = new Set(LOOKUPS.map((t) => t.name));
 
 /* How many times one question may go back for more, by kind of ask. The round after the last one has no lookups, so the
    answer is always written. */
-export const ROUNDS = { draft: 3, person: 6, insights: 6 };
+export const ROUNDS = { draft: 3, write: 4, person: 6, insights: 6 };
 /* What the page may send back, in characters: one result, one round, and everything so far. */
 export const LOOK_MAX = { result: 42000, all: 260000, calls: 8, content: 60000 };
 

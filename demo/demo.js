@@ -386,8 +386,20 @@
     });
     return { summary: results.length ? `${results.length} people on your records fit, best first. Each reason points at the lines it rests on.` : 'Nobody on your records does this work yet.', gaps: place ? 'Location is recorded for only some people, so others may be nearby.' : '', results };
   };
+  /* Write one now: a short message from the latest conversation on this page. No sign-off: the text box is the one place
+     the made-up team's names are not swapped in. */
+  const writeAnswer = (body) => {
+    const d = body.draft || {}; const f = d.first || 'there'; const N = window.CC_NOTES;
+    const last = N ? N.timelineFor(rows('contact_notes'), d.zid)[0] || null : null; const when = last ? dayF(last.on) : '';
+    const owe = last && /^We owe /.test(last.next || '') ? last.next.replace(/^We owe [^ ]+ /, '').replace(/\.$/, '') : '';
+    const text = owe ? `I went back to our exchange on ${when}, and we still owe you ${owe}. Here it is, so you can read it before we speak.`
+      : last ? `I went back to what we talked about on ${when}. Where did it land on your side?`
+        : 'Your team came up while I was looking at who does this well. What takes most of your time this quarter?';
+    const email = d.channel === 'Email';
+    return { message: `${email ? `Subject: ${owe ? 'What we owe you from ' + when : last ? 'Picking up from ' + when : 'A quick question'}\n\n` : ''}Hi ${f},${email ? '\n\n' : ' '}${text}`, note: owe ? `attach ${owe}.` : '' };
+  };
   window.__DEMO_ASK__ = (body) => {
-    if (body.kind !== 'find_q') noted(body.kind === 'find' ? 'Ran the AI search in Find a resource' : body.kind === 'draft' ? 'Asked the AI to change a message' : body.kind === 'person' ? 'Asked the AI about a person' : 'Asked the AI about the open tab');
+    if (body.kind !== 'find_q') noted(body.kind === 'find' ? 'Ran the AI search in Find a resource' : body.kind === 'draft' ? 'Asked the AI to change a message' : body.kind === 'write' ? 'Asked the AI to write a message' : body.kind === 'person' ? 'Asked the AI about a person' : 'Asked the AI about the open tab');
     if (body.kind === 'find_q') return { result: findQ(String(body.ask || '')) };
     if (body.kind === 'find') return { result: findRank(body) };
     if (body.kind === 'draft') {
@@ -399,6 +411,7 @@
       else m = t.replace(/\s*$/, '') + (/\?$/.test(t) ? '' : ' Would Tuesday or Thursday work for a short call?');
       return { message: m, note: 'Revised in the demo. In your build the assistant rewrites it from the whole history with this person.' };
     }
+    if (body.kind === 'write') return writeAnswer(body);
     if (body.kind === 'person') return { text: personAnswer(body) };
     const hit = ANSWERS.find(([re]) => re.test(body.ask || ''));
     if (hit) { try { return { text: hit[1]() }; } catch (err) { /* fall through */ } }

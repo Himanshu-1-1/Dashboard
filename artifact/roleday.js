@@ -356,7 +356,7 @@
       ['Customer', 'Project', 'Deal Type', 'Amount', 'Contract'], (x) => [td(x.account), td(x.deal), td(x.type), amountCell(x), contractCell(x)], 'cc-rd-warn');
     view('collect', a.collect, 'Collect and settle', a.collect.length ? `Work delivered: collect what is still owed and pay any partner commission. Tell the team once both are done, so the deal moves to Amount settled.${a.amounts.collect ? ' ' + moneyF(a.amounts.collect) + ' in Amounts.' : ''}` : '',
       ['Customer', 'Project', 'Amount', 'Completed', 'Referred by', 'Commission'], (x) => [td(x.account), td(x.deal), amountCell(x), td(dateF(x.completed)), td(x.partner || 'Direct'), td(x.commission != null ? moneyF(x.commission) : x.terms || (x.partner ? 'No terms in Zoho' : '—'))], '', 'Nothing is waiting to be settled.');
-    view('fixes', a.fixes, 'For the team to fix in Zoho', a.fixes.length ? 'Each of these is missing something you need to bill it right. You cannot change Zoho; send the list to the team.' : '',
+    view('fixes', a.fixes, 'For the team to fix in Zoho', a.fixes.length ? `Each of these is missing something you need to bill it right. ${root.CC_PERMS instanceof Set && root.CC_PERMS.has('zoho') ? 'Set an amount from the deal’s row on the Deals tab; the rest is changed on the deal in Zoho.' : 'You cannot change Zoho; send the list to the team.'}` : '',
       ['Customer', 'Project', 'What is missing'], (x) => [td(x.account), td(x.deal), td(x.gaps.join('; '))], a.fixes.length ? 'cc-rd-warn' : '', 'Every deal being billed has what it needs in Zoho.');
     const foot = el('p', 'cc-md-links');
     if (tabOk('acct')) foot.append(goTab('Open the Accounting tab for every signed deal', 'acct'));

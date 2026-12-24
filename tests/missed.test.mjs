@@ -150,6 +150,14 @@ test('Not needed hides that one flag only; a newer message from the same person 
   for (const p of all) for (const f of p.flags) assert.match(f.key, re);
 });
 
+test('someone Box Byte wrote to from one of our LinkedIn accounts has been contacted', () => {
+  const people = [{ id: '7', name: 'Gus Intro', account: 'Zeta', priority: '1', camps: [], li_slug: 'gus-intro' }, { id: '6', name: 'Fay Client', account: 'Q', priority: '1', camps: [], li_slug: 'fay-client' }];
+  const intros = ['7', '6'].map((id) => ({ id, Introduced_By_Contact: 'Box Byte Person', Created_Time: dAgo(5) }));
+  const bb = [{ kind: 'lead', s: 'Gus-Intro', fo: dAgo(40), lo: dAgo(30), li: dAgo(20) }, { kind: 'handoff', s: 'fay-client' }];
+  assert.deepEqual(M.flagsOf({ now: NOW, contacts: people, intros, bb }).map((p) => p.zid), ['6']);
+  assert.equal(M.flagsOf({ now: NOW, contacts: people, intros }).length, 2, 'without their record both read as never contacted');
+});
+
 test('introduced and never contacted; a client company gone quiet; order and owner', () => {
   const people = run({
     touch: [touch('z:6', { out: { at: dAgo(50), ch: 'Email', by: 'Hemang' } }), touch('z:1', { in: { at: dAgo(2), ch: 'Email', text: 'A question for you?' } })],

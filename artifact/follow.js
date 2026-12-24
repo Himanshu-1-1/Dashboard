@@ -239,10 +239,12 @@
     p.title = [r.reaction.src, r.reaction.quote ? `“${r.reaction.quote}”${r.reaction.date ? ' (' + r.reaction.date + ')' : ''}` : ''].filter(Boolean).join(': ');
     return p;
   };
+  /* where ask.js puts Write one now: under the line that says why there is no message, or why it is out of date */
+  const writeSlot = (id, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = id; if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   const draftBox = (r) => {
     const d = r.draft;
     const box = el('div', 'cc-fu-draft');
-    if (!d) { box.append(el('p', 'cc-b2-insight', 'No suggested message yet: the daily run writes one for everyone at Priority 1, 3 and 99, so this one is waiting for its next run.')); return box; }
+    if (!d) { box.append(writeSlot(r.id, el('p', 'cc-b2-insight', 'No message is written for them yet. Each day Claude writes up to 200 messages: first for the people we owe something, then by Priority.'))); return box; }
     const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
     const h = el('p', 'cc-fu-dhead'); h.append(el('b', null, KIND[d.kind] || 'Suggested message'), document.createTextNode(` · ${d.channel} from ${d.from}`));
     const ta = el('textarea', 'cc-fu-ta'); ta.value = (d.subject ? 'Subject: ' + d.subject + '\n\n' : '') + str(d.message);
@@ -255,7 +257,7 @@
     if (d.caution) box.append(el('p', 'cc-b2-insight cc-fu-warn', 'Check first: ' + d.caution));
     const drafted = F.ms(d.at);
     const newer = Math.max(r.lastOurs || 0, r.lastTheirs || 0);
-    if (d.stale || (Number.isFinite(drafted) && newer > drafted)) box.append(el('p', 'cc-b2-insight cc-fu-warn', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+    if (d.stale || (Number.isFinite(drafted) && newer > drafted)) box.append(writeSlot(r.id, el('p', 'cc-b2-insight cc-fu-warn', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
     box.append(el('p', 'cc-b2-insight', `Drafted ${dayF(drafted)} by Claude from ${intF(d.records || 0)} records on file. Nothing is sent from here.`));
     return box;
   };
@@ -279,7 +281,7 @@
       const re = el('td'); re.append(pill(r)); if (r.reaction.quote) re.append(el('small', 'cc-fu-quote', `“${r.reaction.quote.slice(0, 90)}${r.reaction.quote.length > 90 ? '…' : ''}”`));
       const msg = el('td');
       const open = st.open.has(r.id);
-      const mb = btn('cc-chip cc-days-btn', r.draft ? (r.draft.kind === 'reply' ? 'Reply' : 'Message') : 'Not drafted', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
+      const mb = btn('cc-chip cc-days-btn', (r.draft ? r.draft.kind === 'reply' : r.reach.owed) ? 'Reply' : 'Message', () => { if (st.open.has(r.id)) st.open.delete(r.id); else st.open.add(r.id); render(); });
       mb.setAttribute('aria-expanded', String(open));
       msg.append(mb);
       if (r.reach.owed && r.reply && r.reply.msg) { const na = el('span', 'cc-noans-slot'); na.dataset.noreply = F.closedRef(r.id, r.reply.msg); msg.append(na); }
@@ -360,7 +362,7 @@
     fold('Resting', resting, 'We wrote to them in the last day, they asked us to come back on a day they named, or they said they would come back to us. Each comes back once that time has passed.');
     fold('Meeting booked', booked, 'A meeting is on the calendar: prepare for it rather than message.');
     fold('Held', hold, 'They sounded unhappy or declined. Not chased; review whether to keep them at this Priority.');
-    if (b.run) parts.push(el('p', 'cc-b2-insight', `Suggested messages and reactions from the daily Claude run of ${dayF(F.ms(b.run.at))}${b.run.pending ? `; ${intF(b.run.pending)} people still waiting to be read` : ''}.`));
+    if (b.run) parts.push(el('p', 'cc-b2-insight', `Suggested messages and reactions from the daily Claude run of ${dayF(F.ms(b.run.at))}${b.run.pending ? `; ${b.run.pending === 1 ? 'one person due a message waits' : intF(b.run.pending) + ' people due a message wait'} for its next run` : ''}.`));
     body.replaceChildren(...parts);
   };
 
@@ -371,7 +373,7 @@
     anchor.before(card);
     return true;
   };
-  window.CC_FOLLOW_VIEW = { render, who, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
+  window.CC_FOLLOW_VIEW = { render, who, draftBox, run: () => { const b = build(); return b && b.run ? { at: F.ms(b.run.at), pending: b.run.pending || 0 } : null; }, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

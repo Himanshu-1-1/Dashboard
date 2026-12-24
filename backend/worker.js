@@ -23,6 +23,7 @@
 import { styleFor, voiceOf } from './voice.mjs';
 import { SONNET, addUsage, cannotUse, costOf, noUsage, refusalOf, refusedWords, tokensIn, usageOf } from './models.js';
 import { LOOKUPS, LookupRefused, ROUNDS, readSteps } from './lookups.js';
+import { SENDERS, WAYS, asWritten, askAgain, better, faultsOf, readTarget, readWritten, tellOf, wholeOf, writeTask } from './write.js';
 
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
@@ -31,7 +32,7 @@ import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { brandRoute, ownBrand } from './brand.js';
 import { LEGAL, LegalRefused, legalReview, canLegal } from './legal.js';
-import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob } from './logins.js';
+import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob, isOwner, canChooseTabs } from './logins.js';
 import { isFull, personSlug } from './scope.js';
 import { saveCaps } from './caps.js';
 import { AcctRefused, listTicks, setTick, canSeeAcct, canTickAcct } from './acct.js';
@@ -48,7 +49,9 @@ const MAX = { body: 700000, context: 180000, ask: 8000, text: 8000, turns: 6, tu
    answer still runs out of room it is asked for again at low effort with twice the limit (askClaude). Nothing here tries
    to switch thinking off: Claude Opus 5.6 refuses such a request. */
 const KINDS = {
-  draft: { max: 8000, effort: 'low' },
+  draft: { max: 8000, effort: 'low', none: 'Claude did not return a revised message this time. Try again.' },
+  /* A message written on the spot for someone the daily run has not written for (backend/write.js). */
+  write: { max: 10000, effort: 'medium', none: 'Claude did not write a message this time. Try again.' },
   person: { max: 16000, effort: 'medium' },
   insights: { max: 16000, effort: 'medium' },
   ping: { max: 1024, effort: 'low' },
@@ -131,6 +134,7 @@ Reply in exactly this form and nothing else:
 the full revised message, ready to copy
 </message>
 <note>one short sentence: what you changed, or the answer to their question</note>`,
+  write: (who, d) => writeTask(d),
   person: (who) => `Task: answer the teammate's question about one person, from everything on record with them. When they ask for a message, say which channel suits it, then write it ready to copy after a line reading "Message:"${voiceOf(who.name, 'Email') ? `, in their own voice unless told otherwise. By email: ${voiceOf(who.name, 'Email')} On LinkedIn or WhatsApp: ${voiceOf(who.name, 'LinkedIn')}` : ', in a professional, warm voice'}
 An email starts with a "Subject:" line, a blank line, then the message, and follows these rules:
 ${styleFor('Email')}
@@ -238,11 +242,11 @@ async function askClaude(env, set, req, k, spent, whole) {
   }
   if (out.refused) throw new Refuse(502, 'refused', refusedWords('answer this', out.refused));
   if (out.calls.length) return out;
-  if (!out.text) throw new Refuse(502, 'model', 'Claude did not write an answer this time. Ask again, or ask about fewer people at once.');
+  if (!out.text) throw new Refuse(502, 'model', k.none || 'Claude did not write an answer this time. Ask again, or ask about fewer people at once.');
   return out;
 }
 
-const draftRow = (r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), how: str(r.how), ask: r.ask == null ? null : str(r.ask), base_at: r.base_at == null ? null : str(r.base_at) });
+const draftRow = (r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), how: str(r.how), ask: r.ask == null ? null : str(r.ask), base_at: r.base_at == null ? null : str(r.base_at), ...(r.channel ? { made: { channel: str(r.channel), from: str(r.sender), note: str(r.note), by: str(r.made_by), at: str(r.made_at) } } : {}) });
 async function saveDraft(env, zid, text, who, how, ask, baseAt, nowIso) {
   await env.DB.batch([
     env.DB.prepare('INSERT INTO drafts (zid, text, by, at, how, ask, base_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(zid) DO UPDATE SET text = excluded.text, by = excluded.by, at = excluded.at, how = excluded.how, ask = excluded.ask, base_at = excluded.base_at')
@@ -251,6 +255,14 @@ async function saveDraft(env, zid, text, who, how, ask, baseAt, nowIso) {
   ]);
   return { zid, text, by: who.name, at: nowIso, how, ask, base_at: baseAt };
 }
+/* What a message written on the spot was written as stays beside it while the team edits it (draft_made). */
+async function saveWritten(env, zid, text, who, made, nowIso) {
+  const saved = await saveDraft(env, zid, text, who, 'written', asWritten(made), null, nowIso);
+  await env.DB.prepare('INSERT INTO draft_made (zid, channel, sender, note, by, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(zid) DO UPDATE SET channel = excluded.channel, sender = excluded.sender, note = excluded.note, by = excluded.by, at = excluded.at')
+    .bind(zid, made.channel, made.from, made.note || null, who.name, nowIso).run();
+  return { ...saved, made: { channel: made.channel, from: made.from, note: made.note, by: who.name, at: nowIso } };
+}
+const madeFor = async (env, zid) => { const r = await env.DB.prepare('SELECT channel, sender, note, by AS made_by, at AS made_at FROM draft_made WHERE zid = ?1').bind(zid).first(); return r || {}; };
 
 /* ---------- routes ---------- */
 async function readBody(req) {
@@ -284,6 +296,11 @@ async function ask(req, env, who, now) {
     if (str(body.text).length > MAX.text) throw new Refuse(400, 'bad', 'The draft is too long to revise here.');
     if (d.zid != null && !ZID_RE.test(str(d.zid))) throw new Refuse(400, 'bad', 'The draft is not tied to a contact.');
   }
+  const target = kind === 'write' ? readTarget(d) : null;
+  if (kind === 'write') {
+    if (!ZID_RE.test(str(d.zid))) throw new Refuse(400, 'bad', 'The message is not tied to a contact.');
+    if (!target) throw new Refuse(400, 'bad', `Pick a channel (${WAYS.join(', ')}) and who it is from (${SENDERS.join(', ')}).`);
+  }
   if (!env.ANTHROPIC_API_KEY) throw new Refuse(503, 'model', 'Ask Claude is not set up yet: the API key is missing.');
 
   let u;
@@ -298,14 +315,29 @@ async function ask(req, env, who, now) {
     rowId = ins.meta.last_row_id;
   } catch (err) { throw new Refuse(503, 'busy', 'The usage log could not be written, so the ask was not sent. Try again.'); }
 
-  const words = `${BASE(who, ctParts(now).long, look)}\n${TASK[kind](who, d, clip(body.screen, MAX.screen))}`;
+  const words = `${BASE(who, ctParts(now).long, look)}\n${TASK[kind](who, target || d, clip(body.screen, MAX.screen))}`;
   const once = kind === 'ping' || FIND_KINDS.has(kind);
   const question = { system: once ? words : [{ type: 'text', text: words, ...KEEP }], messages: buildMessages(body, kind, steps, last), tools: look ? LOOKUPS : null, last };
   /* What was spent is written down whether or not an answer came back, so the monthly budget sees every token. */
   const spent = noUsage();
   const book = async (ok) => { try { await env.DB.prepare('UPDATE asks SET tokens_in = ?1, tokens_out = ?2, micro_usd = ?3, ok = ?4 WHERE id = ?5').bind(tokensIn(spent), spent.out, costOf(set.model, spent), ok, rowId).run(); } catch (err) { /* the count row already stands */ } };
   let out;
-  try { out = await askClaude(env, set, question, KINDS[kind], spent, kind === 'draft' || FIND_KINDS.has(kind)); } catch (err) { if (tokensIn(spent) || spent.out) await book(0); throw err; }
+  try { out = await askClaude(env, set, question, KINDS[kind], spent, kind === 'draft' || kind === 'write' || FIND_KINDS.has(kind)); } catch (err) { if (tokensIn(spent) || spent.out) await book(0); throw err; }
+  /* A message is read in code before anyone sees it, like the daily ones, and goes back once with what is wrong. */
+  let wrote = null;
+  if (kind === 'write' && !out.calls.length) {
+    await book(1); /* what was spent so far, whatever happens next */
+    const records = [ctParts(now).long, body.context, ...steps.flatMap((s) => s.results.map((r) => r.content))].map(str).join('\n');
+    wrote = readWritten(out.text, target, noDashes); let left = wrote.message ? faultsOf(wrote, target, records) : [];
+    if (left.length) {
+      try {
+        const next = await askClaude(env, set, { ...question, last: true, messages: [...question.messages, { role: 'assistant', content: out.content }, { role: 'user', content: askAgain(left, wrote) }] }, KINDS[kind], spent, true);
+        const second = readWritten(next.text, target, noDashes); const still = second.message ? faultsOf(second, target, records) : left;
+        if (second.message && better(still, left)) { wrote = second; left = still; }
+      } catch (err) { /* the first version stands, with what is wrong told to the sender */ }
+    }
+    wrote.tell = tellOf(wrote, left);
+  }
   const micro = costOf(set.model, spent);
   await book(1);
 
@@ -318,12 +350,18 @@ async function ask(req, env, who, now) {
     if (!result) throw new Refuse(502, 'model', 'Claude’s answer could not be read this time. Search again.');
     return { ok: true, result, cut: out.cut, usage: used };
   }
+  if (kind === 'write') {
+    if (!wrote.message) throw new Refuse(502, 'model', 'Claude did not write a message this time. Try again.');
+    const text = wholeOf(wrote); let saved = null;
+    if (canChange(env, who)) { try { saved = await saveWritten(env, target.zid, clip(text, MAX.text), who, { ...target, note: clip(wrote.tell, 400) }, nowIso); } catch (err) { saved = null; } }
+    return { ok: true, message: text, note: wrote.tell, made: { channel: target.channel, from: target.from }, cut: out.cut, saved, usage: used };
+  }
   if (kind === 'draft') {
     const r = readDraft(out.text);
     let saved = null;
     /* kept for everyone only for a login that may change Zoho; anyone else gets the revision back, unsaved */
     if (r.message && r.message !== str(body.text).trim() && d.zid != null && canChange(env, who)) {
-      try { saved = await saveDraft(env, str(d.zid), r.message, who, 'claude', clip(body.ask, 300), d.base_at ? clip(d.base_at, 40) : null, nowIso); } catch (err) { saved = null; }
+      try { saved = await saveDraft(env, str(d.zid), r.message, who, 'claude', clip(body.ask, 300), d.base_at ? clip(d.base_at, 40) : null, nowIso); saved = draftRow({ ...saved, ...(await madeFor(env, saved.zid)) }); } catch (err) { /* saved stays null when the save itself failed */ }
     }
     return { ok: true, message: r.message, note: r.note || (r.message ? '' : 'Claude did not return a revised message.'), cut: out.cut, saved, usage: used };
   }
@@ -402,7 +440,7 @@ async function route(req, env, now, ctx, headers) {
   }
   if (req.method === 'GET' && path === '/me') {
     const u = await usage(env, who, now);
-    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, pay: Boolean(who.pay), manage: who.perms.has('manage'), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), can_bb: canBB(who) && zohoReady(env), prefs: await readPrefs(env, who),
+    return { ok: true, name: who.name, team: who.team, perms: [...who.perms], tabs: who.tabs || null, roles: who.roles || ['sales'], scope: who.scope || { full: true, parts: [] }, pay: Boolean(who.pay), manage: who.perms.has('manage'), owner: !who.team && !who.deploy && isOwner(env, who.name), can_tabs: canChooseTabs(env, who), model: set.model, usage: usageView(u, set), can_change: canChange(env, who) && zohoReady(env), can_activity: canViewActivity(env, who), can_legal: canLegal(env, who), can_acct: canSeeAcct(who), can_tick: canTickAcct(who), can_save_drafts: canChange(env, who), can_bb: canBB(who) && zohoReady(env), prefs: await readPrefs(env, who),
       /* Round 2 (Dec 11, 2026): a person's own task list, the finance list, legal items and the finished-project checks */
       me_slug: who.team || who.deploy ? null : personSlug(who.name), can_tasks: !who.team && !who.deploy, can_fin_tick: canTickWork(who, 'fin', ''), can_see_checks: canSeeChecks(who), can_check: canAnswerCheck(who) };
   }
@@ -498,7 +536,7 @@ async function route(req, env, now, ctx, headers) {
   if (req.method === 'POST' && path === '/learn/switch') return setSwitch(env, now, who, canChange(env, who), await readBody(req));
   if (path === '/drafts') {
     if (req.method === 'GET') {
-      const rows = await env.DB.prepare('SELECT zid, text, by, at, how, ask, base_at FROM drafts ORDER BY at DESC LIMIT 2000').all();
+      const rows = await env.DB.prepare('SELECT d.zid, d.text, d.by, d.at, d.how, d.ask, d.base_at, m.channel, m.sender, m.note, m.by AS made_by, m.at AS made_at FROM drafts d LEFT JOIN draft_made m ON m.zid = d.zid ORDER BY d.at DESC LIMIT 2000').all();
       return { ok: true, drafts: (rows.results || []).map(draftRow) };
     }
     /* Saving or discarding a message everyone sees: a login that may change Zoho, as with the marks. */
@@ -509,7 +547,8 @@ async function route(req, env, now, ctx, headers) {
       if (!ZID_RE.test(zid)) throw new Refuse(400, 'bad', 'The draft is not tied to a contact.');
       if (!text) throw new Refuse(400, 'bad', 'There is nothing to save.');
       if (text.length > MAX.text) throw new Refuse(400, 'bad', 'The draft is too long to save.');
-      return { ok: true, saved: await saveDraft(env, zid, text, who, 'hand', null, body.base_at ? clip(body.base_at, 40) : null, now.toISOString()) };
+      const kept = await saveDraft(env, zid, text, who, 'hand', null, body.base_at ? clip(body.base_at, 40) : null, now.toISOString());
+      return { ok: true, saved: draftRow({ ...kept, ...(await madeFor(env, zid)) }) };
     }
     if (req.method === 'DELETE') {
       const zid = str(url.searchParams.get('zid'));
@@ -517,6 +556,7 @@ async function route(req, env, now, ctx, headers) {
       await env.DB.batch([
         env.DB.prepare('INSERT INTO draft_log (zid, text, by, at, how, ask) VALUES (?1, ?2, ?3, ?4, ?5, NULL)').bind(zid, '', who.name, now.toISOString(), 'discard'),
         env.DB.prepare('DELETE FROM drafts WHERE zid = ?1').bind(zid),
+        env.DB.prepare('DELETE FROM draft_made WHERE zid = ?1').bind(zid),
       ]);
       return { ok: true, zid };
     }

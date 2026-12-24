@@ -81,7 +81,11 @@
     if (!tl.length) return null;
     const n = tl[0];
     const waiting = n.direction === 'theirs';
-    return { at: n.filed, on: n.on, onSrc: n.onSrc, text: n.text, story: n.story, next: n.next || null, waiting, owed: Boolean(n.next) && !waiting };
+    /* a step that a later message, call or meeting of ours has settled is not the next step (notes-engine.js) */
+    const eng = NE(); let since = null;
+    if (eng && eng.sinceNote) since = eng.sinceNote(n, eng.sinceIndex({ touch: okRows('touch_all').filter((r) => String(r.zid) === String(id)), sent: window.CC_SENT ? window.CC_SENT.of(id) : [] }));
+    const settled = Boolean(since && since.settled);
+    return { at: n.filed, on: n.on, onSrc: n.onSrc, text: n.text, story: n.story, next: n.next || null, waiting, settled, owed: Boolean(n.next) && !waiting && !settled };
   };
 
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
@@ -119,6 +123,21 @@
     if (/^https?:\/\//i.test(t)) return t;
     return /^([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[^/?#\s]+/i.test(t) ? 'https://' + t : null;
   };
+  /* The numbers Zoho holds on someone: Phone, then Mobile (on the Contacts layout since Dec 24, 2026), the same number once. */
+  const phonesOf = (z) => {
+    const out = []; const seen = new Set();
+    for (const [n, kind] of [[z.raw_phone || z.phone, ''], [z.raw_mobile, 'mobile']]) {
+      const d = String(n || '').replace(/\D/g, '').slice(-10);
+      if (d && !seen.has(d)) { seen.add(d); out.push({ n: String(n), kind }); }
+    }
+    return out;
+  };
+  /* Each as a link to call; the mobile says so. */
+  const telsInto = (box, tels) => tels.forEach(({ n, kind }) => {
+    if (box.childNodes.length) box.append(document.createTextNode(' \u00b7 '));
+    const a = el('a', 'cc-fd-mail', n); a.href = 'tel:' + n.replace(/[^+\d]/g, ''); box.append(a);
+    if (kind) box.append(el('span', 'cc-fd-dim2', ' ' + kind));
+  });
   /* The bot's memory notes are markdown with front matter. */
   const memoryText = (s) => String(s || '').replace(/^---[\s\S]*?\n---\s*/, '').trim();
   const gistOf = (s) => String(s || '').replace(/^(?:\[[A-Z0-9_-]+:[^\]]*\]\s*)+/, '').replace(/\[cid:[^\]]*\]/g, '').replace(/<?https?:\/\/[^\s>]+>?/g, '').replace(/\s+/g, ' ').trim();
@@ -184,6 +203,8 @@
   let feed = null;
   let feedState = 'idle';
   let draftOpen = null; /* the contact whose draft is unfolded */
+  /* where ask.js puts Write one now: for someone nobody has written to today, or under a message that is out of date */
+  const writeSlot = (id, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = String(id); if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   let feedMsg = '';
   const feedIndex = { byZoho: new Map(), items: new Map(), commits: new Map(), notes: new Map(), meets: new Map() };
   const indexFeed = () => {
@@ -246,16 +267,18 @@
     b.timeline = timelineFor(id);
     b.digest = okRows('cos_digest').find((c) => String(c.zoho_id) === id) || null;
 
-    /* Meetings. For a B2B prospect `mtg_people` has already reconciled Zoho, Outlook and Fireflies; for everyone else
-       the Zoho Events list and the feed's calendar and calls are combined the same way, one Central-time day each. */
+    /* Meetings, one Central-time day each. Without the shared list, the Zoho Events list and the feed's calendar and calls
+       are put together here. */
     const held = new Map();
     const mark = (iso, src) => { const d = ctDay(iso); if (!d) return; const h = held.get(d) || { day: d, srcs: new Set() }; h.srcs.add(src); held.set(d, h); };
     let next = null;
     const keepNext = (iso) => { if (iso && (!next || iso < next)) next = iso; };
     const now = new Date().toISOString();
-    if (b.mtg) {
-      (b.mtg.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
-      next = b.mtg.next || null;
+    /* the page's one list of meetings held, for everyone in Zoho (met_days, b2b-today.js; Dec 24, 2026) */
+    const shared = b.mtg || (typeof window.CC_MET === 'function' ? window.CC_MET(id) : null);
+    if (shared) {
+      (shared.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
+      next = shared.next || null;
     } else {
       okRows('meetings').filter((m) => String(m.Who_Id_id || '') === id).forEach((m) => {
         if (!m.Start_DateTime) return;
@@ -356,7 +379,7 @@
     /* The bot's own next action, where no CRM fact above it is more specific. It sits here rather than above the
        Zoho branches because a reply owed or an unsigned agreement is the harder commitment; both stay visible in the
        brief either way, which is what treating the note as intelligence means in practice. */
-    if (b.note && b.note.next) return { text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
+    if (b.note && b.note.next && !b.note.settled) return { text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
     if (!b.n) return { text: b.z.li === 'Requested' ? 'The LinkedIn request is still pending: follow it up, or try email' : 'Ask for a first meeting', tone: 'ok' };
     if (openDeal && openDeal.next_step) return { text: `${clip(openDeal.next_step, 110)} (from the deal ${openDeal.deal})`, tone: 'ok' };
     if (b.since != null && b.since >= QUIET_DAYS) return { text: `Suggest a follow-up call; last met ${dayF(b.last)}${ask ? `. Ask next: ${ask}` : ''}`, tone: 'ok' };
@@ -684,7 +707,7 @@
     if (lc) {
       const d = agoDays(lc.at);
       const who = lc.dir === 'inbound' ? ', from them' : lc.dir === 'outbound' ? ', from us' : '';
-      const move = b.reply ? ' A reply is owed.' : b.note && b.note.next ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
+      const move = b.reply ? ' A reply is owed.' : b.note && b.note.next && !b.note.settled ? (b.note.waiting ? ' Their move.' : ' Our move.') : '';
       out.push({ t: `Last contact ${dayF(lc.at)} (${ago(d)})${lc.ch ? ` by ${lc.ch === 'LinkedIn' ? 'LinkedIn' : lc.ch.toLowerCase()}` : ''}${who}.${move}`, tone: b.reply ? 'bad' : d > QUIET_DAYS ? 'warn' : '' });
     } else out.push({ t: 'No conversation with them on record.', tone: 'warn' });
     const open = b.deals.filter((d) => !/^Closed/i.test(String(d.stage || '')));
@@ -698,7 +721,7 @@
     }
     const gaps = [];
     if (!(z.raw_email || z.email)) gaps.push('email');
-    if (!(z.raw_phone || z.phone)) gaps.push('phone');
+    if (!phonesOf(z).length) gaps.push('phone');
     if (!liUrl(z.linkedin)) gaps.push('LinkedIn');
     if (!z.assigned) gaps.push('CRM owner');
     if (!z.priority) gaps.push('Priority');
@@ -753,8 +776,8 @@
       }
       kv(facts, 'Email', box);
     } else kv(facts, 'Email', el('span', 'cc-fd-miss', 'Not in Zoho'));
-    const tel = z.raw_phone || z.phone;
-    if (tel) { const a = el('a', 'cc-fd-mail', tel); a.href = 'tel:' + String(tel).replace(/[^+\d]/g, ''); kv(facts, 'Phone', a); }
+    const tels = phonesOf(z);
+    if (tels.length) { const box = el('span'); telsInto(box, tels); kv(facts, 'Phone', box); }
     else kv(facts, 'Phone', el('span', 'cc-fd-miss', 'Not in Zoho'));
     if (liUrl(z.linkedin)) {
       const a = el('a', 'cc-fd-mail', z.li_slug ? 'linkedin.com/in/' + z.li_slug : 'Profile');
@@ -791,8 +814,7 @@
     const reach = el('p', 'cc-fd-reach');
     const raddr = z.raw_email || z.email;
     if (raddr) { const a = el('a', 'cc-fd-mail', raddr); a.href = 'mailto:' + raddr; reach.append(a); }
-    const rtel = z.raw_phone || z.phone;
-    if (rtel) { if (reach.childNodes.length) reach.append(document.createTextNode(' · ')); const a = el('a', 'cc-fd-mail', rtel); a.href = 'tel:' + String(rtel).replace(/[^+\d]/g, ''); reach.append(a); }
+    telsInto(reach, phonesOf(z));
     if (reach.childNodes.length) parts.push(reach);
 
     const ins = el('section', 'cc-fd-sec cc-fd-ins');
@@ -852,7 +874,7 @@
       body.append(row);
       if (ai.basis) body.append(el('p', 'cc-fd-dim', 'Based on: ' + ai.basis));
       if (ai.caution) body.append(el('p', 'cc-fd-stale', 'Check first: ' + ai.caution));
-      if (ai.stale) body.append(el('p', 'cc-fd-stale', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+      if (ai.stale) body.append(writeSlot(b.id, el('p', 'cc-fd-stale', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
       const when = new Date(ai.at);
       body.append(el('p', 'cc-fd-dim', `Drafted ${Number.isNaN(when.getTime()) ? 'earlier' : when.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })} by Claude from the records on file.`));
       /* the rule-based draft stays one click away: it follows the latest CRM facts even on a day the daily run is behind */
@@ -864,12 +886,14 @@
       det.append(body);
       next.append(det);
     } else if (!z.dnc) {
+      /* nobody has written to them today: Claude writes one here on request (ask.js), and the plain template stays below */
+      next.append(writeSlot(b.id, el('p', 'cc-fd-dim', 'No message is written for them yet.')));
       const d = draftFor(b);
       const det = el('details', 'cc-fd-draft');
       /* stays as the person left it when the brief redraws (a mark or a change in Zoho redraws it) */
       det.open = draftOpen === String(b.id);
       det.addEventListener('toggle', () => { if (det.open) draftOpen = String(b.id); else if (draftOpen === String(b.id)) draftOpen = null; });
-      const sm = el('summary', null, `Draft ${/^[aeiou]/i.test(d.channel) ? 'an' : 'a'} ${d.channel.replace(/^Email$/, 'email')}`);
+      const sm = el('summary', null, `Or start from the plain template (${d.channel})`);
       det.append(sm);
       const body = el('div', 'cc-fd-draftbody');
       body.append(el('p', 'cc-fd-dim', d.basis));
@@ -1087,12 +1111,12 @@
       };
       if (outAt > inAt) {
         const n = agoDays(outAt);
-        intel.push(`${who(b.mailOut)} wrote last, on ${dayF(outAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}). Waiting on ${firstName(z.name)}${n >= 7 ? '; time for a nudge' : ''}.`);
+        intel.push(`${who(b.mailOut)} wrote last, on ${dayF(outAt)} (${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`}). Waiting on ${firstName(z.name)}${n >= 7 ? '; time for a nudge' : ''}.`);
         const a = asks(b.mailOut.text);
         if (a.length) intel.push(`We asked for: ${a.map((x) => clip(x, 90)).join('; ')}.`);
       } else if (inAt) {
         const n = agoDays(inAt);
-        intel.push(`${firstName(z.name)} wrote last, on ${dayF(inAt)} (${n === 0 ? 'today' : `${intF(n)} days ago`}), and nothing has gone back by email.`);
+        intel.push(`${firstName(z.name)} wrote last, on ${dayF(inAt)} (${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`}), and nothing has gone back by email.`);
       }
       if (intel.length) { const ul = el('ul', 'cc-fd-inslist'); intel.forEach((t) => ul.append(el('li', 'cc-fd-ins-' + (outAt > inAt ? 'ok' : 'bad'), t))); sec.append(ul); }
       const mailCard = (it, label) => {

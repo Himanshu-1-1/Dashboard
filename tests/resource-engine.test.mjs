@@ -215,3 +215,11 @@ test('a skill from a LinkedIn endorsement or their own message places a person a
   assert.ok(E.whyOf(E.search([sd], 'salesforce').rows[0]).some((w) => w.includes('LinkedIn message')));
   assert.equal(mk({ e: ['nope'], m: [] }).c.skills.length, 0);
 });
+
+test('the kind from the LinkedIn review reads in words, never as its code', () => {
+  for (const k of ['IT_SERVICES', 'MGMT_CONSULT', 'COACH', 'ADVISOR_FIN', 'ERP_CRM', 'STAFFING', 'FRACTIONAL', 'AGENCY', 'SALES_BD']) {
+    const c = E.classify({ position: 'Founder', company: 'Quillhaven', gtype: k });
+    const words = c.skills.flatMap((s) => s.terms || []);
+    assert.ok(words.length, k); assert.ok(words.every((w) => /[a-z]{3}/.test(w) && !/undefined|_|\bmgmt\b|\bfin\b|\bbd\b/.test(w)), `${k}: ${words}`);
+  }
+});

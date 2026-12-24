@@ -19,8 +19,8 @@
 // Two steps. Extract: each new record (a call, or a person's new emails, messages, notes and meeting descriptions) goes to
 // the model, which returns the needs a named outside person voiced or implied, each with a verbatim quote that is then
 // checked against the record (a quote not found is dropped). Consolidate: each person's needs from the last 90 days go
-// back with every deal on them or their company, to merge repeats and say whether an OPEN deal already covers each need.
-// A need covered by an open deal is kept but marked, so the page can fold it away; everything else is a possible deal.
+// back with every deal on them or their company, to merge repeats and say whether an open deal, or a signed one we are
+// still delivering, already covers each need. A covered need is kept but marked, so the page can fold it away; everything else is a possible deal.
 // Node standard library only (Node 20+ for fetch).
 import { constants, createDecipheriv, createHash, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,9 +39,14 @@ const MAX_CALLS = Number(ENV.DEAL_SIGNALS_MAX_CALLS || 150); /* model calls per 
 const CALL_CHARS = 60000; /* a transcript longer than this is cut; the summary always goes with it */
 const GROUP_CHARS = 30000; /* a person's small records are sent together up to this size */
 const PROMPT_V = 'v2'; /* bump to send everything again after a prompt change */
+const MERGE_V = 'm2'; /* bump when only the check of needs against deals changes: one call a person, no record read again */
 const TEAM_FIRST = ['mack', 'hemang', 'shruti', 'himanshu', 'vansh', 'meera', 'pulkit', 'harsh', 'bilal', 'devjet'];
 const OPEN_STAGES_NOT = new Set(['closed', 'closed lost', 'closed lost to competition', 'closed won',
   'work completed', 'amount settled', 'closed completed', 'settled up', 'negotiation/review']);
+/* Closed is signed and being delivered; what the client says about that work is part of it, not a new deal (Dec 24, 2026:
+   13 of the 62 needs with no deal came from one client whose project we were building). Work Completed and Amount Settled
+   are finished, so new work with that client is a need again. Negotiation/Review is Zoho's own name behind Closed. */
+const DELIVERING = new Set(['closed', 'closed won', 'negotiation/review']);
 const NOT_CLIENT_TYPES = /referral partner|platform provider/i;
 const EXCLUDE_SRC = /neo ?sapien/i;
 
@@ -62,7 +67,7 @@ const inWindow = (at) => { const t = new Date(at); return !Number.isNaN(t.getTim
 /* ---------- inputs ---------- */
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/deal_signals.mjs --zoho review.json --in sealed/ --out out/');
-const claude = makeClaude({ model: MODEL, onFatal: fail });
+const claude = makeClaude({ model: MODEL, onFatal: fail, planMax: 40 });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
@@ -197,8 +202,8 @@ For each need return: "unit" (the record id it came from), "person" (the roster 
 Reply with JSON only, in the form {"needs":[...]}, and {"needs":[]} when there are none. Never invent or reword a quote.`;
 const CONSOLIDATE = `${ABOUT}
 You get the needs found for one person over the last ${DAYS} days and every deal in our CRM on them or their company.
-Merge needs that are the same piece of work into one. For each distinct need say whether an OPEN deal (a stage other than Closed, Work Completed, Amount Settled, Closed Lost or Closed Lost to Competition) already covers that same work.
-A deal covers a need only when it is for that work; a deal for something else, a partner or referral agreement, or a closed deal never covers it (say so in "why" when a closed deal was for it).
+Merge needs that are the same piece of work into one. For each distinct need say whether a deal already covers that same work. Two kinds can: an open deal (any stage that is not one of those named next), and a signed deal we are still delivering (stage Closed). Work Completed and Amount Settled are finished; Closed Lost and Closed Lost to Competition were lost.
+A deal covers a need only when it is for that work. For a signed deal being delivered that takes in what they say about the product or project we are building for them: a feature, a fix, a question, content, a launch detail. Work beyond that project is a new need, even for the same client. A deal for something else, a partner or referral agreement, or a finished or lost deal never covers it (say so in "why" when a finished or lost deal was for it).
 Reply with JSON only: {"needs":[{"need":"at most 15 words","evidence":["need ids"],"covered_by":"deal id or null","why":"one short sentence","confidence":"high|medium|low"}]}.`;
 
 const roster = (zids) => zids.map((z) => { const p = people.get(z); return `- ${z}: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}`; }).join('\n');
@@ -279,7 +284,7 @@ for (const c of live) for (const [j, n] of c.needs.entries()) {
   else if (str(n.speaker).trim() && !/^(speaker\s*\d+|unknown|unidentified|guest|participant\s*\d*)$/i.test(str(n.speaker).trim())) continue;
   else unmatched.push({ kind: 'unmatched', key: id, need: n.need, speaker: n.speaker, quote: n.quote, implied: n.implied, conf: n.conf, at: c.at, src: c.src, title: c.title, link: c.link });
 }
-const isOpen = (d) => !OPEN_STAGES_NOT.has(str(d.Stage).toLowerCase());
+const canCover = (d) => { const s = str(d.Stage).toLowerCase(); return DELIVERING.has(s) || !OPEN_STAGES_NOT.has(s); };
 const dealsOf = (p) => deals.filter((d) => lookupId(d.Contact_Name) === p.zid || (p.accountId && lookupId(d.Account_Name) === p.accountId));
 const rows = [];
 const byPerson = new Map(); for (const n of raw) { if (!byPerson.has(n.person)) byPerson.set(n.person, []); byPerson.get(n.person).push(n); }
@@ -288,10 +293,10 @@ for (const [zid, list] of byPerson) {
   const pd = dealsOf(p).filter((d) => !NOT_CLIENT_TYPES.test(str(d.Deal_Type)));
   const input = { needs: list.map((n) => ({ id: n.id, need: n.need, quote: n.quote, src: n.src, date: str(n.at).slice(0, 10) })),
     deals: pd.map((d) => ({ id: str(d.id), name: str(d.Deal_Name), type: str(d.Deal_Type), stage: str(d.Stage), next: str(d.Next_Step).slice(0, 200), description: scrub(d.Description).slice(0, 400) })) };
-  const h = sha([PROMPT_V, input]);
+  const h = sha([PROMPT_V, MERGE_V, input]);
   let merged = groupCache.get(zid) && groupCache.get(zid).h === h ? groupCache.get(zid).out : null;
   if (!merged) {
-    if (list.length === 1 && !pd.some(isOpen)) merged = [{ need: list[0].need, evidence: [list[0].id], covered_by: null, why: pd.length ? 'Only closed deals on record.' : 'No deal on them or their company.', confidence: list[0].conf }];
+    if (list.length === 1 && !pd.some(canCover)) merged = [{ need: list[0].need, evidence: [list[0].id], covered_by: null, why: pd.length ? 'Only finished or lost deals on record.' : 'No deal on them or their company.', confidence: list[0].conf }];
     else if (claude.tally.calls < MAX_CALLS && !claude.stopped) {
       try {
         const out = await ask(CONSOLIDATE, `Person: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}\n\n${JSON.stringify(input, null, 1)}`, 8000);
@@ -311,7 +316,7 @@ for (const [zid, list] of byPerson) {
     const ev = (Array.isArray(m.evidence) ? m.evidence : []).map((x) => byId.get(str(x))).filter(Boolean);
     if (!ev.length) continue;
     ev.sort((a, b) => str(b.at).localeCompare(str(a.at)));
-    const deal = m.covered_by ? pd.find((d) => str(d.id) === str(m.covered_by) && isOpen(d)) : null;
+    const deal = m.covered_by ? pd.find((d) => str(d.id) === str(m.covered_by) && canCover(d)) : null;
     rows.push({ kind: 'need', zid, name: p.name, company: p.company, need: scrub(m.need).slice(0, 140) || ev[0].need, implied: ev.every((e) => e.implied), conf: ['high', 'medium', 'low'].includes(m.confidence) ? m.confidence : ev[0].conf,
       covered: deal ? { id: str(deal.id), name: str(deal.Deal_Name), stage: str(deal.Stage) } : null, why: scrub(m.why).slice(0, 200), unchecked: Boolean(m.unchecked),
       first: ev[ev.length - 1].at, last: ev[0].at, ev: ev.slice(0, 6).map((e) => ({ src: e.src, at: e.at, quote: e.quote, speaker: e.speaker, title: e.title, link: e.link })) });

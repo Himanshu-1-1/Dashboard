@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/cf-check.yml']
+    paths: ['.github/workflows/cf-check.yml', 'scripts/claude_plan.mjs']
 
 permissions:
   contents: read
@@ -47,6 +47,20 @@ jobs:
           set -u
           k=$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $ASK_KEY" -H "anthropic-version: 2023-06-01" "https://api.anthropic.com/v1/models?limit=1")
           if [ "$k" = 200 ]; then echo "Anthropic key: ok"; else echo "Anthropic key: FAILED ($k)"; exit 1; fi
+
+  # The optional Claude plan the jobs go on with when the API credit is out (scripts/claude_plan.mjs): one short question.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Claude plan token
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node scripts/claude_plan.mjs check
 
   logins-and-zoho:
     runs-on: ubuntu-latest

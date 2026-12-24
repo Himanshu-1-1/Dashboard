@@ -494,7 +494,7 @@
     const eng = NE();
     if (!eng) return { items: [], gap: 'The note engine is not in this build.' };
     let items;
-    try { items = eng.actionItems(noteRows(), { today: todayCT() }); } catch (err) { return { items: [], gap: 'The notes could not be read: ' + (err && err.message ? err.message : err) }; }
+    try { items = eng.actionItems(noteRows(), { today: todayCT(), since: eng.sinceIndex({ touch: okRows('touch_all'), sent: window.CC_SENT ? window.CC_SENT.all() : [] }) }); } catch (err) { return { items: [], gap: 'The notes could not be read: ' + (err && err.message ? err.message : err) }; }
     const people = new Map(okRows('qa_contact_rows').map((r) => [String(r.id), r]));
     const tasks = okRows('open_tasks');
     let dnc = 0;

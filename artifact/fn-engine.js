@@ -8,7 +8,8 @@
   /* ---------- settings: every threshold, weight and target in one place ---------- */
   const DEFAULTS = {
     tz: 'America/Chicago',
-    campaign: { start: '2026-08-17', end: '2026-12-18' },
+    /* set for Aug 17 to Dec 18, 2026; Hemang carried the same numbers on to the end of the 90-day campaign (Dec 24, 2026) */
+    campaign: { start: '2026-08-17', end: '2027-01-31' },
     /* Targets from the Founder Network scorecard Mack shared on Oct 17, 2026 (Telegram photo 118). */
     targets: [
       { id: 'members', label: 'Founder Network contacts in Zoho', target: 450, unit: 'contacts' },
@@ -40,8 +41,9 @@
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const list = (v) => (Array.isArray(v) ? v : str(v).split(',').map((x) => x.trim()).filter(Boolean));
   const isFN = (rel) => list(rel).includes('Founder Network');
-  /* Mack, Oct 24, 2026: once a contact carries the B2B tag, Shruti tracks that journey on B2B, so the Founder Network
-     tab leaves it out everywhere, scorecard included. Zoho itself is not changed. */
+  /* Mack, Oct 24, 2026: once a contact carries the B2B tag, Shruti tracks that journey on B2B, so this tab's work lists
+     leave it out. The scorecard counts everyone in the Founder Network, in B2B or not (Hemang, Dec 24, 2026: someone in
+     both campaigns counts in each). Zoho itself is not changed. */
   const isB2BTagged = (z, settings = DEFAULTS) => Boolean(z) && list(z.Tag).includes(settings.b2bTag);
   const inB2B = (z, settings = DEFAULTS) => Boolean(z) && (list(z.Tag).includes(settings.b2bTag) || list(z.Relationship_Type).includes('Referral Partner'));
   const ctDay = (v, tz = DEFAULTS.tz) => {
@@ -317,6 +319,28 @@
         if (num(o.meeting_count) && o.last_meeting) f.activities.push({ source: 'Outlook calendar', type: 'Meeting', day: o.last_meeting, at: o.last_meeting, text: `${num(o.meeting_count)} meeting${num(o.meeting_count) === 1 ? '' : 's'} on the team calendars; latest shown`, held: o.last_meeting < today, upcoming: o.last_meeting >= today, kind: 'imported' });
       }
     }
+    /* Meetings by the page's one rule (met_days, b2b-today.js) for everyone in Zoho: a day it leaves out (a no-show, a
+       booking nothing confirms) is not a meeting here either, and a day only a calendar or a recording saw is one. */
+    if (src.met) {
+      const met = new Map(src.met.map((r) => [str(r.id), r]));
+      const SEEN = [['zoho', 'Zoho CRM'], ['outlook', 'Outlook calendar'], ['fireflies', 'Fireflies']];
+      for (const f of founders.values()) {
+        if (!f.zoho) continue;
+        const m = met.get(str(f.zoho.id)) || { days: [], sources: [], next: null };
+        f.met = { days: m.days.slice().sort(), next: m.next ? ctDay(m.next, settings.tz) : null };
+        const held = new Set(f.met.days); const shown = new Set();
+        for (const a of f.activities) {
+          if ((a.type !== 'Meeting' && a.type !== 'Recorded call') || !a.day) continue;
+          if (held.has(a.day)) { a.held = true; a.upcoming = false; a.unconfirmed = false; shown.add(a.day); } else if (!a.upcoming) a.held = false;
+        }
+        for (const x of m.sources || []) {
+          if (shown.has(x.day)) continue;
+          const by = SEEN.filter(([k]) => x[k]).map(([, l]) => l);
+          f.activities.push({ source: by[by.length - 1] || 'Zoho CRM', type: 'Meeting', day: x.day, at: x.day, text: `Meeting held, seen in ${by.join(' and ') || 'Zoho CRM'}`, held: true, kind: 'source' });
+        }
+        if (f.met.next && !f.activities.some((a) => a.type === 'Meeting' && a.upcoming && a.day === f.met.next)) f.activities.push({ source: 'Outlook calendar', type: 'Meeting', day: f.met.next, at: m.next, text: 'Meeting booked', held: false, upcoming: true, kind: 'source' });
+      }
+    }
     for (const f of founders.values()) f.activities.sort((a, b) => str(b.at || b.day).localeCompare(str(a.at || a.day)));
     return [...founders.values()];
   }
@@ -324,8 +348,9 @@
   /* ---------- per-founder facts the engines share ---------- */
   function facts(f, today) {
     const acts = f.activities;
-    const interactions = acts.filter((a) => (a.type === 'Meeting' && a.held) || a.type === 'Recorded call' || a.type === 'Email');
-    const meetingDays = [...new Set(acts.filter((a) => (a.type === 'Meeting' && a.held) || a.type === 'Recorded call').map((a) => a.day).filter(Boolean))].sort();
+    const isHeld = (a) => (a.type === 'Meeting' && a.held) || (a.type === 'Recorded call' && a.held !== false);
+    const interactions = acts.filter((a) => isHeld(a) || a.type === 'Email');
+    const meetingDays = f.met ? f.met.days : [...new Set(acts.filter(isHeld).map((a) => a.day).filter(Boolean))].sort();
     const upcoming = acts.filter((a) => a.type === 'Meeting' && a.upcoming && a.day && a.day >= today).map((a) => a.day).sort()[0] || null;
     const lastInteraction = maxDay(...interactions.map((a) => a.day).filter((d) => d && d <= today));
     const deals = acts.filter((a) => a.deal).map((a) => a.deal);
@@ -334,7 +359,7 @@
     const agreements = acts.filter((a) => a.agreement).map((a) => a.agreement).filter((a) => a.kind === 'Referral agreement');
     const tasks = acts.filter((a) => a.task).map((a) => a.task);
     const openTasks = tasks.filter((t) => str(t.Status) !== 'Completed' && !/cancel|deferred/i.test(str(t.Status)));
-    const twoWay = acts.some((a) => a.twoWay) || acts.some((a) => a.type === 'Recorded call');
+    const twoWay = acts.some((a) => a.twoWay) || acts.some((a) => a.type === 'Recorded call' && a.held !== false);
     const emailed = acts.some((a) => a.type === 'Email');
     const intro = /intro|introduc|referr/i.test(f.notes.map((n) => n.text).join(' ') + ' ' + acts.filter((a) => a.source === 'Telegram').map((a) => a.text).join(' '));
     return { interactions, meetingDays, upcoming, lastInteraction, deals, openDeals, won, agreements, tasks, openTasks, twoWay, emailed, intro };
@@ -395,8 +420,10 @@
     for (const m of meetings.filter((x) => x.source === 'Zoho CRM' && x.unconfirmed)) {
       add({ key: 'outcome:' + m.ref, category: 'Record a meeting outcome', kind: 'commitment', text: `Zoho meeting on ${shortDay(m.day)} is still “${m.status}”`, due: m.day, status: 'Overdue', overdueDays: daysBetween(m.day, today), stale: daysBetween(m.day, today) > settings.taskStaleDays, evidence: [{ source: 'Zoho CRM', text: m.text, ref: m.ref }], next: 'Mark it Completed in Zoho if it happened, or delete it if it didn’t' });
     }
+    /* only where the page's own meeting list is not in the build: with it, a calendar entry or a recording is a record in
+       its own right and nobody is asked to copy it into Zoho (Mack, Dec 16, 2026) */
     const zohoDays = new Set(meetings.filter((x) => x.source === 'Zoho CRM').map((x) => x.day));
-    for (const m of meetings.filter((x) => x.source === 'Outlook calendar' && x.held && x.day && !zohoDays.has(x.day))) {
+    for (const m of f.met ? [] : meetings.filter((x) => x.source === 'Outlook calendar' && x.held && x.day && !zohoDays.has(x.day))) {
       add({ key: 'log:' + f.id + ':' + m.day, category: 'Log a meeting in Zoho', kind: 'commitment', text: `Meeting on ${shortDay(m.day)} is on the team calendar but not in Zoho`, evidence: [{ source: 'Outlook calendar', text: m.text }], status: 'Open', next: 'Log it in Zoho as a Completed meeting' });
     }
     const lastMeeting = F.meetingDays[F.meetingDays.length - 1];
@@ -673,13 +700,14 @@
   /* The records behind each target, so every count is the length of a list someone can open. */
   function targetRows(model, settings = DEFAULTS) {
     const today = model.today; const start = settings.campaign.start;
-    const fn = model.founders.filter((f) => f.inFN && !['9', '11', '33'].includes(f.priority) && !isB2BTagged(f.zoho, settings));
+    const fn = model.founders.filter((f) => f.inFN && !['9', '11', '33'].includes(f.priority));
+    const isHeld = (a) => (a.type === 'Meeting' && a.held) || (a.type === 'Recorded call' && a.held !== false);
     const meetings = [];
     for (const f of fn) {
       for (const d of f.facts.meetingDays) {
         if (d < start || d > today) continue;
-        const src = [...new Set(f.activities.filter((a) => a.day === d && ((a.type === 'Meeting' && a.held) || a.type === 'Recorded call')).map((a) => a.source))];
-        const ref = (f.activities.find((a) => a.day === d && a.ref && ((a.type === 'Meeting' && a.held) || a.type === 'Recorded call')) || {}).ref || null;
+        const src = [...new Set(f.activities.filter((a) => a.day === d && isHeld(a)).map((a) => a.source))];
+        const ref = (f.activities.find((a) => a.day === d && a.ref && isHeld(a)) || {}).ref || null;
         meetings.push({ f, day: d, sources: src, ref });
       }
     }
@@ -724,7 +752,7 @@
   /* The last time the team actually spoke to this person: a meeting that was held, a recorded call, or email.
      A deal or a task is a record we made about them, not contact with them, so neither counts. */
   function lastTouch(f, today) {
-    const a = newestAct((f.activities || []).filter((x) => (x.type === 'Meeting' && x.held) || x.type === 'Recorded call' || x.type === 'Email'), today);
+    const a = newestAct((f.activities || []).filter((x) => (x.type === 'Meeting' && x.held) || (x.type === 'Recorded call' && x.held !== false) || x.type === 'Email'), today);
     return a ? { day: a.day, source: a.source, type: a.type, what: CONTACT_WHAT[a.type] || str(a.type).toLowerCase() } : null;
   }
   /* Evidence the person is alive in the team's world without being contact — the chat naming them, or the
@@ -744,7 +772,8 @@
   const NO_BUDGET_KINDS = ['EMPLOYEE', 'STUDENT', 'INVESTOR'];
   const BUYS_TITLE = /\b(owner|founder|co-?founder|ceo|coo|cfo|cto|president|chairman|principal|managing director|vp|vice president|chief|head of|director of operations|treasurer)\b/i;
   const IS_PARTNER_DEAL = (d) => /referral partner|platform provider/i.test(str(d.Deal_Type));
-  const pretty = (kind) => str(kind).replace(/_/g, ' ').toLowerCase();
+  /* the kind in words for one person (follow-rank.js holds the names; the page loads it before anything is drawn) */
+  const pretty = (kind) => { const F = root.CC_FOLLOW || (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./follow-rank.js') : null); return F && F.kindName ? F.kindName(kind) : str(kind).replace(/_/g, ' ').toLowerCase(); };
 
   function commercial(f, settings = DEFAULTS) {
     const L = f.linkedinConn || {}; const F = f.facts || {};
@@ -763,11 +792,11 @@
     if (CLIENT_KINDS.includes(kind)) { cs += 20; clientWhy.push(pretty(kind)); }
     if (BUYS_TITLE.test(title) && !NO_BUDGET_KINDS.includes(kind)) { cs += 20; clientWhy.push('holds a budget: ' + title); }
     if (rel.includes('Client')) { cs += 15; clientWhy.push('already labeled Client in Zoho'); }
-    if (NO_BUDGET_KINDS.includes(kind)) { cs -= 25; clientWhy.push(pretty(kind) + ' — no budget of their own'); }
+    if (NO_BUDGET_KINDS.includes(kind)) { cs -= 25; clientWhy.push(pretty(kind) + ', with no budget of their own'); }
 
     if (deals.some(IS_PARTNER_DEAL)) { ps += 35; partnerWhy.push('a referral or platform partner deal in Zoho'); }
     if ((F.agreements || []).length) { ps += 20; partnerWhy.push('a referral agreement on record'); }
-    if (PARTNER_KINDS.includes(kind)) { ps += 25; partnerWhy.push(pretty(kind) + ' firm'); }
+    if (PARTNER_KINDS.includes(kind)) { ps += 25; partnerWhy.push(pretty(kind)); }
     if (str(L.refer).trim()) { ps += 25; partnerWhy.push('could refer: ' + str(L.refer)); }
     if (L.fit === 'A') { ps += 20; partnerWhy.push('graded A, strong partner fit'); }
     else if (L.fit === 'B') { ps += 10; partnerWhy.push('graded B, possible partner fit'); }

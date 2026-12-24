@@ -85,18 +85,20 @@
     const z = (id) => { const k = String(id); if (!byZ.has(k)) byZ.set(k, { held: new Set(), lastHeld: null, next: null, calls: 0, lastCall: null, mailIn: 0, mailOut: 0, lastMail: null, mailBy: null, chat: null, chatSrc: null, notes: 0, lastNote: null, signed: null }); return byZ.get(k); };
     const ctDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); };
     const now = Date.now();
-    rowsOf('mtg_people').forEach((m) => {
+    /* everyone's meetings by the page's one rule (met_days); the B2B list and raw Zoho meetings only where it is missing */
+    const shared = rowsOf('met_days');
+    (shared.length ? shared : rowsOf('mtg_people')).forEach((m) => {
       const w = z(m.id);
       (m.sources || []).forEach((x) => { if (x.day) { w.held.add(x.day); w.lastHeld = newest(w.lastHeld, x.day); } });
       if (m.next) w.next = m.next;
     });
-    rowsOf('meetings').forEach((m) => {
+    if (!shared.length) rowsOf('meetings').forEach((m) => {
       if (!m.Who_Id_id || !m.Start_DateTime) return;
       const t = Date.parse(m.Start_DateTime);
       const w = z(m.Who_Id_id);
       if (t > now) { if (!w.next || t < Date.parse(w.next)) w.next = m.Start_DateTime; } else { const d = ctDay(m.Start_DateTime); w.held.add(d); w.lastHeld = newest(w.lastHeld, d); }
     });
-    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const w = z(f.zid); w.calls += 1; w.lastCall = newest(w.lastCall, f.at); const d = ctDay(f.at); if (d) { w.held.add(d); w.lastHeld = newest(w.lastHeld, d); } });
+    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const w = z(f.zid); w.calls += 1; w.lastCall = newest(w.lastCall, f.at); const d = ctDay(f.at); if (d && !shared.length) { w.held.add(d); w.lastHeld = newest(w.lastHeld, d); } });
     rowsOf('b2b_mail_people').forEach((m) => { const w = z(m.id); w.mailIn = Number(m.n_in) || 0; w.mailOut = Number(m.n_out) || 0; w.lastMail = newest(m.last_in, m.last_out); w.mailBy = m.last_out_by || null; });
     rowsOf('cos_digest').forEach((c) => {
       const w = z(c.zoho_id); const l = c.last || {};
@@ -232,7 +234,7 @@
   /* ---------- the model: built once per data change ---------- */
   let model = null;
   let built = null;
-  const sig = () => ['res_people', 'res_candidates', 'res_firms', 'res_li', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
+  const sig = () => ['res_people', 'res_candidates', 'res_firms', 'res_li', 'qa_contact_rows', 'mack_network', 'shruti_network', 'account_caps', 'mtg_people', 'met_days', 'meetings', 'ff_summaries', 'b2b_mail_people', 'cos_digest', 'contact_notes', 'agreements', 'li_twoway', 'acct_intel', 'rb_rows', 'deals_tagged'].map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|') + '|feed:' + feedState.state;
 
   const build = () => {
     const s = sig();

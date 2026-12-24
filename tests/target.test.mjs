@@ -60,8 +60,44 @@ test('partner meetings count held and booked this week against 3 a weekday, and 
   assert.deepEqual([sat.meet.held, sat.meet.booked, sat.meet.nextWeek], [0, 1, true]);
 });
 
+test('a meeting on a day off that week still counts, against a target that asks for the working days only', () => {
+  const was = globalThis.CC_RULES; globalThis.CC_RULES = { daysOff: new Set(['2026-12-25']) };
+  try {
+    const meetings = [{ key: '10|2026-12-21', day: '2026-12-21', status: 'held' }, { key: '10|2026-12-24', day: '2026-12-24', status: 'scheduled' }, { key: '10|2026-12-25', day: '2026-12-25', status: 'scheduled' }, { key: '11|2026-12-28', day: '2026-12-28', status: 'scheduled' }];
+    const p = T.pathOf({ c: c(), meetings, signals: [], today: '2026-12-23' });
+    assert.deepEqual([p.meet.held, p.meet.booked, p.meet.target, p.meet.short, p.meet.weekTo], [1, 2, 12, 9, '2026-12-24']);
+  } finally { if (was === undefined) delete globalThis.CC_RULES; else globalThis.CC_RULES = was; }
+});
+
 test('a met target and a finished window read as such', () => {
   const met = T.pathOf({ c: c({ revenue: 90000, state: 'met' }), meetings: [], signals: [], today: '2027-02-02' });
   assert.deepEqual([met.state, met.gap, met.left, met.perWeek], ['met', 0, 0, 0]);
   assert.equal(T.pathOf({ c: null }), null);
+});
+
+const d = (id, stage, amount, next, modified) => ({ id, deal: 'Deal ' + id, stage, amount, next_step: next, modified });
+test('deals to fill in come closest to signing first; an amount set since the build counts at once', () => {
+  const open = [d('1', 'Identify', null, null, '2026-12-20'), d('2', 'Proposals', null, 'Send it', '2026-12-01'), d('3', 'Discovery', 9000, 'Call them', '2026-12-05'), d('4', 'Proposals', 5000, null, '2026-12-10')];
+  const row = c({ openValue: 14000, openCount: 4, openDeals: open, holdDeals: [d('8', 'Hold', 2000, null, '2026-10-01'), d('9', 'Hold', 225000, null, '2026-10-29')], holdCount: 2, holdValue: 227000, tracks: [{ key: 'ref', label: 'Referral Business', target: { revenue: 60000, avg: 20000 }, revenue: 5200, openValue: 14000, openCount: 4, openDeals: open, state: 'short' }] });
+  let p = T.pathOf({ c: row, meetings: [], signals: [], today: '2026-12-10' });
+  assert.deepEqual(p.toFix.map((x) => x.id), ['4', '2', '1']);
+  assert.deepEqual([p.openNoAmount, p.openNoNext, p.open, p.hold, p.holdCount], [2, 2, 14000, 227000, 2]);
+  assert.deepEqual(p.held.map((x) => x.id), ['9', '8'], 'on Hold, the largest first');
+  const now = (id, field, was) => (id === '2' && field === 'Amount' ? 50000 : was);
+  p = T.pathOf({ c: T.laidOver(row, now), meetings: [], signals: [], today: '2026-12-10' });
+  assert.deepEqual([p.open, p.openNoAmount, p.toFix.map((x) => x.id), p.tracks[0].open, p.tracks[0].state], [64000, 1, ['4', '1'], 64000, 'reachable']);
+});
+
+test('needs are grouped by person, asked before implied; a client we deliver for is counted apart and listed last', () => {
+  const need = (zid, text, implied, last, extra) => ({ kind: 'need', zid, name: 'P' + zid, company: 'Co ' + zid, covered: null, implied, last, need: text, ev: [{ src: 'Call', at: last, quote: 'their words' }], ...extra });
+  const signals = [{ kind: 'run', at: '2026-12-09T10:41:00Z' }, need('1', 'A portal', true, '2026-12-08T00:00:00Z'), need('1', 'A report', false, '2026-11-20T00:00:00Z'), need('2', 'An app fix', false, '2026-12-09T00:00:00Z'), need('3', 'Older ask', false, '2026-12-01T00:00:00Z')];
+  const opts = { c: c(), meetings: [], signals, today: '2026-12-10', delivering: (zid) => (zid === '2' ? { id: '77', deal: 'Their app' } : null) };
+  const p = T.pathOf(opts);
+  assert.deepEqual([p.needs, p.needPeople, p.needsInWork], [3, 2, 1]);
+  assert.deepEqual(p.groups.map((g) => [g.zid, g.needs.map((x) => x.need), g.asked]), [['3', ['Older ask'], 1], ['1', ['A report', 'A portal'], 1], ['2', ['An app fix'], 1]]);
+  /* what a deal made from a need is prefilled with, and the need leaves the list once that deal exists */
+  const made = T.needDeal(signals[2], '2026-12-10');
+  assert.equal(made.name, 'Co 1: A report'); assert.ok(made.next.length <= 100 && made.description.includes('"their words"'));
+  assert.equal(T.pathOf({ ...opts, made: (zid, name) => zid === '1' && name === made.name }).needs, 2);
+  assert.ok(T.needDeal(need('4', 'x'.repeat(300), false, '2026-12-01T00:00:00Z'), '2026-12-10').next.length <= 100);
 });

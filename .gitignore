@@ -70,6 +70,10 @@ site/ask.js
 site/ask.css
 site/zoho-change.js
 site/zoho-change.css
+site/deal-edit.js
+site/deal-edit.css
+site/b2b-work.js
+site/b2b-work.css
 site/activity.js
 site/activity.css
 site/resource-engine.js
@@ -80,6 +84,8 @@ site/partners.js
 site/providers-rules.js
 site/partners.css
 site/health.js
+site/nav.js
+site/nav.css
 site/health.css
 site/*.bin
 site/target.js
@@ -107,3 +113,5 @@ site/gaps.js
 site/gaps.css
 site/drafts-learn.js
 site/drafts-learn.css
+site/phone.js
+site/phone.css

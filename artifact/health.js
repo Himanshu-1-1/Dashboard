@@ -16,12 +16,17 @@
     zohoH: 6, feedH: 26, notesH: 72, pendingH: 72, waH: 96, callsH: 96, reviewH: 36, draftsH: 36, briefsH: 24,
     coverageDays: 2, messagesDays: 14, networkDays: 45, timestationH: 3, paySheetDays: 35, opsH: 3,
   };
-  /* Why Claude turned a job down partway (scripts/claude_api.mjs, `stopped` on the run row), for the list and the pill. */
+  /* Why Claude turned a job down partway (scripts/claude_api.mjs, `stopped` on the run row), for the list and the pill.
+     The `plan_` ones are about the way round it: with a token for the Claude plan, a run out of credit goes on there. */
   const STOP = {
     credit: { why: 'the Claude account ran out of credit', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing' },
     limit: { why: 'the Claude account reached its spend limit', pill: 'Claude is at its spend limit', fix: 'Someone has to raise the spend limit in the Claude Console' },
     key: { why: 'the Claude API key was refused', pill: 'Claude refused the key', fix: 'The key in GitHub has to be replaced' },
     access: { why: 'the Claude account refused the request', pill: 'Claude refused a job', fix: 'The run on GitHub says why' },
+    plan_limit: { why: 'API credit ran out, and then the Claude plan reached its own limit', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing; until then each run starts again when the plan’s limit resets' },
+    plan_cap: { why: 'API credit ran out, and the run used the share of the Claude plan it may use', pill: 'API credit is out', fix: 'Each run now does its most pressing part on the Claude plan; someone has to add credit in the Claude Console, under Billing, for the rest' },
+    plan_token: { why: 'API credit ran out, and the token for the Claude plan was refused', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing, or replace the plan’s token in GitHub' },
+    plan_start: { why: 'API credit ran out, and Claude Code could not be started for the plan', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing; the run on GitHub says what went wrong' },
   };
 
   const str = (v) => (v == null ? '' : String(v));
@@ -105,6 +110,7 @@
       const s = timed(key, label, ms(run.at), limitH, now, feeds, how);
       if (Number(spend.calls) > 0) s.asked = true;
       if (spend.stopped) { s.stop = STOP[spend.stopped] ? spend.stopped : 'access'; s.state = 'behind'; }
+      else if (spend.plan && Number(spend.plan.answers) > 0) s.plan = true; /* finished, on the Claude plan */
       out.push(s);
     };
     asks('deal_signals', 'review', 'Daily review for possible deals', LIMITS.reviewH, 'Possible deals not in Zoho', 'A daily job on GitHub');
@@ -136,6 +142,7 @@
     if (zoho && zoho.state === 'unknown') return { level: 'warn', text: 'Data age not known', behind, unknown };
     const last = sources.filter((s) => s.asked && s.at != null).sort((a, b) => b.at - a.at)[0];
     if (last && last.stop) return { level: 'warn', text: STOP[last.stop].pill, behind, unknown, stop: last.stop };
+    if (last && last.plan) return { level: 'warn', text: 'API credit is out', behind, unknown, plan: true };
     if (behind.length) return { level: 'warn', text: `${behind.length} ${behind.length === 1 ? 'source' : 'sources'} behind`, behind, unknown };
     return { level: 'ok', text: 'Data current', behind, unknown };
   }
@@ -175,7 +182,7 @@
     const sum = summarize(last);
     const order = { behind: 0, unknown: 1, ok: 2, info: 3 };
     const list = last.slice().sort((a, b) => order[a.state] - order[b.state]);
-    const lede = el('p', 'cc-health-lede', sum.level === 'ok'
+    const lede = el('p', 'cc-health-lede', !sum.behind.length && !sum.unknown.length
       ? `All ${last.filter((s) => s.state !== 'info').length} sources are inside their limits.`
       : `${sum.behind.length} of ${last.filter((s) => s.state !== 'info').length} sources are past their limit${sum.unknown.length ? `, and ${sum.unknown.length} do not say when they last ran` : ''}. Numbers that depend on them are missing whatever happened since.`);
     const table = el('table', 'cc-health-table');
@@ -189,13 +196,17 @@
       const when = el('td', null, a.text); if (a.title) when.title = a.title;
       const st = el('td'); st.append(el('span', 'cc-health-pill cc-health-pill-' + s.state, STATE[s.state]));
       if (s.state === 'behind') st.append(el('small', s.stop ? 'cc-health-why' : null, s.stop ? ` stopped early: ${STOP[s.stop].why}` : ` limit ${s.limit}`));
+      else if (s.plan) st.append(el('small', 'cc-health-why', ' written through the Claude plan, since API credit is out'));
       tr.append(el('td', 'cc-health-src', s.label), when, el('td', null, s.age == null ? '' : ageWords(s)), st, el('td', null, s.feeds), el('td', null, s.how));
       tb.append(tr);
     });
     table.append(tb);
     const wrap = el('div', 'cc-health-wrap'); wrap.append(table);
     const stop = sum.stop && STOP[sum.stop];
-    const first = stop ? [el('p', 'cc-health-lede cc-health-stop', `${cap(stop.why)}. ${stop.fix}.${sum.stop === 'access' ? '' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.'}`)] : [];
+    /* what waits: everything that asks Claude, or, while the plan answers for the jobs, only what has no way round */
+    const waits = sum.stop === 'access' ? '' : sum.plan || sum.stop === 'plan_cap' ? ' Ask Claude and Legal review wait for credit, then start again by themselves.' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.';
+    const first = stop ? [el('p', 'cc-health-lede cc-health-stop', `${cap(stop.why)}. ${stop.fix}.${waits}`)]
+      : sum.plan ? [el('p', 'cc-health-lede cc-health-stop', `API credit ran out, so the daily and hourly jobs go on through the Claude plan, each with a share of it. Someone has to add credit in the Claude Console, under Billing.${waits}`)] : [];
     body.replaceChildren(...first, lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
   };
   const open = () => {

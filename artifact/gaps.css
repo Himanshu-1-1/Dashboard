@@ -1,6 +1,6 @@
 /* Sales process tab (artifact/gaps.js). Page tokens only, so dark mode follows the design system. A status is always
    printed in words; the color beside it only repeats the word. */
-.cc-gp-root { display: grid; gap: var(--cds-gap-md); }
+.cc-gp-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md); }
 .cc-gp-hero { gap: var(--cds-gap-md); }
 .cc-gp-herohead { display: grid; gap: var(--cds-gap-sm); justify-items: start; }
 .cc-gp-herohead h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
@@ -45,7 +45,7 @@
 .cc-gp-key .cc-gp-state { color: var(--color-fg-muted); }
 
 /* a stage, opened */
-.cc-gp-panel { display: grid; gap: var(--cds-gap-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md) var(--cds-pad-lg); background: var(--color-bg); }
+.cc-gp-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md) var(--cds-pad-lg); background: var(--color-bg); }
 .cc-gp-ptop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .cc-gp-ptop h3 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
 .cc-gp-ctag { font-size: 11.5px; background: var(--color-bad); color: var(--color-panel); border-radius: 4px; padding: 1px 7px; }
@@ -55,7 +55,7 @@
 .cc-gp-fact { font-size: var(--cds-font-size-body); line-height: 1.5; max-width: 92ch; }
 .cc-gp-fact b, .cc-gp-apply b, .cc-gp-fine b { font-weight: var(--cds-font-weight-medium); }
 .cc-gp-h4 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin-top: 4px; }
-.cc-gp-weeks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(34px, 48px); gap: 8px; align-items: end; justify-content: start; margin-top: 4px; }
+.cc-gp-weeks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(34px, 48px); gap: 8px; align-items: end; justify-content: start; margin-top: 4px; overflow-x: auto; }
 .cc-gp-week { appearance: none; font: inherit; color: inherit; background: none; border: 0; padding: 0; display: grid; gap: 3px; justify-items: stretch; text-align: center; cursor: pointer; }
 .cc-gp-wn { font-size: 11.5px; font-variant-numeric: tabular-nums; min-height: 15px; }
 .cc-gp-wtrack { position: relative; height: 84px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--color-fg-muted); }

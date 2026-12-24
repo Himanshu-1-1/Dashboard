@@ -68,5 +68,24 @@
 .cc-ask-row[hidden] { display: none; }
 .cc-ask-change { padding: 7px 12px; border-radius: 999px; font-size: 13px; }
 .cc-ask-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-@media (max-width: 640px) { .cc-ask-form, .cc-ask-row { flex-wrap: wrap; } .cc-ask-send, .cc-ask-go { width: 100%; } }
+.cc-ask-check { color: var(--color-warn); }
+
+/* a message nobody has written yet: the button, the channel, who it goes from, and what it should say */
+.cc-ask-slot, .cc-ask-write { display: grid; gap: 8px; min-width: 0; }
+.cc-ask-slot > [hidden], .cc-ask-write [hidden] { display: none; }
+.cc-ask-write { max-width: 40rem; }
+.cc-ask-wrow { flex-wrap: wrap; }
+.cc-ask-wrow .cc-ask-go { background: var(--color-fg); color: var(--color-bg); border-color: var(--color-fg); }
+.cc-ask-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-fg-muted); }
+.cc-ask-sel {
+  font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-bg); cursor: pointer;
+  border: 1px solid color-mix(in oklab, var(--color-fg) 26%, transparent); border-radius: 999px; padding: 6px 10px;
+}
+.cc-ask-sel:focus-visible, .cc-ask-write .cc-ask-go:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-ask-sel:disabled { opacity: .55; cursor: progress; }
+.cc-ask-old { color: var(--color-warn); }
+.cc-ask-more { justify-self: start; font-size: 13px; }
+.cc-ask-made { display: grid; gap: 6px; justify-items: start; }
+.cc-ask-made > *:not(.cc-chip) { width: 100%; }
+@media (max-width: 640px) { .cc-ask-form, .cc-ask-row { flex-wrap: wrap; } .cc-ask-send, .cc-ask-go { width: 100%; } .cc-ask-pick { flex: 1 1 8rem; } .cc-ask-sel { flex: 1; min-height: 36px; font-size: 16px; } }
 @media print { .cc-ask-open, .cc-ask-draft, .cc-ask-brief { display: none; } }

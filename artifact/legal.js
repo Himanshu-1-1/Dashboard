@@ -304,7 +304,13 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
 </body></html>`;
   }
 
-  const rules = { RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, refusedLine, modelName, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, prevAsks, severityCounts, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest, OUTCOME };
+  /* A document whose own notice says it was completed or signed came in already signed: there is nothing to decide on, so
+     the hourly scan does not review it and it does not wait for a sign-off (Hemang, Dec 24, 2026: five such reviews were
+     waiting). ops_scan.mjs and ops.js read the same rule. */
+  const ARRIVED_SIGNED = /\bha(?:s|ve) been (?:fully )?(?:completed|signed|executed)\s*(?:\.|$)|^\s*(?:completed|signed)\s*:/i;
+  const arrivedSigned = (name) => ARRIVED_SIGNED.test(str(name).trim());
+
+  const rules = { arrivedSigned, RUBRIC, BANDS, SEVERITIES, LIMITS, streamReader, refusedLine, modelName, parseReview, scoreOf, docIndex, quoteFound, verify, bySeverity, picksOf, prevAsks, severityCounts, countWords, emailOf, exportHtml, modeOf, wordsFor, suggest, OUTCOME };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root) return;
   root.CC_LEGAL = rules;
@@ -953,8 +959,10 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
       .then(() => (H.again ? loadHistory(true) : undefined));
     return H.p;
   }
+  const cameSigned = (d) => d.source === 'auto' && arrivedSigned(d.name);
   const VIEWS = [
-    ['waiting', 'Waiting for sign-off', (d) => !d.archived_at && !d.reviewed_at],
+    ['waiting', 'Waiting for sign-off', (d) => !d.archived_at && !d.reviewed_at && !cameSigned(d)],
+    ['signed', 'Already signed when it came in', (d) => !d.archived_at && !d.reviewed_at && cameSigned(d)],
     ['reviewed', 'Reviewed', (d) => !d.archived_at && Boolean(d.reviewed_at)],
     ['archived', 'Archived', (d) => Boolean(d.archived_at)],
   ];
@@ -983,13 +991,13 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     hist.hidden = !S.allowed;
     if (!S.allowed) return;
     hist.replaceChildren(el('h2', null, 'Reviewed documents'));
-    hist.append(el('p', 'cc-lg-sub', 'Every finished review, kept with the document’s text and each new version, for everyone allowed Legal review. Agreements that come in by email are reviewed on their own every hour and wait here until a person signs them off.'));
+    hist.append(el('p', 'cc-lg-sub', 'Every finished review, kept with the document’s text and each new version, for everyone allowed Legal review. Agreements that come in by email are reviewed on their own every hour and wait here until a person signs them off; one that comes in already signed is left alone.'));
     if (!H.ok) { hist.append(el('p', 'cc-lg-sub', H.p || !H.at ? 'Loading the history…' : H.err)); return; }
     const count = (f) => H.docs.filter(f).length;
     if (!H.view) H.view = count(VIEWS[0][2]) ? 'waiting' : 'reviewed';
     const bar = el('div', 'cc-lg-chips');
     bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Which documents');
-    VIEWS.forEach(([k, label, f]) => { const b = btn('cc-chip', `${label} (${intF(count(f))})`, () => { H.view = k; drawHistory(); }); b.setAttribute('aria-pressed', String(H.view === k)); bar.append(b); });
+    VIEWS.forEach(([k, label, f]) => { if (k === 'signed' && !count(f) && H.view !== k) return; const b = btn('cc-chip', `${label} (${intF(count(f))})`, () => { H.view = k; drawHistory(); }); b.setAttribute('aria-pressed', String(H.view === k)); bar.append(b); });
     const q = el('input', 'cc-lg-input cc-lg-hsearch');
     q.type = 'search'; q.placeholder = 'Find by name or company'; q.value = H.q; q.setAttribute('aria-label', 'Find a reviewed document');
     q.addEventListener('input', () => { H.q = q.value; drawRows(); });
@@ -1003,7 +1011,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
       const qq = fold(H.q);
       const rows = H.docs.filter(pickView).filter((d) => !qq || fold(`${d.name} ${d.from} ${d.org}`).includes(qq));
       box.replaceChildren();
-      if (!rows.length) { box.append(el('p', 'cc-lg-sub', qq ? 'Nothing matches.' : H.view === 'waiting' ? 'Nothing waits for sign-off.' : H.view === 'archived' ? 'Nothing is archived.' : 'No review has been kept yet.')); return; }
+      if (!rows.length) { box.append(el('p', 'cc-lg-sub', qq ? 'Nothing matches.' : H.view === 'waiting' ? 'Nothing waits for sign-off.' : H.view === 'signed' ? 'Nothing here.' : H.view === 'archived' ? 'Nothing is archived.' : 'No review has been kept yet.')); return; }
       const wrap = el('div', 'cc-b2-wrap');
       const t = el('table', 'cc-tbl cc-lg-htbl');
       t.setAttribute('aria-label', 'Reviewed documents');
@@ -1024,7 +1032,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
         const wait = H.busy === d.id;
         acts.append(btn('cc-chip', 'Open', () => openStored(d.id)));
         if (!d.archived_at) {
-          if (!d.reviewed_at) acts.append(btn('cc-chip', wait ? 'Saving…' : 'Sign off', () => docAction(d, 'signoff')));
+          if (!d.reviewed_at && !cameSigned(d)) acts.append(btn('cc-chip', wait ? 'Saving…' : 'Sign off', () => docAction(d, 'signoff')));
           acts.append(btn('cc-md-go', 'New version', () => startVersion(d.id)));
           acts.append(btn('cc-md-go', wait ? 'Saving…' : 'Archive', () => docAction(d, 'archive')));
           if (d.reviewed_at) acts.append(btn('cc-md-go', 'Reopen', () => docAction(d, 'reopen')));

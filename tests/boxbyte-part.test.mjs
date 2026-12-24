@@ -10,7 +10,7 @@ const VIVEK = { id: '6988700000008322020', name: 'Vivekanand Kirubanandan' };
 test('only Box Byte’s contacts, cut to what the tab needs', () => {
   const data = { generated_at: '2026-12-14T10:00:00Z', datasets: {
     qa_contacts: ans([
-      { id: 't1', Full_Name: 'Tagged One', Email: 't1@x.example', Phone: '+1 555 0100', Personal_Email: 'p@x.example', Mailing_State: 'TX', Relationship_Type: 'Client', Tag: [{ name: 'BoxByte' }], Priority: '1', LinkedIn: 'https://www.linkedin.com/in/tagged-one/' },
+      { id: 't1', Full_Name: 'Tagged One', Email: 't1@x.example', Phone: '+1 555 0100', Mobile: '+1 555 0177', Personal_Email: 'p@x.example', Mailing_State: 'TX', Relationship_Type: 'Client', Tag: [{ name: 'BoxByte' }], Priority: '1', LinkedIn: 'https://www.linkedin.com/in/tagged-one/' },
       { id: 'v1', Full_Name: 'Via Vivek', Email: 'v1@x.example', Tag: [{ name: 'May 2026 - 100 B2B' }], LinkedIn: null },
       { id: 's1', Full_Name: 'By Slug', Email: 's1@x.example', Tag: [], LinkedIn: 'https://www.linkedin.com/in/By-Slug/' },
       { id: 'n1', Full_Name: 'Not Ours', Email: 'n1@x.example', Tag: [{ name: 'May 2026 - 100 B2B' }], LinkedIn: 'https://www.linkedin.com/in/not-ours/' },
@@ -30,7 +30,7 @@ test('only Box Byte’s contacts, cut to what the tab needs', () => {
   const rows = (id) => ds[id].data.data;
   assert.deepEqual(rows('qa_contacts').map((r) => r.id), ['t1', 'v1', 's1']);
   const json = JSON.stringify(b);
-  assert.doesNotMatch(json, /@x\.example|555 0100|Mailing_State|Relationship_Type|Private title|Somewhere|50000|secret/);
+  assert.doesNotMatch(json, /@x\.example|555 0100|555 0177|Mobile|Mailing_State|Relationship_Type|Private title|Somewhere|50000|secret/);
   assert.deepEqual(rows('deals').map((d) => [d.id, d.Amount]), [['d1', null]]);
   assert.deepEqual(rows('meetings'), [{ id: 'm1', Who_Id: { id: 't1', name: 'Tagged One' }, Start_DateTime: '2026-12-01T10:00:00-06:00', Meeting_Status: 'Completed' }]);
   assert.deepEqual(rows('introductions'), [{ id: 'v1', Full_Name: 'Via Vivek', Introduced_By_Contact: VIVEK }]);

@@ -46,6 +46,15 @@
 //   - A call nobody from their side joined was told as a meeting with them. A second, bare Zoho contact hid a person's whole
 //     history. Two words in the first-name field made "Hi Jordan Lee,". An earlier draft nobody sent was quoted as known.
 //
+// Dec 24, 2026 (Hemang: "Up to 200 but they shouldn't be repeated and the messages should be drafted based on priority"):
+//   - A run writes at most FN_DRAFTS_MAX_CALLS messages, 200 unless set, to the people someone is due to write to, in the
+//     order scripts/draft_order.mjs gives: replies we owe, meetings this week or just held, what we said we would do, then
+//     the follow-up lists by Priority and score. Until then it wrote for everyone with a conversation on record.
+//   - Nobody is written twice for the same situation: a message stands until something is said, booked or agreed, and one
+//     a teammate had written on the dashboard since the last thing on record stands for the day's.
+//   - A message never says again what our side already sent that person, nor in the same words what goes to someone else.
+//   Anyone else gets one when a teammate asks for it on the dashboard (backend/worker.js, kind `write`).
+//
 // Runs in .github/workflows/deal-signals.yml after the deal review, never on a laptop and never in the page.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/fn_drafts.mjs --zoho review.json --in sealed/ --out out/
@@ -56,9 +65,11 @@
 //           brief_tasks, sign_docs, introductions and wa_threads.
 //   --in    sealed files opened with MAIL_KEY: cos.sealed.json (the Chief of Staff feed), ffsum-*.sealed.json,
 //           lidm.sealed.json, shruti.sealed.json, firms.sealed.json (what each company does), partners.sealed.json (what
-//           companies told us about themselves) and, when an earlier run left one, drafts_state.sealed.json.
+//           companies told us about themselves), founder.sealed.json (the grades of Mack's connections, for the order) and,
+//           when an earlier run left one, drafts_state.sealed.json.
 //   The backend (DASH_BACKEND_URL), asked with the job's own proof: what teammates pasted when they marked a message
-//   sent, the marks themselves, the edits they saved on the dashboard, and which learned rules are switched off. When it
+//   sent, the marks themselves, the edits they saved on the dashboard, the messages they had written there, and which
+//   learned rules are switched off. When it
 //   does not answer, the run goes on without them.
 // Output (--out)
 //   fn_drafts.json        a run row and one row per person: the draft, its situation, what it was written with.
@@ -82,6 +93,7 @@ import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
+import * as O from './draft_order.mjs';
 import { joinOnly } from './mail_words.mjs';
 import { NOBODY } from './li_chat.mjs';
 import { groupName } from './feed_tidy.mjs';
@@ -93,10 +105,10 @@ import * as P from './provider_read.mjs';
 
 const require = createRequire(import.meta.url);
 const NOTES = require('../artifact/notes-engine.js'); /* the page's own note reader */
-const { isAck } = require('../artifact/follow-rank.js'); /* a thank-you asks nothing back, here as on the page */
+const { isAck, closedIndex } = require('../artifact/follow-rank.js'); /* a thank-you asks nothing back, here as on the page */
 const ENV = process.env;
 const MODEL = ENV.FN_DRAFTS_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
-const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || 1500); /* drafts a run; a backlog carries over, most recent first */
+const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || O.SET.aDay); /* drafts a run, to the people who are due one; the rest of them wait a day */
 /* The first run after the instructions change writes only this many, so they can be read before everyone else's are written
    at the next run (Dec 23, 2026: a change of instructions rewrites about 1,100 drafts). */
 const FIRST_RUN = Number(ENV.FN_DRAFTS_FIRST_RUN || 40);
@@ -164,7 +176,7 @@ const zTasks = dsOpt('brief_tasks') || []; const signDocs = dsOpt('sign_docs') |
 if (!dsOpt('b2b_review_people')) warn('No b2b_review_people in the Zoho review data: B2B partners are drafted only where they have a conversation on record.');
 if (!everyone.length) warn('No match_people in the Zoho review data: only Founder Network people and B2B partners are drafted this run.');
 
-let feed = null; let gone = new Map(); const ffsum = []; let liDm = []; let shruti = []; let prevState = []; let b2bCal = []; let firms = []; let intel = [];
+let feed = null; let gone = new Map(); const ffsum = []; let liDm = []; let shruti = []; let mackNet = []; let prevState = []; let b2bCal = []; let firms = []; let intel = [];
 for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
@@ -177,6 +189,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   if (Array.isArray(d.ff_summaries)) ffsum.push(...d.ff_summaries);
   if (Array.isArray(d.li_dm)) liDm = d.li_dm;
   if (Array.isArray(d.shruti_network)) shruti = d.shruti_network;
+  if (Array.isArray(d.mack_network)) mackNet = d.mack_network;
   if (Array.isArray(d.fn_drafts_state)) prevState = d.fn_drafts_state;
   if (Array.isArray(d.b2b_cal)) b2bCal = d.b2b_cal;
   if (Array.isArray(d.res_firms)) firms = d.res_firms;
@@ -207,7 +220,7 @@ const isOwn = (z) => OWN_CO.test(lookupName(z.Account_Name)) || OWN_MAIL.test(st
 const out9 = (z) => z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true' || ['9', '11', '33'].includes(str(z.Priority));
 const person = (z, core) => ({ core, b2b: tagged(z.Tag, B2B_TAG), zid: str(z.id), name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name) || str(z.Full_Name).split(' ')[0],
   company: lookupName(z.Account_Name), accountId: lookupId(z.Account_Name), title: str(z.Title), priority: str(z.Priority),
-  owner: str(z.Assigned).split(' ')[0], rel: [].concat(z.Relationship_Type || []).join(', '), hasEmail: Boolean(str(z.Email) || str(z.Personal_Email)), slug: slugOf(z.LinkedIn), h: [] });
+  owner: str(z.Assigned).split(' ')[0], li: str(z.LI_Connect), country: str(z.Mailing_Country), rel: [].concat(z.Relationship_Type || []).join(', '), hasEmail: Boolean(str(z.Email) || str(z.Personal_Email)), slug: slugOf(z.LinkedIn), h: [] });
 /* A bare second contact counts as the one the team works with: its conversations, meetings, marks and saved edits are
    theirs (scripts/draft_facts.mjs samePeople). When the worked one gets no draft, its copy gets none either. */
 const campaign = new Set([...fnRows, ...b2bRows].map((z) => str(z.id)));
@@ -342,10 +355,12 @@ for (const t of waThreads) {
 /* reviewed LinkedIn conversations: Mack's by Zoho id, Shruti's by profile; only the review (status, a short note), never message text */
 const liMack = new Map(liDm.map((r) => [str(r.contact_id), r]));
 const liShruti = new Map(); const shrutiSince = new Map();
-for (const c of shruti) { const dm = parse(c.dm, null); const p = bySlug.get(slugOf(c.url)); if (!p) continue; if (dm) liShruti.set(p.zid, dm); if (str(c.connected)) shrutiSince.set(p.zid, str(c.connected)); }
+for (const c of shruti) { const dm = parse(c.dm, null); const p = bySlug.get(slugOf(c.url)); if (!p) continue; if (dm) liShruti.set(p.zid, Object.assign({ as_of: c.export_date }, dm)); if (str(c.connected)) shrutiSince.set(p.zid, str(c.connected)); }
+/* how each connection was graded as a partner, for the order people are written to in */
+const gradeOf = new Map(); for (const c of [...shruti, ...mackNet]) { const p = bySlug.get(slugOf(c.url)); if (p && c.fit) gradeOf.set(p.zid, { fit: c.fit, kind: c.type }); }
 
 /* ---------- what the backend holds: marks, pasted words, saved edits, switches ---------- */
-const learnIn = { ok: false, words: [], edits: [], marks: [], off: new Set(), offInfo: new Map() };
+const learnIn = { ok: false, words: [], edits: [], marks: [], written: [], off: new Set(), offInfo: new Map() };
 if (BACKEND) {
   try {
     const res = await fetch(`${BACKEND}/learn/export?days=45`, { headers: { 'x-cc-job': jobAuthOf(dataRootFrom(privateKey)) } });
@@ -355,7 +370,8 @@ if (BACKEND) {
       learnIn.words = Array.isArray(j.words) ? j.words : [];
       learnIn.edits = Array.isArray(j.edits) ? j.edits : [];
       learnIn.marks = Array.isArray(j.marks) ? j.marks : [];
-      if (twin.size) { repoint(learnIn.words, 'zid'); repoint(learnIn.edits, 'zid'); for (const k of learnIn.marks) { const [z, ...rest] = str(k.ref).split('|'); if (twin.has(z)) k.ref = [canon(z), ...rest].join('|'); } }
+      learnIn.written = Array.isArray(j.written) ? j.written : [];
+      if (twin.size) { repoint(learnIn.words, 'zid'); repoint(learnIn.edits, 'zid'); repoint(learnIn.written, 'zid'); for (const k of learnIn.marks) { const m = /^(reply:z:)?(\d+)(.*)$/.exec(str(k.ref)); if (m && twin.has(m[2])) k.ref = str(m[1]) + canon(m[2]) + m[3]; } }
       for (const s of Array.isArray(j.switches) ? j.switches : []) if (s && s.off) { learnIn.off.add(str(s.key)); learnIn.offInfo.set(str(s.key), { by: str(s.by), at: str(s.at) }); }
     } else warn(`The backend did not hand over the marks, pasted messages, saved edits and switches (HTTP ${res.status}); this run learns from the records alone.`);
   } catch (err) { warn('The backend could not be reached for the marks, pasted messages, saved edits and switches; this run learns from the records alone.'); }
@@ -625,6 +641,15 @@ const seen = new Map((Array.isArray(learnRow.seen) ? learnRow.seen : []).filter(
 const held = learnRow.held && typeof learnRow.held === 'object' && learnRow.pv === PROMPT_V ? learnRow.held : {};
 const draftsOf = (c) => (c && c.message ? [{ at: c.at, kind: c.kind, channel: c.channel, from: c.from, message: c.message, subject: c.subject || '', paired: Boolean(c.paired), rules: c.rules || [], v: c.v || '', cur: true }, ...(Array.isArray(c.prev) ? c.prev : [])] : []);
 const sentKey = (zid, text) => 'm:' + sha(zid + '|' + norm(text).slice(0, 80));
+/* A message a teammate had written on the dashboard (backend/worker.js, kind `write`) is a suggested message like the
+   daily one: what was sent after it is compared with it, and while nothing has happened since, it stands. */
+const writtenBy = new Map();
+for (const w of learnIn.written) {
+  const z = str(w.zid); const t = Date.parse(w.at); if (!people.has(z) || !Number.isFinite(t) || !str(w.text).trim()) continue;
+  if (!writtenBy.has(z)) writtenBy.set(z, []);
+  writtenBy.get(z).push({ at: str(w.at), t, channel: DRAFT_CH.includes(str(w.channel)) ? str(w.channel) : '', from: TEAM.includes(str(w.from)) ? str(w.from) : '', message: str(w.text).replace(/^\s*subject:[^\n]*\n+/i, ''), rules: [], v: PROMPT_V, asked: true });
+}
+for (const list of writtenBy.values()) list.sort((a, b) => b.t - a.t);
 const editsBy = new Map();
 for (const e of learnIn.edits) { const z = str(e.zid); if (!str(e.text).trim() || !people.has(z)) continue; if (!editsBy.has(z)) editsBy.set(z, []); editsBy.get(z).push({ t: Date.parse(e.at), text: str(e.text), by: str(e.by).split(' ')[0], how: str(e.how) }); }
 
@@ -653,7 +678,9 @@ const pairIds = new Set(pairs.map((p) => p.id));
 
 const toCompare = []; let skippedStale = 0;
 for (const p of people.values()) {
-  const c = cache.get(p.zid); const ds0 = draftsOf(c).map((d) => Object.assign(d, { t: Date.parse(d.at) })).filter((d) => Number.isFinite(d.t));
+  const c = cache.get(p.zid);
+  const own = (writtenBy.get(p.zid) || []).map((d) => ({ ...d, kind: p.h.some((x) => x.who === 'them' && Date.parse(x.at) <= d.t && !p.h.some((y) => y.who === 'us' && Date.parse(y.at) > Date.parse(x.at) && Date.parse(y.at) <= d.t)) ? 'reply' : 'follow_up', paired: pairs.some((x) => x.zid === p.zid && x.dat === d.at) }));
+  const ds0 = [...draftsOf(c), ...own].map((d) => Object.assign(d, { t: Date.parse(d.at) })).filter((d) => Number.isFinite(d.t));
   if (!ds0.length) continue;
   const sent = p.h.filter((x) => x.who === 'us' && !x.bulk && !x.mark && str(x.body || x.text).trim()).map((x) => ({ k: sentKey(p.zid, x.body || x.text), t: Date.parse(x.at), text: str(x.body || x.text), by: str(x.mate), ch: chanOf(x.ch), src: x.src || 'record' }));
   /* an edit saved on the dashboard stands for what the team wanted sent: the last one made while a draft was current */
@@ -699,10 +726,10 @@ async function compareOne(x) {
   const outcome = L.outcomeOf(sim, said);
   const tags = outcome === 'as_is' || outcome === 'different' ? [] : [...new Set([...mech.tags, ...(sameCh ? modelTags : L.acrossChannels(modelTags))])];
   const ch = sameCh ? draft.channel || sent.ch || '' : sent.ch;
-  pairs.push({ id, zid: p.zid, by: sent.by || '', dby: draft.from || '', ch, kind: draft.kind || '', cls: L.sitOf(p, draft.kind, ch), t: sent.t, at: new Date(sent.t).toISOString(), src: sent.src, sim, ratio: mech.ratio, outcome, tags, why, rules: draft.rules || [], pv: draft.v || '' });
+  pairs.push({ id, zid: p.zid, by: sent.by || '', dby: draft.from || '', ch, kind: draft.kind || '', cls: L.sitOf(p, draft.kind, ch), t: sent.t, at: new Date(sent.t).toISOString(), src: sent.src, sim, ratio: mech.ratio, outcome, tags, why, rules: draft.rules || [], pv: draft.v || '', ...(draft.asked ? { dat: draft.at } : {}) });
   pairIds.add(id); seen.set(sent.k, nowMs); pairsNew += 1;
   /* the draft is marked compared, wherever it sits in this person's memory */
-  if (c) { if (draft.cur) c.paired = true; else for (const d of c.prev || []) if (d.at === draft.at) d.paired = true; }
+  if (c && !draft.asked) { if (draft.cur) c.paired = true; else for (const d of c.prev || []) if (d.at === draft.at) d.paired = true; }
   if (note && outcome !== 'as_is') { const before = JSON.stringify(c.notes || []); c.notes = L.addNote(c.notes, { text: note, at: new Date(sent.t).toISOString(), src: sent.src }, nowMs); if (JSON.stringify(c.notes) !== before) notesNew += 1; }
 }
 { const q = toCompare.slice(); await Promise.all(Array.from({ length: PARALLEL }, async () => { while (q.length) await compareOne(q.shift()); })); }
@@ -713,15 +740,34 @@ const rules = ruled.rules;
 const liveKeys = new Set(rules.filter((r) => !r.off).map((r) => r.key));
 const allOff = learnIn.off.has('all');
 
+/* ---------- who is due a message today ----------
+   What scripts/draft_order.mjs needs to know about one person beyond their history: how the two LinkedIn accounts'
+   conversations were reviewed, the grade a connection was given, and whether any channel reaches them. */
+const refBy = new Map(); for (const d of deals) { const by = lookupId(d.Referred_By_Contact); if (by && isWork(d) && !LOST.test(str(d.Stage))) refBy.set(by, (refBy.get(by) || 0) + 1); }
+const closedBy = closedIndex(learnIn.marks);
+function dueTurn(p, c, last) {
+  const m = liMack.get(p.zid); const s = liShruti.get(p.zid); const work = dealsOf(p).filter(isWork); const g = gradeOf.get(p.zid) || {};
+  const promises = [...(oursTo.get(p.zid) || []).map((x) => Date.parse(x.at)), ...p.nexts.filter((n) => n.ours).map((n) => Date.parse(n.on + 'T18:00:00Z'))].filter((t) => Number.isFinite(t) && !(last.us - t > DAY)); /* nothing from us since */
+  const status = [m, s].map((r) => r && str(r.status)).find((x) => x && x !== 'none');
+  return O.turnOf({
+    h: p.h, reviews: [m && { ...m, by: 'Mack', need: m.reply_needed === true }, s && { ...s, by: 'Shruti', need: s.reply_needed === true }].filter(Boolean),
+    held: p.meet.held.map((h) => h.t), next: p.meet.next ? p.meet.next.t : NaN, closed: closedBy.get(p.zid) || [], promised: promises.length ? Math.max(...promises) : NaN,
+    priority: p.priority, core: p.core, client: work.some((d) => WON.test(str(d.Stage))),
+    reachable: p.hasEmail || /^connected$/i.test(p.li) || Boolean(m && m.actual === 'connected') || shrutiSince.has(p.zid) || p.h.some((x) => (x.who === 'us' || x.who === 'them') && DRAFT_CH.includes(chanOf(x.ch))),
+    mood: c && c.mood, waitUntil: c && c.sit ? c.sit.wait_until : null, waitAt: c && c.at, liStatus: status || null,
+    biz: { fit: g.fit, kind: g.kind, title: p.title, intros: (brought.get(p.zid) || []).length, referred: refBy.get(p.zid) || 0, clientDeals: work.length ? 1 : 0, meetings: p.meet.held.length, signed: agreed(p), country: p.country },
+  }, nowMs);
+}
+
 /* ---------- draft (incremental) ---------- */
 const VIA = { Email: 'by email', LinkedIn: 'on LinkedIn', WhatsApp: 'on WhatsApp', Text: 'by text message', Telegram: 'on Telegram', 'Chat screenshot': 'in a chat', Message: 'in a message' };
 const timeOf = (x) => (x ? Date.parse(x.at) : NaN);
 const work = []; const roll = [];
 for (const p of people.values()) {
-  const c = cache.get(p.zid); const s = senderOf(p);
+  const c = cache.get(p.zid); let s = senderOf(p);
   p.docs = signDocs.filter((d) => lookupId(d.zohosign__Contact) === p.zid || (p.accountId && lookupId(d.zohosign__Account) === p.accountId));
   const st = L.standing(p.h); const m = liMack.get(p.zid);
-  const nexts = (nextOf.get(p.zid) || []).filter((n) => n.on >= day(new Date(nowMs - F.SET.promiseDays * DAY).toISOString()));
+  const nexts = p.nexts = (nextOf.get(p.zid) || []).filter((n) => n.on >= day(new Date(nowMs - F.SET.promiseDays * DAY).toISOString()));
   const facts = F.factLines({
     zid: p.zid, meetings: p.meet, docs: p.docs, tasks: tasksBy.get(p.zid), ours: oursTo.get(p.zid), theirs: theirsTo.get(p.zid), nexts, marked: markedOn.get(p.zid),
     by: byIntro.get(p.zid), brought: brought.get(p.zid), deals: dealsOf(p).map((d) => ({ name: d.Deal_Name, type: typeOf(d), stage: d.Stage, next: d.Next_Step })),
@@ -732,7 +778,13 @@ for (const p of people.values()) {
   const lm = liMack.get(p.zid); const ls = liShruti.get(p.zid); const latest = (...xs) => { const v = xs.map((x) => (typeof x === 'number' ? x : Date.parse(x))).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
   const lastUs = latest(timeOf(p.h.find((x) => x.who === 'us')), lm && lm.last_out); const lastThem = latest(timeOf(p.h.find((x) => x.who === 'them')), lm && lm.last_in);
   const lastAny = latest(lastUs, lastThem, timeOf(p.h.find((x) => x.who !== 'missed')), p.meet.held[0] && p.meet.held[0].t, ls && ls.last);
+  p.turn = dueTurn(p, c, { us: lastUs }); const owed = p.turn.reply;
+  if (owed && owed.ch !== s.channel && DRAFT_CH.includes(owed.ch)) { /* an answer goes where the question was asked, from whoever they were talking with there */
+    const there = p.h.find((x) => chanOf(x.ch) === owed.ch && TEAM.includes(x.mate));
+    s = { from: there ? there.mate : s.from, channel: owed.ch, why: `their message ${VIA[owed.ch]} waits on us` };
+  }
   const purpose = F.purposeOf({ next: p.meet.next, held: p.meet.held, lastUs, lastThem, lastAny, side: st.side, themCh: st.theirs ? VIA[st.theirs.ch] || '' : '', themAck: st.theirs ? isAck(st.theirs.text) : false,
+    owed: owed ? { t: owed.t, ch: VIA[owed.ch] || '' } : null,
     open: Boolean((oursTo.get(p.zid) || []).some((x) => Date.parse(x.at) >= nowMs - F.SET.promiseDays * DAY) || nexts.some((n) => n.ours)) }, nowMs);
   const hist = histText(p); const rev = reviewLine(p); const len = lengthOf(p, s.channel);
   const thread = s.channel === 'Email' ? F.threadOf(p.h, nowMs) : null;
@@ -744,16 +796,20 @@ for (const p of people.values()) {
   const expect = F.KIND_OF[purpose.k] || 'follow_up'; const cls = L.sitOf(p, expect, s.channel);
   const mine = L.rulesFor(rules, { by: s.from, ch: s.channel, cls });
   Object.assign(p, { s, st, facts, purpose, thread, hist, rev, len, hh: sha(input), pnotes, expect, cls, mine, reviewed: Boolean((lm && (lm.last_in || lm.last_out)) || (ls && ls.last)), theyWrote: Boolean(lm && lm.last_in) });
+  p.had = Boolean(c && c.message && c.v === PROMPT_V);
+  const asked = (writtenBy.get(p.zid) || [])[0];
+  if (asked && asked.t >= (Number.isFinite(lastAny) ? lastAny : 0) && nowMs - asked.t <= L.SET.pairDays * DAY) { p.asked = true; continue; } /* written on the dashboard, and nothing has happened since */
   if (!c || !c.message || c.h !== p.hh || (c.channel === 'Email' && !str(c.subject))) { work.push(p); continue; } /* an email with no subject is not finished */
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
 }
-/* most recent conversations first, so a backlog never delays someone who just wrote */
-const recent = (a, b) => (Date.parse(b.hist.last) || 0) - (Date.parse(a.hist.last) || 0);
-work.sort(recent); roll.sort(recent);
+/* Only the people someone is due to write to, in that order; a message that only takes a new rule on comes after them. */
+const inTurn = (a, b) => O.compare(a, b, nowMs);
+const due = work.filter((p) => p.turn.k).sort(inTurn); const dueN = O.tally(due);
+const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, ROLL);
 const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
-const inOrder = [...work, ...roll.slice(0, ROLL)];
+const inOrder = [...due, ...rolled];
 const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
 let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
@@ -781,6 +837,12 @@ function userText(p, examples) {
   lines.push(`Now write ${email ? 'the email' : 'the message'} described in <purpose>, from ${p.s.from} to ${p.call || 'them'}.`);
   return lines.join('\n\n');
 }
+/* The sentences now standing in anybody's suggested message, so that no two people are sent the same ones. */
+const saidTo = new Map();
+const shelve = (zid, message) => { for (const s of C.ownSentences(message)) { if (!saidTo.has(s.key)) saidTo.set(s.key, new Set()); saidTo.get(s.key).add(zid); } };
+const waitingFor = new Set(queue.map((p) => p.zid));
+for (const c of cache.values()) if (c.message && c.v === PROMPT_V && people.has(c.zid) && !waitingFor.has(c.zid)) shelve(c.zid, c.message);
+for (const [z, list] of writtenBy) shelve(z, list[0].message);
 async function draftOne(p) {
   let examples = L.pickExamples(models, { zid: p.zid, by: p.s.from, ch: p.s.channel, kind: p.expect, cls: p.cls }, nowMs, mass);
   const email = p.s.channel === 'Email'; const system = systemFor(p.s.channel);
@@ -789,7 +851,7 @@ async function draftOne(p) {
   const records = [TODAY_LINE, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
   /* what is in writing between us, which is what a figure in the message is held to */
   const written = p.h.filter((x) => (x.who === 'us' || x.who === 'them' || x.who === 'other') && !x.mark).map((x) => scrub(x.text)).join('\n');
-  const oursLast = p.h.find((x) => x.who === 'us' && !x.mark);
+  const sentBefore = p.h.filter((x) => x.who === 'us' && !x.mark && str(x.body || x.text).trim()).slice(0, 8).map((x) => x.body || x.text);
   const known = p.h.some((x) => x.who === 'them' || x.who === 'call') || p.meet.held.length > 0 || p.theyWrote;
   const met = p.meet.held.length > 0 || p.h.some((x) => x.who === 'call');
   const free = p.mine.some((r) => /^(greet|sign):/.test(r.tag)) || p.pnotes.length > 0;
@@ -798,7 +860,7 @@ async function draftOne(p) {
     const oq = str(out.offer_quote).replace(/^["“]|["”]$/g, '').trim();
     return { message: clean(out.message, 5000), subject: email ? (inThread ? 'Re: ' + p.thread.subject : lineOf(out.subject, 160)) : '', inThread, offerOk: norm(oq).length >= 8 && recordsNorm.includes(norm(oq)), check: lineOf(out.check, 260) };
   };
-  const faults = (d) => C.problems({ message: d.message, subject: d.subject, channel: p.s.channel, from: p.s.from, known, met, records, ours: oursLast ? oursLast.body || oursLast.text : '', offerOk: d.offerOk, free, inThread: d.inThread, check: d.check, to: p.call, written });
+  const faults = (d) => C.problems({ message: d.message, subject: d.subject, channel: p.s.channel, from: p.s.from, known, met, records, before: sentBefore, others: (key) => [...(saidTo.get(key) || [])].filter((z) => z !== p.zid), offerOk: d.offerOk, free, inThread: d.inThread, check: d.check, to: p.call, written });
   let out; let d; let left = [];
   try {
     const request = userText(p, examples);
@@ -873,6 +935,7 @@ async function draftOne(p) {
     words: wordsFor(p), words_basis: p.len.basis, b2b: p.b2b, core: p.core,
     sit: Object.assign(sit || { who: '', stands: '', agreed: '', agreed_quote: '', agreed_date: '', wait_until: '', wait_quote: '', works: [], avoid: [] }, { ball }, booked ? { booked } : {}),
     cls: p.cls, rules: p.mine.map((r) => r.key), ex: examples.length, notes: was && Array.isArray(was.notes) ? was.notes : [], prev, paired: false });
+  shelve(p.zid, d.message);
   /* what was on record when this was written cannot be what was sent in answer to it */
   for (const x of p.h) if (x.today && x.who === 'us' && !x.mark) seen.set(sentKey(p.zid, x.body || x.text), nowMs);
   drafted += 1;
@@ -894,9 +957,12 @@ const rows = [...people.values()].map((p) => [p, cache.get(p.zid)]).filter(([, c
 /* whichever of a person's two contacts a teammate opens, the message is the same one */
 const byZid = new Map(rows.map((r) => [str(r.zid), r]));
 for (const [copy, main] of twin) { const r = byZid.get(main); if (!r) continue; const { open, provider, pf, name, title, company, account_id, rel, ...same } = r; rows.push(Object.assign(same, { zid: copy, same_as: main, core: false })); }
-const pending = [...people.values()].filter((p) => { const c = cache.get(p.zid); return !c || !c.message || c.h !== p.hh; }).length;
+/* still waiting: someone is due to write to them and today's message was not written */
+const wrote = (p) => { const c = cache.get(p.zid); return Boolean(c && c.message && c.h === p.hh); };
+const pending = due.filter((p) => !wrote(p)).length;
+const resting = [...people.values()].filter((p) => !p.turn.k && !p.asked).length;
 const others = [...people.values()].filter((p) => !p.core).length;
-const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, first_run: firstRun, calls: claude.tally.calls, own_left_out: ownSkipped.size, joined: [...twin.values()].filter((z) => people.has(z)).length, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
+const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, limit: MAX_CALLS, due: dueN, resting, asked: [...people.values()].filter((p) => p.asked).length, first_run: firstRun, calls: claude.tally.calls, own_left_out: ownSkipped.size, joined: [...twin.values()].filter((z) => people.has(z)).length, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'fn_drafts.json'), JSON.stringify([run, ...rows]));
 
@@ -938,7 +1004,7 @@ const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid))
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
 state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
-console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); drafted ${drafted}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one everyone else)` : ''}, failed ${failed}; ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
+console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now; ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);

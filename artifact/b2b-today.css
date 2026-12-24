@@ -118,6 +118,8 @@
 .cc-b2-mstat b { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 30px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .cc-b2-mstat span { font-size: var(--cds-font-size-caption); }
 .cc-b2-mstat small { color: var(--color-fg-muted); font-size: 12px; }
+/* a number inside the small print is small print, not the headline */
+.cc-b2-mstat small b { font: inherit; font-weight: 600; color: var(--color-fg); }
 .cc-b2-mwarn b { color: var(--color-warn); }
 /* where a tile's number comes from: the word says it, the color only repeats it */
 .cc-b2-mstat em.cc-b2-msrc { font-style: normal; font-size: 11px; line-height: 1.5; color: var(--color-fg-muted); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 0 7px; justify-self: start; margin-top: 4px; }
@@ -689,6 +691,8 @@
 @media (max-width: 860px) { .cc-rw-panel { grid-template-columns: 1fr; } .cc-rw-box + .cc-rw-box { border-left: 0; } }
 
 .cc-pm-k-other { --k: var(--color-fg-muted); }
+.cc-pm-k-done { --k: color-mix(in oklab, var(--color-ok) 38%, var(--color-panel)); }
+.cc-pm-seg-done { background-color: color-mix(in oklab, var(--color-ok) 38%, var(--color-panel)); color: var(--color-fg); }
 .cc-pm-seg-other { background-color: var(--color-fg-muted); }
 .cc-pm-others { margin-top: -2px; }
 .cc-pm-otherdeal { color: var(--color-fg-muted); }
@@ -702,6 +706,8 @@
 .cc-pm-arc-ok { stroke: var(--color-ok); }
 .cc-pm-arc-other { stroke: var(--color-fg-muted); }
 .cc-pm-arc-bad { stroke: var(--color-bad); }
+.cc-pm-arc-done { stroke: color-mix(in oklab, var(--color-ok) 38%, var(--color-panel)); }
+.cc-pm-arc-done.cc-pm-arc-on, .cc-pm-arc-done.cc-pm-arc-sel { color: var(--color-ok); }
 .cc-pm-ring[data-focus]:not([data-focus=""]) .cc-pm-arc:not(.cc-pm-arc-on):not(.cc-pm-arc-sel) { opacity: .28; }
 .cc-pm-arc.cc-pm-arc-on, .cc-pm-arc.cc-pm-arc-sel { stroke-width: 20; filter: drop-shadow(0 0 6px color-mix(in oklab, currentColor 40%, transparent)); }
 .cc-pm-arc-ok.cc-pm-arc-on, .cc-pm-arc-ok.cc-pm-arc-sel { color: var(--color-ok); }
@@ -719,7 +725,7 @@
 .cc-pm-csplit { display: grid; gap: 1px; justify-items: center; }
 .cc-pm-ckey { white-space: nowrap; }
 .cc-pm-ckey i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; background: var(--k); }
-.cc-pm-ckey-ok { --k: var(--color-ok); } .cc-pm-ckey-other { --k: var(--color-fg-muted); } .cc-pm-ckey-bad { --k: var(--color-bad); }
+.cc-pm-ckey-ok { --k: var(--color-ok); } .cc-pm-ckey-other { --k: var(--color-fg-muted); } .cc-pm-ckey-bad { --k: var(--color-bad); } .cc-pm-ckey-done { --k: color-mix(in oklab, var(--color-ok) 38%, var(--color-panel)); }
 .cc-pm-ring[data-focus="ok"] .cc-pm-cnum { color: var(--color-ok); }
 .cc-pm-ring[data-focus="bad"] .cc-pm-cnum { color: var(--color-bad); }
 .cc-pm-ring[data-focus="other"] .cc-pm-cnum { color: var(--color-fg-muted); }

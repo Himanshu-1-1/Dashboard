@@ -221,13 +221,16 @@ export function ageOf(lastMs, nowMs) {
   const n = (nowMs - lastMs) / DAY;
   return n <= SET.live ? 'live' : n <= SET.cooling ? 'cooling' : 'old';
 }
-/* `s`: {next, held, lastUs, lastThem, lastAny (times), themCh, themAck, open (something our side owes)}. */
+/* `s`: {next, held, lastUs, lastThem, lastAny (times), themCh, themAck, open (something our side owes), owed}. `owed` is their
+   message that waits on us as the dashboard reads it on every channel ({t, ch}, scripts/draft_order.mjs), null when none
+   does; without it the newest message of each side decides. */
 export function purposeOf(s, nowMs) {
   const today = ctDay(nowMs);
   const age = ageOf(s.lastAny, nowMs);
-  const waits = Number.isFinite(s.lastThem) && s.lastThem > (Number.isFinite(s.lastUs) ? s.lastUs : 0) && !s.themAck && nowMs - s.lastThem <= SET.answer * DAY
+  const waits = s.owed !== undefined ? Boolean(s.owed) : Number.isFinite(s.lastThem) && s.lastThem > (Number.isFinite(s.lastUs) ? s.lastUs : 0) && !s.themAck && nowMs - s.lastThem <= SET.answer * DAY
     && !(s.held || []).some((h) => h.t > s.lastThem);
-  const their = waits ? `their message of ${when(ctDay(s.lastThem))}${s.themCh ? `, sent ${s.themCh},` : ''}` : '';
+  const from = s.owed ? { t: s.owed.t, ch: s.owed.ch } : { t: s.lastThem, ch: s.themCh };
+  const their = waits ? `their message of ${when(ctDay(from.t))}${from.ch ? `, sent ${from.ch},` : ''}` : '';
   if (s.next && s.next.day <= addDays(today, SET.soon)) {
     return { k: waits ? 'meeting+answer' : 'meeting', age, text: `${waits ? `Two things. ${their[0].toUpperCase()}${their.slice(1)} has no answer from us: answer it first. Then the` : 'The'} meeting booked for ${weekday(s.next.day)}, ${when(s.next.day)}. It has not happened yet, so never thank them for it or speak of what came out of it. Write about what it will cover and what we will have ready, or what would help to have ready, as far as the records show. Do not ask for another meeting.` };
   }

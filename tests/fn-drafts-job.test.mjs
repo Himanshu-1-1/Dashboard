@@ -28,8 +28,8 @@ const rows = (list) => ({ status: 'success', data: { data: list } });
 
 /* ---------- the made-up people ---------- */
 const Z = (id, first, last, o = {}) => ({ id: String(id), Full_Name: `${first} ${last}`, First_Name: first, Last_Name: last, Email: o.email === null ? null : o.email || `${first.toLowerCase()}@${last.toLowerCase()}co.example`, Personal_Email: null, Title: o.title || 'Owner',
-  Account_Name: { id: '9' + id, name: o.co || `${last} Works` }, Relationship_Type: o.rel || [], Contact_Types: [], Tag: (o.tags || []).map((name) => ({ name })), Priority: o.pr || null, DO_NOT_CONTACT: Boolean(o.dnc), Assigned: o.owner || 'Mack Akhani', LinkedIn: null });
-const booked = Z(3001, 'Avery', 'Quill', { rel: ['Client'], co: 'Quillfield Foods' }); /* a meeting ahead of us */
+  Account_Name: { id: '9' + id, name: o.co || `${last} Works` }, Relationship_Type: o.rel || [], Contact_Types: [], Tag: (o.tags || []).map((name) => ({ name })), Priority: o.pr || null, DO_NOT_CONTACT: Boolean(o.dnc), Assigned: o.owner || 'Mack Akhani', LI_Connect: o.li || null, LinkedIn: null });
+const booked = Z(3001, 'Avery', 'Quill', { rel: ['Client'], co: 'Quillfield Foods' }); /* a meeting this week */
 const asks = Z(3002, 'Blake', 'Marlow', { tags: [B2B], pr: '1' }); /* wrote last, with a question */
 const quiet = Z(3003, 'Casey', 'Thorne', { rel: ['Founder Network'], pr: '3' }); /* nothing since spring */
 const nothing = Z(3004, 'Devon', 'Hale'); /* no conversation, no campaign */
@@ -37,7 +37,7 @@ const dnc = Z(3005, 'Emery', 'Voss', { dnc: true });
 const staffCo = Z(3006, 'Finley', 'Ward', { rel: ['Founder Network'], co: 'Tech Transpire' }); /* one of us, on a campaign list */
 const staffId = Z(3007, 'Gale', 'Ashby', { tags: [B2B], pr: '1' }); /* one of us, known only by the team file */
 const met = Z(3008, 'Harper', 'Lund', { tags: [B2B], pr: '1', owner: 'Shruti' }); /* met four days ago, nothing since */
-const stranger = Z(3009, 'Indra', 'Moss', { tags: [B2B], pr: '3', email: null }); /* nothing on record */
+const stranger = Z(3009, 'Indra', 'Moss', { tags: [B2B], pr: '3', email: null, li: 'Connected' }); /* nothing on record */
 const stubborn = Z(3010, 'Jules', 'Penn', { tags: [B2B], pr: '3' }); /* the model keeps a fault */
 const crowd = ['Kai Rowe', 'Lane Stroud', 'Morgan Tate', 'Noor Vale'].map((n, i) => Z(3011 + i, n.split(' ')[0], n.split(' ')[1], { tags: [B2B], pr: '3' })); /* all sent the same holiday words */
 const everyone = [booked, asks, quiet, nothing, dnc, staffCo, staffId, met, stranger, stubborn, ...crowd];
@@ -61,7 +61,7 @@ const baseItems = () => [
   ...crowd.map((z, i) => li(`2026-12-1${i}T15:00:00Z`, 'u1', 'p' + z.id, `${z.First_Name}, good to compare notes on ${['freight', 'payroll', 'billing', 'intake'][i]} at the breakfast. I would enjoy hearing how the ${['fleet', 'pay', 'claims', 'clinic'][i]} side goes this winter.`)),
 ];
 const meetings = [
-  { at: '2027-01-08T16:00:00Z', end: '2027-01-08T17:00:00Z', title: 'Shelf app rollout', p: ['u1', 'p3001'], cancelled: false },
+  { at: '2026-12-29T16:00:00Z', end: '2026-12-29T17:00:00Z', title: 'Shelf app rollout', p: ['u1', 'p3001'], cancelled: false },
   { at: '2026-12-19T16:00:00Z', end: '2026-12-19T16:30:00Z', title: 'Intro with Harper', p: ['u3', 'p3008'], cancelled: false },
 ];
 const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = meetings, fn = [], b2b = [], more = [], names = {} } = {}) => {
@@ -70,7 +70,7 @@ const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = me
   writeFileSync(join(dir, 'review.json'), JSON.stringify({ datasets: {
     fn_people: rows([quiet, staffCo, ...fn]), b2b_review_people: rows([asks, staffId, met, stranger, stubborn, ...crowd, ...b2b]), match_people: rows(all),
     review_deals: rows([{ id: 'd1', Deal_Name: 'Quillfield: shelf app', Deal_Type: ['Fixed Bid'], Stage: 'Closed', Account_Name: booked.Account_Name, Contact_Name: { id: '3001' }, Next_Step: 'Rollout after the holidays' }]),
-    contact_notes: rows(notes), brief_events: rows([{ id: 'e1', Who_Id: { id: '3001' }, Event_Title: 'Shelf app rollout', Start_DateTime: '2027-01-08T10:00:00-06:00', End_DateTime: '2027-01-08T11:00:00-06:00', Meeting_Status: null, Meet_Mode: 'online', Description: 'Avery wants to see <b>the label screen</b> first.' }]),
+    contact_notes: rows(notes), brief_events: rows([{ id: 'e1', Who_Id: { id: '3001' }, Event_Title: 'Shelf app rollout', Start_DateTime: '2026-12-29T10:00:00-06:00', End_DateTime: '2026-12-29T11:00:00-06:00', Meeting_Status: null, Meet_Mode: 'online', Description: 'Avery wants to see <b>the label screen</b> first.' }]),
     brief_tasks: rows([{ Subject: 'Send Blake the NetSuite example', Status: 'Not Started', Due_Date: '2026-12-20', Who_Id: { id: '3002' } }]),
     sign_docs: rows([{ id: 's1', Name: 'Referral Partner Agreement', zohosign__Document_Status: 'Signed', zohosign__Date_Sent: '2026-11-01', zohosign__Date_Completed: '2026-11-05', zohosign__Contact: { id: '3002' }, zohosign__Account: null }]),
     introductions: rows([{ id: '3009', Full_Name: 'Indra Moss', Introduced_By_Contact: { id: '3003', name: 'Casey Thorne' } }]), wa_threads: rows([]), account_sizes: rows([]),
@@ -86,6 +86,7 @@ const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = me
 /* ---------- the stand-ins ---------- */
 let asked = []; let exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
 let credit = Infinity; /* how many requests the account can still pay for */
+let echo = null; /* the same words for these people, unless they are asked for again: { Kai: '…', Lane: '…' } */
 const GOOD = (first, from, email) => (email ? `Hi ${first},\n\nThank you for telling us what matters most to you here. It gives our side a clear place to begin, and it is good to know how your team works today.\n\nLooking forward to hearing how things move along on your side.\n\nBest Regards,\n${from}` : `${first}, thank you for telling us how things work on your side. What would make the biggest difference for your team this winter?`);
 const api = http.createServer((req, res) => {
   let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
@@ -99,7 +100,7 @@ const api = http.createServer((req, res) => {
     else if (learn) out = { outcome: 'rewritten', tags: ['more_specific', 'made_up'], note: 'Ask about the season they are in.', why: 'Named the season.' };
     else {
       let message = GOOD(first, from, email); let subject = 'How your team works today'; let extra = {};
-      if (first === 'Avery') message = `Hi Avery,\n\nThe rollout plan will be ready for our meeting on January 8, and we will start with the label screen, as you asked.\n\nLooking forward to going through it with you.\n\nBest Regards,\nMack`;
+      if (first === 'Avery') message = `Hi Avery,\n\nThe rollout plan will be ready for our meeting on December 29, and we will start with the label screen, as you asked.\n\nLooking forward to going through it with you.\n\nBest Regards,\nMack`;
       if (first === 'Blake' && !fix) message = `Hi Blake,\n\nFounder Network folks like you matter to us. Here is the example: [link]. Can we talk next week? A quick yes is plenty.\n\nBest Regards,\nMack`;
       if (first === 'Blake' && fix) message = `Hi Blake,\n\nYou asked for one example of a NetSuite cleanup for your CFO. It is attached, with a page on how the ledger was put right.\n\nI hope it helps your CFO see what the work looks like.\n\nBest Regards,\nMack`;
       if (first === 'Blake') extra = { same_thread: 'yes', check: 'Attach the NetSuite example.', offer_quote: 'We will send one example of a NetSuite cleanup this month.' };
@@ -109,6 +110,7 @@ const api = http.createServer((req, res) => {
       out = { situation: { who: `${first} is someone we know`, stands: 'We were in touch and one thing is open.', agreed: '', agreed_quote: '', agreed_date: '', wait_until: '', wait_quote: '', works: [], avoid: [] }, kind: first === 'Avery' ? 'reply' : 'follow_up', same_thread: 'no', subject, message, offer_quote: '', check: '', basis: 'The last exchange',
         mood: 'neutral', mood_quote: first === 'Blake' ? 'Our CFO asked whether you handle NetSuite cleanups.' : 'nothing they ever said', mood_date: '2026-12-01', talk: 'business', talk_quote: first === 'Blake' ? 'Our CFO asked whether you handle NetSuite cleanups.' : '', talk_date: '2026-12-01',
         open: first === 'Blake' ? [{ who: 'them', what: 'An example of NetSuite cleanup work', quote: 'Could you send one example of that work?', date: '2026-12-01' }] : [], provider: { could: 'unknown' }, ...extra };
+      if (echo && echo[first]) out.message = fix ? `${first}, how did the ${{ Kai: 'fleet', Lane: 'payroll' }[first]} side get through the first cold weeks?` : echo[first];
       if (fix) out = { subject: out.subject, message: out.message, offer_quote: out.offer_quote, check: out.check };
     }
     res.setHeader('content-type', 'application/json');
@@ -153,10 +155,10 @@ test('who gets a draft: nobody on our own team, whichever list they are on', asy
 test('the writer is told what day it is, what our systems hold and what the message is for', () => {
   const a = request('Avery');
   assert.match(a, /^Today is Wednesday, December 23, 2026 \(Central time\)\./);
-  assert.match(a, /A meeting with them is booked: Friday, January 8, 2027 \(in 16 days\), 10:00 AM Central, online, on the calendar as "Shelf app rollout"\. It has not happened yet\./);
+  assert.match(a, /A meeting with them is booked: Tuesday, December 29, 2026 \(in 6 days\), 10:00 AM Central, online, on the calendar as "Shelf app rollout"\. It has not happened yet\./);
   assert.match(a, /What the booking says: Avery wants to see the label screen first\./);
   assert.match(a, /They are a client: we have signed work with them/);
-  assert.match(a, /<purpose>\nThe meeting booked for Friday, January 8, 2027/);
+  assert.match(a, /<purpose>\nThe meeting booked for Tuesday, December 29, 2026/);
   assert.ok(!/<history[^>]*>[\s\S]*label screen/.test(a), 'what a meeting ahead of us says is never history');
   const b = request('Blake');
   assert.match(b, /Signed: our referral partner agreement, on November 5, 2026 \(48 days ago\)/);
@@ -230,7 +232,7 @@ test('the label and the situation follow the records, not the model', () => {
   const a = of(day1, 3001);
   assert.equal(a.kind, 'follow_up', 'our side wrote last, so it is no reply');
   assert.equal(a.purpose, 'meeting');
-  assert.equal(a.sit.booked.at, '2027-01-08T16:00:00.000Z');
+  assert.equal(a.sit.booked.at, '2026-12-29T16:00:00.000Z');
   assert.equal(of(day1, 3003).kind, 'reconnect', 'nothing since April');
   assert.equal(of(day1, 3008).from, 'Shruti');
   assert.equal(of(day1, 3009).channel, 'LinkedIn', 'no address on file');
@@ -246,10 +248,10 @@ test('one more day going by rewrites nobody; a meeting that has passed does', as
   assert.equal(asked.length, 0, 'the same records the next day');
   assert.equal(of(same, 3001).stale, false);
   writeInputs({ state });
-  const later = await run('2027-01-09T16:00:00Z');
+  const later = await run('2026-12-30T16:00:00Z');
   const a = request('Avery');
-  assert.match(a, /<purpose>\nThe note that should follow the meeting held on January 8, 2027 \(1 day ago\)/);
-  assert.match(a, /Meetings and calls held with them: 1, the last on January 8, 2027/);
+  assert.match(a, /<purpose>\nThe note that should follow the meeting held on December 29, 2026 \(1 day ago\)/);
+  assert.match(a, /Meetings and calls held with them: 1, the last on December 29, 2026/);
   assert.match(a, /What the calendar entry says: Shelf app rollout/, 'now it is history');
   assert.equal(of(later, 3001).purpose, 'after_meeting');
   assert.ok(!asked.some((x) => x.first === 'Casey'), 'an old thread stays old');
@@ -268,7 +270,7 @@ test('the same words to several people teach nothing, and rules from older instr
   const items = [...baseItems(), ...crowd.map((z) => li('2026-12-23T18:00:00Z', 'u1', 'p' + z.id, HOLIDAY(z.First_Name))),
     li('2026-12-23T19:00:00Z', 'u1', 'p3010', 'Jules, spring is a good time to change payroll. What does your current provider get wrong?')];
   writeInputs({ items, state });
-  exported = { ok: true, words: [], edits: [], switches: [], marks: [{ kind: 'sent', ref: '3003|2026-12-23', by: 'Mack', at: '2026-12-23T20:00:00Z', note: 'LinkedIn' }] };
+  exported = { ok: true, words: [], edits: [], switches: [], marks: [{ kind: 'sent', ref: '3003|2026-12-15', by: 'Mack', at: '2026-12-15T20:00:00Z', note: 'LinkedIn' }] };
   const r = await run('2026-12-24T16:00:00Z');
   assert.equal(r.code, 0, r.log);
   const lr = r.learn.find((x) => x.kind_row === 'run');
@@ -281,7 +283,7 @@ test('the same words to several people teach nothing, and rules from older instr
   const pair = r.state.find((s) => s.kind === 'learn').pairs[0];
   assert.deepEqual([pair.pv, pair.cls, pair.tags.includes('more_specific'), pair.tags.includes('made_up')], ['d6', 'partner.follow_up', true, false]);
   /* a message marked as sent with no words is known to have gone out */
-  assert.match(request('Casey'), /Mack wrote to them on December 23, 2026 \(1 day ago\), by LinkedIn; what it said is not on record/);
+  assert.match(request('Casey'), /Mack wrote to them on December 15, 2026 \(9 days ago\), by LinkedIn; what it said is not on record/);
   exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
 });
 
@@ -310,7 +312,7 @@ const shots = [
 test('a LinkedIn chat is read a message at a time, so our own last word is never answered', async () => {
   exported = { ok: true, words: [{ zid: '3024', day: '2026-12-22', by: 'Mack', channel: 'Text', at: '2026-12-22T17:00:00Z', text: 'Nell, the invoice is fixed on our side. Tell me if the new one looks right.' }], edits: [], switches: [], marks: [] };
   writeInputs({ items: [...baseItems(), ...linked], notes: shots, meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, kitBooked, nell, remy] });
-  const r = await run('2026-12-23T16:00:00Z');
+  const r = await run('2026-12-30T16:00:00Z'); /* a week after our last word to Kit: written to again */
   assert.equal(r.code, 0, r.log);
   exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
   day1.later = r;
@@ -339,7 +341,7 @@ test('one person with two contacts gets one message, written from both, whicheve
 
 test('a call nobody from their side joined is no meeting with them, and what was said on it stays with us', () => {
   const m = request('Max');
-  assert.match(m, /The meeting set for December 18, 2026 \(5 days ago\) did not take place\./);
+  assert.match(m, /The meeting set for December 18, 2026 \(12 days ago\) did not take place\./);
   assert.match(m, /· Call · a call they were not on\]/);
   assert.ok(!/pipeline/i.test(m), 'nothing of our own talk reaches a message to him');
   assert.ok(!/The note that should follow the meeting/.test(m));
@@ -359,13 +361,13 @@ test('a text message is a channel of its own, and a screenshot of a chat decides
 
 test('people are called by one name, and a draft nobody sent is not handed to the writer', async () => {
   assert.ok(asked.some((a) => a.first === 'Jordan') && !asked.some((a) => a.first === 'Jordan Lee'));
-  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-23T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots.map((n) => ({ ...n, Note_Content: n.Note_Content.replace('a shared screenshot', 'a shared WhatsApp screenshot') })), meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, kitBooked, nell, remy], state: day1.later.state });
-  const next = await run('2026-12-24T16:00:00Z');
+  writeInputs({ items: [...baseItems(), ...linked, mail('2026-12-30T18:00:00Z', 'p3022', 'u1', 'Freight audit', 'Any news on the third carrier?\n\nLee')], notes: shots.map((n) => ({ ...n, Note_Content: n.Note_Content.replace('a shared screenshot', 'a shared WhatsApp screenshot') })), meets: metMax, fn: [lee], b2b: [kit, max, vale], more: [leeAgain, kitBooked, nell, remy], state: day1.later.state });
+  const next = await run('2026-12-31T16:00:00Z');
   assert.equal(next.code, 0, next.log);
   assert.equal(of(next, 3026).channel, 'WhatsApp', 'once the note says which app the screenshot shows, the message goes there');
   const l = request('Lee');
   assert.match(l, /Any news on the third carrier\?/);
-  assert.ok(!/earlier_drafts|drafted 2026-12-23/.test(l));
+  assert.ok(!/earlier_drafts|drafted 2026-12-30/.test(l));
   assert.equal(next.state.find((s) => s.zid === '3021').prev.length, 1, 'it is still kept, to be compared with what was sent');
 });
 
@@ -380,7 +382,7 @@ test('after a change of instructions the first run writes a few, and the next on
     const first = await run('2026-12-24T16:00:00Z');
     assert.equal(first.code, 0, first.log);
     assert.deepEqual([headOf(first).first_run, headOf(first).drafted, headOf(first).pending], [true, 3, held - 3], first.log);
-    assert.match(first.log, /the first run with new instructions writes 3, the next one everyone else/);
+    assert.match(first.log, /the first run with new instructions writes 3, the next one goes on from there/);
     assert.equal(mineOf(first).length, held, 'nobody loses the draft they had');
     assert.ok(mineOf(first).filter((d) => today(d) && d.channel === 'Email').length >= 2, 'emails have three places in five');
     assert.ok(mineOf(first).every((d) => d.stale === false), 'a draft that only waits for the new instructions is not called out of date');
@@ -445,7 +447,7 @@ test('our answer on WhatsApp is an answer, an accepted invitation asks for nothi
     mail('2026-12-20T10:00:00Z', 'u1', 'p3031', 'Re: Harbor drivers', '________________________________________________________________________________\nMicrosoft Teams meeting\nJoin the meeting now\nMeeting ID: 123 456'),
     { ...mail('2026-12-22T15:00:00Z', 'p3030', 'u1', 'Accepted: Harbor walk', 'Wes Okafor has accepted this invitation.\n\nHarbor walk\nWhen\nTue Dec 29'), p: [['p3030', 'from'], ['u1', 'to']] },
   ] });
-  const r = await run('2026-12-23T16:00:00Z');
+  const r = await run('2026-12-30T16:00:00Z');
   assert.equal(r.code, 0, r.log);
   const w = request('Wes');
   assert.match(w, /Our side wrote last, on December 21, 2026 \(WhatsApp, Mack\)/);
@@ -460,4 +462,86 @@ test('our answer on WhatsApp is an answer, an accepted invitation asks for nothi
   assert.match(history, /Subject: Re: Harbor drivers\n\(A link to a call, with nothing written\.\)/);
   assert.ok(!/Microsoft Teams|Meeting ID/.test(history));
   assert.ok(!/loading plan/.test(history), 'what passed between us and one of them is not in the other’s history');
+});
+
+/* ---------- who is written to, and how often (Dec 24, 2026) ---------- */
+const headRow = (r) => r.drafts.find((d) => d.kind_row === 'run');
+const written = () => asked.filter((a) => !a.fix && !a.subj && !a.learn).map((a) => a.first);
+
+test('the day’s messages go to the people someone is due to write to, in that order, up to the limit', async () => {
+  process.env.FN_DRAFTS_MAX_CALLS = '2'; process.env.FN_DRAFTS_PARALLEL = '1';
+  try {
+    writeInputs();
+    const one = await run('2026-12-23T16:00:00Z');
+    assert.equal(one.code, 0, one.log);
+    assert.equal(one.drafts.filter((d) => d.kind_row === 'draft').length, 2);
+    assert.ok(of(one, 3010) && of(one, 3002), 'the two who wait for an answer');
+    const h = headRow(one);
+    assert.deepEqual([h.limit, h.drafted, h.pending, h.first_run], [2, 2, 8, false]);
+    assert.deepEqual(h.due, { reply: 2, meeting: 2, promise: 0, due: 6 });
+    assert.match(one.log, /due a message today and without a current one 10 \(a reply we owe 2, a meeting this week or just held 2, /);
+    writeInputs({ state: one.state });
+    const two = await run('2026-12-24T16:00:00Z');
+    assert.deepEqual(written(), ['Harper', 'Avery'], 'then the nearest meeting, just held or ahead');
+    writeInputs({ state: two.state });
+    process.env.FN_DRAFTS_MAX_CALLS = '20';
+    const three = await run('2026-12-24T17:00:00Z');
+    assert.deepEqual(written(), ['Casey', 'Indra', 'Kai', 'Lane', 'Morgan', 'Noor'], 'then the rest by Priority, nobody twice');
+    assert.deepEqual([headRow(three).drafted, headRow(three).pending], [6, 0]);
+  } finally { delete process.env.FN_DRAFTS_MAX_CALLS; delete process.env.FN_DRAFTS_PARALLEL; }
+});
+
+test('someone we wrote to this week, or whose message needs no answer, is not written for; the draft they had stays', async () => {
+  const quinn = Z('5000000000000003040', 'Quinn', 'Abel', { tags: [B2B], pr: '3' }); /* an id as long as Zoho's, which a mark names */
+  const wrote = li('2026-12-22T15:00:00Z', 'u1', 'p3011', 'Kai, the freight notes you asked about are in the folder now.');
+  writeInputs({ state: day1.state, b2b: [quinn], items: [...baseItems(), wrote, li('2026-12-02T15:00:00Z', 'p' + quinn.id, 'u1', 'Good to connect. We are looking at a new dock scheduler for the spring.')] });
+  exported = { ok: true, words: [], edits: [], switches: [], marks: [{ kind: 'missed_skip', ref: `reply:z:${quinn.id}:2026-12-02`, by: 'Mack', at: '2026-12-23T15:00:00Z', note: '' }] };
+  const r = await run('2026-12-23T18:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  assert.ok(!written().includes('Kai'), 'written to yesterday');
+  assert.deepEqual([of(r, 3011).message, of(r, 3011).stale], [of(day1, 3011).message, true], 'the older draft stays, and says it is out of date');
+  assert.equal(headRow(r).pending, 0, 'nobody waits for a message they are not due');
+  assert.ok(headRow(r).resting >= 1);
+  assert.deepEqual(headRow(r).due, { reply: 0, meeting: 0, promise: 0, due: 1 }, 'everyone else has a current one');
+  assert.match(request('Quinn'), /<purpose>\nA follow-up\. The last exchange was on December 2, 2026/, 'what a teammate said needs no answer is not answered');
+  exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
+});
+
+test('a message a teammate had written on the dashboard stands, is learned from, and is not written again until something happens', async () => {
+  const text = 'Casey, in April you were weighing two ERP systems. Which one won, and did the data move behave?';
+  exported = { ok: true, words: [], edits: [], switches: [], marks: [], written: [{ zid: '3003', text, by: 'Shruti', at: '2026-12-23T19:00:00Z', channel: 'LinkedIn', from: 'Mack' }] };
+  writeInputs({ state: day1.state.filter((s) => s.zid !== '3003') });
+  const r = await run('2026-12-24T16:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  assert.ok(!written().includes('Casey'));
+  assert.equal(headRow(r).asked, 1); assert.equal(headRow(r).pending, 0);
+  assert.equal(of(r, 3003), undefined, 'the dashboard shows the one written there');
+  /* it is sent as it stood: compared once, as sent, on the channel it was written for */
+  writeInputs({ state: r.state, items: [...baseItems(), li('2026-12-26T15:00:00Z', 'u1', 'p3003', text)] });
+  const sent = await run('2026-12-28T16:00:00Z');
+  const pairs = sent.state.find((s) => s.kind === 'learn').pairs;
+  assert.deepEqual(pairs.map((p) => [p.zid, p.outcome, p.ch, p.by, Boolean(p.dat)]), [['3003', 'as_is', 'LinkedIn', 'Mack', true]]);
+  assert.ok(!written().includes('Casey'), 'written to two days ago');
+  writeInputs({ state: sent.state, items: [...baseItems(), li('2026-12-26T15:00:00Z', 'u1', 'p3003', text), li('2026-12-29T15:00:00Z', 'p3003', 'u1', 'The second one. Could you look at how we moved the vendor list?')] });
+  const back = await run('2026-12-30T16:00:00Z');
+  assert.equal(back.state.find((s) => s.kind === 'learn').pairs.length, 1, 'never compared twice');
+  assert.match(request('Casey'), /An answer: their message of December 29, 2026/);
+  assert.equal(of(back, 3003).purpose, 'answer');
+  exported = { ok: true, words: [], edits: [], switches: [], marks: [] };
+});
+
+test('two people are never handed the same words', async () => {
+  const line = 'you told us at the breakfast that the hardest part of winter is getting four depots to agree on one plan.';
+  echo = { Kai: `Kai, ${line}`, Lane: `Lane, ${line}` };
+  process.env.FN_DRAFTS_PARALLEL = '1';
+  try {
+    writeInputs({ state: day1.state.filter((s) => !['3011', '3012'].includes(s.zid)) });
+    const r = await run('2026-12-23T18:00:00Z');
+    assert.equal(r.code, 0, r.log);
+    assert.equal(headRow(r).checks.found.shared, 1, 'the second one is caught');
+    assert.match(request('Lane', true), /somebody else/);
+    assert.equal(of(r, 3011).message, `Kai, ${line}`);
+    assert.equal(of(r, 3012).message, 'Lane, how did the payroll side get through the first cold weeks?');
+    assert.equal(of(r, 3012).caution, '');
+  } finally { echo = null; delete process.env.FN_DRAFTS_PARALLEL; }
 });

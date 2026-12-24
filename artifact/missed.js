@@ -85,6 +85,12 @@
     if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, Date.parse(e.ours + 'T23:59:00Z') + 6 * 36e5, 'Conversation note', ''); if (e.theirs) putIn(s, Date.parse(e.theirs + 'T18:00:00Z'), 'Conversation note', ''); });
     for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, Date.parse(r.last_out), 'LinkedIn', 'Mack'); putIn(s, Date.parse(r.last_in), 'LinkedIn', ''); }
     for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; putOut(s, Date.parse(t.last_ours), 'WhatsApp', t.last_ours_by); putIn(s, Date.parse(t.last_theirs), 'WhatsApp', t.their_words); }
+    /* Box Byte wrote to them from one of our LinkedIn accounts: that is a message from our side (bb_track; Dec 24, 2026, 93
+       of the 111 "introduced, never contacted" were people Box Byte had introduced and written to) */
+    if ((inp.bb || []).length) {
+      const bySlug = new Map(); for (const c of inp.contacts || []) if (c && c.li_slug) bySlug.set(str(c.li_slug).toLowerCase(), str(c.id));
+      for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, Date.parse(r.lo || r.fo), 'LinkedIn', 'Box Byte'); }
+    }
     for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.t, m.channel || 'Marked sent', m.by); }
     for (const m of inp.zmeet || []) { const s = zOnly(m.Who_Id_id); if (!s) continue; const t = Date.parse(m.Start_DateTime); putHeld(s, t); putNext(s, t); }
     for (const m of inp.mtg || []) { const s = zOnly(m.id); if (!s) continue; if (m.last) putHeld(s, Date.parse(m.last + 'T18:00:00Z')); if (m.next) putNext(s, Date.parse(m.next)); }
@@ -208,7 +214,8 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const dayWords = (t) => { const d = new Date(t).toLocaleDateString('en-CA', { timeZone: R.SET.tz }); const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d); return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : ''; };
   const CAMP = { b2b: 'B2B', fn: 'Founder Network', icp: 'ICP', mc: 'Medical Courier', none: 'No campaign', nz: 'Not in Zoho' };
-  const SHOW = 8;
+  const PHONE = Boolean(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+  const SHOW = PHONE ? 5 : 8;
 
   let memo = { sig: null, people: [] };
   const compute = () => {
@@ -230,8 +237,11 @@
     const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: R.SET.tz });
     const gone = (zid, at, src) => { const t = Date.parse(at); return Boolean(V && zid && Number.isFinite(t) && t <= Date.now() && V(String(zid), ctDay(t), src)); };
     const zmeet = rowsOf('meetings').filter((m) => !gone(m.Who_Id_id, m.Start_DateTime, { zoho: m.Meeting_Status === 'Completed', fireflies: false }));
-    const touchOk = touch.map((r) => (r.zid && r.held && gone(r.zid, r.held, { zoho: false, fireflies: false }) ? Object.assign({}, r, { held: null }) : r));
-    const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, zmeet, mtg: rowsOf('mtg_people'),
+    /* the page's one list of meetings held and booked, for everyone in Zoho */
+    const shared = rowsOf('met_days');
+    const metLast = new Map(shared.map((r) => [String(r.id), r.last]));
+    const touchOk = touch.map((r) => (shared.length && r.zid ? Object.assign({}, r, { held: null, call: metLast.get(String(r.zid)) ? r.call : null }) : r)).map((r) => (r.zid && r.held && gone(r.zid, r.held, { zoho: false, fireflies: false }) ? Object.assign({}, r, { held: null }) : r));
+    const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, zmeet: shared.length ? [] : zmeet, mtg: shared.length ? shared : rowsOf('mtg_people'), bb: rowsOf('bb_track'),
       intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k) });
     memo = { sig, people };
     return people;
@@ -240,7 +250,7 @@
   /* `what` says in one plain line what the card is (Dec 16, 2026 Sales Engine call: nobody in the room could say what
      "Possibly missed with B2B partners" meant, and the answer given was wrong). It always shows, open or closed. */
   const SCOPES = {
-    myday: { title: 'Possibly missed', open: true, what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
+    myday: { title: 'Possibly missed', open: !PHONE, /* on a phone it opens as one line with its count */ what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
     b2b: { title: 'Possibly missed with B2B partners', open: false, what: 'B2B partners we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it. These are people already tagged B2B, not people still to add.' },
     fn: { title: 'Possibly missed in the Founder Network', open: false, what: 'Founder Network people we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
   };

@@ -566,8 +566,11 @@
     const withAgreement = new Set(ref.map((a) => str(a.contact_id)));
     const metNoAgreement = plan.filter((p) => p.n >= 1 && !withAgreement.has(str(p.id)));
     const out = ref.filter((a) => a.state === 'Out for signature');
-    const referrers = new Set(rb.map((x) => str(x.by_id)).filter((x) => x && x !== 'null'));
-    const refAccounts = new Set(rb.map((x) => str(x.by_account_id)).filter((x) => x && x !== 'null'));
+    /* who has referred anyone, whichever track the deal counts on: a signed partner who is also Founder Network puts
+       their deals on that chain, and read as having referred nobody here (1 of 16 where it was 4, Dec 24, 2026) */
+    const everyRef = (d.rb || []).filter((x) => x.referred);
+    const referrers = new Set(everyRef.map((x) => str(x.by_id)).filter((x) => x && x !== 'null'));
+    const refAccounts = new Set(everyRef.map((x) => str(x.by_account_id)).filter((x) => x && x !== 'null'));
     const idle = signedAll.filter((a) => !(a.contact_id && referrers.has(str(a.contact_id))) && !(a.account_id && refAccounts.has(str(a.account_id))));
     const stages = [
       flowStage({ key: 'added', label: 'Prospects added', unit: 'people', sym: 'prospect.volume', how: 'New B2B partner prospects added to the CRM that count toward the monthly 50.', goalText: '50 a month' }, added, today, { goal: (50 * 12) / 52 }),
@@ -578,7 +581,7 @@
       flowStage({ key: 'met', label: 'Meetings held', unit: 'meetings', sym: 'meeting.volume', sym2: 'meeting.noshow', bench: 'meeting.show', how: 'Meetings held with partners at Priority 1 or 99, one per person per day, from every source the dashboard reads.', goalText: '3 a weekday', aheadWhat: 'Priority 1 partners with no meeting booked' }, held, today, { goal: sp ? (w) => 3 * tracked(w) : 15, since: d.meetingsFrom || null, ahead: toAsk.length }),
       flowStage({ key: 'sent', label: 'Agreements sent', unit: 'agreements', sym: 'meeting.next', how: 'Referral agreements sent for signature, by the day each was sent.', aheadWhat: 'partners met with no agreement on record' }, sent, today, { ahead: metNoAgreement.length }),
       flowStage({ key: 'signed', label: 'Partners signed', unit: 'partners', sym: 'partner.sign', from: 'sent', fromLabel: 'agreements sent in the same weeks', how: 'Referral agreements signed, by the day each was completed.', aheadWhat: 'agreements out for signature' }, signed, today, { ahead: out.length }),
-      paceStage({ key: 'deals', label: 'Referred deals', unit: 'deals', sym: 'partner.activate', sym2: 'intro.ask', bench: 'partner.active', how: 'Client deals a partner referred, created in the 90-day campaign.', aheadWhat: 'signed partners', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '' }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: signedAll.length }),
+      paceStage({ key: 'deals', label: 'Referred deals', unit: 'deals', sym: 'partner.activate', sym2: 'intro.ask', bench: 'partner.active', how: 'Client deals a partner referred, created in the 90-day campaign. A deal referred by someone in the Founder Network counts on that chain, as on the 90-day card.', aheadWhat: 'signed partners', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '' }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: signedAll.length }),
       paceStage({ key: 'won', label: 'Deals closed', unit: 'deals', sym: 'close.rate', sym2: 'proposal.stall', bench: 'close.win', how: 'Referred client deals that entered Closed in the 90-day campaign.', aheadWhat: 'open referred deals', goalText: tr && tr.target.closed ? `${tr.target.closed} in the campaign` : '' }, tr ? tr.closed : won.length, tr ? tr.target.closed : null, win.share, today, { events: won, weeks: win.weeks, period: win.period, ahead: openDeals.length }),
     ];
     const by = new Map(stages.map((s) => [s.key, s]));
@@ -645,26 +648,28 @@
     return chainOf('fn', 'Founder Network', stages, leaks, fn.partial ? 'The full conversation history is still loading, so replies by email may be missing.' : '');
   }
 
-  /* ICP prospecting: target accounts and their executives, against the 2026 tracker. */
+  /* ICP prospecting: target accounts and their executives, against its targets for the period they run (d.period, the
+     page's own campaign dates; the calendar year when the page gives none). */
   function chainICP(d) {
     const today = d.today;
     const f = new Map((d.funnel || []).filter((r) => r.campaign === 'icp').map((r) => [r.step, r]));
     const v = (k) => (f.get(k) ? Number(f.get(k).value) || 0 : 0);
     const t = (k) => (f.get(k) ? f.get(k).target : null);
-    const share = yearShare(today);
-    const period = 'the ' + today.slice(0, 4) + ' tracker';
+    const pd = d.period || null;
+    const share = pd ? pd.share : yearShare(today);
+    const period = pd ? pd.label : 'the ' + today.slice(0, 4) + ' tracker';
     const people = d.people || [];
     const ev = (p, day, detail) => ({ id: str(p.id), name: p.name, account: p.account || '', owner: '', day: day || '', detail: detail || '' });
-    const meetings = (d.meetings || []).filter((m) => m.when).map((m) => ({ id: m.contact_id == null ? null : str(m.contact_id), name: m.contact || '', account: '', owner: '', day: ctDay(m.when), detail: m.title || '' }));
+    const meetings = (d.meetings || []).filter((m) => m.when).map((m) => ({ id: m.contact_id == null ? null : str(m.contact_id), name: m.contact || '', account: m.account || '', owner: '', day: ctDay(m.when), detail: m.seen ? 'Seen in ' + m.seen : m.title || '' }));
     const dl = d.deals || [];
     const deal = (x, day) => ({ id: str(x.id), mod: 'Deals', name: x.deal, account: x.account || '', owner: '', day: ctDay(day), detail: x.stage + (x.amount > 0 ? '' : '; no Amount') });
     const open = dl.filter((x) => x.open);
-    const P = (key, label, sym, how, step, o) => paceStage({ key, label, unit: o.unit || 'people', sym, sym2: o.sym2, bench: o.bench, how, aheadWhat: o.what || '', goalText: t(step) ? `${Number(t(step)).toLocaleString('en-US')} in ${today.slice(0, 4)}` : '' }, v(step), t(step), share, today, { weeks: 52, period, events: o.events, ahead: o.ahead });
+    const P = (key, label, sym, how, step, o) => paceStage({ key, label, unit: o.unit || 'people', sym, sym2: o.sym2, bench: o.bench, how, aheadWhat: o.what || '', goalText: t(step) ? `${Number(t(step)).toLocaleString('en-US')} ${pd ? pd.by : 'in ' + today.slice(0, 4)}` : '' }, v(step), t(step), share, today, { weeks: pd ? pd.weeks : 52, period, events: o.events, ahead: o.ahead });
     const stages = [
       P('accounts', 'Target accounts', 'prospect.volume', 'Accounts tagged for ICP prospecting in the CRM.', 'accounts', { unit: 'accounts' }),
       P('contacts', 'Executives found', 'account.coverage', 'Contacts at those accounts tagged for the campaign.', 'total', { ahead: v('accounts'), what: 'target accounts' }),
       P('connected', 'Connected', 'connect.rate', 'Executives connected on LinkedIn.', 'connected', { bench: 'connect.accept', ahead: Math.max(0, v('total') - v('connected')), what: 'executives not connected yet' }),
-      P('meetings', 'Meetings', 'meeting.volume', 'Meetings recorded in the CRM with ICP executives.', 'meetings', { unit: 'meetings', events: meetings, ahead: Math.max(0, v('connected') - v('met1')), what: 'connected executives never met' }),
+      P('meetings', 'Meetings', 'meeting.volume', 'Meetings held with ICP executives, one per person per day, from the CRM, the team calendars and recorded calls.', 'meetings', { unit: 'meetings', events: meetings, ahead: Math.max(0, v('connected') - v('met1')), what: 'connected executives never met' }),
       P('met4', 'Met four times', 'meeting.next', 'Executives met four or more times.', 'met4', { ahead: Math.max(0, v('met1') - v('met4')), what: 'executives met fewer than four times' }),
       P('deals', 'Open deals', 'qualify', 'Open client deals from ICP prospecting.', 'deals', { unit: 'deals', events: dl.filter((x) => x.created).map((x) => deal(x, x.created)), ahead: v('met1'), what: 'executives met at least once' }),
       P('won', 'Deals closed', 'close.rate', 'ICP client deals at Closed.', 'won', { unit: 'deals', sym2: 'proposal.stall', bench: 'close.win', ahead: open.length, what: 'open ICP deals' }),
@@ -673,12 +678,12 @@
     by.get('connected').ours = Object.assign(rateOf(v('connected'), v('invited')), { label: 'executives sent a request, connected' });
     const acc = d.accounts || [];
     const leaks = [
-      leak('nevermet', 'meeting.volume', 'Connected, never met', people.filter((p) => p.li_status === 'Connected' && !(p.meetings > 0)).map((p) => ev(p, '', (p.title ? p.title + '; ' : '') + p.priority_label)), 'ICP executives connected on LinkedIn with no meeting in the CRM.'),
+      leak('nevermet', 'meeting.volume', 'Connected, never met', people.filter((p) => p.li_status === 'Connected' && !(p.meetings > 0)).map((p) => ev(p, '', (p.title ? p.title + '; ' : '') + p.priority_label)), 'ICP executives connected on LinkedIn we have never met.'),
       leak('pending', 'connect.rate', 'Requests not accepted yet', people.filter((p) => p.li_status === 'Requested').map((p) => ev(p, '', (p.title ? p.title + '; ' : '') + p.priority_label)), 'ICP executives with a connection request still pending.'),
       leak('thin', 'account.coverage', 'Accounts with one contact or none', acc.filter((a) => (a.Count_of_associated_Contacts || 0) <= 1).map((a) => ({ id: str(a.id), mod: 'Accounts', name: a.Account_Name || '', account: '', owner: '', day: '', detail: `${a.Count_of_associated_Contacts || 0} in the CRM` })), 'Target accounts where the CRM holds at most one executive.'),
       leak('stalled', 'proposal.stall', 'Deals not updated in 14 days', open.filter((x) => x.updated && daysBetween(ctDay(x.updated), today) >= 14).map((x) => Object.assign(deal(x, x.updated), { detail: `${x.stage}; last updated ${daysBetween(ctDay(x.updated), today)} days ago` })), 'Open ICP client deals with no change in the CRM for 14 days or more.'),
     ];
-    return chainOf('icp', 'ICP prospecting', stages, leaks, 'This chain is read from totals against the yearly tracker, because the CRM keeps no dated history for most of its steps.');
+    return chainOf('icp', 'ICP prospecting', stages, leaks, `This chain is read from totals against ${pd ? 'its targets for ' + pd.label : 'the yearly tracker'}, because the CRM keeps no dated history for most of its steps.`);
   }
 
   /* One stage in words, for the page, My day and Ask Claude. */

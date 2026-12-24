@@ -1,0 +1,54 @@
+/* The dashboard on a phone: lists restacked (phone.js labels the cells), buttons a thumb can hit, nothing under 12 px. */
+@media (max-width: 720px) {
+  :is(.cc-acct-wrap, .cc-wi-wrap, .cc-scroll, .cc-fx-tablewrap):has(> .cc-stk) { padding-inline: 12px; }
+  .cc-stk, .cc-stk > tbody { display: block; width: 100%; min-width: 0 !important; }
+  .cc-stk > thead, .cc-stk > caption { display: none; }
+  .cc-stk > tbody > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px; padding: 12px 0; border-bottom: 1px solid var(--color-border-line); background: none; }
+  .cc-stk > tbody > tr[hidden] { display: none; }
+  .cc-stk > tbody > tr:last-child { border-bottom: 0; }
+  .cc-stk > tbody > tr > td, .cc-stk > tbody > tr > th { display: block; position: static; box-sizing: border-box; width: auto; min-width: 0 !important; max-width: 100%; padding: 0; border: 0; text-align: left; white-space: normal !important; font-weight: inherit; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; background: none; box-shadow: none; }
+  .cc-stk > tbody > tr > td :is(small, a, b, q) { white-space: normal; }
+  .cc-stk > tbody > tr > .cc-stk-hide, .cc-stk > tbody > tr > .cc-stk-none { display: none; }
+  .cc-stk > tbody > tr > .cc-stk-tick { order: 1; flex: 0 0 auto; align-self: flex-start; }
+  .cc-stk > tbody > tr > .cc-stk-tick ~ .cc-stk-head { flex: 1 1 calc(100% - 44px); }
+  .cc-stk > tbody > tr > .cc-stk-time { order: 0; flex: 0 0 100%; font-weight: 600; }
+  .cc-stk > tbody > tr > .cc-stk-time small { display: inline; margin-left: 6px; font-weight: 400; }
+  .cc-stk > tbody > tr > .cc-stk-head { order: 1; flex: 0 0 100%; font-size: 15px; }
+  .cc-stk > tbody > tr > .cc-stk-long { order: 2; flex: 0 0 100%; }
+  .cc-stk > tbody > tr > .cc-stk-short { order: 3; flex: 0 1 auto; font-size: 13px; }
+  .cc-stk > tbody > tr > .cc-stk-short:has(> button) { margin-block: -7px; }
+  .cc-stk > tbody > tr > .cc-stk-act { order: 4; flex: 0 0 100%; margin-top: 6px; }
+  .cc-stk > tbody > tr > .cc-stk-act > :is(button, a, span) { margin: 0 8px 6px 0; }
+  .cc-stk > tbody > tr > [data-l]::before { content: attr(data-l) ' '; color: var(--color-fg-muted); font-size: 12px; font-weight: 400; margin-right: 4px; }
+  .cc-stk > tbody > tr > .cc-stk-wide { flex: 0 0 100%; }
+  .cc-stk > tbody > tr.cc-days-row { padding: 0 0 14px; }
+  /* a mark for the whole row sits on the row, not on each cell */
+  .cc-stk > tbody > tr.cc-qa-keeprow { background: color-mix(in oklab, var(--qa-ok) 8%, transparent); padding-inline: 8px; border-radius: 8px; }
+  .cc-stk > tbody > tr:is(.cc-qa-keeprow, .cc-acct-gap) > td:nth-child(n) { background: none; box-shadow: none; }
+  .cc-stk > tbody > tr.cc-acct-gap { box-shadow: inset 3px 0 0 var(--color-warn); margin-inline-start: -12px; padding-inline-start: 12px; }
+  .cc-stk > tbody > tr:has(+ tr.cc-days-row) { border-bottom: 0; }
+
+  /* sort buttons in place of the column names, on a long list */
+  .cc-stk.cc-stk-sorts > thead { display: block; padding: 4px 0 8px; border-bottom: 1px solid var(--color-border-line); }
+  .cc-stk.cc-stk-sorts > thead > tr { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .cc-stk.cc-stk-sorts > thead > tr > th { display: none; position: static; padding: 0; border: 0; background: none; min-width: 0; width: auto; font-size: 13px; }
+  .cc-stk.cc-stk-sorts > thead > tr > th:has(.cc-colsort) { display: block; }
+  .cc-stk.cc-stk-sorts .cc-colsort { min-height: 32px; align-items: center; }
+  .cc-stk > tbody > tr > .cc-stk-act:not(:has(button, a, select, textarea, input, .cc-pill, .cc-sent, .cc-noans)) { display: none; }
+  .cc-stk > tbody > tr > .cc-stk-act > span:empty { display: none; }
+
+  /* ---------- a thumb, not a cursor ---------- */
+  .cc-chip:not([hidden]), .cc-go:not([hidden]), .cc-days-btn:not([hidden]), .cc-up-toggle:not([hidden]), .cc-ft-exp:not([hidden]), .cc-ft-sug:not([hidden]), .cc-ft-ovreset:not([hidden]), .cc-bw-small:not([hidden]), .cc-tg-open:not([hidden]), .cc-sent button:not([hidden]), .cc-noans button:not([hidden]), .cc-zc-fix:not([hidden]) {
+    display: inline-flex; align-items: center; min-height: 38px; padding-inline: 13px; font-size: 13px; }
+  .cc-page select, .cc-page input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 40px; font-size: 16px; }
+  .cc-page input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; }
+  /* a name, a number in a sentence or a text link keeps its line and takes a taller touch */
+  .cc-md-name, .cc-ms-name, .cc-fu-name, .cc-ft-name, .cc-spk-name, .cc-ft-num, .cc-bw-count, .cc-md-jump, .cc-md-go, .cc-tg-go, .cc-ft-ibtn, .cc-dl-link { padding-block: 10px; margin-block: -10px; }
+  .cc-md-links, .cc-bw-index { row-gap: 14px; }
+  .cc-page details > summary { padding-block: 9px; }
+  .cc-page .cc-rl-ico { padding: 9px 7px; margin: -9px -3px -9px 0; box-sizing: content-box; }
+
+  /* ---------- nothing under 12 px, but for the labels under a chart's columns ---------- */
+  small { font-size: max(12px, .86em); }
+  .cc-b2-fval small, .cc-b2-donenote, .cc-b2-ev span, .cc-b2-mstat em.cc-b2-msrc, .cc-p3-periods dt, .cc-p3-foot, .cc-p3-flag, .cc-mt-vs, .cc-mt-ptitle, .cc-mt-periods dt, .cc-mt-sparkcap, .cc-mt-nospark, .cc-mt-flag, .cc-b2-qtbl td small, .cc-pm-tile.cc-pm-main .cc-pm-sub, .cc-pm-seg, .cc-pm-clabel small, .cc-pf-center small, .cc-pf-hint, .cc-pf-colhead span, .cc-pf-rtop small, .cc-na-txt .cc-pm-sub, .cc-rw-cell span, .cc-pm-csub, .cc-pm-csplit, .cc-mt3-dh, .cc-cos-src, .cc-cos-lab, .cc-ft-pill, .cc-ft-chip, .cc-ft-strip, .cc-ft-tbl td small, .cc-ft-stage small, .cc-ft-rcorner, .cc-ft-rweek, .cc-ft-rlabel span, .cc-ft-rchip, .cc-ft-rkey, .cc-ft-brow small, .cc-ft-hrow small, .cc-ft-tag, .cc-ft-mrow small, .cc-ft-candbtns .cc-chip, .cc-ft-ovnote, .cc-ft-ringctr small, .cc-ft-ovbartop small, .cc-ft-ovsub, .cc-ft-roles, .cc-fx-pill, .cc-fx-tileflag, .cc-fx-col li .cc-fx-pill, .cc-fx-src, .cc-gp-flag span, .cc-gp-snum small, .cc-gp-ssub, .cc-gp-state, .cc-gp-ctag, .cc-lg-sev, .cc-lg-outcome, .cc-mb-pill, .cc-mb-score-none, .cc-ms-claude, .cc-mn-rfit, .cc-mn-ptype, .cc-mn-clientmark, .cc-mn-dm, .cc-nz-reply, .cc-nz-mmeta, .cc-p1m-lab, .cc-p1m-cap, .cc-p1m-side, .cc-qa-stat small, .cc-qa-crtop small, .cc-qa-crkey, .cc-qa-pill, .cc-qa-reason, .cc-qa-camp, .cc-qa-check small, .cc-fd-camp, .cc-fd-pri, .cc-fd-dnc, .cc-fd-flag, .cc-fd-lab, .cc-fd-src, .cc-up-nz, .cc-bw-tbl td small, .cc-pm-sub { font-size: 12px; }
+}

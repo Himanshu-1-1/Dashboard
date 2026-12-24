@@ -308,6 +308,50 @@
     return { priority: 'soon', reasons, age, stale };
   }
 
+  /* ---------- has it been settled since ---------- */
+  /* A note's step stands until a newer note replaces it, and the bot writes no note about every message. So "We owe Dana
+     a reply" went on reading Urgent for weeks after we had written on another channel (Hemang's review, Dec 24, 2026:
+     8 of the 50 urgent steps had been answered later). What our side has done with each person since is on the page: our
+     newest message on any channel, the newest call and meeting (touch_all, worked out at each build), and the I sent it
+     marks. A step a message settles (reply, follow up, confirm) then leaves Urgent and Soon and says why; a step about
+     sending or making something (the deck, the agreement, an introduction) stands, because a later message does not
+     show that it went out, and says when we wrote so the next person can check. */
+  const MESSAGE_STEP = /\b(?:repl(?:y|ies|ied|ying)|respond|response|answer|get back|write back|note back|follow(?:ing)?[- ]?up|ping|nudge|message|confirm|let (?:him|her|them) know|touch(?:ing)? base|check(?:ing)? in|reach(?:ing)? (?:back )?out|reconnect|call (?:him|her|them) back)\b/i;
+  const THING_STEP = /\b(?:send|share|forward|prepare|draft|write up|proposal|agreement|m?nda|contract|sow|invoice|quote|estimate|pricing|price|document|deck|case stud(?:y|ies)|pdf|profile|resume|list|intro(?:s|duce|ducing|duction|ductions)?|invite|calendar|link|demo|details)\b/i;
+  const dayText = (day) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(day)); return m ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : str(day); };
+  /* contact id -> { t, how }: the newest thing our side did with each person. `touch` = rows of touch_all, `sent` = the
+     I sent it marks ({ zid, t, channel }). */
+  function sinceIndex(src) {
+    const out = new Map();
+    const put = (id, t, how) => { const k = str(id); if (!k || !Number.isFinite(t)) return; const cur = out.get(k); if (!cur || t > cur.t) out.set(k, { t, how }); };
+    ((src && src.touch) || []).forEach((r) => {
+      if (!r || !r.zid) return;
+      if (r.out && r.out.at) put(r.zid, Date.parse(r.out.at), 'wrote');
+      if (r.call) put(r.zid, Date.parse(r.call), 'spoke');
+      if (r.held) put(r.zid, Date.parse(r.held), 'met');
+    });
+    ((src && src.sent) || []).forEach((m) => { if (m && m.zid) put(m.zid, Number(m.t), 'wrote'); });
+    return out;
+  }
+  const HOW = { wrote: 'We wrote to them on', spoke: 'We spoke on', met: 'We met on' };
+  /* { day, how, settled } when our side did something with them on a later day than the note describes, else null */
+  function sinceNote(item, since, settings) {
+    const s = settings || DEFAULTS;
+    const x = since && item && item.contactId ? since.get(str(item.contactId)) : null;
+    if (!x || !item.on || item.direction !== 'ours') return null;
+    const day = ctDay(new Date(x.t).toISOString(), s.tz);
+    if (!day || day <= item.on) return null;
+    const next = str(item.next);
+    return { day, how: x.how, settled: (MESSAGE_STEP.test(next) || waitingOnUs(next, s)) && !THING_STEP.test(next) };
+  }
+  function afterNote(item, p, since, settings) {
+    const x = sinceNote(item, since, settings);
+    if (!x) return p;
+    const line = `${HOW[x.how]} ${dayText(x.day)}, after this note`;
+    if (!x.settled) return Object.assign({}, p, { since: x, reasons: [...p.reasons, `${line}: check whether it went out`] });
+    return Object.assign({}, p, { since: x, priority: 'backlog', reasons: [`${line}, so it reads as settled`] });
+  }
+
   /* ---------- what kind of exchange a note records ---------- */
   /* Hemang, Dec 1, 2026: the follow-up log is built from the notes, so each note has to say whether our side sent
      something. The bot writes no label, so this reads the narrative, one sentence at a time, and asks who the subject
@@ -455,7 +499,7 @@
       if (!n.next || !n.contactId) continue;
       const superseded = Boolean(n.on && newestOn.get(n.contactId) && newestOn.get(n.contactId) > n.on);
       if (superseded) continue;
-      const p = priorityOf(n, today, settings);
+      const p = afterNote(n, priorityOf(n, today, settings), o.since, settings);
       out.push(Object.assign({}, n, p, { key: 'note:' + n.id, superseded: false }));
     }
     /* One item per piece of work (Hemang, Dec 2, 2026): the bot files a screenshot note and a LinkedIn note for the
@@ -646,7 +690,7 @@
   /* One line standing for a note: an exact-message note has no summary, so its log line is the preview. */
   const previewOf = (n) => (n && n.exact ? n.logLine || '' : str(n && n.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''));
 
-  const api = { stripTags, firstTwoWay, lastSides, missedMeeting, missedDays, namesDay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
+  const api = { stripTags, firstTwoWay, lastSides, missedMeeting, missedDays, namesDay, msgWhen, channelLabel, previewOf, parseExact, sameClause, tagOf, kindOf, isOutbound, ourLine, DEFAULTS, PRIORITY, ctDay, daysBetween, decodeEnts, waitingOnUs, isBotNote, conversationDate, nextClause, directionOf, isTimeBound, priorityOf, sinceIndex, sinceNote, parseNote, timelineFor, actionItems, sameWork, taskFor, summary };
   root.CC_NOTES = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -10,8 +10,8 @@
 // The first forty drafts written with those checks were read one by one the same day. What they still let through is
 // checked here too: "today's meeting" read a day later, a sender named in their own email, an amount nobody had put to the
 // person, and a check line that doubted what the message had just said (four in five of them did).
-import { LINKS, SUBJECT_RULE } from '../backend/voice.mjs';
-import { similarity, stripSignature, tokens } from './draft_learn.mjs';
+import { LINKS, SUBJECT_RULE, VOICE } from '../backend/voice.mjs';
+import { similarity, stripSignature, tokens } from './mail_words.mjs';
 
 const str = (v) => (v == null ? '' : String(v));
 const quote = (t) => str(t).replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -41,6 +41,22 @@ export function timesNamed(text) {
   const out = new Set();
   for (const x of str(text).matchAll(/\b(\d{1,2})(?:[:.](\d\d))?\s*([ap])\.?\s?m\b/gi)) out.add(`${Number(x[1])}:${x[2] || '00'}${x[3].toLowerCase()}`);
   return out;
+}
+/* Whether a long record names one of them. Asked for the few a message names, instead of listing every day and time in the
+   record: the backend checks a message in a few thousandths of a second or not at all (Cloudflare's free tier). */
+const two = (n) => String(n).padStart(2, '0');
+export function hasDay(text, md) {
+  const [m, d] = str(md).split('-').map(Number); const mon = MONTHS[m - 1]; if (!mon) return false;
+  return new RegExp(`\\b\\d{4}-${two(m)}-${two(d)}\\b|\\b(?:${mon})\\.?\\s+0?${d}(?:st|nd|rd|th)?(?![\\d:])|(?<![\\d:/])0?${d}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${mon})\\b|(?<![\\d/.])0?${m}/0?${d}(?:/\\d{2,4})?(?![\\d/])`, 'i').test(str(text));
+}
+export function hasTime(text, t) {
+  const m = /^(\d+):(\d\d)([ap])$/.exec(str(t)); if (!m) return false;
+  return new RegExp(`\\b0?${m[1]}${m[2] === '00' ? '(?:[:.]00)?' : `[:.]${m[2]}`}\\s*${m[3]}\\.?\\s?m\\b`, 'i').test(str(text));
+}
+/* Whether a sentence stands in a record, whatever the punctuation between its words. */
+export function says(text, sentence) {
+  const w = str(sentence).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return w.join(' ').length >= 8 && new RegExp(w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\p{L}\\p{N}]+'), 'iu').test(str(text));
 }
 const WD = 'monday|tuesday|wednesday|thursday|friday|saturday|sunday';
 /* A day that means something else by the time the message is sent. A weekday beside its date is fine. */
@@ -124,10 +140,36 @@ function openingOf(body) {
   return t.split(/(?<=[.!?])\s+|\n/)[0] || '';
 }
 
+/* ---------- the same words twice ----------
+   Hemang, Dec 24, 2026: "they shouldn't be repeated". The sentences of a message that are its own: eight words or more, a
+   closer, a thank-you and a line that only carries a link set aside, since those are said to everybody. The name a
+   sentence opens on is no part of it. */
+const CLOSER = /^(?:(?:i(?:'|’)?m |i am |we are |we(?:'|’)re )?(?:looking|look) forward\b|i look forward\b|thank(?:s| you)\b|let me know\b|talk soon\b|have a \w+)/i;
+export function ownSentences(message) {
+  return stripSignature(message).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim().replace(/^(?:(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)\s+)?\p{Lu}[\p{L}.'’-]*,\s+(?=\S)/u, '')).filter((s) => s && !CLOSER.test(s) && !/https?:\/\//i.test(s))
+    .map((s) => { const w = tokens(s); return { text: s, key: w.join(' '), n: w.length }; }).filter((s) => s.n >= 8);
+}
+/* What a message shares with one written for somebody else: two of its own sentences, or one long one. `others` gives the
+   people who already have a sentence. One ordinary line in common is no template. */
+const SHARED_LONG = 14;
+const SHARED_CROWD = 2; /* and one of any length once this many other people have it: by then it is a formula */
+export function sharedWith(message, others) {
+  const by = new Map();
+  for (const s of ownSentences(message)) {
+    const has = others(s.key) || []; if (has.length >= SHARED_CROWD) return [s.text];
+    for (const who of has) { if (!by.has(who)) by.set(who, []); by.get(who).push(s); }
+  }
+  const worst = [...by.values()].filter((l) => l.length >= 2 || l[0].n >= SHARED_LONG).sort((a, b) => b.length - a.length)[0];
+  return worst ? worst.map((s) => s.text) : [];
+}
+
+/* the last line of a message, when it is a teammate's name: alone, or after a closing word */
+const SIGNED = new RegExp(`^(?:[\\p{L} ]{2,24}[,!]\\s*)?[-–]?\\s*(${Object.keys(VOICE).join('|')})(?:\\s+\\p{L}+)?[.!]?$`, 'iu');
+
 /* ---------- the check ----------
    `c`: { message, subject, channel, from (the teammate), known (they have written to us or met us), met (a meeting or
-   call with them is on record), records (everything the model was shown: facts, history), ours (our last message to them),
-   offerOk (the offer's own sentence was found in the records), free (a learned rule or a note sets the greeting or the
+   call with them is on record), records (everything the model was shown: facts, history), before (what our side already
+   sent them, the newest first), others (key of a sentence -> who else has it in a suggested message), offerOk (the offer's own sentence was found in the records), free (a learned rule or a note sets the greeting or the
    sign-off), inThread (the subject is the thread's), check (the line written for the sender), to (the name they go by),
    written (the records without what was only said on a call or noted by us, for the amounts) }.
    Returns [{ k, say, hard }]: `say` tells the model, and `hard` marks what must never reach the person as it is. */
@@ -137,10 +179,10 @@ export function problems(c) {
   const body = stripSignature(message);
   const hole = /\[[^\]\n]{1,60}\]|\{[^}\n]{1,60}\}|<[^>\n]{2,60}>|\bX{2,}\b|\bTBD\b|\binsert (?:name|date|link|time|your)\b/i.exec(`${str(c.subject)}\n${message}`);
   if (hole) add('placeholder', `It holds a placeholder, "${quote(hole[0])}". Leave out what is missing, or use one of the links you were given.`, true);
-  const inRecords = records.toLowerCase();
+  let lower = null; const inRecords = (t) => { if (lower === null) lower = records.toLowerCase(); return lower.includes(t); };
   const urls = (message.match(URL_RE) || []).map(bareUrl);
   const domains = (message.replace(URL_RE, ' ').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' ').match(DOMAIN_RE) || []).map(bareUrl);
-  const strange = [...urls.filter((u) => !ALLOWED.some((a) => u === a || u.startsWith(a + '/'))), ...domains.filter((d) => !ALLOWED.some((a) => a.startsWith(d)) && !inRecords.includes(d))];
+  const strange = [...urls.filter((u) => !ALLOWED.some((a) => u === a || u.startsWith(a + '/'))), ...domains.filter((d) => !ALLOWED.some((a) => a.startsWith(d)) && !inRecords(d))];
   if (strange.length) add('link', `It holds a link that is not one of the links you were given: "${quote(strange[0])}". Links are taken out of the records, so this one is made up.`, true);
   const detail = /[\w.+-]+@[\w-]+\.[\w.]+/.exec(message) || /(?<![\d/#])\+?\d[\d\s().-]{8,}\d(?![\d/])/.exec(message.replace(URL_RE, ' '));
   if (detail) add('contact', 'It holds an email address or a phone number. Those are taken out of the records, so this one is made up. Leave it out.', true);
@@ -156,14 +198,11 @@ export function problems(c) {
       break;
     }
   }
-  const known = daysNamed(records);
-  const newDay = [...daysNamed(dayText.replace(URL_RE, ' '))].find((d) => !known.has(d));
+  const newDay = [...daysNamed(dayText.replace(URL_RE, ' '))].find((d) => !hasDay(records, d));
   if (newDay) add('date', `It names a date that is in none of the records (month and day ${newDay.replace('-', '/')}). Use only dates the records hold.`);
-  const clock = timesNamed(records);
-  if ([...timesNamed(dayText)].some((t) => !clock.has(t))) add('time', 'It names a time of day that is in none of the records. Nobody has checked a calendar: leave the time out.');
-  const figures = numbersIn(records);
-  const named = amountsNamed(message); const made = named.find((x) => !figures.has(x.n));
-  const written = c.written == null ? null : numbersIn(c.written); const heard = written && named.find((x) => !written.has(x.n));
+  if ([...timesNamed(dayText)].some((t) => !hasTime(records, t))) add('time', 'It names a time of day that is in none of the records. Nobody has checked a calendar: leave the time out.');
+  const named = amountsNamed(message); const figures = named.length ? numbersIn(records) : null; const made = named.find((x) => !figures.has(x.n));
+  const written = c.written == null || !named.length ? null : numbersIn(c.written); const heard = written && named.find((x) => !written.has(x.n));
   if (made) add('amount', `It names an amount that is in none of the records: "${quote(made.said)}". Never work out or guess a price, a rate or a share. Leave it out.`, true);
   else if (heard) add('amount_heard', `It puts "${quote(heard.said)}" in writing, and that figure was only said on a call or noted by us. Refer to what was discussed with no figure.`);
   if (str(c.from)) {
@@ -173,6 +212,8 @@ export function problems(c) {
     /* a first note may open on who is writing ("Mack here, from Tech Transpire") */
     if (own.test(c.known ? inside : inside.slice(140))) add('own_name', `It names the sender, ${c.from}, inside the message. The sender is "I" and the team is "we".`);
   }
+  const signed = SIGNED.exec(message.trim().split('\n').pop().trim());
+  if (signed && str(c.from) && ![c.from, c.to].some((n) => str(n).trim().toLowerCase() === signed[1].toLowerCase())) add('wrong_sign', `It is signed ${signed[1]}, and it goes from ${c.from}. Write it as ${c.from} and sign it so.`, true);
   if (doubts(c.check)) add('doubt', `Your check line doubts the message: "${str(c.check).replace(/\s+/g, ' ').trim().slice(0, 240)}". The sender cannot look that up. Take whatever it doubts out of the message, or say it only as far as the records carry it. Then leave the check line empty, unless they asked something nothing on record answers, a file has to be attached, or the message leaves a choice only the sender can make.`);
   if (c.known && US_FIRST.test(openingOf(body))) add('us_first', `It opens on us: "${quote(openingOf(body))}". They know who we are. Open on them: what they said, asked or are working on.`);
   const filler = FILLER.exec(body);
@@ -180,8 +221,18 @@ export function problems(c) {
   const offer = OFFER.exec(body);
   if (offer && !c.offerOk && !(body.match(URL_RE) || []).length) add('offer', `It offers something on our behalf: "${quote(offer[0])}". Keep it only if a record shows we said we would, and copy that sentence into offer_quote. Otherwise take it out.`);
   if (!c.met && THANKS_MET.test(body)) add('not_met', 'It thanks them for a call or a meeting, and none has taken place on record.', true);
-  if (str(c.ours).trim() && tokens(c.ours).length >= 6 && similarity(body, stripSignature(c.ours)) >= 0.75) add('repeat', 'It says almost word for word what our side last sent them. Continue from that message instead.');
-  const words = tokens(body).length;
+  const before = [].concat(c.before || []).map((t) => stripSignature(t)).filter((t) => tokens(t).length >= 6);
+  const size = tokens(body).length; const near = (t) => { const n = tokens(t).length; return Math.min(n, size) >= 0.75 * Math.max(n, size); }; /* two texts of different lengths cannot be that alike */
+  const twice = before.findIndex((t) => near(t) && similarity(body, t) >= 0.75);
+  if (twice >= 0) add('repeat', `It says almost word for word what our side ${twice ? 'already sent them earlier. Say what is new since then' : 'last sent them. Continue from that message'} instead.`);
+  else if (before.length) {
+    const sent = new Set(before.flatMap((t) => ownSentences(t).map((s) => s.key)));
+    const again = ownSentences(body).find((s) => sent.has(s.key));
+    if (again) add('said_before', `Our side already sent them this sentence: "${quote(again.text)}". Leave it out, or say what has changed since.`);
+  }
+  const shared = c.others ? sharedWith(body, c.others) : [];
+  if (shared.length) add('shared', `The same words stand in a message suggested for somebody else: "${quote(shared[0])}". Write this one for this person: what they said, and what it means for them.`);
+  const words = size;
   const most = email ? 260 : c.channel === 'LinkedIn' ? 95 : 70;
   const a = { Email: 'an email', LinkedIn: 'a LinkedIn message', WhatsApp: 'a WhatsApp message', Text: 'a text message' }[c.channel] || 'a chat message';
   if (words > most) add('long', `It runs ${words} words, which is too long for ${a}. Keep what matters to them and cut the rest.`);
@@ -200,8 +251,9 @@ export function problems(c) {
 }
 
 /* ---------- what goes back to the model, and what the sender is told ---------- */
-export function fixRequest(list, was) {
-  return `\n\n<your_last_version>\n${str(was.subject) ? `Subject: ${was.subject}\n\n` : ''}${was.message}\n</your_last_version>\n\nThat version cannot go out as it stands:\n${list.map((p) => `- ${p.say}`).join('\n')}\n\nWrite the message again with each of these put right, and keep everything about it that was good. For this answer reply with JSON holding only these keys: {"subject":"","message":"","offer_quote":"","check":""}. Write line breaks as \\n and never use the double quote character inside a value.`;
+const AS_JSON = 'For this answer reply with JSON holding only these keys: {"subject":"","message":"","offer_quote":"","check":""}. Write line breaks as \\n and never use the double quote character inside a value.';
+export function fixRequest(list, was, form = AS_JSON) {
+  return `\n\n<your_last_version>\n${str(was.subject) ? `Subject: ${was.subject}\n\n` : ''}${was.message}\n</your_last_version>\n\nThat version cannot go out as it stands:\n${list.map((p) => `- ${p.say}`).join('\n')}\n\nWrite the message again with each of these put right, and keep everything about it that was good. ${form}`;
 }
 /* A missing or empty-handed subject is asked for on its own, and the message stays as it is. */
 export const aboutSubject = (f) => f.k === 'subject' || f.k === 'no_subject';
@@ -215,7 +267,7 @@ export function subjectRequest(message, thread) {
 const TOLD = {
   placeholder: 'a gap is still marked in the text', link: 'it holds a link nobody has checked', contact: 'it holds an address or a number nobody has checked', filing: 'it uses one of our internal labels',
   relative: 'it names a day without its date', date: 'it names a date that is not on record', time: 'it names a time nobody has checked', offer: 'it offers something the records do not show we promised', not_met: 'it thanks them for a meeting that is not on record',
-  amount: 'it names an amount that is not on record', no_subject: 'it still needs a subject line',
+  amount: 'it names an amount that is not on record', no_subject: 'it still needs a subject line', wrong_sign: 'it is signed by somebody else',
 };
 /* One line for the "Check first" under a draft, for the faults a sender has to know about; the rest are style. */
 export function tellSender(list) {

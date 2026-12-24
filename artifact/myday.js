@@ -29,6 +29,11 @@
    section first (roleday.js draws it into #md-acct and #md-legal). Someone without the Sales role sees only those:
    none of the sales lists, which read data their login is not given.
 
+   The order on a sales day (Hemang, Dec 24, 2026, from the whole-dashboard review: his own 73 tasks pushed the day's
+   meetings five screens down on a phone, where Mack spends most of his time here): today's meetings, then who we owe a
+   reply or a step, then the person's tasks (what is for today, the rest one button away), then everything else. The
+   line on top counts each part and jumps to it. Someone whose work is their task list can keep it at the top.
+
    Round 2 (Hemang, Dec 11, 2026): the person's own task list comes first (ops.js, #md-tasks). Marketing and Legal see
    only that list; Legal's carries all of the team's legal work, so the Legal section is not drawn beside it.
    Accounting's carries what falls due in the next few days, and the Accounting section keeps the billing lists. On
@@ -113,7 +118,7 @@
       const z = who.get(str(n.contactId));
       if (!z || z.dnc || z.staff || ['9', '11', '33'].includes(str(z.priority))) return;
       put({ zid: str(n.contactId), name: z.name, company: z.account || '', camp: campOf(z), owner: firstName(z.assigned), priority: str(z.priority || ''), kind: 'We owe a step',
-        what: str(n.next), why: n.on ? `From the conversation note of ${dayWords(n.on)}` : 'From a conversation note', since: n.on ? Date.parse(n.on + 'T18:00:00Z') : null, urgent: str(n.priority).toLowerCase() === 'urgent' });
+        what: str(n.next), why: (n.on ? `From the conversation note of ${dayWords(n.on)}` : 'From a conversation note') + (n.since ? `; we ${n.since.how} ${n.since.how === 'wrote' ? 'to them ' : ''}on ${dayWords(n.since.day)} since` : ''), since: n.on ? Date.parse(n.on + 'T18:00:00Z') : null, urgent: str(n.priority).toLowerCase() === 'urgent' });
     });
     const byOwed = (a, b) => rankOf(a.kind) - rankOf(b.kind)
       /* replies: the newest message first; everything else: the oldest first */
@@ -125,7 +130,7 @@
     const taken = new Set([...owed.values()].filter((r) => r.kind !== 'Step in').map((r) => r.zid));
     (b2b || []).filter((r) => r.band === 'Ready' && !taken.has(str(r.id))).forEach((r) => nextAll.push({
       zid: str(r.id), name: r.name, company: r.account || '', camp: 'b2b', owner: firstName(r.owner), priority: str(r.priority), score: Number(r.score) || 0,
-      what: r.draft && r.draft.kind === 'reconnect' ? 'Reconnect' : 'Follow up', why: r.reach ? r.reach.why : '', reaction: r.reaction ? r.reaction.label : '', draft: r.draft || null,
+      what: 'lastOurs' in r && !r.lastOurs ? 'Start a conversation' : r.draft && r.draft.kind === 'reconnect' ? 'Reconnect' : 'Follow up', why: r.reach ? r.reach.why : '', reaction: r.reaction ? r.reaction.label : '', draft: r.draft || null,
     }));
     ((fn && fn.moves) || []).filter((a) => a && a.r && a.r.zid && !taken.has(str(a.r.zid))).forEach((a) => nextAll.push({
       zid: str(a.r.zid), name: a.r.name, company: a.r.company || '', camp: 'fn', owner: firstName(a.owner || a.r.owner), priority: str(a.r.priority || ''), score: Number(a.score) || 0,
@@ -177,7 +182,8 @@
   const API_URL = 'https://dash-ask.tls-dashboard.workers.dev';
   const apiBase = () => str(root.CC_ASK_URL || API_URL).replace(/\/+$/, '');
   const START_KEY = 'cc-start-tab-v1';
-  const SHOW = 10;
+  /* on a phone a row is a block of its own, so fewer are open at once */
+  const SHOW = root.matchMedia && root.matchMedia('(max-width: 720px)').matches ? 5 : 10;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (cls, label, onClick) => { const b = el('button', cls, label); b.type = 'button'; if (onClick) b.addEventListener('click', onClick); return b; };
   const intF = (v) => Number(v || 0).toLocaleString('en-US');
@@ -292,7 +298,15 @@
     'Your tasks: when the hourly scan gathers tasks for you, from Jira, your WhatsApp chats and your calls, they come first, with Done to tick them off. Someone who manages logins is also asked whether a project the scan reads as finished really is.',
     'Nothing is sent from this page and nothing on it changes Zoho, except through the confirmed Change in Zoho steps in a person’s brief.',
   ].forEach((t) => how.append(el('p', 'cc-md-sub', t)));
-  mount.append(hero, tasksSlot, acctSlot, legalSlot, finSlot, meet.c, owe.c, missed, nxt.c, target, fix.c, how);
+  mount.append(hero, meet.c, owe.c, tasksSlot, acctSlot, legalSlot, finSlot, missed, nxt.c, target, fix.c, how);
+  /* the tasks sit under We owe, or at the top for someone who asked for that on this device */
+  const TASKS_KEY = 'cc-md-tasks-first-v1';
+  const tasksFirst = () => { try { return root.localStorage.getItem(TASKS_KEY) === '1'; } catch (err) { return false; } };
+  const placeTasks = () => { const at = tasksFirst() ? hero : owe.c; if (tasksSlot.previousElementSibling !== at) at.after(tasksSlot); };
+  const setTasksFirst = (on) => {
+    try { if (on) root.localStorage.setItem(TASKS_KEY, '1'); else root.localStorage.removeItem(TASKS_KEY); } catch (err) { /* private mode: it lasts until the page is closed */ }
+    render(); tasksSlot.scrollIntoView({ block: 'nearest' });
+  };
   const rolesNow = () => (root.CC_ROLES instanceof Set && root.CC_ROLES.size ? root.CC_ROLES : new Set(['sales']));
 
   /* the campaign's own color, read off its tab so the label and the tab can never disagree; the word always shows */
@@ -331,13 +345,15 @@
     return draftMemo.map.get(str(zid)) || null;
   };
   const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+  /* where ask.js puts Write one now; these rows carry "I sent it" already */
+  const writeSlot = (zid, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = zid || ''; s.dataset.writeSent = '1'; if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   const draftBox = (r) => {
     const d = r.draft || draftOf(r.zid);
     const box = el('div', 'cc-md-draft');
     if (r.also && r.also.length) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'Also open with them: '), r.also.join(' · ')); box.append(p); }
     if (r.next) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'How: '), r.next); box.append(p); }
     if (!d) {
-      box.append(el('p', 'cc-md-sub', 'No suggested message yet: the daily run writes one for everyone with a conversation on record, so this one is waiting for its next run. Their brief has what is on record.'));
+      box.append(writeSlot(r.zid, el('p', 'cc-md-sub', 'No message is written for them yet. Each day Claude writes up to 200 messages: first for the people we owe something, then by Priority.')));
       return box;
     }
     const h = el('p', 'cc-md-dhead');
@@ -354,7 +370,7 @@
     box.append(h, ta, cp);
     if (d.basis) box.append(el('p', 'cc-md-sub', 'Based on: ' + d.basis));
     if (d.caution) box.append(el('p', 'cc-md-sub cc-md-warn', 'Check first: ' + d.caution));
-    if (d.stale) box.append(el('p', 'cc-md-sub cc-md-warn', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+    if (d.stale) box.append(writeSlot(r.zid, el('p', 'cc-md-sub cc-md-warn', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
     box.append(el('p', 'cc-md-sub', `Drafted ${d.at ? shortFmt.format(new Date(d.at)) : 'earlier'} by Claude from the records on file. Nothing is sent from here.`));
     return box;
   };
@@ -362,7 +378,7 @@
     const td = el('td', 'cc-md-acts');
     const open = st.open.has(key);
     const d = r.draft || draftOf(r.zid);
-    const mb = btn('cc-chip cc-days-btn', d ? (d.kind === 'reply' ? 'Reply' : 'Message') : 'Details', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
+    const mb = btn('cc-chip cc-days-btn', r.kind === 'Reply owed' || (d && d.kind === 'reply') ? 'Reply' : 'Message', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
     mb.setAttribute('aria-expanded', String(open));
     const slot = el('span', 'cc-md-sent');
     slot.dataset.sentZid = r.zid;
@@ -389,7 +405,7 @@
     return wrap;
   };
   const moreBar = (all, flag, n) => { const bar = el('div', 'cc-tools'); bar.append(btn('cc-go', st[flag] ? `Show the first ${SHOW}` : `Show all ${intF(n)}`, () => { st[flag] = !st[flag]; render(); })); return bar; };
-  const goTab = (label, id, anchor) => btn('cc-md-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
+  const goTab = (label, id, anchor) => btn('cc-md-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
 
   /* ---------- the opening-tab control ---------- */
   function drawStart() {
@@ -427,7 +443,7 @@
     const N = root.CC_NOTES;
     const noteRows = rowsOf('contact_notes');
     let notes = [];
-    if (N && noteRows && noteRows.length && typeof N.actionItems === 'function') { try { notes = N.actionItems(noteRows, {}); } catch (err) { notes = []; } }
+    if (N && noteRows && noteRows.length && typeof N.actionItems === 'function') { try { notes = N.actionItems(noteRows, { since: N.sinceIndex ? N.sinceIndex({ touch: rowsOf('touch_all') || [], sent: root.CC_SENT ? root.CC_SENT.all() : [] }) : null }); } catch (err) { notes = []; } }
     /* Today's queue as the B2B tab has it: what is still open, read against every channel (b2b-today.js) */
     const queue = typeof root.CC_B2B_QUEUE === 'function' ? root.CC_B2B_QUEUE().open : [];
     /* Nobody is asked to mark meetings Completed in Zoho any more (Mack, Dec 16, 2026 Sales Engine call: Zoho is a record,
@@ -460,7 +476,8 @@
     const RD = root.CC_ROLEDAY && typeof root.CC_ROLEDAY.drawMyDay === 'function' ? root.CC_ROLEDAY : null;
     const OPS = root.CC_OPS && typeof root.CC_OPS.drawTasks === 'function' ? root.CC_OPS : null;
     const sales = roles.has('sales');
-    if (OPS) OPS.drawTasks(tasksSlot, roles); else { tasksSlot.replaceChildren(); tasksSlot.hidden = true; }
+    placeTasks();
+    if (OPS) OPS.drawTasks(tasksSlot, roles, sales ? { compact: true, first: tasksFirst(), setFirst: setTasksFirst } : null); else { tasksSlot.replaceChildren(); tasksSlot.hidden = true; }
     if (RD) RD.drawMyDay(acctSlot, legalSlot, roles, { tasks: Boolean(OPS) });
     else { acctSlot.replaceChildren(); legalSlot.replaceChildren(); }
     if (OPS && sales) OPS.drawManager(finSlot, roles); else { finSlot.replaceChildren(); finSlot.hidden = true; }
@@ -513,8 +530,20 @@
 
     const c90 = rowsOf('c90');
     const tgt = c90 && c90[0] ? ` 90-day target: $${Math.round(c90[0].revenue).toLocaleString('en-US')} of $${Math.round(c90[0].target.revenue).toLocaleString('en-US')} closed.` : '';
-    verdict.replaceChildren(el('b', null, whose + ': '),
-      `${plural(d.owed.length, 'person is owed something', 'people are owed something')}, ${plural(d.meetings.length, 'meeting', 'meetings')} today, ${plural(d.next.length, 'person', 'people')} to message next, ${plural(d.fixes.length, 'fix', 'fixes')} in Zoho.${tgt}`);
+    /* one line, in the order of the page; each number jumps to its card */
+    const jump = (n, words, card2) => { const s = el('span'); s.append(btn('cc-md-jump', intF(n), () => card2.scrollIntoView({ block: 'start' })), ' ' + words); return s; };
+    const ahead = d.meetings.filter((m) => !m.past).sort((a, b) => a.t - b.t)[0] || null;
+    const replies = d.owed.filter((r) => r.kind === 'Reply owed').length;
+    const parts = [
+      jump(d.meetings.length, `${d.meetings.length === 1 ? 'meeting' : 'meetings'} today${ahead ? ` (next at ${timeFmt.format(new Date(ahead.t))} CT)` : d.meetings.length ? ' (all earlier today)' : ''}`, meet.c),
+      jump(d.owed.length, `${d.owed.length === 1 ? 'person is' : 'people are'} owed something${replies ? `, ${intF(replies)} of them a reply` : ''}`, owe.c),
+      ...(OPS && !tasksSlot.hidden && typeof OPS.today === 'function' ? [jump(OPS.today(), 'on your own list for today', tasksSlot)] : []),
+      jump(d.next.length, 'to message next', nxt.c),
+      jump(d.fixes.length, `${d.fixes.length === 1 ? 'record' : 'records'} to fix in Zoho`, fix.c),
+    ];
+    verdict.replaceChildren(el('b', null, whose + ': '));
+    parts.forEach((p, i) => verdict.append(p, i === parts.length - 1 ? '.' : i === parts.length - 2 ? ' and ' : '; '));
+    if (tgt) verdict.append(tgt);
 
     /* meetings today */
     meet.body.replaceChildren();
@@ -533,8 +562,7 @@
         list.forEach((m) => {
           const tr = el('tr', m.past ? 'cc-md-past' : null);
           const tm = el('td', null, timeFmt.format(new Date(m.t)));
-          tm.title = istFmt.format(new Date(m.t)) + ' IST';
-          if (m.past) tm.append(el('small', null, 'earlier today'));
+          tm.append(el('small', null, `${istFmt.format(new Date(m.t))} IST${m.past ? ', earlier today' : ''}`));
           const who = nameCell({ zid: m.z ? m.id : '', name: m.name, company: m.z ? m.z.account : (m.nz && m.nz.org) || '' });
           if (!m.z) who.append(el('small', 'cc-md-nz', m.nz && m.nz.group ? 'None of them is in Zoho' : m.nz && m.nz.lead ? 'A Lead, not a Contact' : 'Not in Zoho'));
           if (m.z && m.twice) who.append(el('small', 'cc-md-nz', `${m.twice} records in Zoho`));
@@ -561,7 +589,7 @@
         return wrap;
       };
       meet.sub.textContent = d.meetings.length
-        ? `${plural(d.meetings.length, 'meeting', 'meetings')} today${owner ? ` with people ${owner === '-' ? 'nobody is assigned to' : owner + ' owns'}` : ''}. Times are Central; hover for India time.`
+        ? `${plural(d.meetings.length, 'meeting', 'meetings')} today${owner ? ` with people ${owner === '-' ? 'nobody is assigned to' : owner + ' owns'}` : ''}. Times are Central, with India time under them.`
         : `No meeting today${owner && owner !== '-' ? ` with anyone ${owner} owns` : ''}.`;
       if (d.meetings.length) meet.body.append(rowsFor(d.meetings));
       if (d.otherMeetings.length) {
@@ -613,7 +641,7 @@
       }, (r) => 'n:' + r.zid));
       if (d.next.length > SHOW) nxt.body.append(moreBar(d.next, 'allNext', d.next.length));
       const links = el('p', 'cc-md-links');
-      links.append(goTab('The full B2B order', 'today', 'b2-fu'), ' ', goTab('Founder Network Today', 'fn', 'ft-queue'));
+      links.append(goTab('The full B2B list', 'today', 'b2-work'), ' ', goTab('Founder Network Today', 'fn', 'ft-queue'));
       nxt.body.append(links);
     }
 

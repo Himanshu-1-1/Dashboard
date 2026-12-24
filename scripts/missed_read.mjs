@@ -46,7 +46,7 @@ const nowMs = now.getTime();
 
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/missed_read.mjs --zoho review.json --in sealed/ --out out/');
-const claude = makeClaude({ model: MODEL, onFatal: fail });
+const claude = makeClaude({ model: MODEL, onFatal: fail, planMax: 40 });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;

@@ -25,8 +25,19 @@
     zoho: 'Can change Zoho from the dashboard (Priority, owner, tasks, meetings, new deals), one confirmed change at a time, and save edited messages for everyone. Needs all the data.',
     legal: 'Can use Legal review.',
     activity: 'Can see the activity log: who used the dashboard and what they changed. Needs all the data.',
-    manage: 'Can open this screen and manage every login, their own included.',
+    manage: 'Can open this screen and manage other people’s logins, never their own, and never give what they don’t have themselves.',
+    views: 'Can put away tabs they were given and bring them back, for themselves only. It never adds a tab.',
   };
+  /* What this manager may give (GET /logins `give`): one of the three may give anything; anyone else only what their
+     own login has. The backend checks it again; here it only keeps a box from being ticked for nothing. */
+  const GIVE = () => (S.data && S.data.give) || { all: true };
+  const mayGive = {
+    perm: (k) => { const g = GIVE(); return g.all || (g.perms || []).includes(k); },
+    everyTab: () => { const g = GIVE(); return g.all || !g.tabs; },
+    tab: (id) => { const g = GIVE(); return g.all || ((!g.tabs || g.tabs.includes(id)) && (id !== ((S.data.rules || {}).pay_tab) || g.pay)); },
+    role: (k) => { const g = GIVE(); if (g.all) return true; const R = S.data.rules || {}; if (k === R.demo_role) return true; if (k === R.pay_role && !g.pay) return false; return g.full || (R.role_parts || {})[k] !== null; },
+  };
+  const NOT_YOURS = 'Your own login doesn’t have this, so you can’t give it.';
   /* Roles (Dec 11, 2026; backend/scope.js): with the tabs, they decide what data reaches a person's browser. */
   const ROLE_HELP = {
     sales: 'The campaigns, contacts and deals. Opens all the data.',
@@ -198,7 +209,7 @@
     const h = el('header', 'cc-usr-head');
     const t = el('div', 'cc-usr-titles');
     const h2 = el('h2', null, 'Logins'); h2.id = 'cc-usr-title';
-    t.append(h2, el('p', 'cc-usr-sub', 'Who can open the dashboard, what each person can do and which tabs they see. Every change is logged with who made it.'));
+    t.append(h2, el('p', 'cc-usr-sub', `Who can open the dashboard, what each person can do and which tabs they see. ${S.data && S.data.give && S.data.give.owners ? `Only ${S.data.give.owners} can change their own login. ` : ''}Every change is logged with who made it.`));
     const tools = el('div', 'cc-usr-tools');
     if (S.data && !S.open) tools.append(btn('cc-usr-go', 'Add a person', () => openPanel('add')));
     tools.append(btn('cc-go', 'Close', () => dlg.close()));
@@ -277,11 +288,13 @@
   };
 
   /* ---------- the form for adding a person or changing one ---------- */
+  /* the three who may change their own login may always choose their own tabs: nothing to tick */
+  const alwaysOn = (form, key) => Boolean(form.owner && key === 'views');
   const syncBoxes = (form) => {
     const demo = (S.data && S.data.rules && S.data.rules.demo_role) || null;
     const isDemo = Boolean(demo && form.roles.has(demo));
     (form.roleEls || new Map()).forEach((box, key) => { box.checked = form.roles.has(key); });
-    (form.permEls || new Map()).forEach((box, key) => { box.checked = form.perms.has(key); box.disabled = isDemo; });
+    (form.permEls || new Map()).forEach((box, key) => { box.checked = form.perms.has(key) || alwaysOn(form, key); box.disabled = isDemo || alwaysOn(form, key) || !mayGive.perm(key); });
   };
   const roleBoxes = (form) => {
     const fs = el('fieldset', 'cc-usr-fs');
@@ -290,6 +303,7 @@
     ((S.data && S.data.roles) || []).forEach((r) => {
       const lab = el('label', 'cc-usr-check');
       const box = el('input'); box.type = 'checkbox'; box.checked = form.roles.has(r.key);
+      if (!mayGive.role(r.key)) { box.disabled = true; lab.title = NOT_YOURS; }
       form.roleEls = form.roleEls || new Map();
       form.roleEls.set(r.key, box);
       box.addEventListener('change', () => {
@@ -315,13 +329,14 @@
     fs.append(el('p', 'cc-usr-hint', 'Everyone can open and read the dashboard. Tick what else this person may do.'));
     (S.data.perms || []).forEach((p) => {
       const lab = el('label', 'cc-usr-check');
-      const box = el('input'); box.type = 'checkbox'; box.checked = form.perms.has(p.key);
+      const box = el('input'); box.type = 'checkbox'; box.checked = form.perms.has(p.key) || alwaysOn(form, p.key);
+      if (!mayGive.perm(p.key)) lab.title = NOT_YOURS;
       form.permEls = form.permEls || new Map();
       form.permEls.set(p.key, box);
-      box.disabled = Boolean((S.data.rules || {}).demo_role && form.roles.has(S.data.rules.demo_role));
+      box.disabled = Boolean((S.data.rules || {}).demo_role && form.roles.has(S.data.rules.demo_role)) || alwaysOn(form, p.key) || !mayGive.perm(p.key);
       box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); if (form.onChange) form.onChange(); });
       const txt = el('span');
-      txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', PERM_HELP[p.key] || ''));
+      txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', alwaysOn(form, p.key) ? `Always on for ${GIVE().owners || 'them'}.` : PERM_HELP[p.key] || ''));
       lab.append(box, txt);
       fs.append(lab);
     });
@@ -332,6 +347,7 @@
     fs.append(el('legend', null, 'Tabs they see'));
     const all = el('label', 'cc-usr-check');
     const radioAll = el('input'); radioAll.type = 'radio'; radioAll.name = 'cc-usr-tabs'; radioAll.checked = !form.some;
+    if (!mayGive.everyTab()) { radioAll.disabled = true; all.title = NOT_YOURS; }
     all.append(radioAll, el('span', null, 'Every tab'));
     const some = el('label', 'cc-usr-check');
     const radioSome = el('input'); radioSome.type = 'radio'; radioSome.name = 'cc-usr-tabs'; radioSome.checked = form.some;
@@ -343,6 +359,7 @@
       tabList().forEach((t) => {
         const lab = el('label', 'cc-usr-check cc-usr-tab');
         const box = el('input'); box.type = 'checkbox'; box.checked = form.tabs.has(t.id);
+        if (!mayGive.tab(t.id)) { box.disabled = true; lab.title = NOT_YOURS; }
         box.addEventListener('change', () => { if (box.checked) form.tabs.add(t.id); else form.tabs.delete(t.id); if (form.onChange) form.onChange(); });
         lab.append(box, el('span', null, t.label));
         grid.append(lab);
@@ -540,8 +557,8 @@
     S.formErr = '';
     S.made = null;
     S.note = null;
-    if (kind === 'add') S.form = { kind, name: '', roles: new Set(['sales']), perms: new Set(), some: false, tabs: new Set(tabList().map((t) => t.id)), password: makePassword() };
-    else if (kind === 'edit') S.form = { kind, roles: new Set(p.roles && p.roles.length ? p.roles : ['sales']), perms: new Set(p.perms), some: Boolean(p.tabs), tabs: new Set(p.tabs || tabList().map((t) => t.id)) };
+    if (kind === 'add') S.form = { kind, name: '', roles: new Set([mayGive.role('sales') ? 'sales' : 'marketing']), perms: new Set(), some: !mayGive.everyTab(), tabs: new Set(tabList().map((t) => t.id).filter(mayGive.tab)), password: makePassword() };
+    else if (kind === 'edit') S.form = { kind, roles: new Set(p.roles && p.roles.length ? p.roles : ['sales']), perms: new Set(p.perms), some: Boolean(p.tabs), tabs: new Set(p.tabs || tabList().map((t) => t.id)), owner: Boolean(p.owner) };
     else if (kind === 'password') S.form = { kind, password: makePassword() };
     else S.form = { kind };
     draw();
@@ -619,6 +636,7 @@
       const bc = BRAND() ? BRAND().chip(p) : null;
       if (bc) role.append(bc);
       const can = el('td'); can.append(permPills(p.perms));
+      if (p.owner) can.append(el('span', 'cc-usr-quiet cc-usr-since', 'Can change their own login'));
       const idle = sc && !sc.full ? NEEDS_ALL.filter((k) => p.perms.includes(k)) : [];
       if (idle.length) {
         const labels = new Map((S.data.perms || []).map((x) => [x.key, x.label]));
@@ -634,17 +652,17 @@
       actsTd.append(acts);
       const busy = Boolean(S.open);
       [
-        ['Change', () => openPanel('edit', p)],
-        ['New password', () => openPanel('password', p)],
-        [p.me ? 'Sign out my other devices' : 'Sign out everywhere', () => openPanel('signout', p), p.me && p.devices.filter((x) => !x.this).length === 0],
-        ['Remove', () => openPanel('remove', p), p.me],
+        ['Change', () => openPanel('edit', p), p.held],
+        ['New password', () => openPanel('password', p), p.held],
+        [p.me ? 'Sign out my other devices' : 'Sign out everywhere', () => openPanel('signout', p), p.me ? (p.devices.filter((x) => !x.this).length === 0 ? 'You are not signed in on any other device.' : '') : p.held],
+        ['Remove', () => openPanel('remove', p), p.me ? 'You can’t remove your own login. Ask another manager.' : p.held],
       ].forEach(([text, fn, off]) => {
         const b = btn('cc-go' + (text === 'Remove' ? ' cc-usr-rm' : ''), text, fn);
         b.disabled = busy || Boolean(off);
-        if (text === 'Remove' && p.me) b.title = 'You can’t remove your own login. Ask another manager.';
-        if (off && text !== 'Remove') b.title = 'You are not signed in on any other device.';
+        if (off) b.title = off;
         acts.append(b);
       });
+      if (p.held) actsTd.append(el('span', 'cc-usr-quiet cc-usr-since cc-usr-held', p.held));
       tr.append(who, role, can, tabs, devicesCell(p), last, actsTd);
       tb.append(tr);
       if (S.open && S.open.id === p.id) {
@@ -748,6 +766,8 @@
       'The data is locked with a key the backend hands to signed-in devices. New password, Sign out everywhere, Remove and retiring the shared passcode all move that key on: the devices concerned are signed out now, and from the next build nothing they kept opens the data.',
       'A person’s role and tabs decide what data reaches their browser. The Sales role, every tab, or any sales tab opens all of it. Anyone else gets only the parts their role and tabs need (Accounting: signed client deals and their contracts; Legal: Zoho Sign documents and client deals at Proposals or signed; Deals and Pipeline: every deal). Their device is never given the key to the rest, so it cannot open it and never downloads it.',
       'Giving someone less data than before moves the key on at the next build, so whatever their devices kept stops opening the new data. Changing Zoho, saving edited messages and the activity log need all the data.',
+      `${GIVE().owners || 'Hemang, Mack and Himanshu'} can change any login, their own included. Anyone else who manages logins can change other people’s only: never their own, never one of those three, never a login that can do or see more than theirs, and they can’t give what they don’t have. Those three names are kept in the backend’s own configuration, so nobody can be added from this screen.`,
+      'Someone with “Can change which tabs they see” gets a Choose tabs button beside the search. It puts away tabs they were given and brings them back, for them alone; the tabs and the data a manager gave them stay the same.',
       'What a person can do is checked by the backend on every request, so a change applies at once; their screen catches up within a few minutes.',
       'A device kept signed in stays signed in until someone signs it out; otherwise a sign-in lasts 12 hours.',
       'Wrong passwords are counted for everyone together: after 30 in 15 minutes, sign-in waits. Devices already signed in carry on.',

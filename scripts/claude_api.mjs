@@ -20,11 +20,16 @@
 //     error carries `fatal`, `claude.stopped` says why, every later call fails at once without being sent, and the job
 //     writes out what it has and logs `claude.stopLine()` (on Dec 23, 2026 the credit ran out partway through the drafts
 //     and everything written and paid for in that run was lost);
+//   - with the CLAUDE_CODE_OAUTH_TOKEN secret, credit or the spend limit running out does not end the calls: the rest of
+//     the run is written through the team's Claude plan (scripts/claude_plan.mjs), at most `planMax` answers a run so a job
+//     cannot use the plan up. The run row carries `plan`, and Data health says so. A request that searches the web is the
+//     one thing it cannot do: that one waits for credit;
 //   - a model this account cannot use (Opus 5.6 needs 30 days of data retention) is replaced by `fallback` for the rest of
 //     the run, said once in the log and on the run row;
 //   - every token is counted by model and priced. The log line carries the counts (Actions logs of a public repo are
 //     public); what the run cost in dollars goes on its run row, which travels sealed.
 import { addUsage, cannotUse, costOf, noUsage, refusalOf, tokensIn, usageOf } from '../backend/models.js';
+import { makePlan, textIn } from './claude_plan.mjs';
 
 const str = (v) => (v == null ? '' : String(v));
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -84,10 +89,11 @@ async function readStream(res) {
 
 /* Why the account turned a request down, in one word for the run row. */
 const stopOf = (msg) => (/credit balance|billing/i.test(msg) ? 'credit' : /usage limit/i.test(msg) ? 'limit' : /api[ -]key|\b401\b/i.test(msg) ? 'key' : 'access');
-const STOPPED = { credit: 'the Claude account ran out of credit', limit: 'the Claude account reached its spend limit', key: 'the Claude API key was refused', access: 'the Claude account refused the request' };
+const STOPPED = { credit: 'the Claude account ran out of credit', limit: 'the Claude account reached its spend limit', key: 'the Claude API key was refused', access: 'the Claude account refused the request',
+  plan_limit: 'API credit ran out, and then the Claude plan reached its own limit', plan_cap: 'API credit ran out, and this run used its share of the Claude plan', plan_token: 'API credit ran out, and the Claude plan token was refused', plan_start: 'API credit ran out, and Claude Code could not be started for the plan' };
 
 /* `onFatal(message)` ends a run that has nothing to show yet; without it, or later on, the error is thrown with `fatal` set. */
-export function makeClaude({ model, fallback = null, onFatal = null, env = process.env, api = null, log = console.log } = {}) {
+export function makeClaude({ model, fallback = null, onFatal = null, env = process.env, api = null, log = console.log, planMax = 80, plan = makePlan({ env }) } = {}) {
   const key = env.ANTHROPIC_API_KEY || '';
   const url = api || env.DEAL_SIGNALS_API || 'https://api.anthropic.com/v1/messages';
   const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...(env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': env.ANTHROPIC_WORKSPACE_ID } : {}) };
@@ -96,18 +102,46 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   const plain = new Set(); /* models that do not take the effort field */
   const wait = Number(env.CLAUDE_RETRY_MS || 2000);
   let now = model; let stopped = null; let why = ''; let sent = 0; /* requests on their way */
+  let onPlan = null; const planned = { calls: 0, used: noUsage(), answers: 0 }; /* since the account stopped paying */
   const over = (msg) => { const e = new Error(msg); e.fatal = true; return e; };
   /* A refusal comes back sooner than an answer, so a run is ended only once nothing is on its way any more: a request sent
      beside the refused one may still bring an answer worth keeping. */
-  const end = () => { if (onFatal && stopped && !spent.size && !sent) onFatal(why); };
-  const fatal = (msg) => { stopped = stopped || stopOf(msg); why = why || msg; end(); throw over(msg); };
+  const end = () => { if (onFatal && stopped && !spent.size && !planned.answers && !sent) onFatal(why); };
+  const fatal = (msg) => {
+    const kind = stopOf(msg);
+    if (plan && (kind === 'credit' || kind === 'limit')) {
+      if (!onPlan) { onPlan = kind; log(`::warning::${STOPPED[kind][0].toUpperCase()}${STOPPED[kind].slice(1)}. The rest of this run is written through the Claude plan, at most ${planMax} answers.`); }
+      const e = new Error(msg); e.plan = true; throw e;
+    }
+    stopped = stopped || kind; why = why || msg; end(); throw over(msg);
+  };
+  /* The same request, answered on the plan. */
+  async function viaPlan(body) {
+    if (body.tools) throw over('Searching the web needs API credit, which ran out.');
+    if (body.messages.length !== 1) throw new Error('a conversation cannot go on through the plan');
+    const give = (kind, msg) => { stopped = stopped || kind; why = why || msg; throw over(STOPPED[stopped]); };
+    if (stopped) throw over(STOPPED[stopped]);
+    if (planned.calls >= planMax) give('plan_cap', STOPPED.plan_cap);
+    planned.calls += 1;
+    try {
+      const data = await plan.ask({ model: body.model, system: textIn(body.system), user: textIn(body.messages[0].content), max: body.max_tokens, effort: (body.output_config || {}).effort });
+      planned.answers += 1; addUsage(planned.used, usageOf(data.usage));
+      return data;
+    } catch (err) {
+      if (['limit', 'token', 'start'].includes(err && err.kind)) give('plan_' + err.kind, str(err.message));
+      throw err;
+    }
+  }
   if (!key) fatal('ANTHROPIC_API_KEY is not set.');
 
   /* One request, tried until it is answered. Only what a retry can fix is retried. */
   async function post(body) {
     if (stopped) throw over(STOPPED[stopped]);
     tally.calls += 1; sent += 1;
-    try { return await tries(body); } finally { sent -= 1; end(); }
+    try {
+      if (!onPlan) { try { return await tries(body); } catch (err) { if (!err.plan) throw err; } }
+      return await viaPlan(body);
+    } finally { sent -= 1; end(); }
   }
   async function tries(body) {
     let last = '';
@@ -187,15 +221,17 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
     /* null, or why the calls ended before the work did: credit, limit, key or access */
     get stopped() { return stopped; },
     stopLine: () => `::error::Stopped early: ${STOPPED[stopped]}. What was done before that is kept; the rest waits for the next run.`,
+    /* null, or why the plan is answering: credit or limit */
+    get onPlan() { return onPlan; },
     /* for the run row: what was used and what it cost, in dollars at list price */
     row() {
       const u = total();
-      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}), ...(stopped ? { stopped } : {}) };
+      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}), ...(planned.calls ? { plan: { why: onPlan, calls: planned.calls, answers: planned.answers, tokens_in: tokensIn(planned.used), tokens_out: planned.used.out } } : {}), ...(stopped ? { stopped } : {}) };
     },
     line() {
       const u = total(); const k = (x) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : String(x));
       const extra = [tally.again && `${tally.again} asked again after running out of room`, tally.reworded && `${tally.reworded} asked again because the answer did not parse`, tally.refused && `${tally.refused} declined by Claude`].filter(Boolean);
-      return `${tally.calls} model calls${extra.length ? ` (${extra.join(', ')})` : ''}, ${k(tokensIn(u))} tokens read, ${k(u.out)} written (${[...spent.keys()].join(', ') || now})`;
+      return `${tally.calls} model calls${extra.length ? ` (${extra.join(', ')})` : ''}, ${k(tokensIn(u))} tokens read, ${k(u.out)} written (${[...spent.keys()].join(', ') || now})${planned.calls ? `; ${planned.answers} more ${planned.answers === 1 ? 'answer' : 'answers'} through the Claude plan, ${k(tokensIn(planned.used))} tokens read, ${k(planned.used.out)} written` : ''}`;
     },
   };
 }

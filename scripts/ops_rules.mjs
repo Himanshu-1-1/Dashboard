@@ -366,10 +366,11 @@ export function readFinished(out, deal, recs) {
 const CONTRACT_RE = /\b(agreement|contract|m?nda|non[- ]?disclosure|terms|statement of work|sow|msa|addendum|amendment|proposal|order form)\b/i;
 /* Documents an e-signature service says were completed (Hemang, Dec 15, 2026: suggest the contract to link to each
    signed client deal). Read from the notice's subject alone, no model: Zoho Sign "Document <name> has been completed",
-   DocuSign "Completed: <name>". Only the document's name, the day and the service leave; never the mail's text. */
+   DocuSign "Completed: <name>", Odoo Sign "<name> has been signed". Only the document's name, the day and the service leave; never the mail's text. */
 const DONE_RE = [
   [/^document\s+(.+?)\s+has been completed\.?$/i, 'Zoho Sign'],
   [/^completed:\s*(?:please docusign:?\s*)?(.+)$/i, 'DocuSign'],
+  [/^(?:document\s+)?(.+?)\s+has been signed\.?$/i, 'E-signature'],
 ];
 export function signDone(inbox) {
   const by = new Map();

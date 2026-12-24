@@ -481,6 +481,7 @@
   };
 
   const TYPE_SKILL = { IT_SERVICES: 'msp', MGMT_CONSULT: 'strategy', COACH: 'coach', ADVISOR_FIN: 'finance', ERP_CRM: 'erp', STAFFING: 'recruit', FRACTIONAL: 'fractional', AGENCY: 'marketing', SALES_BD: 'sales' };
+  const TYPE_WORDS = { IT_SERVICES: 'IT services', MGMT_CONSULT: 'management consulting', COACH: 'business coaching', ADVISOR_FIN: 'finance, legal or M&A advice', ERP_CRM: 'ERP or CRM consulting', STAFFING: 'staffing and recruiting', FRACTIONAL: 'fractional executive', AGENCY: 'marketing agency', SALES_BD: 'sales and business development' };
 
   /* One person -> their skills. `p` carries position, company, and optionally curated text (`detail`, `caps` from
      the capability map, `gtype`/`gwhy`/`grefer` from the hand grading of Mack's and Shruti's networks). */
@@ -519,7 +520,7 @@
       found.set(k, prev);
     }));
     const tk = TYPE_SKILL[String(p.gtype || '').toUpperCase()];
-    if (tk && !found.has(tk)) found.set(tk, { key: tk, srcs: { curated: true }, terms: new Set([String(p.gtype).toLowerCase().replace(/_/g, ' ')]), strong: true });
+    if (tk && !found.has(tk)) found.set(tk, { key: tk, srcs: { curated: true }, terms: new Set([TYPE_WORDS[String(p.gtype).toUpperCase()]]), strong: true });
     const capTags = String(p.caps || '').split(';').map((x) => x.trim()).filter(Boolean);
     capTags.forEach((cap) => {
       const under = SKILLS.filter((s) => s.cap === cap);

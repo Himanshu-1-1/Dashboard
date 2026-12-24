@@ -1,11 +1,14 @@
 /* My day (myday.js): one person's day from the lists the dashboard already works out. The page's own tokens only. */
-.cc-md-root { display: grid; gap: var(--cds-gap-md, 16px); }
-.cc-md-hero { display: grid; gap: 10px; }
+.cc-md-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-md, 16px); }
+.cc-md-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .cc-md-headrow { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
 .cc-md-titlebox { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .cc-md-titlebox h2 { margin: 0; }
 .cc-md-date { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
-.cc-md-verdict { margin: 0; max-width: 96ch; line-height: 1.5; }
+.cc-md-verdict { margin: 0; max-width: 96ch; line-height: 1.7; }
+.cc-md-jump { appearance: none; border: 0; background: none; padding: 0 1px; font: inherit; font-weight: 700; color: var(--color-fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-md-jump:hover { text-decoration-color: currentColor; }
+.cc-md-jump:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 3px; }
 .cc-md-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cc-md-chipnote { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); margin-left: 4px; }
 .cc-md-start { display: grid; gap: 2px; justify-items: end; text-align: right; }
@@ -16,7 +19,7 @@
 .cc-md-startnote { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg-muted); min-height: 1.2em; }
 .cc-md-card > h2 { margin: 0 0 2px; }
 .cc-md-sub { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.5; max-width: 96ch; }
-.cc-md-body { display: grid; gap: 10px; margin-top: 10px; }
+.cc-md-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
 .cc-md-body:empty { display: none; }
 .cc-md-warn { color: var(--color-warn); }
 .cc-md-loading { font-style: italic; }
