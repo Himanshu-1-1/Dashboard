@@ -276,10 +276,15 @@ for (const r of ffsum) {
 /* Someone else who wrote on a thread is named, and said to be a colleague of this person when they write from the same
    firm's domain (Dec 24, 2026: a colleague of theirs had sent us two candidates for a role of ours, and the message asked
    how the role stood on their side). */
-const workAt = new Map([...everyone, ...fnRows, ...b2bRows].map((z) => [str(z.id), new Set(domainsOf(z))]));
-const feedDomains = (pid) => emailsOf(fPeople.get(pid)).map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
-for (const [pid, m] of match) { const at = workAt.get(str(m.zid)); if (at) for (const d of feedDomains(pid)) at.add(d); }
-const otherOn = (pid, z) => { const n = str((fPeople.get(pid) || {}).name).trim(); const at = workAt.get(z); return { name: isEmail(n) ? '' : n.slice(0, 60), same: Boolean(at && feedDomains(pid).some((d) => at.has(d))) }; };
+const zMail = new Map([...everyone, ...fnRows, ...b2bRows].map((z) => [str(z.id), mailsOf(z)]));
+const mailAt = new Map([...zMail].map(([id, list]) => [id, new Set(list)]));
+for (const [pid, m] of match) { const at = mailAt.get(str(m.zid)); if (at) for (const e of emailsOf(fPeople.get(pid))) at.add(e); }
+const workOf = (list) => [...(list || [])].map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
+const otherOn = (pid, z) => { const n = str((fPeople.get(pid) || {}).name).trim(); const at = new Set(workOf(mailAt.get(z))); return { name: isEmail(n) ? '' : n.slice(0, 60), same: workOf(emailsOf(fPeople.get(pid))).some((d) => at.has(d)) }; };
+/* An email of ours that came back is no message from anybody. It says an address does not work, for the person whose
+   address it names (Dec 24, 2026: a dozen messages were suggested by email to addresses that had just sent one back). */
+const BOUNCED = /^\s*(?:undeliverable|undelivered mail|mail delivery (?:failed|failure|subsystem)|delivery status notification|delivery (?:has )?failed|returned mail|failure notice)\b/i;
+const cameBack = new Map(); /* contact id -> { at, list: the addresses that failed } */
 for (const it of (feed && feed.items) || []) {
   if (EXCLUDE_SRC.test(str(it.src)) || !LABEL[it.src]) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
@@ -294,6 +299,14 @@ for (const it of (feed && feed.items) || []) {
       const same = ffDays.get(z + '|' + day(it.at));
       if (same) { const x = same.slice().sort((a, b) => Math.abs(Date.parse(a.at) - Date.parse(it.at)) - Math.abs(Date.parse(b.at) - Date.parse(it.at)))[0]; if (!x.tr) { x.tr = str(it.text); x.n = outside.length; } continue; }
       people.get(z).h.push({ at: it.at, ch: 'Call', who: 'call', mate: mateOf(), title: str(it.title), sum: str(it.sum), actions: '', tr: str(it.text), n: outside.length });
+    }
+    continue;
+  }
+  if (it.src === 'm365_mail' && !fromUs && BOUNCED.test(str(it.title))) {
+    const said = str(it.text).toLowerCase();
+    for (const z of theirs) {
+      const failedAt = [...(mailAt.get(z) || [])].filter((a) => said.includes(a)); if (!failedAt.length) continue;
+      const b = cameBack.get(z) || { at: '', list: new Set() }; failedAt.forEach((a) => b.list.add(a)); if (str(it.at) > b.at) b.at = str(it.at); cameBack.set(z, b);
     }
     continue;
   }
@@ -490,7 +503,19 @@ const chanOf = (c) => CHANNEL_OF[c] || c;
 const DRAFT_CH = ['LinkedIn', 'Email', 'WhatsApp', 'Text', 'Telegram']; /* the channels a draft is written for */
 const BY = { Email: 'by email', Text: 'by text message' }; const byWay = (c) => BY[c] || `on ${c}`;
 const answered = (p, since) => p.h.some((x) => x.who === 'us' && Date.parse(x.at) > (Date.parse(since) || Infinity));
+/* The day our last email to them came back, while every address Zoho holds for them is one that failed and they have not
+   written by email since. A new address in Zoho clears it. */
+const deadMail = (p) => {
+  const b = cameBack.get(p.zid); const held = zMail.get(p.zid) || [];
+  return b && held.every((a) => b.list.has(a)) && !p.h.some((x) => x.who === 'them' && x.ch === 'Email' && str(x.at) > b.at) ? day(b.at) : '';
+};
 function senderOf(p) {
+  const s = usualSender(p); p.dead = deadMail(p);
+  if (!p.dead || s.channel !== 'Email') return s;
+  const m = liMack.get(p.zid); const on = m && m.actual === 'connected' ? 'Mack' : shrutiSince.has(p.zid) ? 'Shruti' : /^connected$/i.test(p.li) ? s.from : '';
+  return on ? { from: on, channel: 'LinkedIn', why: `our email of ${F.dateWords(p.dead)} to them came back` } : s;
+}
+function usualSender(p) {
   const m = liMack.get(p.zid); const s = liShruti.get(p.zid);
   if (m && m.reply_needed === true && !answered(p, m.last_in)) return { from: 'Mack', channel: 'LinkedIn', why: 'Mack owes a LinkedIn reply' };
   if (s && s.reply_needed === true && !answered(p, s.last)) return { from: 'Shruti', channel: 'LinkedIn', why: 'Shruti owes a LinkedIn reply' };
@@ -779,7 +804,7 @@ for (const p of people.values()) {
     zid: p.zid, meetings: p.meet, docs: p.docs, tasks: tasksBy.get(p.zid), ours: oursTo.get(p.zid), theirs: theirsTo.get(p.zid), nexts, marked: markedOn.get(p.zid),
     by: byIntro.get(p.zid), brought: brought.get(p.zid), deals: dealsOf(p).map((d) => ({ name: d.Deal_Name, type: typeOf(d), stage: d.Stage, next: d.Next_Step })),
     links: [m && m.actual === 'connected' && { who: 'Mack', since: m.connected_on }, shrutiSince.has(p.zid) && { who: 'Shruti', since: shrutiSince.get(p.zid) }].filter(Boolean),
-    does: p.company ? firmOf.get(normCo(p.company)) : '', told: toldBy.get(p.accountId),
+    does: p.company ? firmOf.get(normCo(p.company)) : '', told: toldBy.get(p.accountId), cameBack: p.dead,
   }, nowMs);
   /* a LinkedIn conversation whose words are not on record still has its dates, from the review of the export */
   const lm = liMack.get(p.zid); const ls = liShruti.get(p.zid); const latest = (...xs) => { const v = xs.map((x) => (typeof x === 'number' ? x : Date.parse(x))).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
@@ -832,7 +857,7 @@ function userText(p, examples) {
   const lines = [
     TODAY_LINE,
     `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}. ${p.call ? `Address them as ${p.call}` : 'Their own name is not on record, so greet them without one'}.`,
-    `Channel: ${p.s.channel}.${p.s.channel === 'Email' ? ' It goes to the address we already hold for them, so never ask for one.' : ''}`,
+    `Channel: ${p.s.channel}.${p.s.channel === 'Email' ? (p.dead ? ' The address we hold does not work. The sender will find another one first, so write it as the first email of ours they will see, and say nothing about the address.' : ' It goes to the address we already hold for them, so never ask for one.') : ''}`,
     `<sender>\n${voiceOf(p.s.from, p.s.channel) || voiceOf('Mack', p.s.channel)}\n</sender>`,
     `<facts>\n${p.facts.lines.map((l) => '- ' + l).join('\n')}${p.rev ? '\n' + p.rev.split('\n').map((l) => '- ' + l).join('\n') : ''}\n- ${p.st.side === 'them' ? `They wrote last, on ${F.dateWords(day(p.st.theirs.at))} (${p.st.theirs.ch}).` : p.st.side === 'us' ? `Our side wrote last, on ${F.dateWords(day(p.st.ours.at))} (${p.st.ours.ch}${p.st.ours.by ? ', ' + p.st.ours.by : ''}).` : p.reviewed ? 'The words of their LinkedIn conversation with us are not on record, only the review above.' : 'No message either way is on record.'}\n</facts>`,
     `<purpose>\n${F.spoken(p.purpose.text, todayDay)}\n</purpose>`,
@@ -942,7 +967,7 @@ async function draftOne(p) {
   const prev = was && was.message ? [{ at: was.at, kind: was.kind, channel: was.channel, from: was.from, message: was.message, paired: Boolean(was.paired), rules: was.rules || [], v: was.v || '' }, ...(Array.isArray(was.prev) ? was.prev : [])].slice(0, L.SET.keepDrafts) : [];
   cache.set(p.zid, { zid: p.zid, h: p.hh, v: PROMPT_V, at: today.toISOString(), open, kind,
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: d.subject, message: d.message, thread: d.inThread,
-    basis: lineOf(out.basis, 260), caution: [C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), C.checkLine(d.check)].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
+    basis: lineOf(out.basis, 260), caution: [p.dead && p.s.channel === 'Email' ? `Our email of ${F.dateWords(p.dead)} came back undelivered: find an address that works first.` : '', C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), C.checkLine(d.check)].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
     talk, talk_date: talkDate, provider,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
     words: wordsFor(p), words_basis: p.len.basis, b2b: p.b2b, core: p.core,

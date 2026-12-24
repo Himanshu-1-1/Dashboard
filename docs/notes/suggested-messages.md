@@ -179,9 +179,9 @@ Everyone else keeps the message they had.
 ## Everyone's message written in one afternoon
 
 **Everyone's message written in one afternoon, and what reading them showed** (Hemang, Dec 24, 2026: "draft any and all messages that you can"; and his standing request of Dec 23, to focus on the drafts "and how those should and can be improved"; branch `plan-by-hand`).
-Seven runs between 1:27 and 2:14 PM IST wrote 1,145 messages; each of the 1,087 people on the list has one written by the rules in force (version d6), and none was left waiting or failed.
+Eight runs between 1:27 and 2:21 PM IST wrote 1,193 messages; each of the 1,087 people on the list has one written by the rules in force (version d6), and none was left waiting or failed.
 Until then 198 people nobody is about to write to still had one written by older rules.
-More than 100 were read in full afterwards, every reply we owe and every message around a meeting among them.
+More than 150 were read in full afterwards, every reply we owe and every message around a meeting among them.
 Most were good: they answer what was asked, name the right day and say what they rest on.
 These faults were found and put right:
 
@@ -194,16 +194,23 @@ These faults were found and put right:
 - **A company whose name looks like a website** was reported as a link nobody had checked; the person's title and company are now part of what a message is held to.
 - **Half of someone's history.** One message said sorry for a silence of three weeks to someone met the week before: the bot knew that person three times, and only one record was tied to their contact.
   See [One person with several mailboxes](chief-of-staff-feed.md#one-person-with-several-mailboxes).
+- **Who else wrote on a thread was not said.** A colleague of theirs had sent us two candidates, and the message asked as if the role were theirs.
+  Anyone else on an email thread is now named, and said to be a colleague when they write from the same firm's domain (`otherOn`).
+- **An email that came back.** Twelve messages were suggested by email to addresses that had just sent one back, and told the person so.
+  A notice that an email was not delivered is now no message from anybody (`BOUNCED`): it says that the address it names does not work.
+  Until Zoho holds another address or they write by email again (`deadMail`), the message goes by LinkedIn when one of us is connected with them; otherwise it stays an email, with "find an address that works first" under it.
+  This one was built after the last run, so those twelve are written again by the first run after the merge.
 
 **`FN_DRAFTS_ALSO=all`**, set by `until`: after everyone who is due come those we wrote to in the last week, then everyone else whose message is out of date.
 The run's log now says why people are not due, in numbers.
 
-*Not solved*: a contact that holds two people gives one of them the other's words (one such contact, in Zoho).
+*Not solved*: a contact that holds two people gives one of them the other's words (one such contact, in Zoho), and a contact made as a test gets a message like anybody.
+A role someone sent us candidates for is still asked about as if it were theirs in one message: nothing on record says whose role it is.
 Of the twelve messages that promise to send something, one (a link a client had asked for) has no check line saying it is still to be sent.
 
-*Tests*: `draft-check` (2 new and more cases), `feed-derive`, `feed-tidy`; 791 pass.
+*Tests*: `draft-check` (2 new and more cases), `fn-drafts-job` (2 new), `feed-derive`, `feed-tidy`; 793 pass.
 
-*To undo*: take `FEELING`, the last three lines of `FILED`, `ASKS_ADDRESS` and `mustGoBack` out of `draft_check.mjs`, and the line that calls it out of `fn_drafts.mjs`.
+*To undo*: take `FEELING`, the last three lines of `FILED`, `ASKS_ADDRESS` and `mustGoBack` out of `draft_check.mjs`, and the line that calls it out of `fn_drafts.mjs`; take `BOUNCED`, `deadMail` and the wrapper around `usualSender` out of `fn_drafts.mjs`.
 A message already written stays.
 
 ## Write one now
