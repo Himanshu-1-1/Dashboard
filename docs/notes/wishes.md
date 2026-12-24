@@ -21,6 +21,8 @@ Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.te
 
 **One place for every wish** (Hemang, Dec 24, 2026, 8:40 PM IST: "Give me one place under People for wishes or something. Even if it is birthday, Holi, Diwali, Christmas, Thanksgiving, whatever it is, we get a list of people that we should send out these wishes to, and that is prioritized. Even in their drafts or their contact cards on the dashboard, at the top, I see "Send a Christmas wish" or something. That's at the top, and I can open a dropdown and see all the different messages or the drafts."; branch `holiday-wishes`). On that evening's call Mack asked for Christmas wishes from his WhatsApp the same day, Priority 1 first, then 99.
 
+**On `main` since Dec 24, 2026, 9:40 PM IST** (Hemang: "Yes go ahead").
+
 ### Which occasion, and when
 
 `OCCASIONS` in `artifact/wishes.js`: each has its day, how many days before and after it the wish is offered, who it is for, and its wordings.
