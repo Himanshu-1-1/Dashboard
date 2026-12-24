@@ -67,9 +67,10 @@ A person already wished moves to **Already wished** at the foot of the list, wit
 
 `scripts/wishes.mjs`, a step of `deal-signals.yml` (by itself: `-f part=wishes`).
 
-- For the people on a list whom we have talked with, for the occasions near, in the order of the tab: one message with a true detail from what was said, one short. 60 people a run (`WISHES_MAX_CALLS`), more with `until`.
+- For the people on a list whom we have talked with, for the occasions near, in the order of the tab: a warm message and a short one, both remembering one thing that is theirs. It looks for something about them as a person first, then their work, then a moment between us, then what they do. 60 people a run (`WISHES_MAX_CALLS`), more with `until`.
 - It reads what the suggested messages read (Hemang, that evening: "Wishes needs to use this as well"): messages and call summaries from the bot's history, the notes and WhatsApp chats filed on the contact in Zoho, where things stand, and what lands with them. The newest come first; older things they said that a wish could remember (a trip, a graduation, a new shop), and small talk of theirs on recorded calls, are added after, so the latest business does not crowd them out. Something about the person is worth more than something about their business.
 - One request a person, so no two histories are ever in one request. Written once an occasion, and again when the day has passed.
+- A wish that could go to anyone goes back when the record holds words of theirs. The first run that evening let a plain one stand too easily, and only 79 of 693 held anything of the person's own (Hemang: "The messages that are drafted are they customised per person?"); the instructions were rewritten and everyone was written for again. One that is still plain is not called "Written for" them on the page.
 - The words a detail rests on must stand in the record. A question, a link, business ("let's reconnect in January") or a missing name sends it back once; what still fails is dropped and the ready wordings stand.
 - Sealed onto the orphan `wishes-snapshot` branch.
 

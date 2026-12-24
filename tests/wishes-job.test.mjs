@@ -51,7 +51,7 @@ const nameOf = (user) => (/Greet them as (\w+)/.exec(user) || [])[1];
 const fine = (user) => {
   const who = nameOf(user); const quote = { Avery: 'daughter starts at the robotics lab', Blake: 'opened its second shop on Elm Street', Gale: 'enjoy the lake house', Devon: 'three weeks in Patagonia' }[who] || '';
   const wish = { christmas: 'merry Christmas and happy holidays', new_year: 'happy new year' };
-  return { quote, detail: 'a detail of ' + who, wishes: [...user.matchAll(/^- (\w+): /gm)].map(([, k]) => ({ occasion: k, warm: `Hi ${who}, ${wish[k]}! What a year for you and yours.`, short: `${wish[k][0].toUpperCase()}${wish[k].slice(1)}, ${who}!` })) };
+  return { quote, about: quote ? 'person' : 'none', detail: quote ? 'a detail of ' + who : '', wishes: [...user.matchAll(/^- (\w+): /gm)].map(([, k]) => ({ occasion: k, warm: `Hi ${who}, ${wish[k]}! What a year for you and yours.`, short: `${wish[k][0].toUpperCase()}${wish[k].slice(1)}, ${who}!` })) };
 };
 
 test('it writes for the people on the list we have talked with, those who wished us first ahead, then by priority', async () => {
@@ -74,7 +74,12 @@ test('a detail that is not in the record, a question or business sends it back o
   inputs(); let k = 0;
   answer = (user) => { k += 1; const f = fine(user); if (!/cannot be sent as it is/.test(user)) return { ...f, quote: 'you told me about your sailing trip', wishes: [{ occasion: 'christmas', warm: `Hi ${nameOf(user)}, merry Christmas and happy holidays! Shall we schedule a call?`, short: f.wishes[0].short }] }; return nameOf(user) === 'Avery' ? { ...f, quote: 'still made up words here' } : f; };
   const r = await run(); assert.equal(k, 8); const back = asked.find((u) => /cannot be sent/.test(u)); assert.match(back, /asks a question/); assert.match(back, /talks business/); assert.match(back, /does not stand in the record/);
-  const avery = r.rows.find((x) => x.zid === '4001'); assert.equal(avery.warm, null); assert.ok(avery.short); assert.equal(avery.basis, ''); assert.ok(r.rows.find((x) => x.zid === '4002').warm);
+  assert.ok(!r.rows.find((x) => x.zid === '4001'), 'nothing is kept that rests on made-up words'); assert.equal(r.rows.find((x) => x.zid === '4002').about, 'person');
+});
+
+test('a wish that could go to anyone goes back when the record holds words of theirs, and stands when they have none to give', async () => {
+  inputs(); const plain = (user) => ({ ...fine(user), quote: '', about: 'none', detail: '' }); answer = (user) => (/cannot be sent as it is/.test(user) && nameOf(user) === 'Avery' ? fine(user) : plain(user)); const r = await run();
+  assert.equal(asked.length, 8); assert.match(asked.find((u) => /cannot be sent/.test(u)), /could go to anyone/); const by = Object.fromEntries(r.rows.slice(1).map((x) => [x.zid, x.basis])); assert.equal(by['4001'], 'a detail of Avery'); assert.equal(by['4002'], '', 'a second plain answer is kept, and says it holds nothing of theirs'); assert.equal(r.rows[0].personal, 1); assert.match(r.log, /1 of them with a detail/);
 });
 
 test('with no occasion near nothing is asked and nothing is written', async () => {
