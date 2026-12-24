@@ -95,8 +95,12 @@ export function sameAsContact(address, h) {
    address (Dec 17, 2026: a partner who had changed employer joined from the new address, which Zoho held nowhere);
    Secondary Email exists in Zoho but is on no layout, so nothing can be saved to it. */
 export const EMAIL_FIELDS = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Secondary_Email'];
+const tenDigits = (v) => { const d = str(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const nameWords = (v) => normName(v).split(/[ '-]+/).filter((w) => w.length >= 3);
+/* the words before the @, when they are a person's own and not an office's */
+const boxOf = (e) => { const l = str(e).trim().toLowerCase().split('@')[0]; return l.length >= 6 && !/^(?:info|admin|office|contact|sales|support|hello|billing|accounts?|careers?|recruit\w*|jobs|team|success|service\w*|noreply|no-reply)\b/.test(l) ? l : ''; };
 export function matchPeople(feed, contacts) {
-  const byEmail = new Map(); const byName = new Map(); const known = new Set(); const hint = new Map();
+  const byEmail = new Map(); const byName = new Map(); const byPhone = new Map(); const boxes = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
   for (const c of contacts || []) {
     const id = str(c.id); if (!id) continue;
@@ -104,6 +108,8 @@ export function matchPeople(feed, contacts) {
     for (const f of EMAIL_FIELDS) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     const name = normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
     if (name.split(' ').length >= 2) add(byName, name, { id, co: normCo(lookupName(c.Account_Name)) });
+    for (const f of ['Phone', 'Mobile']) add(byPhone, tenDigits(c[f]), id);
+    boxes.set(id, new Set(EMAIL_FIELDS.map((f) => (isEmail(c[f]) ? boxOf(c[f]) : '')).filter(Boolean)));
     hint.set(id, { name, co: alnum(normCo(lookupName(c.Account_Name))),
       domains: new Set(EMAIL_FIELDS.map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
   }
@@ -117,7 +123,16 @@ export function matchPeople(feed, contacts) {
     if (hits.size > 1 || isEmail(p.name)) continue;
     const co = normCo(p.org);
     const named = [...(byName.get(normName(p.name)) || [])].filter((x) => co && x.co && (x.co === co || x.co.includes(co) || co.includes(x.co)));
-    if (named.length === 1) out.set(p.id, { zid: named[0].id, by: 'name' });
+    if (named.length === 1) { out.set(p.id, { zid: named[0].id, by: 'name' }); continue; }
+    /* The bot can hold someone twice, and the second record names no company (Dec 24, 2026: a message was written that said
+       sorry for a silence to someone met the week before). Their own phone number with their first name says who it
+       is, and so does their full name with the same words before the @ at another domain. A name alone never does. */
+    const rung = new Set((p.ids || []).filter((x) => Array.isArray(x) && /phone/i.test(str(x[0]))).flatMap((x) => [...(byPhone.get(tenDigits(x[1])) || [])])
+      .filter((id) => { const [first] = nameWords((hint.get(id) || {}).name); return first && nameWords(p.name).includes(first); })); /* the first name: a family can share the last one and the phone */
+    if (rung.size === 1) { out.set(p.id, { zid: [...rung][0], by: 'phone' }); continue; }
+    const mine = emailsOf(p).map(boxOf).filter(Boolean);
+    const boxed = mine.length ? [...(byName.get(normName(p.name)) || [])].filter((x) => mine.some((l) => boxes.get(x.id).has(l))) : [];
+    if (boxed.length === 1) out.set(p.id, { zid: boxed[0].id, by: 'address' });
   }
   /* the second copy of someone already matched, found on a meeting they share (see sameAsContact) */
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
