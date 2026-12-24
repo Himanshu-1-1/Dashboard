@@ -154,3 +154,11 @@ test('the record says which of us wrote or was on the call, and the messages com
   assert.match(r, /LinkedIn, from our Mack\] New one/); assert.match(r, /summary of a call with our Mack and Shruti\] They talked/); assert.match(r, /Email, from them\] Hello/);
   const n = new Map(); for (let i = 0; i < 500; i += 1) { const k = shapeFor('63215000000' + (100000 + i * 37)); n.set(k, (n.get(k) || 0) + 1); } assert.equal(n.size, 5); assert.ok(Math.min(...n.values()) > 50, JSON.stringify([...n.values()])); assert.equal(shapeFor('4001'), shapeFor('4001'));
 });
+
+test('what older instructions wrote is taken off when it breaks today’s rules, until it is written again', async () => {
+  const old = (zid, warm, short) => ({ kind_row: 'wish', zid, k: 'christmas-2026', day: '2026-12-25', phase: 'on', at: '2026-12-24T01:00:00Z', v: 'w2', from: 'Mack', channel: 'LinkedIn', warm, short, about: 'work', basis: 'x' });
+  inputs([{ kind_row: 'run' }, old('4001', 'Hi Avery, merry Christmas and happy holidays! I hope your Christmas Eve is a calm one.', 'Merry Christmas and happy holidays, Avery!'), old('4002', 'Hi Blake, merry Christmas and happy holidays! I still think about the bakery.', 'Merry Christmas and happy holidays, Blake! Here is to the bakery.'), old('4004', 'Hi Devon, merry Christmas and happy holidays! Enjoy Patagonia.', 'Merry Christmas and happy holidays, Devon!')]);
+  answer = fine; const r = await run({ WISHES_MAX_CALLS: '1' }); assert.deepEqual(asked.map(nameOf), ['Gale'], 'the three wait for a later run'); const by = Object.fromEntries(r.rows.slice(1).map((x) => [x.zid, x]));
+  assert.equal(by['4001'].warm, null); assert.match(by['4001'].short, /Avery/); assert.ok(!by['4002'], 'nothing left of it: the ready wordings stand'); assert.match(by['4004'].warm, /Patagonia/);
+});
+

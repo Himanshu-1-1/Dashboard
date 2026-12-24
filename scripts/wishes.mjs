@@ -42,7 +42,8 @@ const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
 /* w1, Dec 24, 2026, let a plain wish stand too easily: 79 of 693 held anything of the person's own. w2, an hour later, was
    read before anything was sent: 272 of 693 named the day (“your Christmas Eve”), wrong for a message that goes out on the
    next one, and hundreds told people their own job (“is no small job”) or “still thought about” a hello from years ago. */
-const PROMPT_V = 'w4'; /* w3 was a trial of 45 that evening */
+const PROMPT_V = 'w5'; /* w3 and w4 were trials of 45 that evening; w5 changed only who gets a gentle wish, so what w4 wrote for the others stands */
+const sound = (r) => r.v === PROMPT_V || (r.v === 'w4' && Boolean(r.about));
 const DAY = 864e5;
 
 export const SYSTEM = `You write holiday and birthday wishes for a small consulting firm in Dallas-Fort Worth. A teammate sends each one by hand, to one person they know through work. It should read like something a thoughtful person typed in a minute to someone they know: warm, plain, and clearly meant for this person.
@@ -69,7 +70,7 @@ Never
 
 Copy the words it rests on into quote, exactly as they stand in the record and in one piece, 4 to 30 words, and say in about which of the four it is. Never invent, guess or stretch: the messages say no more than the record does. Where the record and the line about them disagree on where they work, go by the newest words in the record. Only when the record holds no words about them at all, set about to none, leave quote and detail empty and write a sincere wish without it.
 
-Never use an illness, a loss, a family trouble, money or a price, a complaint, a delay, a lost deal, an offer they turned down, somebody who left, or anything told in confidence. When the record shows a death in their family or a serious illness in the last months, set about to none and write a gentle wish: peace and comfort rather than joy, no exclamation mark, nothing about what happened, and no word of family or time off. A cold or a day off sick is no reason for that; leave it out and write as usual.
+Never use an illness, a loss, a family trouble, money or a price, a complaint, a delay, a lost deal, an offer they turned down, somebody who left, or anything told in confidence. When the record shows a death in their family in the last year or two, or a serious illness that is not over, set about to none and write a gentle wish: peace and comfort rather than joy, no exclamation mark, nothing about what happened, and no word of family or time off. When whoever was ill is better again, or it was a cold or a day off sick, leave it out and write as usual.
 
 A wish asks for nothing and sells nothing. It may say what was good; it never says what comes next. No question, no request, no offer, no link, no meeting, no next step, nothing about work that is open or late. “Let’s connect in the new year” and “looking forward to working together” do not belong in it.
 
@@ -254,13 +255,21 @@ async function main() {
     const list = W.dueFor(p, soon).map((w) => ({ ...w, days: W.between(today, w.day) })).filter((w) => W.listed(W.get(w.key), p) && !W.said(W.get(w.key), w.day, p).ours);
     if (!list.length) continue; listedN += 1;
     p.theirs = list.some((w) => W.said(W.get(w.key), w.day, p).theirs);
-    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || r.v !== PROMPT_V; });
+    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || !sound(r); });
     if (p.due.length) work.push(p);
   }
   const rank = new Map(W.GROUPS.map((g, i) => [g.k, i]));
   work.sort((a, b) => rank.get(W.groupOf(a, a.theirs)) - rank.get(W.groupOf(b, b.theirs)) || W.order(a, b));
   /* a wish whose season is over goes; everything else an earlier run wrote is kept */
-  const keep = new Map([...have].filter(([, r]) => { const [, key, y] = /^(.*)-(\d{4})$/.exec(r.k) || []; const o = W.get(key); const day = r.day || (o && o.md ? `${y}-${o.md(Number(y))}` : null); return o && day && W.between(day, today) <= o.after + 1; }));
+  const inTime = (r) => { const [, key, y] = /^(.*)-(\d{4})$/.exec(r.k) || []; const o = W.get(key); const day = r.day || (o && o.md ? `${y}-${o.md(Number(y))}` : null); return Boolean(o && day && W.between(day, today) <= o.after + 1); };
+  /* what older instructions wrote stands until it is written again, unless today's checks find fault with it: then the ready
+     wordings do */
+  const stillGood = (r) => {
+    if (sound(r)) return r;
+    const at = { key: r.k.replace(/-\d{4}$/, ''), days: r.phase === 'after' ? -1 : 1, call: '' }; const ok = (t, kind) => (t && !wrongWith(t, { ...at, kind }).length && !clumsy(t).length ? t : null);
+    const warm = ok(r.warm, 'warm'); const short = ok(r.short, 'short'); return warm || short ? { ...r, warm, short } : null;
+  };
+  const keep = new Map([...have].filter(([, r]) => inTime(r)).map(([k, r]) => [k, stillGood(r)]).filter(([, r]) => r));
   if (!work.length && !before.length) { console.log('Wishes: no occasion is near for anyone we have talked with; nothing to write.'); return; }
 
   const claude = makeClaude({ model: MODEL, onFatal: null, planMax: 60 });
@@ -268,7 +277,7 @@ async function main() {
   /* people at one firm are written for one after the other, and each time the writer sees what their colleagues were sent */
   const firmOf = (p) => { const f = norm(p.company).replace(/\b(?:inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim(); return f.length > 2 ? f : ''; };
   const atFirm = new Map(); const byId = new Map(people.map((p) => [p.id, p])); const tell = (p, warm) => { const f = p && firmOf(p); if (f && warm) { if (!atFirm.has(f)) atFirm.set(f, []); atFirm.get(f).push({ id: p.id, warm }); } };
-  for (const r of have.values()) if (r.v === PROMPT_V) tell(byId.get(str(r.zid)), r.warm);
+  for (const r of have.values()) if (sound(r)) tell(byId.get(str(r.zid)), r.warm);
   const writeOne = async (p) => {
     const mates = (atFirm.get(firmOf(p)) || []).filter((x) => x.id !== p.id).slice(-4);
     const from = p.d && TEAM.includes(p.d.from) ? p.d.from : TEAM.includes(p.owner) ? p.owner : 'Mack';
