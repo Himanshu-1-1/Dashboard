@@ -117,6 +117,9 @@
   const nameKey = (name) => str(name).toLowerCase().replace(/\.(pdf|docx?)$/, '').replace(/\b(v\s?\d+|version\s*\d+|final|copy|draft|revised|updated|signed|executed)\b/g, ' ')
     .replace(/[^a-z]+/g, ' ').replace(/\s+/g, ' ').trim();
   const sentOf = (d) => str(d.zohosign__Date_Sent || d.Created_Time).slice(0, 10);
+  /* Zoho leaves some copies Out for Signature long after their deadline. One whose deadline passed this many days ago is
+     nothing to chase today: it stands with the copies that expired (a year-old one led the legal list on Dec 24, 2026). */
+  const RAN_OUT = 45;
   const legalDay = ({ docs, deals, now, today } = {}) => {
     const day = str(today || ctDayOf(now == null ? Date.now() : now)).slice(0, 10);
     const t0 = dayNum(day);
@@ -148,8 +151,9 @@
         deal: str(d.zohosign__Deal) || null, sent, deadline, copies: list.length,
         days_out: sent ? Math.max(0, t0 - dayNum(sent)) : null, days_left: deadline ? dayNum(deadline) - t0 : null,
       };
-      if (top.st === 'out') waiting.push(row);
-      else if (top.st === 'expired' || top.st === 'declined') lapsed.push({ ...row, state: top.st });
+      const ranOut = top.st === 'out' && row.days_left != null && row.days_left <= -RAN_OUT;
+      if (top.st === 'out' && !ranOut) waiting.push(row);
+      else if (ranOut || top.st === 'expired' || top.st === 'declined') lapsed.push({ ...row, state: ranOut ? 'expired' : top.st });
     });
     const left = (r) => (r.days_left == null ? Infinity : r.days_left);
     waiting.sort((a, b) => left(a) - left(b) || str(a.sent).localeCompare(str(b.sent)) || a.name.localeCompare(b.name));

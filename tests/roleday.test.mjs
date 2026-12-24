@@ -138,3 +138,13 @@ test('legal: out for signature by deadline, lapsed copies never re-sent, signed 
   const empty = R.legalDay({ docs: null, deals: null, today: '2026-12-11' });
   assert.deepEqual([empty.waiting.length, empty.lapsed.length, empty.noContract.length, empty.proposals.length], [0, 0, 0, 0]);
 });
+
+test('legal: a copy still marked out for signature 45 days past its deadline stands with the expired ones', () => {
+  const doc = (id, sent, deadline, who) => ({ id, Name: 'Vendor MNDA', zohosign__Document_Status: 'Out for Signature', zohosign__Date_Sent: sent, zohosign__Document_Deadline: deadline, zohosign__Account: who, zohosign__Account_id: 'a-' + who });
+  const L = R.legalDay({ today: '2026-12-11', deals: [], docs: [
+    doc('old', '2025-12-01', '2025-12-15', 'Ivy Co'), doc('edge', '2026-10-13', '2026-10-27', 'Jay Co'), doc('late', '2026-10-14', '2026-10-28', 'Kay Co'), { ...doc('open', '2026-01-05', '', 'Lee Co'), zohosign__Document_Deadline: null },
+  ] });
+  assert.deepEqual(L.waiting.map((r) => r.id), ['late', 'open'], '44 days late is still chased, and one with no deadline has not run out');
+  assert.deepEqual(L.lapsed.map((r) => [r.id, r.state]), [['edge', 'expired'], ['old', 'expired']]);
+  assert.equal(L.overdue, 1);
+});

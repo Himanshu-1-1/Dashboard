@@ -56,6 +56,14 @@ test('the pauses hold: a day after we write, until the day they named, and nobod
   assert.deepEqual([by[4].quiet, by[5].quiet, by[5].quietWhy], ['booked', 'resting', 'We wrote in the last day; give it a day']);
 });
 
+test('somebody who already agreed to meet is not also asked for a first meeting', () => {
+  const ask = (id) => ({ type: 'Meeting ask', id, action: 'Ask for a first meeting' }); const book = (id) => ({ type: 'Meeting ask', id, action: 'Book the meeting they agreed to' });
+  const { rows } = of({ who: [who('1'), who('2')], base: [base('1'), base('2')], queue: { open: [ask('1'), book('1'), ask('2')], done: [], rest: [] } });
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(by[1].reasons.map((r) => r.step), ['Book the meeting they agreed to']);
+  assert.deepEqual(by[2].reasons.map((r) => r.step), ['Ask for a first meeting']);
+});
+
 test('a flag that a message or a meeting has already settled is left out', () => {
   const flags = [{ kind: 'intro', key: 'intro:z:1', text: 'Introduced by R', t: 0 }, { kind: 'met', key: 'met:1', text: 'Met Dec 10', t: Date.parse('2026-12-10T18:00:00Z') }, { kind: 'later', key: 'later:1', text: 'Reach out in December', t: Date.parse('2026-11-10T18:00:00Z') }];
   const run = (o) => kinds(of({ who: [who('1', o)], base: [base('1')], missed: [{ zid: '1', flags }] }).rows[0]);
