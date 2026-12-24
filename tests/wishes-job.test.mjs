@@ -56,7 +56,7 @@ const fine = (user) => {
 
 test('it writes for the people on the list we have talked with, those who wished us first ahead, then by priority', async () => {
   inputs(); answer = fine; const r = await run(); assert.equal(r.code, 0, r.log);
-  assert.deepEqual(asked.map(nameOf), ['Gale', 'Blake', 'Devon', 'Avery'], 'not the one already wished, Do Not Contact or left out of the campaigns; a chat filed in Zoho is a conversation too');
+  assert.match(asked[0], /already wished us well this season/); assert.doesNotMatch(asked[1], /already wished us/); assert.deepEqual(asked.map(nameOf), ['Gale', 'Blake', 'Devon', 'Avery'], 'not the one already wished, Do Not Contact or left out of the campaigns; a chat filed in Zoho is a conversation too');
   const [head, ...w] = r.rows; assert.equal(head.written, 4); assert.equal(head.waiting, 0); assert.equal(w.length, 4);
   assert.match(asked[2], /WhatsApp, from them\] We just got back from three weeks in Patagonia/);
   const blake = w.find((x) => x.zid === '4002'); assert.deepEqual([blake.k, blake.phase, blake.from, blake.channel, blake.basis], ['christmas-2026', 'on', 'Shruti', 'WhatsApp', 'a detail of Blake']);
@@ -133,7 +133,9 @@ test('a clumsy message goes back once, and stands when the second try is no bett
 test('where they work is the last resort when the record holds more', async () => {
   inputs(); const role = (user) => ({ ...fine(user), about: 'role' }); answer = (user) => (/cannot be sent as it is/.test(user) ? fine(user) : role(user)); const r = await run();
   assert.equal(asked.length, 4, 'one line of theirs is not much: where they work will do'); assert.equal(r.rows[0].personal, 0);
-  const more = Array.from({ length: 3 }, (_, i) => li(`2026-11-0${i + 1}T15:00:00Z`, 'p4001', 'u1', `The robotics lab took her on after a summer of building ${i} arms out of bicycle parts in our garage. ` + 'She talks about nothing else at dinner, and her brother has started to join in. '.repeat(3)));
+  answer = (user) => (/cannot be sent as it is/.test(user) ? fine(user) : { ...role(user), found: [{ about: 'person', quote: nameOf(user) === 'Avery' ? 'daughter starts at the robotics lab' : 'something nobody ever said' }] }); await run();
+  assert.equal(asked.length, 5, 'what it found itself must not be left lying, if it is really in the record'); assert.match(asked.find((u) => /cannot be sent/.test(u)), /the record holds more \(“daughter starts at the robotics lab”\)/);
+  answer = (user) => (/cannot be sent as it is/.test(user) ? fine(user) : role(user)); const more = Array.from({ length: 3 }, (_, i) => li(`2026-11-0${i + 1}T15:00:00Z`, 'p4001', 'u1', `The robotics lab took her on after a summer of building ${i} arms out of bicycle parts in our garage. ` + 'She talks about nothing else at dinner, and her brother has started to join in. '.repeat(3)));
   items.push(...more); inputs(); const back = await run(); items.splice(items.length - 3, 3);
   assert.equal(asked.length, 5); assert.match(asked.find((u) => /cannot be sent/.test(u)), /look again for something about them/); assert.equal(back.rows.find((x) => x.zid === '4001').about, 'person'); assert.equal(back.rows[0].personal, 1);
 });

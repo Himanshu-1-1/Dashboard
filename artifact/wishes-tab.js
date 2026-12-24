@@ -147,7 +147,7 @@
         else if (marks().can()) { const b = btn('cc-go cc-ws-mark' + (st.used ? ' cc-ws-hot' : ''), 'Mark sent', () => save(b, () => marks().set('wish_sent', refOf(p, o.w), st.used || undefined).then(() => { if (onSent) onSent(); }))); b.title = 'Tick them off for everyone. A message on LinkedIn, WhatsApp or email that the bot reads is ticked off by itself, usually within the hour.'; acts.append(b); }
       }
       note.replaceChildren();
-      if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? `Nothing personal on record with them yet, so it goes by this: ${o.claude.basis}` : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
+      if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? 'Nothing personal is on record with them yet, so it goes by where they work.' : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
       else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
       else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
       if (p.noCode && !p.phone) note.append(note.childNodes.length ? ' ' : '', 'Their phone number in Zoho has no country code, so WhatsApp cannot open it.');
