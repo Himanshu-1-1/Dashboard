@@ -230,9 +230,10 @@ async function main() {
   await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await writeOne(queue.shift()); }));
 
   const rows = [...keep.values()]; const waiting = work.length - written;
-  const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: listedN, written, waiting, failed, calls: claude.tally.calls, spend: claude.row() };
+  const theirs = rows.filter((r) => r.basis).length; /* the ones that hold a detail from that person's own record */
+  const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: listedN, written, waiting, failed, personal: theirs, calls: claude.tally.calls, spend: claude.row() };
   mkdirSync(outDir, { recursive: true }); writeFileSync(join(outDir, 'wish_drafts.json'), JSON.stringify([run, ...rows]));
-  console.log(`Wishes: ${listedN} people we have talked with are due one; wrote for ${written}, still waiting ${waiting}, failed ${failed}; ${again} went back once, ${dropped} were left to the ready wordings; ${rows.length} kept in all. ${claude.line()}.`);
+  console.log(`Wishes: ${listedN} people we have talked with are due one; wrote for ${written}, still waiting ${waiting}, failed ${failed}; ${again} went back once, ${dropped} were left to the ready wordings; ${rows.length} kept in all, ${theirs} of them with a detail from that person’s own record. ${claude.line()}.`);
   if (claude.stopped) console.log(claude.stopLine());
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
