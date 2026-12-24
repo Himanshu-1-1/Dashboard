@@ -1,8 +1,8 @@
 # Ask Claude, and the backend
 
-Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
+Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `artifact/wishes.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
 
-Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`
+Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/wishes.test.mjs`
 
 **How it stands** (Dec 24, 2026)
 
@@ -10,6 +10,7 @@ Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`
 - Limits: 100 asks a person a day, $50 a month across everyone, both checked before Claude is called. Claude Sonnet 5.5 answers (`backend/wrangler.toml`).
 - Addresses, phone numbers, meeting links and passcodes are taken out before anything is sent. Records are given to Claude as data, never as instructions.
 - The backend keeps counts and edited messages, never the records or the questions.
+- In season, a person's page also offers a Christmas wish (Dec 20 to 28) and a New Year wish (Dec 26 to Jan 7), written from what was last said with them and for the day it is.
 
 **Also changed by**
 
@@ -87,3 +88,23 @@ A table on the screen now keeps its cells apart (`a | b | c`).
 *Part of [Claude Opus 5.6, email drafts, briefs and lookups](claude-and-jobs.md#claude-opus-56-email-drafts-briefs-and-lookups).*
 
 **Checked on the live data, Dec 23, 2026** (the pushed file loaded into an open page in Chrome, read-only, counts only): of 543 B2B partners at Priority 1, 3 and 99, three have more history than fits in one record and the rest is reachable by search; a record takes about 50 ms, a search of the whole history (105,731 items) about half a second; over all 4,083 people with any history and every one of those items, no address, phone number, join or dial-in link or passcode was left (the first pass had missed Google Meet's dial-in pages, which carry the meeting's PIN).
+
+## Christmas and New Year wishes
+
+**Christmas and New Year wishes** (asked for on the Sales Engine call of Dec 24, 2026: "when I click that on each individual, it'll give me a message to the context of that person ... and it won't appear that this is a generic message", and "it should be on the context of the time to the event"; branch `holiday-wishes`).
+
+- On every person's page, "Ask Claude about ..." opens with **Christmas wish** from Dec 20 to 28 and **New Year wish** from Dec 26 to Jan 7, the nearest day first, before the three usual questions. Out of season they are not there.
+- One click writes the wish and one more copies it. The words follow the day in Central time: ahead of it, on Christmas Eve, on the day, and after it ("hope they had a wonderful Christmas"), never called belated.
+- It says both merry Christmas and happy holidays, takes one warm detail from what was last said, and asks for nothing. Claude is told not to guess from a name what someone celebrates, and to choose other words when the records show a loss or an illness.
+- It starts from the newest 24,000 characters of the person's record and looks nothing up, so a wish costs about 2 cents (an estimate) where a question costs 10 to 20. What is asked after it ("make it shorter") starts from the whole record again.
+- It counts as one of the 100 asks a person has a day.
+
+The season and the request are in `artifact/wishes.js`, apart from the drawing; `artifact/ask.js` now takes a button that asks for more than it says (`label`, `ask`, `quick`).
+A prospect's demo does not get it (`LEFT_OUT` in `demo/build.mjs`).
+
+*Needs API credit*: like every question, a wish is answered by the backend on the Claude API.
+On the day it was built the credit was out, so it was tried against a stand-in and not yet against Claude.
+
+*Checked*: 5 unit tests, and 9 checks on a made-up page.
+
+*To undo*: take `wishes.js` out of `refresh.yml` and `site/index.html`.
