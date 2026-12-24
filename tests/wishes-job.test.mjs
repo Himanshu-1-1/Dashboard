@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { recordOf, stands, wrongWith } from '../scripts/wishes.mjs';
+import { alike, clumsy, recordOf, shapeFor, stands, wrongWith } from '../scripts/wishes.mjs';
 
 const JOB = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'wishes.mjs');
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -60,13 +60,13 @@ test('it writes for the people on the list we have talked with, those who wished
   const [head, ...w] = r.rows; assert.equal(head.written, 4); assert.equal(head.waiting, 0); assert.equal(w.length, 4);
   assert.match(asked[2], /WhatsApp, from them\] We just got back from three weeks in Patagonia/);
   const blake = w.find((x) => x.zid === '4002'); assert.deepEqual([blake.k, blake.phase, blake.from, blake.channel, blake.basis], ['christmas-2026', 'on', 'Shruti', 'WhatsApp', 'a detail of Blake']);
-  assert.match(asked[1], /Today is Thursday, December 24, 2026/); assert.match(asked[1], /- christmas: Today is Christmas Eve\. Say both merry Christmas and happy holidays\./); assert.match(asked[1], /Our note: Runs a bakery/);
+  assert.match(asked[1], /Today is Thursday, December 24, 2026/); assert.match(asked[1], /- christmas: it goes out on the day or a little before it\. Say both merry Christmas and happy holidays\./); assert.doesNotMatch(asked[1], /Christmas Eve/); assert.match(asked[1], /Our note: Runs a bakery/);
   assert.doesNotMatch(r.log, /Avery|Blake|robotics|bakery/, 'the log names nobody');
 });
 
 test('nobody is written for twice, and only what changed is asked for again', async () => {
   inputs(); answer = fine; const first = await run(); inputs(first.rows); const again = await run(); assert.equal(asked.length, 0); assert.equal(again.rows.length, 5);
-  const later = await run({ WISHES_NOW: '2026-12-26T11:00:00Z' }); assert.deepEqual(asked.map(nameOf), ['Gale', 'Casey', 'Blake', 'Devon', 'Avery'], 'the day has passed, so the words change, and the next occasion has come near'); assert.match(asked[0], /christmas: Christmas Day was yesterday/); assert.match(asked[0], /new_year: New Year’s Day is in 6 days/); assert.doesNotMatch(asked[1], /- christmas/, 'someone already wished for Christmas gets the New Year alone');
+  const later = await run({ WISHES_NOW: '2026-12-26T11:00:00Z' }); assert.deepEqual(asked.map(nameOf), ['Gale', 'Casey', 'Blake', 'Devon', 'Avery'], 'the day has passed, so the words change, and the next occasion has come near'); assert.match(asked[0], /christmas: Christmas Day was yesterday/); assert.match(asked[0], /new_year: it goes out on the day or a little before it\. Wish them a happy new year/); assert.doesNotMatch(asked[1], /- christmas/, 'someone already wished for Christmas gets the New Year alone');
   assert.deepEqual(later.rows.filter((x) => x.zid === '4002').map((x) => `${x.k} ${x.phase}`), ['christmas-2026 on', 'christmas-2026 after', 'new_year-2027 on']);
 });
 
@@ -107,4 +107,48 @@ test('an older personal word is kept when the latest business would crowd it out
   const many = Array.from({ length: 30 }, (_, i) => ({ at: `2026-12-${String(10 + (i % 10)).padStart(2, '0')}T0${i % 10}:00:00Z`, ch: 'Email', who: 'them', text: `Invoice line ${i} ` + 'x'.repeat(500) }));
   const r = recordOf([...many, { at: '2026-03-01T00:00:00Z', ch: 'LinkedIn', who: 'them', text: 'My son graduated from flight school and we are very proud.' }, { at: '2026-03-02T00:00:00Z', ch: 'LinkedIn', who: 'us', text: 'Our weekend was fine' }, { at: '2026-04-01T00:00:00Z', ch: 'Call', who: 'said', text: 'We are moving to the coast in the summer' }]);
   assert.match(r, /worth remembering:\n\[2026-04-01, Call, they said on a call\] We are moving/); assert.match(r, /My son graduated from flight school/); assert.doesNotMatch(r, /Our weekend/); assert.ok(r.length < 9500);
+});
+
+test('a message never says which day it goes out, since that may be the next one', () => {
+  const at = { key: 'christmas', days: 1, call: 'Avery', kind: 'warm' }; const say = (x) => wrongWith(`Hi Avery, merry Christmas and happy holidays! ${x}`, at).join('; ');
+  for (const x of ['I hope your Christmas Eve is a calm one.', 'I hope today is a good one.', 'Enjoy tonight and the days after.', 'Your demo yesterday was a joy.', 'It was good to talk last week.']) assert.match(say(x), /which day it is/, x);
+  for (const x of ['It was good to talk earlier this month.', 'I hope your day is a good one.', 'I hope the evening market did well.', 'I hope the weeks ahead are good to you.']) assert.equal(say(x), '', x);
+  assert.match(wrongWith('Happy new year, Avery! Enjoy New Year’s Eve.', { key: 'new_year', days: 4, call: 'Avery', kind: 'short' }).join(), /which day it is/);
+});
+
+test('clumsy ways to say it are named: a job title told back, still thinking about it, a toast, a date or a count from our records', () => {
+  const has = (t, re) => assert.match(clumsy(t).join('; '), re, t);
+  has('Leading Norwood as its managing partner is no small thing.', /their own job/); has('I admire the work you do with clinics.', /their own job/); has('I still think about the hello you sent in May.', /still think/); has('Your note stayed with me.', /still think/); has('Here’s to the new clinic in Reno.', /toast/); has('I hope the warehouses let you rest.', /lets them rest/); has('Wishing you a real rest from all the audits.', /lets them rest/);
+  has('It was good to talk on the 14th.', /a date/); has('I enjoyed our call on March 3.', /a date/); has('Thank you for the 12 people you introduced to us.', /a count/);
+  for (const t of ['Congratulations again on the award!', 'Thank you again for introducing us to Lena.', 'I really enjoyed hearing how you got three warehouses off paper.', 'I hope the new clinic is off to a great start.', 'It is good to be connected, and I wish you and everyone at Norwood a wonderful season.', 'Enjoy the time off, and the 20 years you have built.', 'It was great to meet you this fall.']) assert.deepEqual(clumsy(t), [], t);
+});
+
+test('a clumsy message goes back once, and stands when the second try is no better', async () => {
+  inputs(); const stiff = (user) => { const f = fine(user); return { ...f, wishes: f.wishes.map((w) => ({ ...w, warm: w.warm.replace('What a year for you and yours.', 'I still think about it.') })) }; };
+  answer = (user) => (/cannot be sent as it is/.test(user) && nameOf(user) !== 'Devon' ? fine(user) : stiff(user)); const r = await run();
+  assert.equal(asked.length, 8); assert.match(asked.find((u) => /cannot be sent/.test(u)), /still think about it: say the thing itself/); const by = Object.fromEntries(r.rows.slice(1).map((x) => [x.zid, x.warm]));
+  assert.match(by['4001'], /What a year/); assert.match(by['4004'], /I still think about it/, 'kept rather than lost');
+});
+
+test('where they work is the last resort when the record holds more', async () => {
+  inputs(); const role = (user) => ({ ...fine(user), about: 'role' }); answer = (user) => (/cannot be sent as it is/.test(user) ? fine(user) : role(user)); const r = await run();
+  assert.equal(asked.length, 4, 'one line of theirs is not much: where they work will do'); assert.equal(r.rows[0].personal, 0);
+  const more = Array.from({ length: 3 }, (_, i) => li(`2026-11-0${i + 1}T15:00:00Z`, 'p4001', 'u1', `The robotics lab took her on after a summer of building ${i} arms out of bicycle parts in our garage. ` + 'She talks about nothing else at dinner, and her brother has started to join in. '.repeat(3)));
+  items.push(...more); inputs(); const back = await run(); items.splice(items.length - 3, 3);
+  assert.equal(asked.length, 5); assert.match(asked.find((u) => /cannot be sent/.test(u)), /look again for something about them/); assert.equal(back.rows.find((x) => x.zid === '4001').about, 'person'); assert.equal(back.rows[0].personal, 1);
+});
+
+test('people at one firm are written for one after the other, and the writer sees what a colleague was sent', async () => {
+  const was = all.map((z) => z.Account_Name); all[1].Account_Name = { id: '1', name: 'Fenwick & Co LLC' }; all[3].Account_Name = { id: '1', name: 'Fenwick & Co' };
+  inputs(); const twin = 'The harvest dinner at the farm was the best night of the fall.'; answer = (user) => { const f = fine(user); return { ...f, wishes: f.wishes.map((w) => ({ ...w, warm: `Hi ${nameOf(user)}, merry Christmas and happy holidays! ${/cannot be sent/.test(user) ? 'Congratulations on the second shop.' : twin}` })) }; };
+  const r = await run({ WISHES_PARALLEL: '4' }); all.forEach((z, i) => { z.Account_Name = was[i]; });
+  const devon = asked.filter((u) => nameOf(u) === 'Devon'); assert.equal(devon.length, 2); assert.match(devon[0], /Colleagues of theirs at the same firm are sent these/); assert.match(devon[0], /harvest dinner at the farm/); assert.match(devon[1], /reads like the message to a colleague/);
+  assert.ok(asked.filter((u) => nameOf(u) !== 'Devon').every((u) => !/Colleagues of theirs/.test(u)), 'nobody else hears of them'); assert.match(r.rows.find((x) => x.zid === '4004').warm, /second shop/);
+  assert.ok(alike(`Hi Ann, merry Christmas and happy holidays! ${twin}`, `Hi Bo, ${twin} Merry Christmas and happy holidays!`)); assert.ok(!alike('Hi Ann, merry Christmas and happy holidays to you and your family! Enjoy the time off.', 'Hi Bo, merry Christmas and happy holidays to you and your family! Congratulations on the award.'));
+});
+
+test('the record says which of us wrote or was on the call, and the messages come in several shapes', () => {
+  const r = recordOf([{ at: '2026-12-05T00:00:00Z', ch: 'LinkedIn', who: 'us', by: 'Mack', text: 'New one' }, { at: '2026-12-04T00:00:00Z', ch: 'Call', who: 'call', by: 'Mack and Shruti', text: 'They talked about boats' }, { at: '2026-12-03T00:00:00Z', ch: 'Email', who: 'them', by: 'Nobody', text: 'Hello' }]);
+  assert.match(r, /LinkedIn, from our Mack\] New one/); assert.match(r, /summary of a call with our Mack and Shruti\] They talked/); assert.match(r, /Email, from them\] Hello/);
+  const n = new Map(); for (let i = 0; i < 500; i += 1) { const k = shapeFor('63215000000' + (100000 + i * 37)); n.set(k, (n.get(k) || 0) + 1); } assert.equal(n.size, 5); assert.ok(Math.min(...n.values()) > 50, JSON.stringify([...n.values()])); assert.equal(shapeFor('4001'), shapeFor('4001'));
 });
