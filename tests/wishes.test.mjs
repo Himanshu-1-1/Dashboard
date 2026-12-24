@@ -132,7 +132,8 @@ test('where to message someone: one place each, and LinkedIn only when it would 
   assert.equal(at({ channel: 'Email', linked: true, email: 'a@b.c' }), 'Email');
   assert.equal(at({ channel: '', linked: true, email: 'a@b.c' }), 'LinkedIn', 'a connection we never wrote with');
   assert.equal(at({ channel: 'LinkedIn', linked: false }), '', 'a request with a note, never accepted, is no way to reach them');
-  assert.equal(at({ channel: 'LinkedIn', linked: false, email: 'a@b.c' }), 'Email'); assert.equal(at({ channel: '', linked: false, phone: { digits: '1' }, email: 'a@b.c' }), 'WhatsApp');
+  assert.equal(at({ channel: 'LinkedIn', linked: false, email: 'a@b.c' }), 'Email'); assert.equal(at({ channel: '', linked: false, talked: true, phone: { digits: '1' }, email: 'a@b.c' }), 'WhatsApp', 'met, never written to');
+  assert.equal(at({ channel: '', linked: false, phone: { digits: '1' } }), '', 'nobody gets their first word from us on WhatsApp'); assert.equal(at({ channel: '', linked: false, phone: { digits: '1' }, email: 'a@b.c' }), 'Email');
   assert.equal(at({ channel: '', linked: false }), ''); assert.equal(at({ channel: 'a call', linked: false, email: 'a@b.c' }), 'Email', 'a call is no place to write to');
   assert.equal(W.placeOf({ channel: '', linked: true, linkedin: null }), '', 'a connection whose profile nobody filed');
 });
@@ -158,4 +159,11 @@ test('words written from somebody else never open first on a person’s own list
   const ids = (as) => W.from(list, as).map((x) => x.id);
   assert.deepEqual(ids('Shruti'), ['c1', 'c2', 'r1', 'r2']); assert.deepEqual(ids(''), ['c1', 'c2', 'r1', 'r2'], 'with nobody chosen the order stands');
   assert.deepEqual(ids('Mack'), ['r1', 'r2', 'c1', 'c2'], 'still there to pick'); assert.deepEqual(W.from([{ id: 'c', claude: {} }, o('r')], 'Mack').map((x) => x.id), ['c', 'r'], 'one that names nobody is anyone’s');
+});
+
+test('who a wish is written from: on LinkedIn the one they are assigned to, elsewhere whoever is in the conversation', () => {
+  const team = ['Mack', 'Shruti', 'Hemang']; const s = (o) => W.senderOf(o, team);
+  assert.equal(s({ channel: 'LinkedIn', owner: 'Mack', from: 'Shruti' }), 'Mack'); assert.equal(s({ channel: 'LinkedIn', owner: 'Shruti', from: 'Mack' }), 'Shruti');
+  assert.equal(s({ channel: 'WhatsApp', owner: 'Mack', from: 'Hemang' }), 'Hemang', 'the chat is on his phone'); assert.equal(s({ channel: 'Email', owner: 'Shruti', from: null }), 'Shruti');
+  assert.equal(s({ channel: 'LinkedIn', owner: '', from: 'Shruti' }), 'Shruti', 'assigned to nobody'); assert.equal(s({ channel: 'LinkedIn', owner: 'Someone', from: null }), 'Mack');
 });

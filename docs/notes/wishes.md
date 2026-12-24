@@ -4,13 +4,14 @@ Files: `artifact/wishes.js`, `artifact/wishes-tab.js`, `artifact/wishes.css`, `s
 
 Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.test.mjs`, the wish tests in `tests/marks.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 25, 2026)
 
 - **Wishes**, a tab under People: one occasion at a time (Christmas, New Year, birthdays, Eid al-Fitr, Holi, Easter, the Fourth of July, Diwali, Thanksgiving), the people to wish for it in order, and a message ready for each.
 - **Send a Christmas wish** (or whichever is near) stands at the top of every contact card and of every suggested message in the lists. It opens one menu of all the messages there are for that person, their suggested message included on a card.
 - Order: those who wished us first, then Priority 1, 99 and 3, then everyone else we have talked with; the latest contact first inside each.
 - Nobody's background is read from their name. Holi, Diwali, Eid and Easter list only people who exchanged that wish with us before, people in a country where the day is a public holiday, and people a teammate adds.
-- **Message them on** splits a list by where we last wrote with each person: WhatsApp, LinkedIn or email, one place each. **Expand** opens a message large, with every other one for that person beside it.
+- **Message them on** splits a list by where we last wrote with each person: WhatsApp, LinkedIn or email, one place each. LinkedIn holds only people it lets us message; those there is no way to reach yet stand apart. Under LinkedIn, **Assigned to** splits it once more: Mack’s to Mack, Shruti’s to Shruti.
+- **Expand** opens a message large, with every other one for that person beside it.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
 - Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
 - A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
@@ -158,3 +159,29 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 *Checked*: the page tests for the tab, the card and a phone on made-up data (49, 9 and 4), and the branch on the live data, looking only.
 
 *Undo*: `wayOf`, `byWay` and `expand` in `artifact/wishes-tab.js`, and the block for `.cc-ws-dlg` in `artifact/wishes.css`.
+
+## On LinkedIn, Mack’s and Shruti’s
+
+**On LinkedIn, Mack’s and Shruti’s** (Hemang, Dec 25, 2026, 12:55 AM IST, with a picture of the LinkedIn list: "under linkedin filter can u add mack and shruti so it filters out mack and shruti", and at 1:00 AM: "assigned to mack goes to mack"; branch `wishes-owner`).
+
+*The rule* (`owners`, `ownerOf` in `artifact/wishes.js`):
+
+- With LinkedIn chosen, a second row of buttons reads Assigned to: Everyone, Mack, Shruti, anybody else who has people there, and Not assigned, each with its count. They add up to the LinkedIn list. It goes by Assigned in Zoho, which every row now shows.
+- It counts on LinkedIn only, where a message goes out from one person’s account. On WhatsApp and email the one in the conversation sends it.
+- When the one they are assigned to is not connected with them and the other is, the row says so (`connection`, from the two LinkedIn exports). They still stay with the one they are assigned to.
+
+*Who LinkedIn lets us message.* Before, LinkedIn also held everyone whose profile was on file. On the live list that evening 1,067 people were under it, and about half had never accepted a request or been sent one, 107 of the 220 assigned to Shruti among them; LinkedIn does not let anyone message those. Now (`placeOf`):
+
+- LinkedIn holds connections (LI Connect in Zoho, or in Mack’s or Shruti’s export) and people who have written to us there.
+- Somebody we have never written with is under LinkedIn if connected, else WhatsApp if we have met and have a number, else email. Nobody gets their first word from us on WhatsApp.
+- The rest are under Cannot message yet, with where the request stands.
+
+*Whose words they are.* A wish says I. On one person’s list, a message Claude wrote from somebody else is moved behind the ready wordings, and the row says so (`from`). From the next daily run a wish for LinkedIn is written from the one they are assigned to, and one written from somebody else is written again (`senderOf`, `theirsNow` in `scripts/wishes.mjs`). In a WhatsApp chat or by email it stays with whoever is in the conversation.
+
+*Checked*: 850 unit tests; the page tests for the tab (64), the card (9) and a phone (4) on made-up data; the branch on the live data, looking only.
+
+*Not known*: somebody Zoho calls Connected who is in neither export (about 60) may be connected with a teammate other than Mack and Shruti; the row says nothing then.
+
+**Supersedes** `wayOf` under "Where to message them, and the message large".
+
+**Undo**: `pick('ws-own', …)`, `own` and `mine` in `artifact/wishes-tab.js` for the buttons; `placeOf` in `artifact/wishes.js` for who is under LinkedIn; `theirsNow` in `scripts/wishes.mjs` for the writing.

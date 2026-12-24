@@ -249,13 +249,18 @@ async function main() {
   });
 
   /* ---------- who is due one ---------- */
+  const TEAM = Object.keys(FROM);
+  const channelOf = (p) => { const newest = p.h.filter((x) => x.who === 'us' || x.who === 'them').sort((a, b) => str(b.at).localeCompare(str(a.at)))[0]; return p.d ? p.d.channel : newest ? newest.ch : 'LinkedIn'; };
+  const senderOf = (p) => W.senderOf({ channel: channelOf(p), owner: p.owner, from: p.d && p.d.from }, TEAM);
+  /* On LinkedIn it goes out from the one they are assigned to, so what is written from somebody else is written again. */
+  const theirsNow = (r, p) => channelOf(p) !== 'LinkedIn' || r.from === senderOf(p);
   const soon = nowMs + DAY / 2; const today = W.dayOf(now); const have = new Map(before.map((r) => [`${r.zid}|${r.k}|${r.phase}`, r])); const work = []; let listedN = 0;
   for (const p of people) {
     if (!p.talked) continue;
     const list = W.dueFor(p, soon).map((w) => ({ ...w, days: W.between(today, w.day) })).filter((w) => W.listed(W.get(w.key), p) && !W.said(W.get(w.key), w.day, p).ours);
     if (!list.length) continue; listedN += 1;
     p.theirs = list.some((w) => W.said(W.get(w.key), w.day, p).theirs);
-    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || !sound(r); });
+    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || !sound(r) || !theirsNow(r, p); });
     if (p.due.length) work.push(p);
   }
   const rank = new Map(W.GROUPS.map((g, i) => [g.k, i]));
@@ -273,15 +278,14 @@ async function main() {
   if (!work.length && !before.length) { console.log('Wishes: no occasion is near for anyone we have talked with; nothing to write.'); return; }
 
   const claude = makeClaude({ model: MODEL, onFatal: null, planMax: 60 });
-  const TEAM = Object.keys(FROM); let written = 0; let failed = 0; let dropped = 0; let again = 0;
+  let written = 0; let failed = 0; let dropped = 0; let again = 0;
   /* people at one firm are written for one after the other, and each time the writer sees what their colleagues were sent */
   const firmOf = (p) => { const f = norm(p.company).replace(/\b(?:inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim(); return f.length > 2 ? f : ''; };
   const atFirm = new Map(); const byId = new Map(people.map((p) => [p.id, p])); const tell = (p, warm) => { const f = p && firmOf(p); if (f && warm) { if (!atFirm.has(f)) atFirm.set(f, []); atFirm.get(f).push({ id: p.id, warm }); } };
   for (const r of have.values()) if (sound(r)) tell(byId.get(str(r.zid)), r.warm);
   const writeOne = async (p) => {
     const mates = (atFirm.get(firmOf(p)) || []).filter((x) => x.id !== p.id).slice(-4);
-    const from = p.d && TEAM.includes(p.d.from) ? p.d.from : TEAM.includes(p.owner) ? p.owner : 'Mack';
-    const newest = p.h.filter((x) => x.who === 'us' || x.who === 'them').sort((a, b) => str(b.at).localeCompare(str(a.at)))[0]; const channel = p.d ? p.d.channel : newest ? newest.ch : 'LinkedIn';
+    const from = senderOf(p); const channel = channelOf(p);
     const call = callName({ first: p.first, name: p.name, h: p.h.filter((x) => x.who === 'us' || x.who === 'them') }); const sit = (p.d && p.d.sit) || {};
     /* where things stand and what lands with them, as the daily run has read it from their whole history */
     const record = [p.title && p.company ? `${p.title} at ${p.company}` : '', sit.who, sit.stands, sit.agreed_quote, ...(Array.isArray(sit.works) ? sit.works : []).flatMap((x) => [x && x.what, x && x.quote])].filter(Boolean).map((x) => 'Our note: ' + scrub(x)).concat(recordOf(p.h)).filter(Boolean).join('\n');

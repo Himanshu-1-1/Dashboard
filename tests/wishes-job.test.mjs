@@ -162,3 +162,13 @@ test('what older instructions wrote is taken off when it breaks today’s rules,
   assert.equal(by['4001'].warm, null); assert.match(by['4001'].short, /Avery/); assert.ok(!by['4002'], 'nothing left of it: the ready wordings stand'); assert.match(by['4004'].warm, /Patagonia/);
 });
 
+test('on LinkedIn a wish is from the one they are assigned to, and one written from somebody else is written again, once', async () => {
+  const wish = (zid, from, channel) => ({ kind_row: 'wish', zid, k: 'christmas-2026', day: '2026-12-25', phase: 'on', at: '2026-12-24T01:00:00Z', v: 'w5', from, channel, warm: 'Hi you, merry Christmas and happy holidays! What a year for you and yours.', short: 'Merry Christmas and happy holidays!', about: 'person', basis: 'x' });
+  const avery = all.find((z) => z.id === '4001'); const blake = all.find((z) => z.id === '4002'); const devon = all.find((z) => z.id === '4004'); const were = [avery.Assigned, blake.Assigned, devon.Assigned];
+  avery.Assigned = 'Shruti'; blake.Assigned = 'Mack'; devon.Assigned = 'Shruti';
+  try {
+    inputs([wish('4001', 'Mack', 'LinkedIn'), wish('4002', 'Shruti', 'WhatsApp'), wish('4004', 'Mack', 'WhatsApp'), wish('4007', 'Mack', 'LinkedIn')]); answer = fine; const r = await run(); assert.equal(r.code, 0, r.log);
+    assert.deepEqual(asked.map(nameOf), ['Avery'], 'the ones in a WhatsApp chat stay with whoever is in it, and one assigned to nobody stands'); assert.match(asked[0], /^From: Shruti, who runs partner outreach/m); assert.match(asked[0], /Channel: LinkedIn/);
+    assert.equal(r.rows.find((x) => x.zid === '4001').from, 'Shruti'); inputs(r.rows); await run(); assert.equal(asked.length, 0, 'and it stands from then on');
+  } finally { [avery.Assigned, blake.Assigned, devon.Assigned] = were; }
+});

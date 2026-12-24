@@ -345,7 +345,7 @@
     if (view.by) {
       const more = view.by === NO ? 0 : L.todo.filter((x) => placeKey(x.p) !== view.by && W.WAYS[view.by](x.p) && mine(x.p)).length; const one = more === 1;
       const has = { WhatsApp: `${one ? 'has' : 'have'} a phone number in Zoho`, LinkedIn: `${one ? 'is' : 'are'} connected with you on LinkedIn too`, Email: `${one ? 'has' : 'have'} an email address in Zoho` }[view.by];
-      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp', LinkedIn: 'The people you last wrote with on LinkedIn, and connections you have never written with', Email: 'The people you last wrote with by email', [NO]: 'LinkedIn does not let you message someone before you are connected, and Zoho has no phone number or email address for them' }[view.by]);
+      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp, or have met and have a number for', LinkedIn: 'The people you last wrote with on LinkedIn, and connections you have never written with', Email: 'The people you last wrote with by email, or can only reach there', [NO]: 'LinkedIn does not let you message someone before you are connected, and Zoho has no email address for them' }[view.by]);
       if (more) say.append(view.also ? `, and ${num(more)} more who ${has}. ` : `. ${num(more)} more ${has}. `, btn('cc-ws-link', view.also ? 'Leave those out' : 'Show them too', () => { view.also = !view.also; view.shown.clear(); draw(); })); else say.append('.');
       card.append(say);
     }
