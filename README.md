@@ -1,41 +1,33 @@
 # Campaign Command Center
 
-A daily dashboard for the three outreach campaigns run by True Lean Solutions and TechTranspire: the **B2B Campaign** (referral partners), **ICP Prospecting** and the **Founder Network**. It also covers referrals (who sent us which client), the Box Byte lead-generation partnership, and the full deal pipeline.
+The sales and operations dashboard of True Lean Solutions and TechTranspire: who to contact next in each outreach campaign, meetings and briefs, deals, invoices, agreements, and the gaps in Zoho CRM that need fixing.
 
-Every day at **6:00 PM IST** (7:30 AM Central during daylight time, 6:30 AM in standard time), a GitHub Actions job pulls the numbers from Zoho CRM, saves them as `data.js`, and publishes the site to GitHub Pages. The data file is never committed to this repo. It exists only in the deployed site.
+It is a static page on GitHub Pages, rebuilt every hour from Zoho CRM and a number of other sources, with a small Cloudflare Worker behind it.
 
-> **Privacy:** this site is public. Anyone who has the link can see client names, deal titles and amounts. Passcode encryption is the planned next step; until then, share the link only with people who should see CRM data.
+> **Privacy.** The address is public; the data is not. Everything the page shows is encrypted before it is published, and only a signed-in device is handed the key. Each person has a login of their own, and a login limited to one role gets only its own part of the data. This repository is public too: no client data, password or key belongs in it.
 
-## What's on the page
+## Where to read more
 
-| Tab | What it answers |
+- [CLAUDE.md](CLAUDE.md): how the project is built, its rules, and the table of notes by area.
+- [docs/notes/](docs/notes): what was decided and why, area by area.
+- On the page itself: **Definitions**, on the Overview tab, says how the numbers are counted, and **Data current** (top right) says how old each source is.
+
+## How it updates
+
+| What | When |
 |---|---|
-| Overview | The backlog for B2B, ICP and Founder Network at the top, then every 2026 target against today's pace and meetings per week |
-| B2B Campaign | Partner prospects through to signed referral agreements and referred deals |
-| Referrals | Which partner referred which client deal, and whether the partner's agreement is signed |
-| ICP Prospecting | Executives at target accounts from LinkedIn invite through meetings and deals |
-| Founder Network | Priority contacts with or without a next step, and the opportunities they've produced |
-| Box Byte | Box Byte's leads through Zoho (connected, met, deals), leads by LinkedIn profile, and the latest batch file's drafted messages and held prospects |
-| Medical Courier | Courier accounts, email outreach from the prospects sheet, and courier deals |
-| Deals | Every deal on a board by stage (open stages, then won and lost), win rate, time since last update, loss reasons, deals by month created and data-quality gaps, filtered by Deal Type |
-| Pipeline | Every deal by stage, campaign and month created, with search |
+| The site | Every hour, on every push to `main`, and when a job has something new |
+| Tasks, finance mail, legal items, TimeStation hours | Every hour |
+| Meeting briefs | Three times a day |
+| Suggested messages, possible deals, missed follow-ups | Once a day, about 4:15 PM IST |
+| LinkedIn connections and conversations | By hand, when a new export is downloaded |
 
-Every chart is clickable and opens the records behind it. Each campaign tab also has a **Backlog** card listing where that campaign is behind (red = lapsed or overdue, amber = waiting on us); select any item to see the records by name. Names, companies, deals and tasks in these lists open the record in Zoho CRM.
+If a build fails, nothing is published and the site keeps its last version. The failed run, with the reason, is under **Actions**.
 
-## One-time setup
+## Setting it up from nothing
 
-### 1. Turn on GitHub Pages
-Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-
-### 2. Create a read-only Zoho API client
-1. Sign in to <https://api-console.zoho.com> with a Zoho CRM admin account.
-2. **Add Client → Self Client → Create**. Copy the **Client ID** and **Client Secret**.
-3. Open the **Generate Code** tab:
-   - Scope: `ZohoCRM.coql.READ,ZohoCRM.modules.READ`
-   - Time duration: 10 minutes
-   - Description: `Campaign dashboard (read-only)`
-   - Click **Create** and choose the TechTranspire CRM org. Copy the code it shows.
-4. Within 10 minutes, swap the code for a refresh token:
+1. **GitHub Pages.** Settings, Pages, Source: GitHub Actions. On a free plan the repository has to be public for this.
+2. **A read-only Zoho client** for the build. At <https://api-console.zoho.com>, signed in as a Zoho CRM admin: Add Client, Self Client, then Generate Code with the scope `ZohoCRM.coql.READ,ZohoCRM.modules.READ`. Swap the code for a refresh token within ten minutes:
 
    ```bash
    curl -X POST "https://accounts.zoho.com/oauth/v2/token" \
@@ -45,51 +37,32 @@ Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
      -d "code=THE_CODE_YOU_COPIED"
    ```
 
-   The response contains `refresh_token`. It doesn't expire unless revoked, and it can only read data.
+3. **The secrets** below, under Settings, Secrets and variables, Actions. Never put a value in a file, a commit or a chat.
+4. **Run the workflows once**, in this order: Deploy the Ask Claude backend, then Refresh dashboard. **Check backend secrets** says which secrets work, without showing any.
 
-### 3. Add the secrets to GitHub
-Repo **Settings → Secrets and variables → Actions → New repository secret**:
-
-| Secret | Value |
+| Secret | What it is for |
 |---|---|
-| `ZOHO_CLIENT_ID` | Client ID from step 2 |
-| `ZOHO_CLIENT_SECRET` | Client Secret from step 2 |
-| `ZOHO_REFRESH_TOKEN` | `refresh_token` from step 2 |
+| `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN` | Reading Zoho, read-only |
+| `MAIL_KEY` | The private key that opens the sealed sources and from which the data keys are worked out |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploying the backend |
+| `DASH_USERS` | The first logins, read once; after that people are managed on the Logins screen |
+| `ASK_ANTHROPIC_API_KEY` | Ask Claude and Legal review |
+| `ANTHROPIC_API_KEY` | The jobs that call Claude (with `ANTHROPIC_WORKSPACE_ID` when the key is not tied to one workspace) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Optional: lets those jobs go on with a Claude plan when API credit runs out |
+| `ZOHO_WRITE_CLIENT_ID`, `ZOHO_WRITE_CLIENT_SECRET`, `ZOHO_WRITE_REFRESH_TOKEN` | Optional: changes to Zoho from the dashboard, never a delete. Keep this apart from the read-only one |
+| `REFRESH_GH_TOKEN` | Optional: lets the backend start the jobs on time and rebuild the site after a change |
+| `TIMESTATION_API_KEY` | Optional: hours for the Accounting tab |
+| `JIRA_EMAIL`, `JIRA_API_TOKEN` | Optional: Jira issues in each person's tasks |
 
-The org uses Zoho's US data center (`crm.zoho.com`), which is the default. For another data center, add **variables** (not secrets) `ZOHO_ACCOUNTS_URL` and `ZOHO_API_DOMAIN`, for example `https://accounts.zoho.in` and `https://www.zohoapis.in`.
+The org is on Zoho's US data center. For another one, add the variables `ZOHO_ACCOUNTS_URL` and `ZOHO_API_DOMAIN`.
 
-### 4. Run it once
-**Actions → Refresh dashboard → Run workflow**. When it finishes, the site is live at `https://<owner>.github.io/<repo>/`. After that it refreshes every day at 6:00 PM IST on its own, and on every push to `main`.
-
-## Running locally
+## Running it locally
 
 ```bash
 export ZOHO_CLIENT_ID=... ZOHO_CLIENT_SECRET=... ZOHO_REFRESH_TOKEN=...
 python3 scripts/fetch_zoho.py
 python3 -m http.server --directory site 8000
-# open http://localhost:8000
+node --test tests/*.test.mjs
 ```
 
-`site/data.js`, `site/boxbyte.js` and `site/courier.js` are git-ignored. Never commit them. Because the data loads as a script, you can also just double-click `site/index.html` after running the fetch.
-
-## How the numbers are counted
-
-- **B2B Campaign:** contacts whose Relationship Type includes *Referral Partner*. Partnership deals are deals named as a referral, partner or platform agreement.
-- **Founder Network:** contacts whose Relationship Type includes *Founder Network*. Opportunities are client deals with one of these contacts. Next steps are their open Zoho tasks.
-- **ICP Prospecting:** contacts at an account with a Priority set, with their own Priority 1, 3 or 5 and no relationship tag.
-- **Referrals:** client deals with *Referred By Contact* or *Referred By Account* filled in (Commission Details section on the deal; a deal counts once even when both are filled), plus deals marked *External Referral* that have no referrer recorded yet.
-- **Campaign membership:** B2B is contacts tagged *May 2026 - 100 B2B*; ICP is contacts and accounts tagged *2026ICP*; Founder Network is Relationship Type = Founder Network; Medical Courier is accounts tagged *2026MedicalCourier* and their contacts and deals. Priority 9 and 11 are left out of every campaign, and Founder Network wins over any tag. Deals are sorted by Deal Type: Reseller/ Referral Partner, Platform Provider Agreement, or client work.
-- **Medical Courier email outreach:** the initial emails went to company addresses with no contact in Zoho, so emailed, followed up and replied come from the Medical Courier prospects sheet, stored as `courier.js` on the `courier-snapshot` branch.
-- **Box Byte:** live counts come from contacts tagged *BoxByte* in Zoho. The LinkedIn profile each lead came through, the drafted messages and the held prospects come from Box Byte's latest batch file, stored as `boxbyte.js` on the `boxbyte-snapshot` branch.
-- **Meetings:** Zoho Meetings linked to a contact. A meeting with no contact attached can't be credited to a campaign, and because the calendar also holds personal events, it's published without its title.
-- **Backlog:** agreements come from Zoho Sign (referral agreements and the Akhani MNDA). A party counts as signed once any copy is signed; otherwise the newest copy decides between out for signature and expired. Recalled, draft and internal test sends are ignored. Overdue tasks are open Zoho tasks past their due date, credited to their contact's campaign. A deal is stale when it is open and hasn't been updated for 14 days or more.
-- **Targets:** from the 2026 campaign tracking sheets. The pace line assumes the campaigns run Aug 17 to Dec 18, 2026.
-
-## Things to know
-
-- Until the three Zoho secrets are added, the job publishes the one-off snapshot stored on the `data-snapshot` branch and shows a warning in the run. Once the secrets are in, it pulls live data and the snapshot branch can be deleted.
-- **New copy of the courier prospects sheet:** rebuild `courier.js` from the workbook (phase sheets with Company and Email sent columns) and force-push it as the single commit on the `courier-snapshot` branch, then run the workflow. Only company names and the emailed / followed up / replied flags are published.
-- **New Box Byte batch file:** rebuild `boxbyte.js` from the workbook (sheets *Leads*, *SEND* and *HELD*) and force-push it as the single commit on the `boxbyte-snapshot` branch, then run the workflow. Message text is published; links, sourcing URLs and review notes are left out.
-- If any Zoho query fails, the job stops and the site keeps yesterday's data. The failed run shows in the **Actions** tab with Zoho's error.
-- GitHub can start scheduled runs a few minutes late, and it pauses schedules on repos with no activity for 60 days. A push or a manual run turns the schedule back on.
-- To change the refresh time, edit the `cron` line in `.github/workflows/refresh.yml`. It's in UTC: `30 12 * * *` is 6:00 PM IST.
+The data files the fetch writes into `site/` are git-ignored. Never commit them.
