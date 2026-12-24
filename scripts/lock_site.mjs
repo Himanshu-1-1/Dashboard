@@ -213,7 +213,7 @@ if (sealedFiles.length) {
       sealed.feed_ties = d.feed_ties;
       /* Dec 24, 2026: who has wished whom and when, for the Wishes tab (days only, never the words) */
       try {
-        sealed.wish_days = wishDays(feedObj, d.match);
+        sealed.wish_days = wishDays(feedObj, d.match, { notes: rowsOf(zoho.contact_notes), contacts });
         console.log(`Wishes: ${sealed.wish_days.length} days on which a wish was exchanged with ${new Set(sealed.wish_days.map((r) => r.z)).size} contacts.`);
       } catch (err) { console.log(`::warning::the wishes already exchanged could not be worked out (${err.message}); the Wishes tab goes out without them.`); }
       /* Dec 23, 2026: the feed's email counts, without the mail a calendar or a system sent in someone's name */

@@ -5,15 +5,17 @@
    exchanged that wish with them. A birthday we wished someone on also tells the day of it.
 
    Only words between us and one person count: never a group, never an automatic reply (“we wish you a happy holiday
-   season” from an out-of-office), and in a chat kept as a note (an export, or messages copied word for word from a
-   screenshot) only the lines the person or our side wrote, on the day each was written. A birthday greeting that names somebody else (their child's) is left out.
+   season” from an out-of-office), and in a chat kept as a note (an export, or messages copied word for word into a
+   conversation note in Zoho) only the lines the person or our side wrote, on the day each was written. A birthday greeting that names somebody else (their child's) is left out.
 
    Rows: { z: Zoho contact id, k: occasion (artifact/wishes.js), d: Central-time day, by: 'us' | 'them', ch }, with ch ''
    when a note does not say where, and late: true on a belated birthday wish, whose day is not the birthday. No words are
    kept. Worked out in the lock step, so the rows exist only in the locked data. Node standard library only. */
+import { createRequire } from 'node:module';
 import { ctDay, normName, OUR_REL } from './feed_derive.mjs';
 import { bodyOf, stripSignature } from './mail_words.mjs';
 
+const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js');
 const str = (v) => (v == null ? '' : String(v));
 const NEAR = /ch?r?[iou]s?t?mas|x-?mas|holiday|new year|diwali|deewali|dee?pa?wali|dee?pa?vali|\bholi\b|thanks\s?giving|\beid\b|easter|birth\s?day|\bb-?day\b|happy returns|fourth of july|4th of july|independence day/i;
 export const SAYS = {
@@ -33,47 +35,38 @@ const AWAY = /\bout of (?:the )?office\b|\bnon-urgent\b|\bautomatic reply\b|\bou
 const CH = { linkedin: 'LinkedIn', m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 /* one line of a chat export kept as a note: “2026-11-08 13:05 UTC | A Name: the words” */
 const LINE = /(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC \| ([^:|\n]{2,60}): ([\s\S]*?)(?=\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC \||$)/g;
-/* one message copied into a note word for word: “A Name (Dec 23, 10:13 AM): "the words"”, one after the other */
-const COPIED = /(?:^|[\s"”])(\p{Lu}[\p{L}.'’()-]*(?: [\p{L}.'’()-]+){0,4}) \((Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{1,2})(?:, (?:(\d{4})|[^)]*))?\): ?["“]/gu;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/* The messages of such a note: [{ who, day, words }]. A day without its year is the latest one not after the note; one that
-   reads a day later than the note was written in India, and counts as the note's own day. */
-export function copied(text, at) {
-  const t = str(text); if (!/exact messages:/i.test(t)) return [];
-  const noted = ctDay(at) || ''; if (!noted) return [];
-  const heads = [...t.matchAll(COPIED)]; const y = Number(noted.slice(0, 4)); const soon = new Date(Date.parse(noted + 'T12:00:00Z') + 2 * 864e5).toISOString().slice(0, 10);
-  return heads.map((m, i) => {
-    const md = `${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[3].padStart(2, '0')}`; const d = m[4] ? `${m[4]}-${md}` : [`${y + 1}-${md}`, `${y}-${md}`].find((x) => x <= soon) || `${y - 1}-${md}`; const day = d > noted && d <= soon ? noted : d;
-    const words = t.slice(m.index + m[0].length, i + 1 < heads.length ? heads[i + 1].index : t.length).replace(/["”]\s*(?:Logged from|Next:)[\s\S]*$/, '');
-    return { who: m[1], day, words };
-  });
-}
 /* who a birthday greeting names, when it names somebody: “Happy Birthday to Sam”, “Happy Birthday, Sam!” */
 const NAMED = /(?:[Bb]irth\s?[Dd]ay|BIRTHDAY|[Bb]-?[Dd]ay)\s*,?\s*(?:to\s+)?(?:my\s+(?:dear\s+)?(?:friend|brother|sister)\s+)?([A-Z][\p{L}'’-]+)/u;
 const CALLED = /^(?:sir|bhai|bhaiya|brother|bro|boss|buddy|dear|my|you|to|and|wishing|wish|hope|have|may|stay|enjoy|god|many|once|again|ji|madam|dr|mr|mrs|ms|thanks|thank|good)$/i;
 
-export function wishDays(feed, match) {
+/* the person a line names, by their whole name or their first */
+const sameName = (who, own) => { const n = normName(who); const f = own.split(' ')[0]; return n === own || (n.split(' ')[0] === f && f.length > 2); };
+
+/* `notes` are the conversation notes filed in Zoho (contact_notes) and `contacts` the people they are filed on: a wish that
+   was only ever copied into a note is a wish all the same, also for somebody the bot has not matched to Zoho. */
+export function wishDays(feed, match, { notes = [], contacts = [] } = {}) {
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
   const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
   const team = new Set([...person.values()].filter((p) => OUR_REL.has(p.rel)).map((p) => normName(p.name)).filter(Boolean));
   const teamFirst = new Set([...team].map((n) => n.split(' ')[0]).filter((n) => n.length > 2));
   const nameOf = (pid) => normName((person.get(pid) || {}).name);
   const rows = new Map();
-  const add = (pid, k, d, by, ch, late) => {
-    const m = match.get(pid); if (!m || !d) return;
-    const key = `${m.zid}|${k}|${d}|${by}`; const had = rows.get(key);
-    if (!had || (!had.ch && ch)) rows.set(key, { z: str(m.zid), k, d, by, ch, ...(late ? { late: true } : {}) });
+  const add = (z, k, d, by, ch, late) => {
+    if (!z || !d) return;
+    const key = `${z}|${k}|${d}|${by}`; const had = rows.get(key);
+    if (!had || (!had.ch && ch)) rows.set(key, { z, k, d, by, ch, ...(late ? { late: true } : {}) });
   };
-  const read = (pid, by, words, day, ch) => {
-    if (!NEAR.test(words) || AWAY.test(words)) return;
+  const zidOf = (pid) => { const m = match.get(pid); return m ? str(m.zid) : ''; };
+  const read = (z, name, by, words, day, ch) => {
+    if (!z || !NEAR.test(words) || AWAY.test(words)) return;
     for (const [k, re] of Object.entries(SAYS)) {
       const at = re.exec(words); if (!at) continue;
       if (k === 'birthday') {
         if (by !== 'us' || ABOUT_US.test(words.slice(0, at.index))) continue; /* a birthday wish from them is about one of us */
-        const n = NAMED.exec(words); const own = nameOf(pid).split(' ');
+        const n = NAMED.exec(words); const own = name.split(' ');
         if (n && !CALLED.test(n[1]) && !own.some((w) => w && (w.startsWith(normName(n[1])) || normName(n[1]).startsWith(w)))) continue;
       }
-      add(pid, k, day, by, ch, k === 'birthday' && /belated/i.test(at[0]));
+      add(z, k, day, by, ch, k === 'birthday' && /belated/i.test(at[0]));
     }
   };
   for (const it of (feed && feed.items) || []) {
@@ -84,21 +77,30 @@ export function wishDays(feed, match) {
     if (outside.length !== 1) continue; /* a note, a mail or a chat with several people is not a word to each of them */
     const pid = outside[0];
     if (it.src === 'zoho_activity') {
+      const lines = [...text.matchAll(LINE)]; if (!lines.length) continue;
       const own = nameOf(pid); if (!own) continue;
-      const side = (who) => { const n = normName(who); return n === own || (own.split(' ')[0] === n.split(' ')[0] && own.split(' ')[0].length > 2) ? 'them' : n === 'our side' || team.has(n) || teamFirst.has(n.split(' ')[0]) ? 'us' : ''; };
-      const lines = [...text.matchAll(LINE)].map((l) => ({ who: l[3], words: l[4], day: ctDay(Date.parse(`${l[1]}T${l[2]}:00Z`)), ch: '' }));
-      const by = /Logged from [^.]*?(LinkedIn|WhatsApp)/.exec(text); lines.push(...copied(text, it.at).map((l) => ({ ...l, ch: by ? by[1] : '' })));
-      const alone = lines.every((l) => side(l.who) || /^unknown$/i.test(l.who)); /* nobody else writes in it: a chat between us and them */
+      const side = (who) => (sameName(who, own) ? 'them' : team.has(normName(who)) || teamFirst.has(normName(who).split(' ')[0]) ? 'us' : '');
+      const alone = lines.every((l) => side(l[3])); /* nobody else writes in it: a chat between us and them */
       for (const l of lines) {
-        const from = side(l.who); if (!from || (from === 'us' && !alone)) continue; /* in a group our words are to the group */
-        read(pid, from, l.words.slice(0, 1200), l.day, l.ch);
+        const by = side(l[3]); if (!by || (by === 'us' && !alone)) continue; /* in a group our words are to the group */
+        read(zidOf(pid), own, by, l[4].slice(0, 1200), ctDay(Date.parse(`${l[1]}T${l[2]}:00Z`)), '');
       }
       continue;
     }
     const ch = CH[it.src]; if (!ch) continue;
     const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null; if (!sender) continue;
     const words = it.src === 'm365_mail' ? stripSignature(bodyOf(text)) : text;
-    read(pid, ours(sender) ? 'us' : 'them', words.slice(0, 4000), ctDay(it.at), ch);
+    read(zidOf(pid), nameOf(pid), ours(sender) ? 'us' : 'them', words.slice(0, 4000), ctDay(it.at), ch);
+  }
+  const named = new Map(contacts.map((c) => [str(c.id), normName(str(c.Full_Name) || `${str(c.First_Name)} ${str(c.Last_Name)}`)]));
+  for (const r of notes) {
+    let n; try { const row = { ...r, Parent_Id_id: r.Parent_Id && typeof r.Parent_Id === 'object' ? str(r.Parent_Id.id) : str(r.Parent_Id) }; if (!NEAR.test(str(r.Note_Content)) || !NOTES.isBotNote(row)) continue; n = NOTES.parseNote(row); } catch (err) { continue; /* a note that cannot be read says nothing */ }
+    const z = str(n.contactId); const own = named.get(z) || ''; if (!z || !own || !n.exact || !Array.isArray(n.messages)) continue;
+    const alone = n.messages.every((m) => m.unknown || m.ours || sameName(m.sender, own));
+    for (const m of n.messages) {
+      if (m.unknown || (m.ours ? !alone : !sameName(m.sender, own))) continue;
+      read(z, own, m.ours ? 'us' : 'them', str(m.text).slice(0, 1200), m.on || n.on, { linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[n.channel] || '');
+    }
   }
   return [...rows.values()].sort((a, b) => a.z.localeCompare(b.z) || a.d.localeCompare(b.d) || a.k.localeCompare(b.k) || a.by.localeCompare(b.by));
 }

@@ -211,7 +211,7 @@ async function main() {
   const match = matchPeople(feed, contacts); const person = new Map((feed.people || []).map((p) => [p.id, p])); const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
   const more = new Map((dsOpt('wish_people') || []).map((r) => [str(r.id), r])); const draftOf = new Map(drafts.map((d) => [str(d.zid), d]));
   const seen = new Map(); const wished = new Map();
-  for (const r of wishDays(feed, match)) {
+  for (const r of wishDays(feed, match, { notes: dsOpt('contact_notes') || [], contacts })) {
     const s = seen.get(r.z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [] }; (r.by === 'us' ? o.us : o.them).push(r.d); seen.set(r.z, s);
     if (r.k === 'birthday' && !r.late) wished.set(r.z, r.d.slice(5));
   }
