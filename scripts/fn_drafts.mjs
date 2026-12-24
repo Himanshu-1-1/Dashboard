@@ -800,7 +800,7 @@ for (const p of people.values()) {
   const asked = (writtenBy.get(p.zid) || [])[0];
   if (asked && asked.t >= (Number.isFinite(lastAny) ? lastAny : 0) && nowMs - asked.t <= L.SET.pairDays * DAY) { p.asked = true; continue; } /* written on the dashboard, and nothing has happened since */
   if (!c || !c.message || c.h !== p.hh || (c.channel === 'Email' && !str(c.subject))) { work.push(p); continue; } /* an email with no subject is not finished */
-  if (!(c.flags || []).some((k) => k === 'feeling' || k === 'filing') && C.mustGoBack(c.message, c.thread ? '' : c.subject)) { work.push(p); continue; } /* a newer check would send it back; once it has been, it stays */
+  if (!(c.flags || []).some((k) => k === 'feeling' || k === 'filing' || k === 'address') && C.mustGoBack(c.message, c.thread ? '' : c.subject, c.channel)) { work.push(p); continue; } /* a newer check would send it back; once it has been, it stays */
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
@@ -854,7 +854,7 @@ async function draftOne(p) {
   const email = p.s.channel === 'Email'; const system = systemFor(p.s.channel);
   const own = [p.name, p.company, p.title, p.rev, ...p.facts.lines, ...p.h.map((x) => x.text)].join(' \n ');
   /* everything the writer was shown, which is what a date, a time or a promise in the message is held to */
-  const records = [TODAY_LINE, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
+  const records = [TODAY_LINE, `${p.title} ${p.company}`, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
   /* what is in writing between us, which is what a figure in the message is held to */
   const written = p.h.filter((x) => (x.who === 'us' || x.who === 'them' || x.who === 'other') && !x.mark).map((x) => scrub(x.text)).join('\n');
   const sentBefore = p.h.filter((x) => x.who === 'us' && !x.mark && str(x.body || x.text).trim()).slice(0, 8).map((x) => x.body || x.text);

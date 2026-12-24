@@ -36,7 +36,7 @@ test('a feeling nobody had, and what our records say, are never put to the perso
   for (const t of ['What stayed with me was your plan for 2027.', 'I have been thinking about our October 14 call.', 'I have thought of that conversation since.', 'We have been connected since 2024 and I have followed what your firm does in design.', 'I enjoy following what you are building.', 'You have been on my mind.']) {
     assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`), records: DAYS }), ['feeling'], t); assert.ok(mustGoBack(EMAIL(t)), t);
   }
-  for (const t of ['I do not have a reply from you on record.', 'Our records do not show an answer.', 'The records I have from that call are thin.', 'From the notes, you will send the deck.']) { assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), ['filing'], t); assert.ok(mustGoBack(EMAIL(t)), t); }
+  for (const t of ['I do not have a reply from you on record.', 'Our records do not show an answer.', 'The records I have from that call are thin.', 'From the notes, you will send the deck.', 'I do not have notes on where things stand.']) { assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), ['filing'], t); assert.ok(mustGoBack(EMAIL(t)), t); }
   for (const t of ['I followed up with the client on October 5.', 'My note from December 9 may have been lost.', 'Your thoughts on the plan would help.', 'We followed your outline step by step.', 'Medical records are where most of the delay sits.', 'Here is my calendar.']) { assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`), records: DAYS }), [], t); assert.ok(!mustGoBack(EMAIL(t)), t); }
 });
 
@@ -171,6 +171,12 @@ test('the shape of an email, and of a chat message', () => {
   assert.ok(kinds({ message: EMAIL(Array(40).fill(FINE).join(' ')) }).includes('long'));
   assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Jordan, which warehouse goes first?' }), []);
   assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: Array(6).fill(FINE).join(' ') }), ['long']);
+  /* an email never asks for the address it goes to; a chat may */
+  for (const t of ['Could you send me the best email address to reach you at?', 'What is your best email address?', 'Please confirm your email address for the invite.']) {
+    assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), ['address'], t); assert.ok(mustGoBack(EMAIL(t), '', 'Email'), t);
+    assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: `Jordan, ${t}` }), [], t); assert.equal(mustGoBack(t, '', 'LinkedIn'), false, t);
+  }
+  for (const t of ['Your email of December 9 answers most of it.', 'I will send your email to the client team.', 'Tell me which email of ours you mean.']) assert.equal(kinds({ message: EMAIL(`${FINE} ${t}`), records: 'December 9' }).includes('address'), false, t);
 });
 
 test('what goes back to the writer, and what the sender is told', () => {

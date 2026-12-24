@@ -122,12 +122,15 @@ const FILED = [
   /\b(?:our|the) (?:CRM|dashboard|database)\b/i, /\b(?:our|the) (?:records|system|files?) (?:show|say|have|has|list|indicate)s?\b/i,
   /\bvouch(?:es|ed)? for you\b/i, /\bon (?:our|my) (?:outreach |call )?list\b/i,
   /\bon record\b/i, /\b(?:our|my) records\b/i, /\bthe records (?:i|we) have\b/i, /\b(?:from|in) (?:the|our|my) (?:records|notes)\b/i,
+  /\b(?:i|we) (?:(?:do not|don(?:'|’)?t) have (?:any )?|have no )notes\b/i,
 ];
+/* An email that asks someone for the address it is being sent to. */
+const ASKS_ADDRESS = /\b(?:send|share|give|confirm|tell|what(?:'s|’s| is))\b[^.?!\n]{0,40}\b(?:your (?:best |right |correct |current )?e-?mail(?: address)?|(?:best|right) e-?mail(?: address)?(?: to (?:reach|use|write)| for you))\b/i;
 /* A feeling or a habit the sender is given and nothing shows: 40 of the 887 messages read on Dec 24, 2026 had kept thinking
    of the person or followed their work. */
 const FEELING = /\bstay(?:ed|s) with me\b|\b(?:i|we)(?:(?:'|’)ve| have| had)? (?:often |also |still |just )*(?:thought|been thinking) (?:of|about|back)\b|\b(?:on|cross(?:ed|es)|came to) my mind\b|\b(?:i|we)(?:(?:'|’)ve| have) (?:been |also |long |always )*(?:follow(?:ed|ing)|admir(?:ed|ing)|watch(?:ed|ing)) (?:you|your|what|how|the|along)\b|\b(?:i|we) (?:really )?enjoy(?:ed)? (?:following|watching)\b/i;
 /* What a message written before these checks would be sent back for: it is written again, once. */
-export const mustGoBack = (message, subject = '') => FEELING.test(stripSignature(message)) || FILED.some((re) => re.test(`${str(subject)}\n${str(message)}`));
+export const mustGoBack = (message, subject = '', channel = '') => FEELING.test(stripSignature(message)) || (channel === 'Email' && ASKS_ADDRESS.test(str(message))) || FILED.some((re) => re.test(`${str(subject)}\n${str(message)}`));
 const FILLER = /\bhope (?:this|my) (?:e-?mail|message|note)\b|\bfinds? you well\b|\bjust (?:checking|following|circling|touching|reaching)\b|\b(?:wanted|writing|write|thought i(?:'|’)?d) to (?:reach out|touch base|circle back|check in)\b|\breaching out (?:to|because|about|as|regarding)\b|\btouching base\b|\bcircling back\b/i;
 /* Opening on who we are. */
 const US_FIRST = /^(?:(?:i(?:'|’)?m|i am|this is|my name is|it(?:'|’)?s) (?:mack|shruti|hemang|himanshu|vansh|with |from |at |the (?:founder|ceo))|(?:here )?at (?:tech transpire|true lean)|(?:tech transpire|true lean(?: solutions)?|tls|we) (?:is |are |helps? |works? |builds? |offers? |provides? |speciali[sz]\w+ ))/i;
@@ -244,6 +247,7 @@ export function problems(c) {
   const most = email ? 260 : c.channel === 'LinkedIn' ? 95 : 70;
   const a = { Email: 'an email', LinkedIn: 'a LinkedIn message', WhatsApp: 'a WhatsApp message', Text: 'a text message' }[c.channel] || 'a chat message';
   if (words > most) add('long', `It runs ${words} words, which is too long for ${a}. Keep what matters to them and cut the rest.`);
+  if (email && ASKS_ADDRESS.test(body)) add('address', 'It asks for their email address, and it is an email to them. Take that out, and go on to what it was for.');
   if (email) {
     const subject = str(c.subject).trim();
     if (!c.inThread && !subject) add('no_subject', 'The subject is empty. Name what this email is about in 3 to 9 words.');
