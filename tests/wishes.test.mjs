@@ -105,7 +105,8 @@ test('where someone is, and the number WhatsApp takes: nothing is guessed', () =
 });
 
 test('a name to greet someone by', () => {
-  assert.deepEqual([['JOHN', 'JOHN DOE'], ['Dr. Amy', ''], ['J. Robert', ''], ['', 'sales@x.example'], ['mary', ''], ['AJ', 'AJ Stone'], ['PIA', 'Pia Sample']].map(([f, n]) => W.firstName(f, n)), ['John', 'Amy', 'Robert', '', 'Mary', 'AJ', 'Pia']);
+  assert.deepEqual([['JOHN', 'JOHN DOE'], ['Dr. Amy', ''], ['J. Robert', ''], ['', 'sales@x.example'], ['mary', ''], ['AJ', 'AJ Stone'], ['PIA', 'Pia Sample'], ['Lt Cdr Sam', 'Lt Cdr Sam Stone']].map(([f, n]) => W.firstName(f, n)), ['John', 'Amy', 'Robert', '', 'Mary', 'AJ', 'Pia', 'Sam']);
+  assert.ok(!on('christmas', { name: 'accounts@x.example' }), 'a mailbox filed as a person is wished nothing');
 });
 
 test('the ready wordings: every occasion, before and after its day, with and without a name', () => {

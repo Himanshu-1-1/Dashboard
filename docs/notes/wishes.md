@@ -73,6 +73,7 @@ A person already wished moves to **Already wished** at the foot of the list, wit
 - Sealed onto the orphan `wishes-snapshot` branch.
 
 *What it costs*: about 1 cent a person on API credit, or the Claude plan when credit is out. Out of season nothing is asked.
+On the evening it was built, about 660 people were due one, 136 of them at Priority 1 or 99.
 
 ### The tick
 
@@ -82,6 +83,6 @@ Wishes have a limit of their own a day (2,000) and a list of their own, so hundr
 
 *Not in it*: a prospect's demo (`LEFT_OUT`, `HIDDEN_TABS`); a login with part of the data; writing a birthday to Zoho from the page.
 
-*Checked*: unit tests for the rules, the reading of the history, the job against a stand-in for Claude, and the ticks; 40 checks on a made-up page. Not yet written by the real Claude.
+*Checked*: unit tests for the rules, the reading of the history, the job against a stand-in for Claude, and the ticks; 40 checks on a made-up page. The branch was looked at on the live data: 1,335 people to wish for Christmas, 26 already wished, nine occasions drawn in under 35 ms each, the greeting names read through (a rank and a mailbox filed as a person had slipped in, both mended), 352 of 379 phone numbers usable for WhatsApp. No personal wish has been written by the real Claude yet.
 
 *To undo*: take the two scripts and the stylesheet out of `refresh.yml` and `site/index.html` with the tab's button and section, and the step out of `deal-signals.yml`.

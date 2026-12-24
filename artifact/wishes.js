@@ -170,7 +170,7 @@
        on/off  the occasions a teammate added them to or left them out of (Sets) */
   const OUT = new Set(['9', '11', '33']); /* left out of every campaign */
   const FIRST = ['1', '99', '3']; /* the order asked for on the call: Priority 1, then 99; then 3 */
-  const known = (p) => !p.staff && !p.dnc && !OUT.has(str(p.priority)) && (Boolean(p.talked) || FIRST.includes(str(p.priority)));
+  const known = (p) => !p.staff && !p.dnc && !/@/.test(str(p.name)) /* a mailbox filed as a person */ && !OUT.has(str(p.priority)) && (Boolean(p.talked) || FIRST.includes(str(p.priority)));
   const shared = (o, p) => { const s = (p.seen || {})[o.key]; return Boolean(s && ((s.us || []).length || (s.them || []).length)) || (o.land || []).includes(p.land); };
   /* can this wish be offered to this person at all (the line on their card) */
   const fits = (o, p) => {
@@ -236,7 +236,7 @@
   };
 
   /* ---------- what to say ---------- */
-  const HONOR = /^(?:dr|mr|mrs|ms|miss|prof|sir|er)\.?$/i;
+  const HONOR = /^(?:dr|mr|mrs|ms|miss|prof|professor|sir|er|engr|adv|rev|hon|lt|cdr|cmdr|capt|col|maj|gen|sgt)\.?$/i;
   /* The name to greet someone by, from their first name in Zoho: past a title and an initial, in ordinary capitals;
      '' when there is none (a mailbox filed as a person). */
   const firstName = (first, full) => {
