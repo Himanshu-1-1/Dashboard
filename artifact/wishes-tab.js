@@ -126,7 +126,7 @@
     const sel = el('select', 'cc-ws-sel'); sel.setAttribute('aria-label', `Message for ${p.name}`);
     groups.forEach((g) => { const host = groups.length > 1 ? el('optgroup') : sel; if (host !== sel) { host.label = g.name; sel.append(host); } g.options.forEach((o) => { const x = el('option', null, o.label); x.value = o.id; host.append(x); }); });
     const ta = el('textarea', 'cc-ws-ta'); ta.setAttribute('aria-label', `Message for ${p.name}, editable`);
-    const size = () => { ta.rows = Math.min(14, Math.max(2, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 68)), 0))); };
+    const size = () => { ta.rows = Math.min(14, Math.max(2, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / (window.innerWidth < 760 ? 34 : 68))), 0))); };
     const acts = el('div', 'cc-ws-acts'); const note = el('p', 'cc-ws-note');
     const body = () => { const t = ta.value.trim(); const m = /^Subject: ([^\n]*)\n+([\s\S]*)$/.exec(t); return m ? { subject: m[1], text: m[2] } : { subject: cur().w ? W.subject(cur().w.key, p.call, cur().w.days, cur().w.day) : '', text: t }; };
     const link = (label, href, how, tip) => { const a = el('a', 'cc-go', label); a.href = href(); a.target = '_blank'; a.rel = 'noopener noreferrer'; if (tip) a.title = tip; const fresh = () => { a.href = href(); }; a.addEventListener('mousedown', fresh); a.addEventListener('focus', fresh); a.addEventListener('click', (e) => { e.stopPropagation(); fresh(); st.used = how; drawActs(); }); return a; };
