@@ -14,7 +14,8 @@
      CC_B2B_PLAN()         the next step for each Priority 1 partner, from Who to talk to next
      b2b_p3_queue          Priority 3 by LI Connect
      CC_NZ.people()        people Mack or Shruti talk with on LinkedIn who are not in Zoho (nonzoho.js)
-   The six lists it takes the place of stay under one button at the foot of the Work view.
+   The six lists it takes the place of stay under one button at the foot of the Work view. The list itself can be
+   hidden too, down to its title and its line of counts (Hemang, Dec 24, 2026: "Make this collapsible").
 
    `CC_B2_WORK_RULES.listOf` is pure (tests/b2b-work.test.mjs). Read-only: every change goes through the controls the
    other files mount (No answer needed, I sent it, the Zoho buttons). Public passcode-locked site only. */
@@ -211,7 +212,7 @@
   const safe = (fn, or) => { try { return fn(); } catch (e) { return or; } };
 
   /* ---------- the three views ---------- */
-  const VIEW_KEY = 'cc-b2-view-v1'; const OLD_KEY = 'cc-b2-old-v1';
+  const VIEW_KEY = 'cc-b2-view-v1'; const OLD_KEY = 'cc-b2-old-v1'; const SHUT_KEY = 'cc-b2-work-shut-v1';
   const VIEWS = [['work', 'Work'], ['meetings', 'Meetings'], ['numbers', 'Numbers']];
   /* A section not named here shows in every view, so a new one is never lost. */
   const PLACE = {
@@ -294,18 +295,24 @@
     if (!n || !root.contains(n)) return n || null;
     let sec = n; while (sec.parentElement && sec.parentElement !== root) sec = sec.parentElement;
     if (sec.dataset.oldlist && !oldOpen) oldOpen = true;
+    if (sec === card && st.shut) setShut(false, true);
     if (sec.dataset.v && sec.dataset.v !== view) setView(sec.dataset.v, true); else paint();
     return n;
   };
 
   /* ---------- the card ---------- */
   const SHOW = 15;
-  const st = { kind: '', pri: '', owner: '', met: '', msg: '', q: '', n: SHOW, open: new Set() };
+  const st = { kind: '', pri: '', owner: '', met: '', msg: '', q: '', n: SHOW, open: new Set(), shut: load(SHUT_KEY) === '1' };
   const card = el('section', 'cc-card cc-bw');
   card.id = 'b2-work';
   card.setAttribute('aria-labelledby', 'b2-work-title');
   const title = el('h2', null, 'Who to contact, in order'); title.id = 'b2-work-title';
+  /* Hidden, the card keeps its title and its counts. It opens the way this browser last left it, open the first time; a
+     count opens it on its people. */
+  const fold = btn('cc-go', '', () => setShut(!st.shut)); fold.hidden = true; fold.setAttribute('aria-controls', 'b2-work-rest');
+  const head = el('div', 'cc-bw-head'); head.append(title, fold);
   const lede = el('p', 'cc-bw-lede');
+  const narrowed = el('p', 'cc-b2-insight', 'Counted with the filters you set.'); narrowed.hidden = true;
   const tools = el('div', 'cc-bw-tools');
   const find = el('input', 'cc-bw-find'); find.type = 'search'; find.placeholder = 'Name or company'; find.autocomplete = 'off'; find.setAttribute('aria-label', 'Find someone in the B2B campaign by name or company');
   const body = el('div', 'cc-bw-body');
@@ -317,7 +324,14 @@
     'Someone we wrote to in the last day rests until a day has passed, someone who asked us to wait rests until then, and nobody who declined is chased. They are under Nothing to do today in the first drop-down, with meetings already booked, LinkedIn requests not accepted yet and the Priority 5 backlog.',
     'It reads email, Mack’s and Shruti’s LinkedIn, the bot’s conversation notes, WhatsApp, meetings, Zoho tasks, deals and Zoho Sign. A message sent where none of them looks is settled with I sent it.',
   ].forEach((t) => how.append(el('p', 'cc-b2-insight', t)));
-  card.append(title, lede, tools, body, how);
+  const rest = el('div', 'cc-bw-rest'); rest.id = 'b2-work-rest'; rest.append(tools, body, how);
+  card.append(head, lede, narrowed, rest);
+  const applyShut = () => {
+    rest.hidden = st.shut; fold.textContent = st.shut ? 'Show the list' : 'Hide the list'; fold.setAttribute('aria-expanded', String(!st.shut));
+    narrowed.hidden = !(st.shut && (st.pri || st.owner || st.met || st.msg || st.q)); /* the drop-downs that say so are out of sight */
+  };
+  function setShut(shut, quiet) { st.shut = shut; if (!quiet) save(SHUT_KEY, shut ? '1' : ''); applyShut(); } /* quiet: a link that lands here does not change the choice */
+  applyShut();
 
   /* ---------- what the list reads ---------- */
   const build = () => {
@@ -485,8 +499,8 @@
     const a = document.activeElement;
     if (a && a.tagName === 'TEXTAREA' && body.contains(a)) { a.addEventListener('blur', () => setTimeout(render, 0), { once: true }); return; }
     const b = build();
-    if (!b) { lede.textContent = stateOf('b2b_people') === 'loading' ? 'Loading…' : 'The B2B partner list did not load, so there is nobody to list.'; tools.hidden = true; body.replaceChildren(); return; }
-    keptList = b; tools.hidden = false;
+    if (!b) { lede.textContent = stateOf('b2b_people') === 'loading' ? 'Loading…' : 'The B2B partner list did not load, so there is nobody to list.'; tools.hidden = true; fold.hidden = true; narrowed.hidden = true; body.replaceChildren(); return; }
+    keptList = b; tools.hidden = false; fold.hidden = false; applyShut();
     const wrote = (r) => Boolean(r.nz ? r.lastOut : r.w && r.w.lastOurs);
     const owners = [...new Set(b.rows.map((r) => r.owner).filter(Boolean))].sort((x, y) => b.rows.filter((r) => r.owner === y).length - b.rows.filter((r) => r.owner === x).length);
     if (st.owner && st.owner !== '-' && !owners.includes(st.owner)) st.owner = '';
@@ -503,7 +517,7 @@
     if (st.kind && !(st.kind in n)) st.kind = '';
 
     /* one line that says what is waiting; each number shows its people */
-    const go = (k) => () => { st.kind = k; st.n = SHOW; render(); };
+    const go = (k) => () => { st.kind = k; st.n = SHOW; if (st.shut) setShut(false); render(); };
     const parts = R.KINDS.filter((x) => n[x.k]).map((x) => { const s = el('span'); s.append(btn('cc-bw-count', intF(n[x.k]), go(x.k)), document.createTextNode(' ' + (n[x.k] === 1 ? x.one : x.many))); return s; });
     const all = btn('cc-bw-count cc-bw-count-all', intF(n.all), go('')); all.title = 'Show everyone there is something to do for';
     lede.replaceChildren(all, document.createTextNode(` ${n.all === 1 ? 'person' : 'people'} to work${parts.length ? ': ' : '.'}`));

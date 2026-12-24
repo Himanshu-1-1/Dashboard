@@ -20,8 +20,10 @@
 .cc-bw-index .cc-bw-count { font-weight: 500; }
 
 /* ---------- the list ---------- */
-.cc-bw { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.cc-bw > h2, .cc-bw-oldhead h2 { font-size: 18px; font-weight: 600; margin: 0; }
+.cc-bw, .cc-bw-rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.cc-bw-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cc-bw-head .cc-go { flex: none; }
+.cc-bw-head h2, .cc-bw-oldhead h2 { font-size: 18px; font-weight: 600; margin: 0; }
 .cc-bw-lede { margin: 0; line-height: 1.75; max-width: 108ch; color: var(--color-fg-muted); }
 .cc-bw-lede > span { white-space: nowrap; }
 .cc-bw-count { appearance: none; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-fg); background: none; border: 0; padding: 0 1px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
