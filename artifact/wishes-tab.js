@@ -155,8 +155,11 @@
       const first = out.findIndex(([k]) => k === (way || p.channel)); if (first > 0) out.unshift(...out.splice(first, 1));
       return out.map(([, n]) => n);
     };
+    const byHand = !p.phone && (way || p.channel) === 'WhatsApp'; /* their place is a WhatsApp chat that cannot be opened from here */
+    const also = (t) => note.append(note.childNodes.length ? (/[.!?]\s*$/.test(note.textContent) ? ' ' : '. ') : '', t);
     function drawActs() {
-      const o = cur(); acts.replaceChildren(...ways(), btn('cc-go', 'Copy', (b) => copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C'))));
+      const o = cur(); const cp = btn('cc-go', 'Copy', (b) => copy(body().text).then(() => { flash(b, 'Copied'); if (byHand) { st.used = 'WhatsApp'; setTimeout(drawActs, 1700); } }).catch(() => flash(b, 'Press Ctrl-C')));
+      acts.replaceChildren(...(byHand ? [cp, ...ways()] : [...ways(), cp]));
       if (o.w) {
         const s = stateOf(p, o.w);
         if (s.k === 'marked') { acts.append(el('span', 'cc-ws-done', stateText(s))); if (marks().can()) acts.append(btn('cc-ws-link', 'Undo', (b) => save(b, () => marks().clear('wish_sent', refOf(p, o.w))))); }
@@ -166,8 +169,8 @@
       if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? 'Nothing personal is on record with them yet, so it goes by where they work.' : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
       else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
       else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
-      if (p.noCode && !p.phone) note.append(note.childNodes.length ? ' ' : '', 'Their phone number in Zoho has no country code, so WhatsApp cannot open it.');
-      else if (!p.phone && (way || p.channel) === 'WhatsApp') note.append(note.childNodes.length ? ' ' : '', 'Zoho has no phone number for them, so copy it into your WhatsApp chat.');
+      if (p.noCode && !p.phone) also(`Their phone number in Zoho has no country code, so WhatsApp cannot open it.${byHand ? ' Copy the message into your chat with them.' : ''}`);
+      else if (byHand) also('Zoho has no phone number for them, so copy the message into your WhatsApp chat with them.');
       note.hidden = !note.childNodes.length;
     }
     const save = (b, run) => { b.disabled = true; const old = acts.querySelector('.cc-ws-err'); if (old) old.remove(); Promise.resolve().then(run).then(() => { if (box.isConnected) drawActs(); }).catch((err) => { b.disabled = false; acts.append(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); };
