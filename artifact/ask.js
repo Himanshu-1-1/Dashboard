@@ -500,7 +500,7 @@
     box.append(chat('person:' + zid, {
       kind: 'person', screen: 'the contact brief', zid, placeholder: `Ask about ${first}, or ask for a message to send…`,
       what: () => `everything on record with ${z.name}`,
-      starters: () => [...(window.CC_WISH ? window.CC_WISH.buttons(first, Date.now()) : []), 'Where do we stand with them?', 'What should we say next, and on which channel?', 'Draft a short follow-up.'],
+      starters: () => [...(window.CC_WISH ? window.CC_WISH.buttons(first, Date.now(), window.CC_WISHES ? window.CC_WISHES.due(zid) : undefined, window.CC_WISHES ? window.CC_WISHES.bday(zid) : null) : []), 'Where do we stand with them?', 'What should we say next, and on which channel?', 'Draft a short follow-up.'],
       pack: (max) => personPack(zid, max),
     }).root);
     /* under Insights, so the brief still opens on where things stand (Hemang, Dec 7, 2026) */

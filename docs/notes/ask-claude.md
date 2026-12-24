@@ -1,8 +1,8 @@
 # Ask Claude, and the backend
 
-Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `artifact/wishes.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
+Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
 
-Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/wishes.test.mjs`
+Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`
 
 **How it stands** (Dec 24, 2026)
 
@@ -10,7 +10,7 @@ Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/wishes.tes
 - Limits: 100 asks a person a day, $50 a month across everyone, both checked before Claude is called. Claude Sonnet 5.5 answers (`backend/wrangler.toml`).
 - Addresses, phone numbers, meeting links and passcodes are taken out before anything is sent. Records are given to Claude as data, never as instructions.
 - The backend keeps counts and edited messages, never the records or the questions.
-- In season, a person's page also offers a Christmas wish (Dec 20 to 28) and a New Year wish (Dec 26 to Jan 7), written from what was last said with them and for the day it is.
+- When a holiday or their birthday is near, a person's page also offers to write the wish, from what was last said with them and for the day it is. Which one and when is in [wishes.md](wishes.md).
 
 **Also changed by**
 
@@ -98,6 +98,8 @@ A table on the screen now keeps its cells apart (`a | b | c`).
 - It says both merry Christmas and happy holidays, takes one warm detail from what was last said, and asks for nothing. Claude is told not to guess from a name what someone celebrates, and to choose other words when the records show a loss or an illness.
 - It starts from the newest 24,000 characters of the person's record and looks nothing up, so a wish costs about 2 cents (an estimate) where a question costs 10 to 20. What is asked after it ("make it shorter") starts from the whole record again.
 - It counts as one of the 100 asks a person has a day.
+
+**The same evening the wishes got a tab of their own, and every occasion: see [One place for every wish](wishes.md#one-place-for-every-wish).** These buttons follow its rules now, and offer what is near for that person.
 
 The season and the request are in `artifact/wishes.js`, apart from the drawing; `artifact/ask.js` now takes a button that asks for more than it says (`label`, `ask`, `quick`).
 A prospect's demo does not get it (`LEFT_OUT` in `demo/build.mjs`).

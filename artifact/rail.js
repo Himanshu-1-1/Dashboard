@@ -33,6 +33,7 @@
     res: { '.cc-res-box': 'Search', '.cc-res-shortbox': 'Shortlist', '.cc-res-facets': '', '.cc-res-ai': 'Claude’s search', '.cc-res-results': 'Results', '.cc-res-demand': 'What we are asked for', '.cc-res-browsegrid': 'Function and industry', '.cc-res-grid': 'By capability' },
     pt: { '.cc-pt-box': 'Search', '.cc-pt-needs': 'What we must have', '.cc-pt-first': 'Who to call first', '.cc-pt-tblwrap': 'Firms' },
     mn: { '.cc-mn-head': 'At a glance', '.cc-mn-learn': 'What starts a conversation', '.cc-mn-likely': 'Who to approach first', '.cc-mn-known': 'Known, not in Zoho', '.cc-mn-types': 'Where partners are', '.cc-mn-list': 'The whole list' },
+    ws: { '#ws-top': 'Occasions', '#ws-g-answer': 'They wished you first', '#ws-g-1': 'Priority 1', '#ws-g-99': 'Priority 99', '#ws-g-3': 'Priority 3', '#ws-g-rest': 'Others you talked with', '#ws-g-past': 'Just passed', '#ws-g-today': 'Today', '#ws-g-week': 'Next 7 days', '#ws-g-later': 'Later', '#ws-done': 'Already wished', '#ws-off': 'Left out' },
     wi: { '#wi-kpis': 'At a glance', '#wi-list': 'Target accounts', '#wi-conc': 'Who opens doors', '#wi-schema': 'Recording introductions' },
     deals: { '#dl-kpis': 'At a glance', '#cc-c90': '90-day campaign' },
     pipeline: { '#pipe-stage': 'By stage and campaign' },
@@ -43,7 +44,7 @@
   };
   /* the tabs with views of their own, and where the buttons that turn them are */
   const VIEWS = { today: '.cc-bw-bar', cos: '.cc-cos-views', mn: '.cc-mn-views', fn: '.cc-fx-nav' };
-  const INSIDE = ['res', 'pt']; /* one card each, so its parts are the sections */
+  const INSIDE = ['res', 'pt', 'ws']; /* one card each, so its parts are the sections */
   const BOX = '.cc-card, section, article';
 
   const one = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();

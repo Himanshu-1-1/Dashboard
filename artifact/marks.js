@@ -62,7 +62,7 @@
   };
 
   /* ---------- the marks ---------- */
-  const state = { loaded: false, can: false, at: 0, loading: null, sig: '' };
+  const state = { loaded: false, can: false, at: 0, loading: null, sig: '', wish: '' };
   const marks = new Map();
   /* which sent marks carry the words that were sent (zid|day): the page is told that words are held and how long
      they are, never what they say */
@@ -71,7 +71,11 @@
   const get = (kind, ref) => marks.get(key(kind, str(ref))) || null;
   const listOf = (kind) => [...marks.values()].filter((m) => m.kind === kind);
   const settle = (can) => {
-    const sig = [...marks.keys()].sort().join('|');
+    /* a wish that was sent changes no count on any tab, so it never works the whole page out again (wishes-tab.js listens) */
+    const all = [...marks.keys()].sort(); const wish = all.filter((k) => k.startsWith('wish_')).join('|');
+    const sig = all.filter((k) => !k.startsWith('wish_')).join('|');
+    const wished = wish !== state.wish; state.wish = wish;
+    if (wished) setTimeout(() => document.dispatchEvent(new Event('cc-wishes')), 0);
     const changed = sig !== state.sig;
     const canChanged = can !== state.can;
     state.sig = sig; state.can = can;
@@ -103,7 +107,7 @@
   };
   const set = async (kind, ref, note) => {
     const j = await call('POST', '/marks', { kind, ref: str(ref), note: note || undefined });
-    const other = kind === 'meeting_void' ? 'meeting_held' : kind === 'meeting_held' ? 'meeting_void' : null;
+    const other = { meeting_void: 'meeting_held', meeting_held: 'meeting_void', wish_on: 'wish_off', wish_off: 'wish_on' }[kind];
     if (other) marks.delete(key(other, str(ref)));
     if (j.mark) marks.set(key(kind, str(ref)), { kind, ref: str(ref), by: str(j.mark.by), at: str(j.mark.at), note: j.mark.note || null });
     rev += 1;
@@ -457,7 +461,7 @@
   let sentQueued = false;
   const scanSent = () => { sentQueued = false; try { mountSent(); } catch (err) { /* a suggested message still works without the button */ } };
   const queueSent = () => { if (!sentQueued) { sentQueued = true; (window.requestAnimationFrame || setTimeout)(scanSent); } };
-  window.CC_MARKS = { can: () => state.can, loaded: () => state.loaded, get, list: listOf, set, clear, reload: () => load(true), voidText, meetingButtons };
+  window.CC_MARKS = { can: () => state.can, loaded: () => state.loaded, rev: () => rev, get, list: listOf, set, clear, reload: () => load(true), voidText, meetingButtons };
   const start = () => {
     /* On a remembered device the data can arrive before this file has loaded, and the meeting counts are then already
        worked out without the notes rule: work them out again, once, when that rule has something to say. */

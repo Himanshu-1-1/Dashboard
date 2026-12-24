@@ -90,6 +90,8 @@ QUERIES = {
     # drag the LinkedIn DM threads and the Fireflies notes (whose Participants line carries raw addresses) into
     # data.js, which the lock step encrypts wholesale.
     'contact_notes': {"sql": "select Note_Title, Note_Content, Parent_Id, Created_Time from Notes where Note_Title like 'Conversation note:%' order by id asc", "paged": True},
+    # The Wishes tab: birthdays (birthday_no_year keeps the month and the day only) and Zoho's Geography, the one field that says where someone is.
+    'wish_people': {"sql": "select Birthday, Other_Country from Contacts where Birthday is not null or Other_Country is not null order by id asc", "paged": True},
     'introductions': {"sql": "select Full_Name, Account_Name, Title, Email, Phone, LinkedIn, Relationship_Type, Tag, Priority, Introduced_By_Contact, Created_Time from Contacts where Introduced_By_Contact is not null order by Created_Time desc", "paged": True},
     # Introduced By People (multi-select, Hemang, Dec 7, 2026): one row per introduction in the linking module.
     # Merged into `introductions` by merge_introductions, so every reader keeps the single-lookup row shape.
@@ -179,6 +181,13 @@ def redact_unlinked_meetings(rows):
     for row in rows:
         if not row.get("Who_Id"):
             row["Event_Title"] = "Meeting (no contact linked)"
+
+
+def birthday_no_year(rows):
+    """A birthday is wished by its day, so the year, which would say someone's age, never leaves this script."""
+    for row in rows:
+        day = str(row.get("Birthday") or "")
+        row["Birthday"] = day[5:10] if re.match(r"^\d{4}-\d{2}-\d{2}", day) else None
 
 
 ONLINE_VENUE = re.compile(r"https?://|teams\.microsoft|zoom\.us|meet\.google|webex|\b(?:microsoft teams|ms teams|teams meeting|zoom|google meet|skype|online|virtual|video call|phone call)\b", re.I)
@@ -462,6 +471,7 @@ def review_queries(days=120):
         "brief_tasks": person_tasks(),
         "sign_docs": QUERIES["sign_docs"],
         "introductions": QUERIES["introductions"],
+        "wish_people": QUERIES["wish_people"],  # birthdays and Geography, for the wishes written ahead (scripts/wishes.mjs)
         "intro_links": QUERIES["intro_links"],
         # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
         # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
@@ -650,6 +660,8 @@ def main():
         if name == "meetings":
             redact_unlinked_meetings(rows)
             classify_meeting_venue(rows)
+        if name == "wish_people":
+            birthday_no_year(rows)
         if name == "brief_events":
             classify_meeting_venue(rows)  # online or in person; the join link itself never leaves this process
         datasets[name] = {"status": "success", "data": {"data": rows, "info": {"count": len(rows), "more_records": cut}}}

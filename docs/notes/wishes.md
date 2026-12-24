@@ -1,0 +1,87 @@
+# Wishes
+
+Files: `artifact/wishes.js`, `artifact/wishes-tab.js`, `artifact/wishes.css`, `scripts/wishes.mjs`, `scripts/wish_days.mjs`
+
+Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.test.mjs`, the wish tests in `tests/marks.test.mjs`
+
+**How it stands** (Dec 24, 2026)
+
+- **Wishes**, a tab under People: one occasion at a time (Christmas, New Year, birthdays, Eid al-Fitr, Holi, Easter, the Fourth of July, Diwali, Thanksgiving), the people to wish for it in order, and a message ready for each.
+- **Send a Christmas wish** (or whichever is near) stands at the top of every contact card and of every suggested message in the lists. It opens one menu of all the messages there are for that person, their suggested message included on a card.
+- Order: those who wished us first, then Priority 1, 99 and 3, then everyone else we have talked with; the latest contact first inside each.
+- Nobody's background is read from their name. Holi, Diwali, Eid and Easter list only people who exchanged that wish with us before, people in a country where the day is a public holiday, and people a teammate adds.
+- Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
+- Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near.
+
+**Also changed by**
+
+- [Christmas and New Year wishes](ask-claude.md#christmas-and-new-year-wishes)
+
+## One place for every wish
+
+**One place for every wish** (Hemang, Dec 24, 2026, 8:40 PM IST: "Give me one place under People for wishes or something. Even if it is birthday, Holi, Diwali, Christmas, Thanksgiving, whatever it is, we get a list of people that we should send out these wishes to, and that is prioritized. Even in their drafts or their contact cards on the dashboard, at the top, I see "Send a Christmas wish" or something. That's at the top, and I can open a dropdown and see all the different messages or the drafts."; branch `holiday-wishes`). On that evening's call Mack asked for Christmas wishes from his WhatsApp the same day, Priority 1 first, then 99.
+
+### Which occasion, and when
+
+`OCCASIONS` in `artifact/wishes.js`: each has its day, how many days before and after it the wish is offered, who it is for, and its wordings.
+To add one, add an entry there.
+
+- Christmas, New Year and the Fourth of July stand still; Thanksgiving and Easter are worked out; Holi, Diwali and Eid follow the moon and are a table (`MOON`). Holi and Diwali are filled to 2031, checked against the moon's own dates; Eid to 2028. When a table runs out the tab says so.
+- India's government lists Holi 2027 a day after the New Delhi calendar. The wish is offered over both days.
+- A day is a Central-time day.
+
+### Who is on a list
+
+| Occasion | Who |
+|---|---|
+| Christmas, New Year | Priority 1, 99 and 3, and everyone else with a conversation on record |
+| Thanksgiving, Fourth of July | the same people, without those known to live outside the United States |
+| Holi, Diwali, Eid, Easter | only those who exchanged that wish with us before, who are in a country where the day is a public holiday, or whom a teammate added |
+| Birthdays | everyone whose birthday is known, 45 days ahead |
+
+Priority 9, 11 and 33, Do Not Contact and our own people are on none.
+Mack asked for American contacts first. Hemang was told it would be priority and latest contact instead, since sorting by background would mean guessing from names.
+
+- **Where someone is**: Geography in Zoho (`Other_Country`), or the country code of their phone. Mailing Country is empty on every contact.
+- **Birthdays**: the Birthday field in Zoho (13 people had one that day), or the day our side last wished them a happy birthday (33 people). The year of a birthday never leaves the Zoho pull (`birthday_no_year`).
+- **Leave out** and **Add someone** are kept for everyone, for that occasion in every year (`wish_off`, `wish_on`).
+
+### What has been said already
+
+`scripts/wish_days.mjs`, run by the lock step, reads the bot's history for wishes between us and one person: the day, the occasion and which side said it, never the words (`wish_days`).
+
+- A group, an automatic reply ("we wish you a happy holiday season" from an out-of-office), and a birthday greeting that names somebody else do not count.
+- In a chat export kept as a note, only the lines that person or our side wrote count, each on its own day.
+- Tried on the live history that evening: about 30 people had been wished for the season already, eleven had wished us, and one false birthday ("the first person to wish me a happy birthday") led to a rule.
+
+A person already wished moves to **Already wished** at the foot of the list, with the day and how it is known.
+
+### The message
+
+- Everyone has three to five wordings for each occasion, written before and after the day. Which one opens first follows from their record, so people next to each other do not get the same words. "Glad to know them" is only for people we have talked with.
+- The name is the one their suggested message greets them by, else their first name.
+- **Open in WhatsApp** opens the chat with the words typed in. A number with no country code is used only when it is plainly American; otherwise the row says so, since a guess could reach a stranger. **Copy and open LinkedIn** and **Email** do the same there. The way we last talked with them comes first.
+- An edit stays while the page is open.
+
+### Written by Claude, ahead
+
+`scripts/wishes.mjs`, a step of `deal-signals.yml` (by itself: `-f part=wishes`).
+
+- For the people on a list whom we have talked with, for the occasions near, in the order of the tab: one message with a true detail from what was said, one short. 60 people a run (`WISHES_MAX_CALLS`), more with `until`.
+- One request a person, so no two histories are ever in one request. Written once an occasion, and again when the day has passed.
+- The words a detail rests on must stand in the record. A question, a link, business ("let's reconnect in January") or a missing name sends it back once; what still fails is dropped and the ready wordings stand.
+- Sealed onto the orphan `wishes-snapshot` branch.
+
+*What it costs*: about 1 cent a person on API credit, or the Claude plan when credit is out. Out of season nothing is asked.
+
+### The tick
+
+`wish_sent` in `backend/marks.js`: who, when and the channel when it is known.
+It is no follow-up: it moves no count and closes nothing that is owed.
+Wishes have a limit of their own a day (2,000) and a list of their own, so hundreds of them never crowd out the other marks, and a tick does not make the page work every number out again.
+
+*Not in it*: a prospect's demo (`LEFT_OUT`, `HIDDEN_TABS`); a login with part of the data; writing a birthday to Zoho from the page.
+
+*Checked*: unit tests for the rules, the reading of the history, the job against a stand-in for Claude, and the ticks; 40 checks on a made-up page. Not yet written by the real Claude.
+
+*To undo*: take the two scripts and the stylesheet out of `refresh.yml` and `site/index.html` with the tab's button and section, and the step out of `deal-signals.yml`.
