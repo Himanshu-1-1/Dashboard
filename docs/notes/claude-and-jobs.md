@@ -166,9 +166,11 @@ So a change to `PROMPT_V` is a cost: say what it will be before making one.
 
 *The words were wrong.* The backend called every credit problem a spend limit. Out of credit and at the monthly limit are now told apart (`unpaid` in `backend/models.js`), each with where in the Claude Console it is put right.
 
+*What the new words broke.* The check after a backend deploy knows an account that cannot pay by those very words, and it still looked for the old ones. So the deploy of this merge was marked as failed at 11:14 PM IST, though the Worker was live and right: the page showed the new words, and wrong logins and wrong job proofs were refused when tried by hand. The check now knows both sentences, and a test (`tests/claude-api.test.mjs`) reads the workflow, so the two cannot drift apart again (branch `deploy-check`, on `main` since Dec 24, 2026, 11:25 PM IST; Hemang: "Sure").
+
 *What it means for the plan*: a normal day of jobs is roughly 2 to 3 million tokens read and 0.3 million written, about what writing everybody's Christmas wishes again took. Credit goes from about $5 a day to about $1, for web searches, plus what the buttons use.
 
-*Checked*: six new cases for the client (the plan first, a web search, the plan's limit, a refused token, both gone, the one-word check), Data health with old and new rows side by side, and the errors told apart, all against stand-ins; and one real run of the hourly scan from the branch, whose row read `first` and `credit: credit` on the live page. **Not known until it runs**: how the first full day fits beside Hemang's own use of the plan. When the plan is at its limit at 4:15 PM IST, the run GitHub starts later that evening goes on from there.
+*Checked*: six new cases for the client (the plan first, a web search, the plan's limit, a refused token, both gone, the one-word check), Data health with old and new rows side by side, and the errors told apart, all against stand-ins; and one real run of the hourly scan from the branch, whose row read `first` and `credit: credit` on the live page. On `main` the first scheduled run, the meeting briefs at 11:16 PM IST that night, wrote 5 briefs on the plan (200,000 tokens read, 47,000 written) and left the company lookups for when there is credit. **Not known until it runs**: how the first full day fits beside Hemang's own use of the plan. When the plan is at its limit at 4:15 PM IST, the run GitHub starts later that evening goes on from there.
 
 *Undo*: set the repository variable `CLAUDE_FIRST` to `api`; nothing has to be deployed.
 

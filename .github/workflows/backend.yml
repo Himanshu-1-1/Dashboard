@@ -144,9 +144,10 @@ jobs:
           echo "Signed-in test ask: HTTP $code $(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify({ok:j.ok,code:j.code,error:j.error,answer:j.answer,usage:j.usage}))' "$RUNNER_TEMP/ping.json")"
           # When the Claude account cannot pay for requests, the answer says so. That is no fault of this deploy, and
           # stopping there left every check below undone (Dec 24, 2026): warn, leave the two test asks out, and go on.
+          # The words are those of unpaid() in backend/models.js; tests/claude-api.test.mjs keeps the two in step.
           unpaid=""
           if [ "$code" != "200" ]; then
-            grep -q 'has reached its spend limit' "$RUNNER_TEMP/ping.json" || { echo "::error::A signed-in ask did not go through."; exit 1; }
+            grep -qE 'is out of API credit|has reached its spend limit' "$RUNNER_TEMP/ping.json" || { echo "::error::A signed-in ask did not go through."; exit 1; }
             unpaid=1
             echo "::warning::The Claude account is out of credit or at its spend limit, so the two test asks are left out. Everything else is checked."
           fi
