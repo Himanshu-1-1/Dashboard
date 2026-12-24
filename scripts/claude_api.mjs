@@ -20,10 +20,12 @@
 //     error carries `fatal`, `claude.stopped` says why, every later call fails at once without being sent, and the job
 //     writes out what it has and logs `claude.stopLine()` (on Dec 23, 2026 the credit ran out partway through the drafts
 //     and everything written and paid for in that run was lost);
-//   - with the CLAUDE_CODE_OAUTH_TOKEN secret, credit or the spend limit running out does not end the calls: the rest of
-//     the run is written through the team's Claude plan (scripts/claude_plan.mjs), at most `planMax` answers a run so a job
-//     cannot use the plan up. The run row carries `plan`, and Data health says so. A request that searches the web is the
-//     one thing it cannot do: that one waits for credit;
+//   - with the CLAUDE_CODE_OAUTH_TOKEN secret the team's Claude plan writes first (scripts/claude_plan.mjs; Hemang, Dec 24,
+//     2026), and API credit is kept for what only it can pay for: Ask Claude, Legal review and the other buttons on the
+//     dashboard, and here a request that searches the web. When the plan is at its own limit the run stops and the rest
+//     waits for the next one; credit is not touched. Only when the plan cannot be used at all (its token is refused, or
+//     Claude Code does not start) does the run go on with credit, and it says so. CLAUDE_FIRST=api puts credit first again:
+//     the plan then takes over once credit or the spend limit runs out, with at most `planMax` answers a run;
 //   - a model this account cannot use (Opus 5.6 needs 30 days of data retention) is replaced by `fallback` for the rest of
 //     the run, said once in the log and on the run row;
 //   - every token is counted by model and priced. The log line carries the counts (Actions logs of a public repo are
@@ -91,6 +93,9 @@ async function readStream(res) {
 const stopOf = (msg) => (/credit balance|billing/i.test(msg) ? 'credit' : /usage limit/i.test(msg) ? 'limit' : /api[ -]key|\b401\b/i.test(msg) ? 'key' : 'access');
 const STOPPED = { credit: 'the Claude account ran out of credit', limit: 'the Claude account reached its spend limit', key: 'the Claude API key was refused', access: 'the Claude account refused the request',
   plan_limit: 'API credit ran out, and then the Claude plan reached its own limit', plan_cap: 'API credit ran out, and this run used its share of the Claude plan', plan_token: 'API credit ran out, and the Claude plan token was refused', plan_start: 'API credit ran out, and Claude Code could not be started for the plan' };
+/* with the plan first, these two have nothing to do with credit */
+const STOPPED_FIRST = { ...STOPPED, plan_limit: 'the Claude plan reached its own limit', plan_cap: 'this run used the share of the Claude plan it may use' };
+const RUN_SHARE = 600; /* answers a run at most with the plan first: more than any job's own limit asks for on a normal day */
 
 /* `onFatal(message)` ends a run that has nothing to show yet; without it, or later on, the error is thrown with `fatal` set. */
 export function makeClaude({ model, fallback = null, onFatal = null, env = process.env, api = null, log = console.log, planMax = 80, plan = makePlan({ env }) } = {}) {
@@ -102,47 +107,55 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
   const plain = new Set(); /* models that do not take the effort field */
   const wait = Number(env.CLAUDE_RETRY_MS || 2000);
   let now = model; let stopped = null; let why = ''; let sent = 0; /* requests on their way */
-  let onPlan = null; const planned = { calls: 0, used: noUsage(), answers: 0 }; /* since the account stopped paying */
+  const first = Boolean(plan) && str(env.CLAUDE_FIRST).trim().toLowerCase() !== 'api'; const words = first ? STOPPED_FIRST : STOPPED;
+  let onPlan = first ? 'first' : null; const planned = { calls: 0, used: noUsage(), answers: 0 }; /* what the plan was asked and gave */
+  let off = ''; let broke = ''; /* why the plan could not be used after all; why the account would not pay for a web search */
   /* A run started by hand may be given more of the plan, and a time to stop at (the workflow's `until`). */
-  const share = Number(env.CLAUDE_PLAN_MAX) || planMax; const until = Date.parse(env.CLAUDE_PLAN_UNTIL || '');
+  const share = Number(env.CLAUDE_PLAN_MAX) || (first ? RUN_SHARE : planMax); const until = Date.parse(env.CLAUDE_PLAN_UNTIL || '');
   const over = (msg) => { const e = new Error(msg); e.fatal = true; return e; };
   /* A refusal comes back sooner than an answer, so a run is ended only once nothing is on its way any more: a request sent
      beside the refused one may still bring an answer worth keeping. */
   const end = () => { if (onFatal && stopped && !spent.size && !planned.answers && !sent) onFatal(why); };
   const fatal = (msg) => {
     const kind = stopOf(msg);
-    if (plan && (kind === 'credit' || kind === 'limit')) {
+    if (plan && !off && (first || kind === 'credit' || kind === 'limit')) { /* with the plan first, the API is only asked for a web search */
+      if (first && !broke) { broke = kind; log(`::warning::${STOPPED[kind][0].toUpperCase()}${STOPPED[kind].slice(1)}, so nothing can be looked up on the web in this run. The writing goes on through the Claude plan.`); }
       if (!onPlan) { onPlan = kind; log(`::warning::${STOPPED[kind][0].toUpperCase()}${STOPPED[kind].slice(1)}. The rest of this run is written through the Claude plan, at most ${share} answers${Number.isFinite(until) ? `, until ${new Date(until).toISOString()}` : ''}.`); }
       const e = new Error(msg); e.plan = true; throw e;
     }
-    stopped = stopped || kind; why = why || msg; end(); throw over(msg);
+    stopped = stopped || (off && (kind === 'credit' || kind === 'limit') ? 'plan_' + off : kind); why = why || msg; end(); throw over(msg);
   };
   /* The same request, answered on the plan. */
   async function viaPlan(body) {
-    if (body.tools) throw over('Searching the web needs API credit, which ran out.');
+    if (body.tools) throw over(broke && broke !== 'credit' ? `Searching the web needs the API: ${STOPPED[broke]}.` : 'Searching the web needs API credit, which ran out.');
     if (body.messages.length !== 1) throw new Error('a conversation cannot go on through the plan');
-    const give = (kind, msg) => { stopped = stopped || kind; why = why || msg; throw over(STOPPED[stopped]); };
-    if (stopped) throw over(STOPPED[stopped]);
-    if (planned.calls >= share || Date.now() >= until) give('plan_cap', STOPPED.plan_cap); /* no `until` is NaN, which nothing reaches */
+    const give = (kind, msg) => { stopped = stopped || kind; why = why || msg; throw over(words[stopped]); };
+    if (stopped) throw over(words[stopped]);
+    if (planned.calls >= share || Date.now() >= until) give('plan_cap', words.plan_cap); /* no `until` is NaN, which nothing reaches */
     planned.calls += 1;
     try {
       const data = await plan.ask({ model: body.model, system: textIn(body.system), user: textIn(body.messages[0].content), max: body.max_tokens, effort: (body.output_config || {}).effort });
       planned.answers += 1; addUsage(planned.used, usageOf(data.usage));
       return data;
     } catch (err) {
+      if (first && (err && (err.kind === 'token' || err.kind === 'start'))) {
+        if (!off) { off = err.kind; onPlan = null; log(`::warning::${err.kind === 'token' ? 'The Claude plan token was refused' : 'Claude Code could not be started for the Claude plan'}, so the rest of this run uses API credit.`); }
+        const e = new Error(str(err.message)); e.back = true; throw e;
+      }
       if (['limit', 'token', 'start'].includes(err && err.kind)) give('plan_' + err.kind, str(err.message));
       throw err;
     }
   }
-  if (!key) fatal('ANTHROPIC_API_KEY is not set.');
+  if (!key && !first) fatal('ANTHROPIC_API_KEY is not set.');
 
   /* One request, tried until it is answered. Only what a retry can fix is retried. */
   async function post(body) {
-    if (stopped) throw over(STOPPED[stopped]);
+    if (stopped) throw over(words[stopped]);
     tally.calls += 1; sent += 1;
     try {
-      if (!onPlan) { try { return await tries(body); } catch (err) { if (!err.plan) throw err; } }
-      return await viaPlan(body);
+      if (!onPlan || (first && body.tools && !broke)) { try { return await tries(body); } catch (err) { if (!err.plan) throw err; } }
+      try { return await viaPlan(body); } catch (err) { if (!err.back) throw err; }
+      return await tries(body); /* the plan cannot be used in this run */
     } finally { sent -= 1; end(); }
   }
   async function tries(body) {
@@ -222,13 +235,24 @@ export function makeClaude({ model, fallback = null, onFatal = null, env = proce
     get model() { return now; },
     /* null, or why the calls ended before the work did: credit, limit, key or access */
     get stopped() { return stopped; },
-    stopLine: () => `::error::Stopped early: ${STOPPED[stopped]}. What was done before that is kept; the rest waits for the next run.`,
-    /* null, or why the plan is answering: credit or limit */
+    /* is the plan asked first */
+    first,
+    /* Does the account still pay? One word asked of the API itself, for Data health and the buttons that need it: 'ok',
+       'credit', 'limit', 'key' or 'access', and '' when it could not be told. */
+    async credit() {
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ model: fallback || now, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] }) }).catch(() => null);
+      if (!res) return '';
+      if (res.ok) return 'ok';
+      const detail = `${res.status}: ${(await res.text().catch(() => '')).slice(0, 600)}`;
+      return res.status === 401 || res.status === 403 || /credit balance|usage limit|billing/i.test(detail) ? stopOf(detail) : '';
+    },
+    stopLine: () => `::error::Stopped early: ${words[stopped]}. What was done before that is kept; the rest waits for the next run.`,
+    /* null, or why the plan is answering: first, credit or limit */
     get onPlan() { return onPlan; },
     /* for the run row: what was used and what it cost, in dollars at list price */
     row() {
       const u = total();
-      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}), ...(planned.calls ? { plan: { why: onPlan, calls: planned.calls, answers: planned.answers, tokens_in: tokensIn(planned.used), tokens_out: planned.used.out } } : {}), ...(stopped ? { stopped } : {}) };
+      return { calls: tally.calls, asked_again: tally.again + tally.reworded, refused: tally.refused, tokens_in: tokensIn(u), tokens_out: u.out, usd: Math.round(micro() / 1e4) / 100, ...(tally.fell ? { fell: tally.fell } : {}), ...(planned.calls ? { plan: { why: onPlan, calls: planned.calls, answers: planned.answers, tokens_in: tokensIn(planned.used), tokens_out: planned.used.out } } : {}), ...(first ? { first: true } : {}), ...(off ? { off } : {}), ...(stopped ? { stopped } : {}) };
     },
     line() {
       const u = total(); const k = (x) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : String(x));

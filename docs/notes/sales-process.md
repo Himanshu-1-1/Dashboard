@@ -10,6 +10,7 @@ Tests: `tests/gaps-rules.test.mjs`
 - The constraint is the stage furthest below its target that still has people waiting in front of it.
 - Research keeps only what a person's own page, a recognized publication, published research or a sales training firm says, with a link, at most two points from any one voice. It is given the topic only, never a record of ours.
 - A yes on a scored call stands only with the sentence from the transcript that shows it.
+- The research takes at most 4 topics a run since Dec 24, 2026 (it was 10), because it is what uses API credit most ([The Claude plan first](claude-and-jobs.md#the-claude-plan-first)). Each topic is still looked up once a week.
 - It needs a login that holds all the data, and is locked in the demo.
 
 **Also changed by**

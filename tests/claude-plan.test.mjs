@@ -1,5 +1,6 @@
-/* Going on through the team's Claude plan when API credit runs out (scripts/claude_plan.mjs, scripts/claude_api.mjs), against
-   a stand-in for the `claude` program and a fake API. No network, no real token, no real data. */
+/* The team's Claude plan as the jobs' writer (scripts/claude_plan.mjs, scripts/claude_api.mjs): first, with API credit kept
+   for what only it can pay for, or, with CLAUDE_FIRST=api, once credit runs out. Against a stand-in for the `claude` program
+   and a fake API. No network, no real token, no real data. */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -95,9 +96,47 @@ const NO_CREDIT = { status: 400, json: { type: 'error', error: { type: 'invalid_
 const setup = (p, replies, opts = {}) => {
   const calls = []; const logs = []; let ended = null;
   globalThis.fetch = async (url, init) => { calls.push(JSON.parse(init.body)); const r = replies[Math.min(calls.length, replies.length) - 1]; return new Response(JSON.stringify(r.json), { status: r.status, headers: { 'content-type': 'application/json' } }); };
-  const claude = makeClaude({ model: 'claude-sonnet-5-5', env: ENV(p), log: (l) => logs.push(l), onFatal: (m) => { ended = m; }, ...opts });
+  const claude = makeClaude({ model: 'claude-sonnet-5-5', log: (l) => logs.push(l), onFatal: (m) => { ended = m; }, ...opts, env: { CLAUDE_FIRST: 'api', ...(opts.env || ENV(p)) } });
   return { claude, calls, logs, ended: () => ended };
 };
+
+const first = (p, replies, opts = {}) => setup(p, replies, { ...opts, env: { ...(opts.env || ENV(p)), CLAUDE_FIRST: '' } });
+const SEARCH = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }];
+
+test('the plan writes first and the API is not asked at all, however much credit there is', async () => {
+  const p = program([RESULT({ result: '{"n":2}' })]); const { claude, calls, logs } = first(p, [answer('{"n":1}')], { planMax: 1 });
+  for (const user of ['a', 'b', 'c']) assert.deepEqual(await claude.json({ system: 'rules', user, max: 6000, effort: 'medium' }), { n: 2 }, 'the share for a run without credit does not bind');
+  assert.equal(calls.length, 0); assert.equal(claude.first, true); assert.equal(claude.stopped, null); assert.deepEqual(logs, []);
+  const row = claude.row(); assert.deepEqual([row.first, row.usd, row.plan.why, row.plan.answers, row.off, row.stopped], [true, 0, 'first', 3, undefined, undefined]);
+});
+
+test('a search of the web is what credit is for: it goes to the API, and without credit it alone waits', async () => {
+  const p = program([RESULT()]); const { claude, calls, logs } = first(p, [answer('found it'), NO_CREDIT]);
+  assert.equal((await claude.text({ system: 's', user: 'look it up', tools: SEARCH })).text, 'found it'); assert.deepEqual(await claude.json({ system: 's', user: 'write it' }), { ok: true }); assert.equal(calls.length, 1);
+  await assert.rejects(claude.text({ system: 's', user: 'look this up', tools: SEARCH }), (e) => e.fatal === true && /needs API credit/.test(e.message)); await assert.rejects(claude.text({ system: 's', user: 'and this', tools: SEARCH }), /needs API credit/);
+  assert.equal(calls.length, 2, 'once turned down, it is not asked again in this run'); assert.equal(logs.length, 1); assert.match(logs[0], /ran out of credit, so nothing can be looked up on the web/);
+  assert.equal(claude.stopped, null); assert.deepEqual(await claude.json({ system: 's', user: 'write on' }), { ok: true });
+});
+
+test('at the plan’s own limit the run stops, and credit is left alone', async () => {
+  const p = program([RESULT(), LIMIT]); const { claude, calls, ended } = first(p, [answer('{"n":1}')]);
+  await claude.json({ system: 's', user: 'a' }); await assert.rejects(claude.json({ system: 's', user: 'b' }), (e) => e.fatal === true); await assert.rejects(claude.json({ system: 's', user: 'c' }), (e) => e.fatal === true);
+  assert.equal(calls.length, 0); assert.equal(claude.stopped, 'plan_limit'); assert.equal(claude.row().stopped, 'plan_limit'); assert.match(claude.stopLine(), /^::error::Stopped early: the Claude plan reached its own limit\./); assert.equal(ended(), null, 'what was written is kept');
+  const none = first(program([LIMIT]), [answer('x')]); await assert.rejects(none.claude.json({ system: 's', user: 'a' })); assert.match(none.ended(), /5-hour limit/, 'a run with nothing to show ends there, and the later one tries again');
+});
+
+test('when the plan cannot be used at all, the run goes on with credit and says so', async () => {
+  const p = program([REFUSED]); const { claude, calls, logs } = first(p, [answer('{"n":1}')]);
+  assert.deepEqual(await claude.json({ system: 's', user: 'a' }), { n: 1 }, 'the very request the plan refused'); assert.deepEqual(await claude.json({ system: 's', user: 'b' }), { n: 1 });
+  assert.equal(p.calls().length, 1, 'the plan is not asked again in this run'); assert.equal(calls.length, 2); assert.equal(claude.row().off, 'token'); assert.equal(logs.length, 1); assert.match(logs[0], /token was refused, so the rest of this run uses API credit/);
+  const both = first(program([REFUSED]), [NO_CREDIT]); await assert.rejects(both.claude.json({ system: 's', user: 'a' }), (e) => e.fatal === true); assert.equal(both.claude.stopped, 'plan_token'); assert.match(both.claude.stopLine(), /API credit ran out, and the Claude plan token was refused/);
+});
+
+test('whether the account pays is asked of the API itself, in one word', async () => {
+  const ask = async (r) => first(program([RESULT()]), [r]).claude.credit(); const e = (status, message, type = 'invalid_request_error') => ({ status, json: { type: 'error', error: { type, message } } });
+  assert.equal(await ask(answer('H')), 'ok'); assert.equal(await ask(NO_CREDIT), 'credit'); assert.equal(await ask(e(400, 'You have reached your specified API usage limits.')), 'limit'); assert.equal(await ask(e(401, 'invalid x-api-key', 'authentication_error')), 'key'); assert.equal(await ask(e(529, 'Overloaded', 'overloaded_error')), '', 'a busy API says nothing about the account');
+  const { claude, calls } = first(program([RESULT()]), [answer('H')]); await claude.credit(); assert.equal(calls[0].max_tokens, 1); assert.equal(claude.row().calls, 0);
+});
 
 test('credit runs out partway: the rest of the run is written through the plan, and the row and the log say so', async () => {
   const p = program([RESULT({ result: '{"n":2}' })]);
@@ -177,7 +216,7 @@ test('nothing of it is left behind when the job ends', async () => {
 
 test('the check says whether the token opens the plan, and never prints it', () => {
   const check = (env) => { const r = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/claude_plan.mjs', import.meta.url)), 'check'], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' }); return { said: r.stdout.trim(), code: r.status }; };
-  assert.deepEqual(check({}), { said: 'Claude plan token: not set. When API credit runs out, the daily jobs wait for it.', code: 0 });
+  assert.deepEqual(check({}), { said: 'Claude plan token: not set. The jobs use API credit, and wait when it runs out.', code: 0 });
   assert.deepEqual(check(ENV(program([RESULT({ result: 'ready' })]))), { said: 'Claude plan token: works.', code: 0 });
   assert.deepEqual(check(ENV(program([LIMIT]))), { said: 'Claude plan token: accepted, but the plan is at its limit right now.', code: 0 });
   const no = check(ENV(program([REFUSED])));

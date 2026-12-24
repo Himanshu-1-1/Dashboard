@@ -35,6 +35,7 @@ jobs:
     env:  # empty on the hourly run (scripts/claude_api.mjs, scripts/claude_plan.mjs)
       CLAUDE_PLAN_UNTIL: ${{ inputs.until }}
       CLAUDE_PLAN_MAX: ${{ inputs.until && '5000' || '' }}
+      CLAUDE_FIRST: ${{ vars.CLAUDE_FIRST }}  # api: API credit first, the Claude plan once it runs out
     steps:
       - uses: actions/checkout@v4
 
@@ -110,7 +111,7 @@ jobs:
           OPS_MAX_CALLS_DAY: ${{ inputs.until && '1000' || vars.OPS_MAX_CALLS_DAY }}
           OPS_MAX_REVIEWS: ${{ vars.OPS_MAX_REVIEWS }}
           OPS_MAX_REVIEWS_DAY: ${{ vars.OPS_MAX_REVIEWS_DAY }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}  # optional: when API credit runs out, up to 12 answers an hour through the Claude plan
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}  # optional: with it the Claude plan writes, and API credit is kept for the buttons on the dashboard
         run: node scripts/ops_scan.mjs --zoho "$RUNNER_TEMP/ops.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
 
       - name: Seal and push to ops-snapshot

@@ -44,6 +44,14 @@ export function costOf(model, u) {
 export const refusalOf = (data) => (data && data.stop_reason === 'refusal' ? { category: str(data.stop_details && data.stop_details.category).replace(/[^a-z_ -]/gi, '').slice(0, 40) } : null);
 export const refusedWords = (what, r) => `Claude declined to ${what}: its own safety rules stopped the answer${r && r.category ? ` (the reason it gives: ${r.category.replace(/_/g, ' ')})` : ''}. Nothing is wrong with the dashboard. Word it differently, or ask for a smaller part of it.`;
 
+/* What to tell a person when the account will not pay for a request; '' when that is not what is wrong. Out of credit and
+   at the monthly limit are put right in two places, so they are never named for each other. */
+export const unpaid = (data) => {
+  const t = JSON.stringify(data || {});
+  if (/usage limits?/i.test(t)) return 'The Claude account has reached its spend limit for this month. Hemang can raise it in the Claude Console, under Spend limits.';
+  return /credit|billing/i.test(t) ? 'Claude is out of API credit, so it cannot answer here for now. Hemang can add credit in the Claude Console, under Billing.' : '';
+};
+
 /* The account cannot use this model: it does not exist for the key, the key is not allowed it, or it needs a data
    retention setting the account does not have (Opus 5.6 asks for 30 days). Not a fault a retry can fix. */
 export function cannotUse(status, data) {

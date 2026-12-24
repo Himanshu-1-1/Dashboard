@@ -10,6 +10,7 @@ Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.te
 - **Send a Christmas wish** (or whichever is near) stands at the top of every contact card and of every suggested message in the lists. It opens one menu of all the messages there are for that person, their suggested message included on a card.
 - Order: those who wished us first, then Priority 1, 99 and 3, then everyone else we have talked with; the latest contact first inside each.
 - Nobody's background is read from their name. Holi, Diwali, Eid and Easter list only people who exchanged that wish with us before, people in a country where the day is a public holiday, and people a teammate adds.
+- **Message them on** splits a list by where we last wrote with each person: WhatsApp, LinkedIn or email, one place each. **Expand** opens a message large, with every other one for that person beside it.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
 - Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
 - A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
@@ -136,3 +137,22 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 
 **Undo**: put `scripts/wishes.mjs`, `scripts/wish_days.mjs` and the two lines in `artifact/wishes-tab.js` back; what is written stays until `PROMPT_V` differs.
 
+## Where to message them, and the message large
+
+**Where to message them, and the message large** (Hemang, Dec 24, 2026, 10:48 PM IST: "Also add a filter for messaging someone on whatsapp vs. Linkedin" and "Also add a button to expand the message"; branch `wishes-ways`).
+
+*The filter.* There was one, a menu reading Any way to reach them, and it was easy to miss and answered another question: it listed everyone with a phone number under WhatsApp, and nearly the whole list under LinkedIn as well.
+
+- Buttons now stand above the list: Any, WhatsApp, LinkedIn, Email, each with its count.
+- Each person is in one place only (`wayOf`): where we last wrote to each other, or where their next suggested message goes. Somebody we never wrote with is under LinkedIn, else WhatsApp, else email, whichever we have. So two people can share a list out and nobody gets two.
+- A line under the buttons says how many more could be reached there, and shows them on a click.
+- With a place chosen, its button comes first in every row.
+- Under WhatsApp, somebody with no number in Zoho says so: the message has to be copied into the chat.
+
+*Expand.* A button beside the menu, on the tab, on a contact card and above a draft. It opens the message in large type with every other message for that person written out beside it, their next suggested message too when it was opened from a card. A click takes one; an edit is kept when it closes. Mark sent closes it.
+
+*Read as* a bigger box, not as longer text; Hemang was told so while it was built.
+
+*Checked*: the page tests for the tab, the card and a phone on made-up data (49, 9 and 4), and the branch on the live data, looking only.
+
+*Undo*: `wayOf`, `byWay` and `expand` in `artifact/wishes-tab.js`, and the block for `.cc-ws-dlg` in `artifact/wishes.css`.

@@ -17,7 +17,7 @@
     coverageDays: 2, messagesDays: 14, networkDays: 45, timestationH: 3, paySheetDays: 35, opsH: 3,
   };
   /* Why Claude turned a job down partway (scripts/claude_api.mjs, `stopped` on the run row), for the list and the pill.
-     The `plan_` ones are about the way round it: with a token for the Claude plan, a run out of credit goes on there. */
+     The `plan_` ones are for a run that asked the API first and went on through the Claude plan once credit ran out. */
   const STOP = {
     credit: { why: 'the Claude account ran out of credit', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing' },
     limit: { why: 'the Claude account reached its spend limit', pill: 'Claude is at its spend limit', fix: 'Someone has to raise the spend limit in the Claude Console' },
@@ -28,6 +28,22 @@
     plan_token: { why: 'API credit ran out, and the token for the Claude plan was refused', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing, or replace the plan’s token in GitHub' },
     plan_start: { why: 'API credit ran out, and Claude Code could not be started for the plan', pill: 'Claude is out of credit', fix: 'Someone has to add credit in the Claude Console, under Billing; the run on GitHub says what went wrong' },
   };
+
+  /* Since Dec 24, 2026 the plan writes first (`first` on the run row) and credit is kept for the buttons: a job stopped by the
+     plan says so, and has nothing to do with credit. */
+  const STOP_FIRST = {
+    plan_limit: { why: 'the Claude plan reached its own limit', pill: 'Claude plan at its limit', fix: 'Nothing to do: each run goes on by itself once the plan’s limit resets' },
+    plan_cap: { why: 'the run used the share of the Claude plan it may use', pill: 'Claude plan at its limit', fix: 'Nothing to do: the rest is done in the next run' },
+  };
+  const stopOf = (s) => (s.first && STOP_FIRST[s.stop]) || STOP[s.stop];
+  /* What the hourly scan heard when it asked the API itself whether the account still pays. */
+  const CREDIT = {
+    credit: { pill: 'API credit is out', why: 'API credit has run out', fix: 'Someone has to add credit in the Claude Console, under Billing' },
+    limit: { pill: 'API is at its spend limit', why: 'The Claude account has reached its spend limit for the month', fix: 'Someone has to raise it in the Claude Console, under Spend limits' },
+    key: { pill: 'Claude refused the key', why: 'The Claude API key was refused', fix: 'The key has to be replaced' },
+    access: { pill: 'Claude refused the account', why: 'The Claude account refuses requests', fix: 'The Claude Console says why' },
+  };
+  const OFF = { token: 'The Claude plan’s token was refused', start: 'Claude Code could not be started for the Claude plan' };
 
   const str = (v) => (v == null ? '' : String(v));
   const ms = (v) => { const t = Date.parse(str(v)); return Number.isFinite(t) ? t : null; };
@@ -109,8 +125,9 @@
       const run = runOf(id) || {}; const spend = run.spend || {};
       const s = timed(key, label, ms(run.at), limitH, now, feeds, how);
       if (Number(spend.calls) > 0) s.asked = true;
+      if (spend.first) s.first = true; if (OFF[spend.off]) s.off = spend.off; if (run.credit) s.credit = str(run.credit);
       if (spend.stopped) { s.stop = STOP[spend.stopped] ? spend.stopped : 'access'; s.state = 'behind'; }
-      else if (spend.plan && Number(spend.plan.answers) > 0) s.plan = true; /* finished, on the Claude plan */
+      else if (spend.plan && !spend.first && Number(spend.plan.answers) > 0) s.plan = true; /* finished, on the Claude plan, since credit is out */
       out.push(s);
     };
     asks('deal_signals', 'review', 'Daily review for possible deals', LIMITS.reviewH, 'Possible deals not in Zoho', 'A daily job on GitHub');
@@ -140,12 +157,18 @@
     const zoho = sources.find((s) => s.key === 'zoho');
     if (zoho && zoho.state === 'behind') return { level: 'bad', text: `Zoho data is ${ageWords(zoho)} old`, behind, unknown };
     if (zoho && zoho.state === 'unknown') return { level: 'warn', text: 'Data age not known', behind, unknown };
-    const last = sources.filter((s) => s.asked && s.at != null).sort((a, b) => b.at - a.at)[0];
-    if (last && last.stop) return { level: 'warn', text: STOP[last.stop].pill, behind, unknown, stop: last.stop };
+    const paid = creditOf(sources); /* newer than what an older run found out about credit, it is what counts */
+    const said = (s) => paid && !s.first && paid.at >= s.at && (s.plan || /^(?:credit|limit|plan_\w+)$/.test(str(s.stop)));
+    const last = sources.filter((s) => s.asked && s.at != null && !said(s)).sort((a, b) => b.at - a.at)[0];
+    if (last && last.stop) return { level: 'warn', text: stopOf(last).pill, behind, unknown, stop: last.stop, about: stopOf(last), first: Boolean(last.first) };
+    if (last && last.off) return { level: 'warn', text: 'Jobs are using API credit', behind, unknown, off: last.off };
     if (last && last.plan) return { level: 'warn', text: 'API credit is out', behind, unknown, plan: true };
+    if (paid && CREDIT[paid.state]) return { level: 'warn', text: CREDIT[paid.state].pill, behind, unknown, credit: paid.state };
     if (behind.length) return { level: 'warn', text: `${behind.length} ${behind.length === 1 ? 'source' : 'sources'} behind`, behind, unknown };
     return { level: 'ok', text: 'Data current', behind, unknown };
   }
+  /* { state, at } from the newest run that asked, or null when none has or it could not be told */
+  function creditOf(sources) { const s = sources.filter((x) => x.credit && x.at != null).sort((a, b) => b.at - a.at)[0]; return s ? { state: s.credit, at: s.at } : null; }
   function ageWords(s) {
     if (s.age == null) return 'not known';
     if (s.kind === 'day') return s.age <= 0 ? 'today' : s.age === 1 ? '1 day' : `${s.age} days`;
@@ -154,7 +177,7 @@
     return `${Math.round(s.age / 24)} days`;
   }
 
-  const API = { LIMITS, STOP, sourcesOf, summarize, ageWords };
+  const API = { LIMITS, STOP, STOP_FIRST, CREDIT, sourcesOf, summarize, creditOf, ageWords };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (!root || !root.document) return;
   root.CC_HEALTH = API;
@@ -195,17 +218,19 @@
       const a = asOf(s);
       const when = el('td', null, a.text); if (a.title) when.title = a.title;
       const st = el('td'); st.append(el('span', 'cc-health-pill cc-health-pill-' + s.state, STATE[s.state]));
-      if (s.state === 'behind') st.append(el('small', s.stop ? 'cc-health-why' : null, s.stop ? ` stopped early: ${STOP[s.stop].why}` : ` limit ${s.limit}`));
+      if (s.state === 'behind') st.append(el('small', s.stop ? 'cc-health-why' : null, s.stop ? ` stopped early: ${stopOf(s).why}` : ` limit ${s.limit}`));
       else if (s.plan) st.append(el('small', 'cc-health-why', ' written through the Claude plan, since API credit is out'));
       tr.append(el('td', 'cc-health-src', s.label), when, el('td', null, s.age == null ? '' : ageWords(s)), st, el('td', null, s.feeds), el('td', null, s.how));
       tb.append(tr);
     });
     table.append(tb);
     const wrap = el('div', 'cc-health-wrap'); wrap.append(table);
-    const stop = sum.stop && STOP[sum.stop];
+    const stop = sum.stop && sum.about;
     /* what waits: everything that asks Claude, or, while the plan answers for the jobs, only what has no way round */
-    const waits = sum.stop === 'access' ? '' : sum.plan || sum.stop === 'plan_cap' ? ' Ask Claude and Legal review wait for credit, then start again by themselves.' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.';
+    const waits = sum.stop === 'access' || sum.first ? '' : sum.plan || sum.stop === 'plan_cap' ? ' Ask Claude and Legal review wait for credit, then start again by themselves.' : ' Ask Claude, Legal review, suggested messages, meeting briefs and the hourly scan wait for that, then start again by themselves.';
     const first = stop ? [el('p', 'cc-health-lede cc-health-stop', `${cap(stop.why)}. ${stop.fix}.${waits}`)]
+      : sum.off ? [el('p', 'cc-health-lede cc-health-stop', `${OFF[sum.off]}, so the daily and hourly jobs are using API credit, which Ask Claude and Legal review need. ${sum.off === 'token' ? 'Make a new token with claude setup-token and put it in GitHub.' : 'The run on GitHub says what went wrong.'}`)]
+      : sum.credit ? [el('p', 'cc-health-lede cc-health-stop', `${CREDIT[sum.credit].why}. ${CREDIT[sum.credit].fix}. Ask Claude, Write one now, Legal review and looking things up on the web wait for that. The daily and hourly jobs do not: they run on the Claude plan.`)]
       : sum.plan ? [el('p', 'cc-health-lede cc-health-stop', `API credit ran out, so the daily and hourly jobs go on through the Claude plan, each with a share of it. Someone has to add credit in the Claude Console, under Billing.${waits}`)] : [];
     body.replaceChildren(...first, lede, wrap, el('p', 'cc-health-foot', 'Times are Central; hover a time for India time. A source that only carries a day is compared by day.'));
   };
@@ -228,7 +253,7 @@
     if (!root.dash) return;
     const st = root.dash.data('qa_contact_rows');
     if (!root.__DASH_DATA__ || (st && st.status === 'loading')) { if (btn) btn.hidden = true; return; }
-    last = read();
+    last = read(); API.paid = creditOf(last); /* Ask Claude says it before a question is typed */
     const sum = summarize(last);
     if (!btn) {
       btn = el('button', 'cc-health'); btn.type = 'button'; btn.id = 'cc-health';
