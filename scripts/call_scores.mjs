@@ -107,7 +107,7 @@ The reply must parse as JSON: inside a copied sentence write a single quote wher
 Reply with JSON only:
 {"kind":"discovery|partner|follow_up|proposal|closing|delivery|internal|other","items":{"opened":{"met":false,"quote":""},"problem":{"met":false,"quote":""},"impact":{"met":false,"quote":""},"ask":{"met":false,"quote":""},"next":{"met":false,"quote":""},"objection":{"raised":false,"met":false,"quote":""}},"best":"","fix":""}`;
 
-const claude = makeClaude({ model: MODEL });
+const claude = makeClaude({ model: MODEL, planMax: 10 });
 let read = 0; let failed = 0; let stop = null;
 const clip = (s) => (s.length <= HEAD + TAIL ? s : s.slice(0, HEAD) + '\n[the middle of the call is left out for length]\n' + s.slice(-TAIL));
 async function readOne(c) {

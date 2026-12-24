@@ -345,13 +345,15 @@
     return draftMemo.map.get(str(zid)) || null;
   };
   const KIND = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+  /* where ask.js puts Write one now; these rows carry "I sent it" already */
+  const writeSlot = (zid, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = zid || ''; s.dataset.writeSent = '1'; if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   const draftBox = (r) => {
     const d = r.draft || draftOf(r.zid);
     const box = el('div', 'cc-md-draft');
     if (r.also && r.also.length) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'Also open with them: '), r.also.join(' · ')); box.append(p); }
     if (r.next) { const p = el('p', 'cc-md-sub'); p.append(el('b', null, 'How: '), r.next); box.append(p); }
     if (!d) {
-      box.append(el('p', 'cc-md-sub', 'No suggested message yet: the daily run writes one for everyone with a conversation on record, so this one is waiting for its next run. Their brief has what is on record.'));
+      box.append(writeSlot(r.zid, el('p', 'cc-md-sub', 'No message is written for them yet. Each day Claude writes up to 200 messages: first for the people we owe something, then by Priority.')));
       return box;
     }
     const h = el('p', 'cc-md-dhead');
@@ -368,7 +370,7 @@
     box.append(h, ta, cp);
     if (d.basis) box.append(el('p', 'cc-md-sub', 'Based on: ' + d.basis));
     if (d.caution) box.append(el('p', 'cc-md-sub cc-md-warn', 'Check first: ' + d.caution));
-    if (d.stale) box.append(el('p', 'cc-md-sub cc-md-warn', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+    if (d.stale) box.append(writeSlot(r.zid, el('p', 'cc-md-sub cc-md-warn', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
     box.append(el('p', 'cc-md-sub', `Drafted ${d.at ? shortFmt.format(new Date(d.at)) : 'earlier'} by Claude from the records on file. Nothing is sent from here.`));
     return box;
   };
@@ -376,7 +378,7 @@
     const td = el('td', 'cc-md-acts');
     const open = st.open.has(key);
     const d = r.draft || draftOf(r.zid);
-    const mb = btn('cc-chip cc-days-btn', d ? (d.kind === 'reply' ? 'Reply' : 'Message') : 'Details', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
+    const mb = btn('cc-chip cc-days-btn', d && d.kind === 'reply' ? 'Reply' : 'Message', () => { if (st.open.has(key)) st.open.delete(key); else st.open.add(key); render(); });
     mb.setAttribute('aria-expanded', String(open));
     const slot = el('span', 'cc-md-sent');
     slot.dataset.sentZid = r.zid;

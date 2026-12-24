@@ -1,8 +1,11 @@
 /* Ask Claude on the dashboard (Hemang, Dec 9, 2026). Public passcode-locked site only.
 
-   Three places, one backend (backend/worker.js):
+   Four places, one backend (backend/worker.js):
    - on every suggested message (Founder Network Today and the B2B follow-up list): ask Claude to change the draft;
      the revision is saved in the backend, so everyone sees the latest, with the daily draft one click away;
+   - wherever nobody has written a message yet, or the daily one is out of date: Write one now (Hemang, Dec 24, 2026).
+     The daily run writes for the people someone is due to write to first (scripts/draft_order.mjs); a list or the brief
+     leaves a slot for anyone else, and the message comes back checked in code like the daily ones (backend/write.js);
    - in the contact brief: ask anything about that person, or for a new message;
    - a header button: ask about the screen that is open.
 
@@ -506,8 +509,14 @@
     if (window.CC_SCOPE && window.CC_SCOPE.full === false) { drafts.map = new Map(); drafts.ok = true; drafts.at = Date.now(); return Promise.resolve(); }
     drafts.p = api('GET', '/drafts').then((j) => { drafts.map = new Map((j.drafts || []).map((d) => [str(d.zid), d])); drafts.ok = true; drafts.at = Date.now(); })
       .catch(() => { /* the daily drafts still show; asking for a change says what is wrong */ })
-      .then(() => { drafts.p = null; document.querySelectorAll('textarea[data-ask="1"]').forEach((ta) => { if (ta.ccAsk) ta.ccAsk.sync(); }); });
+      .then(() => { drafts.p = null; refresh(); });
     return drafts.p;
+  };
+  /* What the team last saved for someone, or what Claude just wrote for a login that cannot save. */
+  const latest = (zid) => drafts.map.get(zid) || (writes.get(zid) || {}).kept || null;
+  const refresh = (zid) => {
+    document.querySelectorAll(zid ? `[data-write-zid="${zid}"]` : '[data-write-zid]').forEach((slot) => { if (slot.ccWrite) drawWrite(slot); });
+    document.querySelectorAll('textarea[data-ask="1"]').forEach((ta) => { if (ta.ccAsk && (!zid || ta.dataset.askZid === zid)) ta.ccAsk.sync(); });
   };
   const draftState = new Map();
   const zidNear = (ta) => {
@@ -519,31 +528,36 @@
     return null;
   };
   const sizeTa = (ta) => { ta.rows = Math.min(18, Math.max(4, ta.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 80)), 1))); };
-  const whoHow = (d) => `${d.by === 'Team' ? 'the team login' : d.by}${d.how === 'claude' ? ' with Claude' : ''} on ${dayF(d.at)}`;
+  const byWho = (d) => (d.by === 'Team' ? 'the team login' : d.by);
+  const whoHow = (d) => `${byWho(d)}${d.how === 'claude' ? ' with Claude' : ''} on ${dayF(d.at)}`;
+  const wayOf = (d) => (d.made && d.made.channel ? ` (${d.made.channel} from ${d.made.from})` : '');
+  const dailyOf = (zid) => index('fn_drafts', (r) => (r.kind_row === 'draft' ? r.zid : '')).get(zid) || null;
+  const stateFor = (zid) => { let st = draftState.get(zid); if (!st) { st = { busy: false, note: '', err: '', typed: '', prev: null, view: 'auto', force: null, justSet: false }; draftState.set(zid, st); } return st; };
   const decorate = (ta) => {
     ta.dataset.ask = '1';
     const zid = zidNear(ta);
     if (!zid || !/^\d{6,24}$/.test(zid)) return;
-    const daily = index('fn_drafts', (r) => (r.kind_row === 'draft' ? r.zid : '')).get(zid) || null;
+    const solo = ta.dataset.written === '1'; /* written on the spot, with no daily draft behind it */
+    const daily = solo ? null : dailyOf(zid);
     const z = roster().get(zid);
     if (z && z.dnc) return;
     const baseText = ta.value;
-    let st = draftState.get(zid);
-    if (!st) { st = { busy: false, note: '', err: '', typed: '', prev: null, view: 'auto', force: null, justSet: false }; draftState.set(zid, st); }
+    const st = stateFor(zid);
     const box = el('div', 'cc-ask-draft');
     const status = el('p', 'cc-ask-status');
+    const check = el('p', 'cc-ask-status cc-ask-check');
     const row = el('form', 'cc-ask-row');
     const input = el('input', 'cc-ask-change'); input.type = 'text'; input.maxLength = 600; input.placeholder = 'Ask Claude to change this: shorter, warmer, mention the last call…'; input.setAttribute('aria-label', `Ask Claude to change the message${z ? ' for ' + z.name : ''}`);
     const go = el('button', 'cc-chip cc-ask-go', 'Revise'); go.type = 'submit';
     row.append(input, go);
     const note = el('p', 'cc-ask-note'); note.setAttribute('aria-live', 'polite');
     const acts = el('div', 'cc-ask-acts');
-    box.append(status, row, note, acts);
+    box.append(status, check, row, note, acts);
     ta.after(box);
 
-    const savedNow = () => drafts.map.get(zid) || null;
+    const savedNow = () => latest(zid);
     const savedIsNewer = (s) => Boolean(s) && !(daily && ms(daily.at) > ms(s.at));
-    const shown = () => { const s = savedNow(); if (!s) return 'daily'; if (st.view === 'daily' || st.view === 'saved') return st.view; return savedIsNewer(s) ? 'saved' : 'daily'; };
+    const shown = () => { const s = savedNow(); if (!s) return 'daily'; if (solo) return 'saved'; if (st.view === 'daily' || st.view === 'saved') return st.view; return savedIsNewer(s) ? 'saved' : 'daily'; };
     const setText = (t) => { ta.value = t; sizeTa(ta); };
     const sync = () => {
       const s = savedNow();
@@ -552,16 +566,29 @@
       if (st.force != null) { setText(st.force); st.force = null; }
       else if (!mine || st.justSet) setText(shown() === 'saved' && s ? s.text : baseText);
       st.justSet = false;
-      status.replaceChildren();
+      status.replaceChildren(); check.textContent = '';
       if (s) {
         const newer = savedIsNewer(s);
         const onSaved = ta.value === s.text;
+        const wrote = s.how === 'written';
+        const by = wrote ? `Claude wrote this for ${s.local ? 'you' : byWho(s)} on ${dayF(s.at)}${wayOf(s)}` : `Edited by ${whoHow(s)}${s.ask ? ` (asked: “${clip(s.ask, 80)}”)` : ''}`;
         status.append(document.createTextNode(onSaved
-          ? `Edited by ${whoHow(s)}${s.ask ? ` (asked: “${clip(s.ask, 80)}”)` : ''}. Everyone sees this version. `
-          : newer ? `Showing the daily draft. An edit by ${whoHow(s)} is saved. ` : `The daily run redrafted this after an edit by ${whoHow(s)}. `));
-        status.append(btn('cc-ask-link', onSaved ? 'Show the daily draft' : 'Show the edit', () => { st.view = onSaved ? 'daily' : 'saved'; st.justSet = true; sync(); }));
-        if (canSave()) status.append(document.createTextNode(' '));
-        if (canSave()) status.append(btn('cc-ask-link', 'Discard the edit', async () => { try { await api('DELETE', '/drafts?zid=' + encodeURIComponent(zid)); drafts.map.delete(zid); st.view = 'auto'; st.note = 'The edit is discarded; the daily draft is back for everyone.'; st.err = ''; st.justSet = true; } catch (err) { st.err = err.message; } sync(); }));
+          ? `${by}. ${s.local ? (canSave() ? 'It could not be saved, so only you see it. ' : 'This login cannot save messages for the team, so copy it from here. ') : 'Everyone sees this version. '}`
+          : solo ? `${by}. You have changed it on this screen. `
+            : newer ? `Showing the daily draft. ${wrote ? `A newer message Claude wrote for ${byWho(s)} on ${dayF(s.at)}` : `An edit by ${whoHow(s)}`} is saved. `
+              : `The daily run redrafted this after ${wrote ? `the message Claude wrote for ${byWho(s)}` : `an edit by ${whoHow(s)}`}. `));
+        const link = (label, go2) => status.append(btn('cc-ask-link', label, go2), document.createTextNode(' '));
+        if (!solo) link(onSaved ? 'Show the daily draft' : wrote ? 'Show that message' : 'Show the edit', () => { st.view = onSaved ? 'daily' : 'saved'; st.justSet = true; sync(); });
+        else if (!onSaved) link('Back to the saved message', () => { st.justSet = true; sync(); });
+        if (canSave() || s.local) link(solo ? 'Remove it' : wrote ? 'Discard it' : 'Discard the edit', async () => {
+          try {
+            if (!s.local) await api('DELETE', '/drafts?zid=' + encodeURIComponent(zid));
+            drafts.map.delete(zid); writeOf(zid).kept = null; st.view = 'auto'; st.err = ''; st.justSet = true;
+            st.note = solo ? '' : `${wrote ? 'That message' : 'The edit'} is discarded; the daily draft is back for everyone.`;
+          } catch (err) { st.err = err.message; }
+          refresh(zid);
+        });
+        if (wrote && onSaved && s.made && s.made.note) check.textContent = 'Check first: ' + s.made.note;
       }
       note.textContent = st.err || st.note || (st.busy ? st.busy : '');
       note.classList.toggle('cc-ask-err', Boolean(st.err));
@@ -570,7 +597,7 @@
       acts.replaceChildren();
       const cur = ta.value.trim();
       if (st.prev != null && st.prev !== ta.value && !st.busy) acts.append(btn('cc-chip', 'Undo', undo));
-      if (canSave() && cur && cur !== baseText.trim() && !(s && cur === s.text.trim()) && !st.busy) acts.append(btn('cc-chip', 'Save my edit for everyone', save));
+      if (canSave() && cur && !st.busy && ((s && s.local) || (cur !== baseText.trim() && !(s && cur === s.text.trim())))) acts.append(btn('cc-chip', s && s.local && cur === s.text.trim() ? 'Save it for everyone' : 'Save my edit for everyone', save));
     };
     const liveSync = () => { const live = ta.isConnected ? ta : document.querySelector(`textarea[data-ask="1"][data-ask-zid="${zid}"]`); if (live && live.ccAsk) live.ccAsk.sync(); };
     const fail = (err) => { st.err = err && err.message ? err.message : 'Something went wrong. Try again.'; st.busy = false; liveSync(); };
@@ -584,11 +611,13 @@
         if (!pack) throw new Error('This contact is not in today’s data, so there is nothing for Claude to read.');
         const say = (t) => { st.busy = t; liveSync(); };
         say('Claude is revising the message…');
-        const j = await converse({ kind: 'draft', ask, context: pack.text, text, draft: { zid, name: pack.name, channel: daily ? daily.channel : '', from: daily ? daily.from : (window.CC_ME || ''), base_at: daily ? daily.at : null } }, say);
+        /* the channel and the teammate are those of the message on screen: the daily one's, or the one Claude wrote here */
+        const s0 = savedNow(); const made = s0 && s0.made && s0.made.channel && (solo || shown() === 'saved') ? s0.made : daily || {};
+        const j = await converse({ kind: 'draft', ask, context: pack.text, text, draft: { zid, name: pack.name, channel: made.channel || '', from: made.from || window.CC_ME || '', base_at: daily ? daily.at : null } }, say);
         st.busy = false;
         if (j.message && j.message.trim() !== text.trim()) {
           st.prev = text;
-          if (j.saved) { drafts.map.set(zid, j.saved); st.view = 'saved'; st.justSet = true; } else st.force = j.message;
+          if (j.saved) { drafts.map.set(zid, j.saved); writeOf(zid).kept = null; st.view = 'saved'; st.justSet = true; } else st.force = j.message;
           st.note = (j.note || 'Revised.') + (j.saved ? '' : ' ' + (canSave() ? 'It could not be saved for the team; copy it from here.' : NO_SAVE));
         } else st.note = j.note || 'Claude left the message as it was.';
         liveSync();
@@ -598,7 +627,7 @@
       const text = ta.value.trim();
       if (!text || st.busy) return;
       st.busy = 'Saving…'; st.err = ''; sync();
-      try { const j = await api('POST', '/drafts', { zid, text, base_at: daily ? daily.at : null }); drafts.map.set(zid, j.saved); st.view = 'saved'; st.note = 'Saved. Everyone sees this version now.'; st.busy = false; st.justSet = true; liveSync(); } catch (err) { fail(err); }
+      try { const j = await api('POST', '/drafts', { zid, text, base_at: daily ? daily.at : null }); drafts.map.set(zid, j.saved); writeOf(zid).kept = null; st.view = 'saved'; st.note = 'Saved. Everyone sees this version now.'; st.busy = false; st.justSet = true; liveSync(); } catch (err) { fail(err); }
     };
     const undo = async () => {
       const back = st.prev; st.prev = null;
@@ -624,12 +653,117 @@
     });
   };
 
+  /* ---------- a message nobody has written yet ----------
+     A list or the brief leaves `<div data-write-zid="<contact id>">` with a line saying why there is no message, or, with
+     `data-write-again="1"`, under a daily message something has happened since. This adds the button, the channel, the
+     teammate it goes from and what it should say; the message then takes the box's place, and is a suggested message like
+     any other: Ask Claude revises it, the team shares it, and "I sent it" marks it. */
+  const WAYS = ['LinkedIn', 'Email', 'WhatsApp', 'Text', 'Telegram']; /* backend/write.js holds the same two lists */
+  const SENDERS = ['Mack', 'Shruti', 'Hemang', 'Himanshu', 'Vansh'];
+  const writes = new Map(); /* per contact, so an answer under way survives a redraw of the list */
+  const writeOf = (zid) => { let w = writes.get(zid); if (!w) { w = { busy: '', err: '', ask: '', ch: '', from: '', open: false, kept: null }; writes.set(zid, w); } return w; };
+  const touchOf = (zid) => index('touch_all', (r) => r.zid).get(zid) || {};
+  /* where the last message was, else LinkedIn when we are connected or hold no email address */
+  const wayFor = (zid, z) => {
+    const t = touchOf(zid); const last = [t.in, t.out].filter((x) => x && WAYS.includes(x.ch)).sort((a, b) => ms(b.at) - ms(a.at))[0];
+    return last ? last.ch : z.li === 'Connected' || !z.raw_email ? 'LinkedIn' : 'Email';
+  };
+  /* whoever asks sends it, unless they are not one of the voices Claude knows: then the CRM owner, else Mack */
+  const senderFor = (z) => [window.CC_ME, one(z.assigned).split(' ')[0]].find((n) => SENDERS.includes(n)) || 'Mack';
+  /* has a message, a call or a meeting with them come after `at`? A source that knows only the day counts from the next one. */
+  const movedOn = (zid, at) => {
+    const t = touchOf(zid); const after = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(str(v)) ? str(v) > ctDay(at) : ms(v) > ms(at));
+    let sent = []; try { sent = window.CC_SENT && window.CC_SENT.of ? window.CC_SENT.of(zid) || [] : []; } catch (err) { sent = []; }
+    return [t.in && t.in.at, t.out && t.out.at, t.call, t.held].some((v) => v && after(v)) || sent.some((m) => Number(m.t) > ms(at));
+  };
+  const mayWrite = () => { const u = window.CC_USER; const D = lookups(); return Boolean(u && u.name && u.auth && D && D.forMessage && !(window.CC_SCOPE && window.CC_SCOPE.full === false)); };
+  const writeNow = async (zid) => {
+    const w = writeOf(zid); if (w.busy) return;
+    const say = (t) => { w.busy = t; refresh(zid); };
+    w.err = ''; say('Reading everything on record with them…');
+    try {
+      const rec = await lookups().forMessage(zid);
+      if (!rec) throw new Error('This contact is not in today’s data, so there is nothing for Claude to read.');
+      say('Claude is writing the message…');
+      const j = await converse({ kind: 'write', ask: one(w.ask) || 'Write the next message to them.', context: rec.text, draft: { zid, name: rec.name, first: rec.first, channel: w.ch, from: w.from, known: rec.known, met: rec.met, before: rec.before } }, say);
+      if (!j.message) throw new Error('Claude did not write a message this time. Try again.');
+      if (j.saved) { drafts.map.set(zid, j.saved); w.kept = null; } else { drafts.map.delete(zid); w.kept = { zid, text: j.message, by: window.CC_ME || 'you', at: new Date().toISOString(), how: 'written', made: Object.assign({ note: j.note || '' }, j.made), local: true }; }
+      w.ask = ''; w.open = false;
+      const st = stateFor(zid); st.view = 'saved'; st.justSet = true; st.note = ''; st.err = ''; st.prev = null;
+    } catch (err) { w.err = err && err.message ? err.message : 'Something went wrong. Try again.'; }
+    w.busy = ''; refresh(zid);
+  };
+  /* the button and its choices, built once in each slot and kept up to date where it stands */
+  const offerNode = (zid, z) => {
+    const w = writeOf(zid); const first = one(z.first || z.name).split(' ')[0];
+    w.ch = w.ch || wayFor(zid, z); w.from = w.from || senderFor(z);
+    const form = el('form', 'cc-ask-write');
+    const why = el('p', 'cc-ask-status cc-ask-old');
+    const row = el('div', 'cc-ask-row cc-ask-wrow');
+    const go = el('button', 'cc-chip cc-ask-go'); go.type = 'submit';
+    const pick = (label, list, key) => {
+      const l = el('label', 'cc-ask-pick', label + ' '); const s = el('select', 'cc-ask-sel');
+      list.forEach((v) => { const o = el('option', null, v); o.value = v; s.append(o); });
+      s.addEventListener('change', () => { w[key] = s.value; }); l.append(s);
+      return { l, s, key };
+    };
+    const picks = [pick('for', WAYS, 'ch'), pick('from', SENDERS, 'from')];
+    const say = el('input', 'cc-ask-change'); say.type = 'text'; say.maxLength = 600; say.placeholder = 'What should it say? Leave it empty for whatever is due'; say.setAttribute('aria-label', `What the message to ${z.name} should say, optional`);
+    say.addEventListener('input', () => { w.ask = say.value; });
+    const note = el('p', 'cc-ask-note'); note.setAttribute('aria-live', 'polite');
+    row.append(go, ...picks.map((p) => p.l)); form.append(why, row, say, note);
+    form.addEventListener('submit', (e) => { e.preventDefault(); writeNow(zid); });
+    form.paint = (label, old) => {
+      why.textContent = old; go.textContent = label;
+      [go, say, ...picks.map((p) => p.s)].forEach((n) => { n.disabled = Boolean(w.busy); });
+      picks.forEach((p) => { if (p.s.value !== w[p.key]) p.s.value = w[p.key]; });
+      if (say.value !== w.ask) say.value = w.ask;
+      note.textContent = w.err || w.busy || `Claude reads everything on record with ${first} first. One of your asks for today.`;
+      note.classList.toggle('cc-ask-err', Boolean(w.err));
+    };
+    return form;
+  };
+  /* the message itself, where no daily one stands above */
+  const madeNode = (zid, z, s, slot) => {
+    const box = el('div', 'cc-ask-made');
+    const ta = el('textarea', 'cc-fu-ta cc-ask-madeta'); ta.value = s.text; sizeTa(ta);
+    ta.dataset.zid = zid; ta.dataset.written = '1'; if (slot.dataset.writeSent === '1') ta.dataset.sent = '1'; /* the row already carries "I sent it" */
+    ta.setAttribute('aria-label', `Message for ${z.name}, editable`);
+    const cp = btn('cc-chip', 'Copy', () => { if (navigator.clipboard) navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); });
+    box.append(ta, cp);
+    return box;
+  };
+  const drawWrite = (slot) => {
+    const zid = slot.dataset.writeZid; const z = roster().get(zid); const again = slot.dataset.writeAgain === '1';
+    if (!z || z.dnc || z.staff || str(z.priority) === '11' || !mayWrite()) return;
+    const w = writeOf(zid); const own = slot.ccWrite; const s = latest(zid);
+    const daily = again ? dailyOf(zid) : null;
+    const now = s && !(daily && ms(daily.at) > ms(s.at)) ? s : null; /* what the box shows, when it is not the daily one */
+    const old = Boolean(now) && movedOn(zid, now.at);
+    const focus = slot.contains(document.activeElement);
+    own.lead.forEach((n) => { n.hidden = again ? Boolean(now) && !old : Boolean(now); });
+    const sig = again || !now ? '' : `${now.at}|${now.how}|${now.text.length}`;
+    if (sig !== own.sig) { if (own.made) own.made.remove(); own.made = sig ? madeNode(zid, z, now, slot) : null; own.sig = sig; if (own.made) slot.insertBefore(own.made, own.offer || own.more || null); }
+    if (!own.offer) { own.offer = offerNode(zid, z); own.more = btn('cc-ask-link cc-ask-more', 'Write another', () => { w.open = true; refresh(zid); }); slot.append(own.offer, own.more); }
+    const open = !now || old || w.open || Boolean(w.busy) || Boolean(w.err);
+    own.offer.hidden = !open; own.more.hidden = open;
+    own.offer.paint(now || again ? 'Write a new one' : 'Write one now', old && !again ? 'Something has happened since this was written. Read the latest exchange before sending, or have a new one written.' : '');
+    if (focus && !slot.contains(document.activeElement)) { const n = slot.querySelector('textarea:not([disabled]), .cc-ask-go:not([disabled])'); if (n && !w.busy) n.focus(); }
+  };
+  const mountWrite = (slot) => {
+    slot.dataset.write = '1';
+    if (!/^\d{6,24}$/.test(slot.dataset.writeZid || '')) return;
+    slot.ccWrite = { lead: [...slot.children], made: null, sig: '', offer: null, more: null };
+    drawWrite(slot); loadDrafts(false);
+  };
+
   /* ---------- watching the page ---------- */
   let queued = false;
   const scan = () => {
     queued = false;
     mountButton();
     document.querySelectorAll('textarea.cc-ft-ta:not([data-ask]), textarea.cc-fu-ta:not([data-ask])').forEach((ta) => { try { decorate(ta); } catch (err) { /* a draft box that cannot be read is left as it was */ } });
+    document.querySelectorAll('[data-write-zid]:not([data-write])').forEach((slot) => { try { mountWrite(slot); } catch (err) { /* the line that says there is no message stands on its own */ } });
     try { briefBox(); } catch (err) { /* the brief still opens without it */ }
   };
   const queue = () => { if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(scan); } };

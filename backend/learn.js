@@ -10,13 +10,16 @@
       one way from this backend's root, so the database holds nothing readable, and no route gives them back to a
       signed-in login. The page is told only that words are held, how long they are and who gave them. They belong to
       their mark: taking the mark away takes them away. Never written to Zoho.
-   2. The edits teammates saved on the dashboard (the drafts and draft_log tables, written by worker.js).
+   2. The edits teammates saved on the dashboard, and the messages they had written there on the spot (the drafts and
+      draft_log tables, written by worker.js). The daily run leaves such a message standing while nothing has happened
+      since, and compares what was sent with it.
    3. The switches: a learned rule, the notes on one person, or everything ("all"), switched off.
 
    Who: pasting and removing words, and switching one rule or one person's notes, need a named login allowed to change
    Zoho with all the data, as the marks do. The switch for everything needs a login that manages logins. Never the
    shared login, a look-only login, a login with part of the data or the deploy check. */
 import { rootKey } from './logins.js';
+import { readAsWritten } from './write.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
@@ -132,8 +135,11 @@ export async function exportLearn(env, now, days) {
   }
   const e = await env.DB.prepare("SELECT zid, text, by, at, how FROM draft_log WHERE at >= ?1 AND how IN ('hand', 'claude') AND text <> '' ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
   const edits = (e.results || []).map((r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), how: str(r.how) }));
-  /* ids, days, a channel and a teammate's name; a sent mark for the days asked for, a meeting mark for as long as it stands */
-  const m = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE kind IN ('meeting_void', 'meeting_held') OR (kind = 'sent' AND at >= ?1) ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
+  const g = await env.DB.prepare("SELECT zid, text, by, at, ask FROM draft_log WHERE at >= ?1 AND how = 'written' AND text <> '' ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
+  const written = (g.results || []).map((r) => ({ zid: str(r.zid), text: str(r.text), by: str(r.by), at: str(r.at), ...readAsWritten(r.ask) }));
+  /* ids, days, a channel and a teammate's name; a sent mark or a message that needs no answer for the days asked for, a
+     meeting mark for as long as it stands */
+  const m = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE kind IN ('meeting_void', 'meeting_held') OR (kind = 'sent' AND at >= ?1) OR (kind = 'missed_skip' AND ref LIKE 'reply:z:%' AND at >= ?1) ORDER BY at ASC LIMIT 5000").bind(sinceIso).all();
   const marks = (m.results || []).map((r) => ({ kind: str(r.kind), ref: str(r.ref), by: str(r.by), at: str(r.at), note: r.kind === 'sent' ? str(r.note) : '' }));
-  return { ok: true, now: now.toISOString(), days: n, words, edits, marks, switches: await listSwitches(env) };
+  return { ok: true, now: now.toISOString(), days: n, words, edits, written, marks, switches: await listSwitches(env) };
 }

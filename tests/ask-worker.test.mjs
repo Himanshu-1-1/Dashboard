@@ -169,6 +169,137 @@ test('a question in the draft box leaves the message alone and saves nothing', a
   assert.equal((await call('GET', '/drafts')).json.drafts.length, 0);
 });
 
+/* ---------- a message written on the spot (Dec 24, 2026) ---------- */
+const RECORD = [
+  'Dana Ortiz, Operations Manager at Harbor Freightways. Today is Thursday, December 24, 2026.',
+  'FACTS',
+  '- A meeting is booked with them for Friday, January 8, 2027 at 10:00 AM CT, by video.',
+  'HISTORY',
+  '- [2026-12-18] Email from us (Shruti): Dana, the two sample orders came through. We will build the import around them.',
+  '- [2026-12-21] Email from them (Dana): Thanks Shruti. Which file type will you read first, the scanned PDFs or the weekly spreadsheet?',
+  '- [2026-12-10] Call: Shruti said "We will show the import running on your own orders when we meet."',
+].join('\n');
+const WANT = (over = {}) => ({ kind: 'write', ask: 'Write the next message to them.', context: RECORD, lookups: true, draft: { zid: '5000000000001', name: 'Dana Ortiz', first: 'Dana', channel: 'Email', from: 'Shruti', known: true, met: true, before: ['Dana, the two sample orders came through. We will build the import around them.'], ...over } });
+const GOOD = `<message>
+Subject: Re: Sample orders for the import
+
+Hi Dana,
+
+The weekly spreadsheet comes first, since it holds every order in one place. The scanned PDFs follow straight after it.
+
+When we meet on January 8 we will show the import running on your own orders.
+
+Best Regards,
+Shruti
+</message>
+<offer>We will show the import running on your own orders when we meet.</offer>
+<note></note>`;
+const say = (text, input = 1000, output = 200) => ({ status: 200, json: { content: [{ type: 'text', text }], usage: { input_tokens: input, output_tokens: output }, stop_reason: 'end_turn' } });
+
+test('a message is written on the spot from the record, and stays for everyone with what it was written as', async () => {
+  const { call, calls, env, setReply } = setup();
+  setReply(() => say(GOOD));
+  const r = await call('POST', '/ask', { body: WANT() });
+  assert.equal(r.status, 200);
+  assert.equal(calls.length, 1, 'nothing was wrong with it, so it was asked for once');
+  assert.match(r.json.message, /^Subject: Re: Sample orders for the import\n\nHi Dana,\n\nThe weekly spreadsheet comes first/);
+  assert.equal(r.json.note, '');
+  assert.deepEqual(r.json.made, { channel: 'Email', from: 'Shruti' });
+  assert.deepEqual([r.json.saved.how, r.json.saved.by, r.json.saved.made.channel, r.json.saved.made.from, r.json.saved.made.by], ['written', 'Ann', 'Email', 'Shruti', 'Ann']);
+  const sent = calls[0];
+  assert.match(system(sent), /It goes by email from Shruti to Dana Ortiz, who goes by Dana/);
+  assert.match(system(sent), /never put any of it in the message/, 'what is ours alone stays out');
+  assert.deepEqual(sent.body.output_config, { effort: 'medium' });
+  assert.ok(sent.body.tools.length === 6 && sent.body.tool_choice.type === 'auto', 'it can look things up before it writes');
+  const list = (await call('GET', '/drafts', { user: 'Bo', auth: authFor('Bo') })).json.drafts;
+  assert.deepEqual(list.map((d) => [d.zid, d.how, d.ask, d.made.channel, d.made.from]), [['5000000000001', 'written', 'Email from Shruti', 'Email', 'Shruti']]);
+  const row = env.DB.sqlite.prepare('SELECT kind, tokens_in, tokens_out, ok FROM asks').all().map((x) => ({ ...x }));
+  assert.deepEqual(row, [{ kind: 'write', tokens_in: 1000, tokens_out: 200, ok: 1 }], 'one ask, counts only');
+
+  /* edited afterwards, by hand or by Claude, it still says what it was written as */
+  const hand = await call('POST', '/drafts', { user: 'Bo', auth: authFor('Bo'), body: { zid: '5000000000001', text: 'Hi Dana, the spreadsheet first.' } });
+  assert.deepEqual([hand.json.saved.how, hand.json.saved.made.channel, hand.json.saved.made.by], ['hand', 'Email', 'Ann']);
+  setReply(() => say('<message>\nHi Dana, the weekly spreadsheet first.\n</message>\n<note>Named the file.</note>'));
+  const again = await call('POST', '/ask', { body: { kind: 'draft', ask: 'Name the file', context: 'x', text: 'Hi Dana, the spreadsheet first.', draft: { zid: '5000000000001', name: 'Dana Ortiz', channel: 'Email', from: 'Shruti' } } });
+  assert.deepEqual([again.json.saved.how, again.json.saved.made.from], ['claude', 'Shruti']);
+  /* discarded, nothing of it stays */
+  await call('DELETE', '/drafts?zid=5000000000001');
+  assert.equal((await call('GET', '/drafts')).json.drafts.length, 0);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM draft_made').get().n, 0);
+  await call('POST', '/drafts', { body: { zid: '5000000000001', text: 'A message typed by hand.' } });
+  assert.equal((await call('GET', '/drafts')).json.drafts[0].made, undefined, 'a later message is not taken for one written here');
+});
+
+test('a message is read in code and goes back once with what is wrong; what is left is told to the sender', async () => {
+  const { call, calls, env, setReply } = setup();
+  const wrong = GOOD.replace('January 8', 'January 12');
+  setReply((body) => say(body.messages.length === 1 ? wrong : GOOD, 1000, 100));
+  const r = await call('POST', '/ask', { body: WANT() });
+  assert.equal(calls.length, 2);
+  assert.match(r.json.message, /January 8/);
+  assert.equal(r.json.note, '');
+  const second = calls[1].body;
+  assert.deepEqual(second.messages.slice(0, 1), calls[0].body.messages, 'the record is read back from the cache');
+  assert.equal(second.messages[1].role, 'assistant');
+  assert.match(said(second.messages[2].content), /<message>, <offer> and <note>/);
+  assert.deepEqual(second.tool_choice, { type: 'none' });
+  assert.deepEqual({ ...env.DB.sqlite.prepare('SELECT COUNT(*) AS n, SUM(tokens_in) AS i, SUM(tokens_out) AS o FROM asks').get() }, { n: 1, i: 2000, o: 200 }, 'one ask, both requests costed');
+
+  /* a second answer that is no better leaves the first, and the sender is told */
+  const stuck = setup();
+  stuck.setReply((body) => say(body.messages.length === 1 ? wrong : wrong.replace('Hi Dana', 'Hi [Name]')));
+  const s = await stuck.call('POST', '/ask', { body: WANT() });
+  assert.equal(s.status, 200);
+  assert.match(s.json.message, /^Subject: Re: Sample orders[^]*Hi Dana,/);
+  assert.ok(s.json.note.length > 10, 'what is still wrong is said');
+  assert.equal(s.json.saved.made.note, s.json.note);
+
+  /* a rewrite that fails leaves the first too */
+  const down = setup(); let n = 0;
+  down.setReply(() => { n += 1; return n === 1 ? say(wrong) : { status: 400, json: { error: { type: 'invalid_request_error', message: 'credit balance is too low' } } }; });
+  const d = await down.call('POST', '/ask', { body: WANT() });
+  assert.equal(d.status, 200);
+  assert.match(d.json.message, /January 12/);
+  assert.ok(d.json.note);
+});
+
+test('a message can look things up first; what it read there counts as a record', async () => {
+  const { call, calls, setReply } = setup();
+  const thin = { ...WANT(), context: RECORD.replace(/- A meeting is booked[^\n]*\n/, '').replace(/- \[2026-12-10\][^\n]*/, '') };
+  setReply((body) => (body.messages.length === 1
+    ? { status: 200, json: { content: [{ type: 'tool_use', id: 't1', name: 'get_person', input: { person: 'Dana Ortiz' } }], usage: { input_tokens: 10, output_tokens: 5 }, stop_reason: 'tool_use' } }
+    : say(GOOD, 10, 5)));
+  const first = await call('POST', '/ask', { body: thin });
+  assert.equal(first.json.look.calls[0].name, 'get_person');
+  assert.equal(first.json.saved, undefined);
+  const steps = [{ content: first.json.look.content, results: [{ id: 't1', text: 'Meeting on January 8, 2027. Shruti: "We will show the import running on your own orders when we meet."' }] }];
+  const second = await call('POST', '/ask', { body: { ...thin, steps } });
+  assert.equal(second.status, 200);
+  assert.equal(calls.length, 2, 'the day and the promise are in what it looked up, so nothing is wrong');
+  assert.ok(second.json.message);
+  assert.equal((await call('POST', '/ask', { body: { ...thin, steps: Array.from({ length: 5 }, () => steps[0]) } })).status, 400);
+});
+
+test('a login that only looks gets the message and saves nothing; a channel or a sender we do not have is refused', async () => {
+  const { call, calls, env, setReply } = setup();
+  setReply(() => say(GOOD));
+  const look = await call('POST', '/ask', { user: 'Cy', auth: authFor('Cy'), body: WANT() });
+  assert.equal(look.status, 200);
+  assert.ok(look.json.message);
+  assert.equal(look.json.saved, null);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM draft_log').get().n, 0);
+  const before = calls.length;
+  for (const bad of [{ channel: 'Fax' }, { channel: '' }, { from: 'Nobody' }, { from: '' }, { zid: 'abc' }, { zid: null }]) assert.equal((await call('POST', '/ask', { body: WANT(bad) })).status, 400, JSON.stringify(bad));
+  assert.equal(calls.length, before);
+  assert.equal((await call('POST', '/ask', { body: WANT({ from: 'shruti' }) })).status, 200, 'the name however it is typed');
+  /* an answer that is not a message is an error in plain words, and what it cost is counted */
+  setReply(() => say('I would rather ask a question first.', 50, 20));
+  const none = await call('POST', '/ask', { body: WANT() });
+  assert.equal(none.status, 502);
+  assert.match(none.json.error, /did not write a message/);
+  assert.equal(env.DB.sqlite.prepare('SELECT tokens_in AS i FROM asks ORDER BY id DESC LIMIT 1').get().i, 50);
+});
+
 test('bad input and a failing Claude are refused in plain words', async () => {
   const { call, setReply } = setup();
   assert.equal((await call('POST', '/ask', { body: { kind: 'insights', ask: '', context: 'x' } })).status, 400);

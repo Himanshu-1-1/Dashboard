@@ -350,3 +350,34 @@ test('the record a question starts from, and the people a question names', async
   assert.deepEqual(named.map((p) => p.name).sort(), ['Dorothea Quillby', 'Patrice Lindqvist']);
   assert.equal(d.namedIn('Where is Samuel Brackenridge?').length, 0, 'two people of one name: Claude asks which');
 });
+
+test('a message written on the spot goes with what we last said to them, the name they go by, and whether we have talked and met', async () => {
+  const d = make();
+  const pat = await d.forMessage(PAT);
+  assert.equal(pat.name, 'Patrice Lindqvist'); assert.equal(pat.first, 'Patrice', 'the name our own message opens on');
+  assert.ok(pat.text.startsWith('PERSON'), 'the same record every other question reads');
+  assert.ok(pat.known); assert.ok(pat.met, 'a recorded call in November');
+  assert.ok(pat.before.length >= 2 && pat.before.length <= 8);
+  assert.match(pat.before[0], /here is the plan/, 'newest first');
+  assert.ok(pat.before.some((t) => /invoice for October/.test(t)), 'on every channel');
+  const all = pat.before.join('\n');
+  assert.doesNotMatch(all, /Customer Info/, 'a booking notice is not something we said');
+  assert.doesNotMatch(all, /The rollout plan has four steps/, 'nor are their words');
+  assert.doesNotMatch(all, /teams\.microsoft\.com|@|555/, 'and no join link, address or number goes along');
+  const none = await d.forMessage(SAM1);
+  assert.deepEqual(none.before, []); assert.equal(none.known, false); assert.equal(none.met, false);
+  assert.equal(await d.forMessage('123'), null);
+});
+
+test('the name to greet someone by: what we call them, else the first whole word of their first name', async () => {
+  const called = async (name, first, said) => {
+    const id = '7000000000000000900';
+    const items = said ? [{ id: 'g0', src: 'linkedin', at: '2026-12-01T15:00:00Z', from: 'm1', p: [['m1', 'sender'], ['g', 'to']], text: said }] : [];
+    const d = make({ feed: { ...FEED, people: [...FEED.people, { id: 'g', name, rel: 'prospect', zoho_id: id }], items }, data: { qa_contact_rows: [z(id, name, { first })] } });
+    return (await d.forMessage(id)).first;
+  };
+  assert.equal(await called('Samuel Quillfeather', 'Samuel', 'Hi Sam, good to meet you.'), 'Sam');
+  assert.equal(await called('Candace Orrowby', 'Candace', 'Can you send the plan?'), 'Candace', 'a question is not a greeting');
+  assert.equal(await called('B. Rameshwari Tolk', 'B. Rameshwari', ''), 'Rameshwari', 'past an initial');
+  assert.equal(await called('Dorrin Vask', 'Dorrin', 'Hi Lena, passing this to Dorrin.'), 'Dorrin', 'a greeting to someone else is not theirs');
+});

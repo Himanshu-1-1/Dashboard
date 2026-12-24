@@ -31,8 +31,8 @@
 //
 // Node standard library only.
 import { createHash } from 'node:crypto';
-import { bodyOf, cutTail, NAME_LINE, SIGN_INLINE, SIGN_WORD, stripSignature } from './mail_words.mjs';
-export { bodyOf, cutTail, stripSignature };
+import { bodyOf, cutTail, NAME_LINE, SIGN_INLINE, SIGN_WORD, similarity, stripSignature, tokens } from './mail_words.mjs';
+export { bodyOf, cutTail, similarity, stripSignature, tokens };
 
 export const SET = {
   keepDrafts: 3, /* earlier drafts remembered per person */
@@ -57,23 +57,6 @@ const DAY = 864e5;
 
 /* ---------- reading a message ---------- */
 export const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-export const tokens = (text) => bodyOf(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9'\s]+/g, ' ').split(/\s+/).filter(Boolean);
-
-/* Word-for-word likeness, 0 to 1: one minus the share of words that would have to change (edit distance over words). */
-export function similarity(a, b) {
-  const x = tokens(a); const y = tokens(b);
-  if (!x.length && !y.length) return 1;
-  if (!x.length || !y.length) return 0;
-  let prev = new Array(y.length + 1); let cur = new Array(y.length + 1);
-  for (let j = 0; j <= y.length; j += 1) prev[j] = j;
-  for (let i = 1; i <= x.length; i += 1) {
-    cur[0] = i;
-    for (let j = 1; j <= y.length; j += 1) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
-    [prev, cur] = [cur, prev];
-  }
-  return 1 - prev[y.length] / Math.max(x.length, y.length);
-}
-
 const GREET_RE = /^(hi|hey|hello|dear|good (?:morning|afternoon|evening))\b/i;
 const GREET_NAME = /^[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*)?\s*[,:]\s*$/;
 const GREET_NAME_INLINE = /^[A-Z][\w.'-]*,\s+\S/;

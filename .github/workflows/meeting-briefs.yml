@@ -99,6 +99,7 @@ jobs:
           MEET_BRIEFS_MODEL: ${{ vars.MEET_BRIEFS_MODEL }}
           MEET_BRIEFS_MAX_CALLS: ${{ vars.MEET_BRIEFS_MAX_CALLS }}
           MEET_BRIEFS_WEB: ${{ vars.MEET_BRIEFS_WEB }}  # set to 0 to write briefs without the company lookup
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}  # optional: when API credit runs out, the run goes on through the Claude plan
         run: node scripts/meeting_briefs.mjs --zoho "$RUNNER_TEMP/briefs.json" --in "$RUNNER_TEMP/in" --out "$RUNNER_TEMP/out"
 
       - name: Seal and push to briefs-snapshot

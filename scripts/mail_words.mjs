@@ -42,3 +42,22 @@ export function stripSignature(text) {
   }
   return lines.join('\n').trim();
 }
+
+/* The words themselves, and how alike two messages are. They sit here, with nothing from Node, so the backend can hold a
+   message to the same checks as the daily job (scripts/draft_check.mjs). */
+export const tokens = (text) => bodyOf(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9'\s]+/g, ' ').split(/\s+/).filter(Boolean);
+
+/* Word-for-word likeness, 0 to 1: one minus the share of words that would have to change (edit distance over words). */
+export function similarity(a, b) {
+  const x = tokens(a); const y = tokens(b);
+  if (!x.length && !y.length) return 1;
+  if (!x.length || !y.length) return 0;
+  let prev = new Array(y.length + 1); let cur = new Array(y.length + 1);
+  for (let j = 0; j <= y.length; j += 1) prev[j] = j;
+  for (let i = 1; i <= x.length; i += 1) {
+    cur[0] = i;
+    for (let j = 1; j <= y.length; j += 1) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    [prev, cur] = [cur, prev];
+  }
+  return 1 - prev[y.length] / Math.max(x.length, y.length);
+}

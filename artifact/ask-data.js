@@ -93,6 +93,15 @@
   const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ').split(',')[0].replace(/[^a-z0-9]+/g, ' ').trim();
   const words = (v) => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const co = (v) => words(v).replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  /* What a person is called: the name our side greets them by when it can be theirs, else the first whole word of their
+     first name ("B. Ramesh" is Ramesh). `ours` is what we wrote to them, newest first. */
+  const GREETS = [/^\s*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening))[ ,]+(\p{L}[\p{L}'’-]+)/iu, /^\s*(\p{Lu}[\p{L}'’-]+),\s/u];
+  const goesBy = (p, ours) => {
+    const all = one(`${(p.z && p.z.first) || ''} ${str(p.name).split(',')[0]}`).split(' ').filter((a) => norm(a));
+    const fits = (g) => all.some((a) => norm(a).startsWith(norm(g)) || (norm(a).length > 2 && norm(g).startsWith(norm(a))));
+    for (const t of ours) for (const re of GREETS) { const m = re.exec(t); if (m && fits(m[1])) return m[1][0].toUpperCase() + m[1].slice(1); }
+    return all.find((a) => a.replace(/[^\p{L}]/gu, '').length > 1) || one(p.name).split(' ')[0] || '';
+  };
   const parse = (v) => { if (v == null || v === '') return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (err) { return null; } };
   const slugOf = (u) => { const m = /linkedin\.com\/(?:in|pub)\/([^/?#]+)/i.exec(str(u)); try { return m ? decodeURIComponent(m[1]).toLowerCase() : ''; } catch (err) { return m ? m[1].toLowerCase() : ''; } };
 
@@ -950,6 +959,14 @@
       const r = recordOf(s, p, max || SET.pack);
       return { name: p.name, first: first((p.z && p.z.first) || p.name), text: seal(r.text), count: r.count, items: r.items, shown: r.shown };
     }
+    /* What a message written on the spot needs beside the record (ask.js, backend/write.js): what our side last said to
+       them, word for word, so none of it is said again; the name they go by; whether we have talked and met. */
+    async function forMessage(id, max) {
+      const s = await state(); const p = s.reg.byId.get(str(id)); if (!p) return null;
+      const rec = await record(id, max); const x = s.touch.get(p.id) || {};
+      const before = timeline(s, p).filter((e) => e.side === 'us' && e.id && !e.notice && one(e.text)).slice(0, 8).map((e) => cut(seal(tidy(e.text)), 2400));
+      return { ...rec, first: goesBy(p, before), before, known: Boolean(x.in || x.met), met: Boolean(x.met || x.n) };
+    }
     /* The Zoho Contacts a question names in full, so their records can go with it. Read from the contact list alone, so a
        question about nobody does not wait for the bot's history. Two Contacts of one name are left for Claude to ask about. */
     let nameMemo = { src: null, map: new Map() };
@@ -964,7 +981,7 @@
       for (const [k, p] of nameMemo.map) if (p && h.includes(` ${k} `)) out.push(p);
       return out.sort((a, b) => b.name.length - a.name.length).slice(0, most || 3);
     }
-    return { run, record, namedIn, doing, names: Object.keys(tools), lists: Object.keys(LISTS), state };
+    return { run, record, forMessage, namedIn, doing, names: Object.keys(tools), lists: Object.keys(LISTS), state };
   }
 
   const api = { create, tidy, blank, termsOf, passage, norm, SET };

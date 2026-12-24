@@ -439,8 +439,8 @@ def review_queries(days=120):
     """
     since = since_utc(days)
     return {
-        "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
-        "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
+        "fn_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect, Mailing_Country from Contacts where Relationship_Type like '%Founder Network%' order by id asc", "paged": True},
+        "review_deals": {"sql": "select Deal_Name, Deal_Type, Stage, Amount, Account_Name, Contact_Name, Referred_By_Contact, Next_Step, Description, Created_Time, Modified_Time from Deals where id is not null order by id asc", "paged": True},
         "fn_meeting_notes": {"sql": f"select Who_Id, Event_Title, Start_DateTime, Description from Events where (Who_Id.Relationship_Type like '%Founder Network%' and Start_DateTime >= '{since}') order by Start_DateTime asc", "paged": True},
         "contact_notes": QUERIES["contact_notes"],
         # Every contact, to tell which Contact a person in the Chief of Staff feed is and which campaign they are in
@@ -450,7 +450,7 @@ def review_queries(days=120):
         # conversation on record, so this also carries who owns them and their LinkedIn profile.
         # The day a contact was made tells a second, bare contact of someone the team already works with from a namesake
         # (Dec 23, 2026, scripts/draft_facts.mjs samePeople).
-        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Additional_Email_1, Additional_Email_2, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, Created_Time from Contacts where id is not null order by id asc", "paged": True},
+        "match_people": {"sql": "select Full_Name, First_Name, Last_Name, Email, Personal_Email, Additional_Email_1, Additional_Email_2, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect, Mailing_Country, Created_Time from Contacts where id is not null order by id asc", "paged": True},
         # Company size where Zoho records it (Dec 18, 2026): what a person delivers is written to their Account only when
         # they run it or it is very small (scripts/provider_read.mjs runsFirm), since a consultant's Account is often
         # their employer.
@@ -465,7 +465,7 @@ def review_queries(days=120):
         "intro_links": QUERIES["intro_links"],
         # B2B partners the follow-up list ranks (Hemang, Dec 8, 2026): drafted and read for their reaction like Founder
         # Network people. Priority 1, 3 and signed 99 only; 5 is backlog and 9 or 11 is out.
-        "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},
+        "b2b_review_people": {"sql": f"select Full_Name, First_Name, Last_Name, Email, Personal_Email, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect, Mailing_Country from Contacts where (Tag like '%{B2B_TAG}%' and Priority in ('1','3','99')) order by id asc", "paged": True},
     }
 
 

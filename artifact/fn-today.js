@@ -1499,6 +1499,9 @@
     return zid ? draftMemo.map.get(String(zid)) || null : null;
   };
   const KIND_LABEL = { reply: 'Suggested reply', follow_up: 'Suggested follow-up', reconnect: 'Suggested message' };
+  /* where ask.js puts Write one now: for someone the daily run has not written for, or under a message that is out of date */
+  const writeSlot = (zid, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = String(zid || ''); if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
+  const noneYet = (r) => writeSlot(r.zid, el('p', 'cc-ft-sub', 'No message is written for them yet. Each day Claude writes up to 200 messages: first for the people we owe something, then by Priority.'));
   const aiBox = (dr) => {
     const d = el('div', 'cc-ft-ai');
     const h = el('p', 'cc-ft-aihead'); h.append(el('b', null, KIND_LABEL[dr.kind] || 'Suggested message'), document.createTextNode(` · ${dr.channel} from ${dr.from}`));
@@ -1512,7 +1515,7 @@
     if (dr.caution) d.append(el('p', 'cc-ft-sub cc-ft-warn', 'Check first: ' + dr.caution));
     const meta = el('p', 'cc-ft-sub', `Drafted ${dayF(String(dr.at || '').slice(0, 10))} by Claude from ${intF(dr.records || 0)} records on file. Nothing is sent from here.`);
     d.append(meta);
-    if (dr.stale) d.append(el('p', 'cc-ft-sub cc-ft-warn', 'Something new came in since this was drafted; the next daily run redrafts it. Read their latest message before sending.'));
+    if (dr.stale) d.append(writeSlot(dr.zid, el('p', 'cc-ft-sub cc-ft-warn', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
     d.append(cp);
     return d;
   };
@@ -1633,6 +1636,7 @@
     if (chips.childNodes.length) more.append(chips);
     const ai = aiDraftOf(a.r.zid);
     if (ai) more.prepend(aiBox(ai));
+    else if (a.group !== 'fix' && a.r.zid) more.prepend(noneYet(a.r));
     else if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(a.type)) more.append(draftBox(a.r));
     if (a.type === 'Set their role' && a.r.zid) { const zl = el('a', 'cc-chip', 'Open in Zoho'); zl.href = ZOHO + 'Contacts/' + a.r.zid; zl.target = '_blank'; zl.rel = 'noopener'; more.append(zl); }
     if (a.deal) more.append(dealBtn(a.r, { kind: a.deal }));
@@ -2383,6 +2387,7 @@
       next.append(g);
       const aiN = aiDraftOf(r.zid);
       if (aiN) next.append(aiBox(aiN));
+      else if (first.group !== 'fix' && r.zid) next.append(noneYet(r));
       else if (['Reconnect', 'Ask for a meeting', 'Nudge', 'Book the next talk'].includes(first.type)) next.append(draftBox(r));
     } else next.append(el('p', 'cc-ft-sub', 'Nothing left in the queue today.'));
     body.append(next);

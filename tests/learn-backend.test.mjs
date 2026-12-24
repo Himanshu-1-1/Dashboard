@@ -154,3 +154,19 @@ test('the job is told which messages were marked sent and which meetings did not
   await call('POST', '/marks/clear', { body: { kind: 'sent', ref: `${C1}|${today}` } });
   assert.deepEqual((await call('GET', '/learn/export', { job: JOB })).json.marks.map((m) => m.kind), ['meeting_void']);
 });
+
+test('the job is told which messages need no answer, and what was written on the spot and as what', async () => {
+  const { call, env } = setup();
+  await call('POST', '/marks', { body: { kind: 'missed_skip', ref: `reply:z:${C1}:${today}` } });
+  await call('POST', '/marks', { body: { kind: 'missed_skip', ref: `met:z:${C2}:${shift(-4)}` } });
+  const marks = (await call('GET', '/learn/export', { job: JOB })).json.marks;
+  assert.deepEqual(marks.map((m) => [m.kind, m.ref]), [['missed_skip', `reply:z:${C1}:${today}`]], 'only the ones about a message of theirs');
+  /* the backend writes this row when a message is written there (tests/ask-worker.test.mjs) */
+  const log = (zid, how, ask, text) => env.DB.sqlite.prepare('INSERT INTO draft_log (zid, text, by, at, how, ask) VALUES (?, ?, ?, ?, ?, ?)').run(zid, text, 'Shruti', new Date().toISOString(), how, ask);
+  log(C1, 'written', 'LinkedIn from Mack', 'Dana, how did the pilot go?');
+  log(C2, 'written', 'Fax from Mack', 'A row nothing here could have written');
+  log(C2, 'claude', 'Email from Mack: shorter', 'An edit, not a message written here');
+  const ex = (await call('GET', '/learn/export', { job: JOB })).json;
+  assert.deepEqual(ex.written.map((w) => [w.zid, w.text, w.by, w.channel, w.from]), [[C1, 'Dana, how did the pilot go?', 'Shruti', 'LinkedIn', 'Mack'], [C2, 'A row nothing here could have written', 'Shruti', '', '']]);
+  assert.deepEqual(ex.edits.map((e) => e.how), ['claude'], 'and it is never counted as an edit');
+});

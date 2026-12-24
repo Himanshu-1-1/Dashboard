@@ -188,6 +188,8 @@
   let feed = null;
   let feedState = 'idle';
   let draftOpen = null; /* the contact whose draft is unfolded */
+  /* where ask.js puts Write one now: for someone nobody has written to today, or under a message that is out of date */
+  const writeSlot = (id, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = String(id); if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   let feedMsg = '';
   const feedIndex = { byZoho: new Map(), items: new Map(), commits: new Map(), notes: new Map(), meets: new Map() };
   const indexFeed = () => {
@@ -858,7 +860,7 @@
       body.append(row);
       if (ai.basis) body.append(el('p', 'cc-fd-dim', 'Based on: ' + ai.basis));
       if (ai.caution) body.append(el('p', 'cc-fd-stale', 'Check first: ' + ai.caution));
-      if (ai.stale) body.append(el('p', 'cc-fd-stale', 'Something has happened since this was drafted; the next daily run redrafts it. Read the latest exchange before sending.'));
+      if (ai.stale) body.append(writeSlot(b.id, el('p', 'cc-fd-stale', 'Something has happened since this was drafted. Read the latest exchange before sending, or have a new one written.'), true));
       const when = new Date(ai.at);
       body.append(el('p', 'cc-fd-dim', `Drafted ${Number.isNaN(when.getTime()) ? 'earlier' : when.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })} by Claude from the records on file.`));
       /* the rule-based draft stays one click away: it follows the latest CRM facts even on a day the daily run is behind */
@@ -870,12 +872,14 @@
       det.append(body);
       next.append(det);
     } else if (!z.dnc) {
+      /* nobody has written to them today: Claude writes one here on request (ask.js), and the plain template stays below */
+      next.append(writeSlot(b.id, el('p', 'cc-fd-dim', 'No message is written for them yet.')));
       const d = draftFor(b);
       const det = el('details', 'cc-fd-draft');
       /* stays as the person left it when the brief redraws (a mark or a change in Zoho redraws it) */
       det.open = draftOpen === String(b.id);
       det.addEventListener('toggle', () => { if (det.open) draftOpen = String(b.id); else if (draftOpen === String(b.id)) draftOpen = null; });
-      const sm = el('summary', null, `Draft ${/^[aeiou]/i.test(d.channel) ? 'an' : 'a'} ${d.channel.replace(/^Email$/, 'email')}`);
+      const sm = el('summary', null, `Or start from the plain template (${d.channel})`);
       det.append(sm);
       const body = el('div', 'cc-fd-draftbody');
       body.append(el('p', 'cc-fd-dim', d.basis));

@@ -129,6 +129,12 @@
         S.drafts = S.drafts.filter((d) => d.zid !== saved.zid); S.drafts.unshift(saved); store.save();
         return json(200, { ok: true, message: answer.message, note: answer.note, saved, usage: { day_used: 1, day_limit: 100, month_pct: 0, month_left: true } });
       }
+      if (body.kind === 'write') {
+        const d = body.draft || {}; const made = { channel: d.channel, from: d.from, note: answer.note || '', by: me(), at: nowIso() };
+        const saved = { zid: String(d.zid), text: answer.message, by: me(), at: nowIso(), how: 'written', ask: `${d.channel} from ${d.from}`, base_at: null, made };
+        S.drafts = S.drafts.filter((x) => x.zid !== saved.zid); S.drafts.unshift(saved); store.save();
+        return json(200, { ok: true, message: saved.text, note: made.note, made: { channel: d.channel, from: d.from }, saved, usage: { day_used: 1, day_limit: 100, month_pct: 0, month_left: true } });
+      }
       return json(200, { ok: true, answer: answer.text, cut: false, usage: { day_used: 1, day_limit: 100, month_pct: 0, month_left: true } });
     }
     return no();

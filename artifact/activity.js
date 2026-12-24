@@ -374,7 +374,7 @@
   const FIELD = { Priority: 'Priority', LI_Connect: 'LI Connect', Assigned: 'Assigned', Relationship_Type: 'Relationship Type', Status: 'Task status', Due_Date: 'Task due date', Meeting_Status: 'Meeting Status', Stage: 'Deal stage', Amount: 'Amount', Next_Step: 'Next step', Partner_Tier: 'Partner Tier', Tag: 'B2B tag' };
   const valF = (v) => (v == null || v === '' ? 'empty' : Array.isArray(v) ? (v.length ? v.join(', ') : 'empty') : typeof v === 'object' ? str(v.name || v.Deal_Name || 'set') : str(v));
   const changeF = (c) => (c.kind === 'deal_create' ? 'Deal created: ' + valF(c.new) : c.kind === 'contact_create' ? 'Contact added: ' + [c.new && c.new.first, c.new && c.new.last].filter(Boolean).join(' ') : c.kind === 'contact_link' ? (c.undo_of != null ? 'Undo: ' : '') + 'Linked to ' + (c.about || 'a contact') + ': ' + Object.keys((c.undo_of != null ? c.old : c.new) || {}).join(', ') : `${c.undo_of != null ? 'Undo: ' : ''}${FIELD[c.field] || c.field}: ${valF(c.old)} → ${valF(c.new)}`);
-  const HOW = { hand: 'Edited the suggested message by hand', claude: 'Had Claude revise the suggested message', discard: 'Discarded the edited message' };
+  const HOW = { hand: 'Edited the suggested message by hand', claude: 'Had Claude revise the suggested message', written: 'Had Claude write a message', discard: 'Discarded the edited message' };
 
   function draw() {
     if (!dlg.open) return;

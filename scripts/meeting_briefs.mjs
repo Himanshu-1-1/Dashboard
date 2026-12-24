@@ -82,7 +82,7 @@ const timeCT = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'Ameri
 /* ---------- inputs ---------- */
 const zohoPath = arg('zoho'); const inDir = arg('in'); const outDir = arg('out');
 if (!zohoPath || !inDir || !outDir) fail('usage: node scripts/meeting_briefs.mjs --zoho briefs.json --in sealed/ --out out/');
-const claude = makeClaude({ model: MODEL, fallback: SONNET, onFatal: fail });
+const claude = makeClaude({ model: MODEL, fallback: SONNET, onFatal: fail, planMax: 30 });
 const pem = ENV.MAIL_KEY || '';
 if (!pem) fail('MAIL_KEY is not set, so the sealed sources cannot be opened.');
 let privateKey;
