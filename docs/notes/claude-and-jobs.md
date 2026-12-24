@@ -112,7 +112,7 @@ The site was rebuilt after it.
 
 ## The daily jobs by hand
 
-**The daily jobs by hand, one part at a time, with as much of the plan as it gives until a set time** (Hemang, Dec 24, 2026, 1:22 PM IST: "draft as many messages as you can right now. My usage limit will be resetting at … 2:30 IST. And before that, I would like for you to draft any and all messages that you can", then "not just drafts, anything else that is required, you can go ahead and use it"; built on branch `plan-by-hand`).
+**The daily jobs by hand, one part at a time, with as much of the plan as it gives until a set time** (Hemang, Dec 24, 2026, 1:22 PM IST: "draft as many messages as you can right now. My usage limit will be resetting at … 2:30 IST. And before that, I would like for you to draft any and all messages that you can", then "not just drafts, anything else that is required, you can go ahead and use it"; built on branch `plan-by-hand`, merged that day at about 8:10 PM IST).
 The share each run has of the plan (80 answers for messages) is right for a scheduled run and far too small for this.
 
 - `deal-signals.yml` takes two inputs when it is started by hand: `part` (messages, deals, missed or calls; empty is all of them, as every day) and `until` (a time, ISO).

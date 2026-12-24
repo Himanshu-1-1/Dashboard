@@ -212,7 +212,7 @@ The bot also holds some people twice, under their name and under an address a bo
 
 ## One person with several mailboxes
 
-**One person with several mailboxes** (found on Dec 24, 2026 while reading the suggested messages; branch `plan-by-hand`).
+**One person with several mailboxes** (found on Dec 24, 2026 while reading the suggested messages; branch `plan-by-hand`, merged that day at about 8:10 PM IST).
 The bot keeps one record per address. When someone writes from two mailboxes of one firm and Zoho holds only one of the addresses, the second record is tied to no contact, or to an old Lead, and what was said there shows on nobody.
 In the case found, a contact's last email read as three weeks old although we had written to each other and met the week before.
 
