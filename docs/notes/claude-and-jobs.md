@@ -146,6 +146,8 @@ So a change to `PROMPT_V` is a cost: say what it will be before making one.
 
 **The Claude plan first** (Hemang, Dec 24, 2026, 10:53 PM IST: "Sure", to "I can switch them to use your Claude plan first and keep the credit for Ask Claude and Legal review"; branch `wishes-ways`). It started with his question that evening, "What happened to the Claude Code connection?": Ask Claude had answered "The Claude account has reached its spend limit", though the plan's token had been in since the afternoon.
 
+**On `main` since Dec 24, 2026, 11:15 PM IST** (Hemang: "Yes").
+
 *Why the token does not help Ask Claude.* The token works through Claude Code, a program, and the jobs run on GitHub, where a program can run. Ask Claude, Write one now and Legal review answer from the Worker at Cloudflare, which can only call the API, and the API takes credit.
 
 *The rule* (`scripts/claude_api.mjs`): with the token there, a job asks the plan and never the API, however much credit there is.

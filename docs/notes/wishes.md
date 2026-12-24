@@ -141,6 +141,8 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 
 **Where to message them, and the message large** (Hemang, Dec 24, 2026, 10:48 PM IST: "Also add a filter for messaging someone on whatsapp vs. Linkedin" and "Also add a button to expand the message"; branch `wishes-ways`).
 
+**On `main` since Dec 24, 2026, 11:15 PM IST** (Hemang: "Yes").
+
 *The filter.* There was one, a menu reading Any way to reach them, and it was easy to miss and answered another question: it listed everyone with a phone number under WhatsApp, and nearly the whole list under LinkedIn as well.
 
 - Buttons now stand above the list: Any, WhatsApp, LinkedIn, Email, each with its count.
