@@ -1,7 +1,7 @@
 /* What a suggested message may not contain (scripts/draft_check.mjs). Made-up messages only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, hasDay, hasTime, moneyLine, ownSentences, problems, says, sharedWith, subjectRequest, tellSender, timesNamed } from '../scripts/draft_check.mjs';
+import { amountsNamed, checkKind, checkLine, daysNamed, doubts, fixRequest, hasDay, hasTime, moneyLine, mustGoBack, ownSentences, problems, says, sharedWith, subjectRequest, tellSender, timesNamed } from '../scripts/draft_check.mjs';
 import { EXAMPLES, LINKS } from '../backend/voice.mjs';
 
 const EMAIL = (body, sign = 'Best Regards,\nMack') => `Hi Jordan,\n\n${body}\n\n${sign}`;
@@ -24,6 +24,20 @@ test('gaps, invented links and invented contact details', () => {
   for (const l of LINKS) assert.deepEqual(kinds({ message: EMAIL(`${FINE} This page has it:\n${l.url}`) }), [], l.url);
   assert.deepEqual(kinds({ message: EMAIL(FINE + ' Write to me at mack@example.com.') }), ['contact']);
   assert.deepEqual(kinds({ message: EMAIL(FINE + ' My number is +1 214 555 0100.') }), ['contact']);
+});
+
+test('a verb after a day is not a month', () => {
+  assert.deepEqual([...daysNamed('My note from December 9 may have been lost.')], ['12-9']);
+  assert.deepEqual([...daysNamed('We met on 9 May and again on 3 March.')], ['5-9', '3-3']);
+});
+
+test('a feeling nobody had, and what our records say, are never put to the person', () => {
+  const DAYS = 'October 5, October 14 and December 9';
+  for (const t of ['What stayed with me was your plan for 2027.', 'I have been thinking about our October 14 call.', 'I have thought of that conversation since.', 'We have been connected since 2024 and I have followed what your firm does in design.', 'I enjoy following what you are building.', 'You have been on my mind.']) {
+    assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`), records: DAYS }), ['feeling'], t); assert.ok(mustGoBack(EMAIL(t)), t);
+  }
+  for (const t of ['I do not have a reply from you on record.', 'Our records do not show an answer.', 'The records I have from that call are thin.', 'From the notes, you will send the deck.']) { assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), ['filing'], t); assert.ok(mustGoBack(EMAIL(t)), t); }
+  for (const t of ['I followed up with the client on October 5.', 'My note from December 9 may have been lost.', 'Your thoughts on the plan would help.', 'We followed your outline step by step.', 'Medical records are where most of the delay sits.', 'Here is my calendar.']) { assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`), records: DAYS }), [], t); assert.ok(!mustGoBack(EMAIL(t)), t); }
 });
 
 test('our own filing words, and telling them how little to write', () => {

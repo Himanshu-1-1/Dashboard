@@ -800,6 +800,7 @@ for (const p of people.values()) {
   const asked = (writtenBy.get(p.zid) || [])[0];
   if (asked && asked.t >= (Number.isFinite(lastAny) ? lastAny : 0) && nowMs - asked.t <= L.SET.pairDays * DAY) { p.asked = true; continue; } /* written on the dashboard, and nothing has happened since */
   if (!c || !c.message || c.h !== p.hh || (c.channel === 'Email' && !str(c.subject))) { work.push(p); continue; } /* an email with no subject is not finished */
+  if (!(c.flags || []).some((k) => k === 'feeling' || k === 'filing') && C.mustGoBack(c.message, c.thread ? '' : c.subject)) { work.push(p); continue; } /* a newer check would send it back; once it has been, it stays */
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */

@@ -32,7 +32,7 @@ export function daysNamed(text) {
   const put = (m, d) => { const mm = Number(m); const dd = Number(d); if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) out.add(`${mm}-${dd}`); };
   for (const x of t.matchAll(/\b\d{4}-(\d\d)-(\d\d)\b/g)) put(x[1], x[2]);
   for (const x of t.matchAll(new RegExp(`\\b(${MON})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])`, 'gi'))) put(monthOf(x[1]), x[2]);
-  for (const x of t.matchAll(new RegExp(`(?<![\\d:/])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MON})\\b`, 'gi'))) put(monthOf(x[2]), x[1]);
+  for (const x of t.matchAll(new RegExp(`(?<![\\d:/])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MON})\\b`, 'gi'))) if (!/^(?:may|march)$/.test(x[2])) put(monthOf(x[2]), x[1]); /* "December 9 may have" is no day in May */
   for (const x of t.matchAll(/(?<![\d/.])(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?(?![\d/])/g)) put(x[1], x[2]);
   return out;
 }
@@ -121,7 +121,13 @@ const FILED = [
   /\bfounder network\b/i, /\bB2B (?:campaign|list|pipeline|tag|partner list)\b/i, /\bP(?:1|3|5|9|11|33|99)\b/, /\bpriority (?:1|3|5|9|11|33|99)\b/i,
   /\b(?:our|the) (?:CRM|dashboard|database)\b/i, /\b(?:our|the) (?:records|system|files?) (?:show|say|have|has|list|indicate)s?\b/i,
   /\bvouch(?:es|ed)? for you\b/i, /\bon (?:our|my) (?:outreach |call )?list\b/i,
+  /\bon record\b/i, /\b(?:our|my) records\b/i, /\bthe records (?:i|we) have\b/i, /\b(?:from|in) (?:the|our|my) (?:records|notes)\b/i,
 ];
+/* A feeling or a habit the sender is given and nothing shows: 40 of the 887 messages read on Dec 24, 2026 had kept thinking
+   of the person or followed their work. */
+const FEELING = /\bstay(?:ed|s) with me\b|\b(?:i|we)(?:(?:'|’)ve| have| had)? (?:often |also |still |just )*(?:thought|been thinking) (?:of|about|back)\b|\b(?:on|cross(?:ed|es)|came to) my mind\b|\b(?:i|we)(?:(?:'|’)ve| have) (?:been |also |long |always )*(?:follow(?:ed|ing)|admir(?:ed|ing)|watch(?:ed|ing)) (?:you|your|what|how|the|along)\b|\b(?:i|we) (?:really )?enjoy(?:ed)? (?:following|watching)\b/i;
+/* What a message written before these checks would be sent back for: it is written again, once. */
+export const mustGoBack = (message, subject = '') => FEELING.test(stripSignature(message)) || FILED.some((re) => re.test(`${str(subject)}\n${str(message)}`));
 const FILLER = /\bhope (?:this|my) (?:e-?mail|message|note)\b|\bfinds? you well\b|\bjust (?:checking|following|circling|touching|reaching)\b|\b(?:wanted|writing|write|thought i(?:'|’)?d) to (?:reach out|touch base|circle back|check in)\b|\breaching out (?:to|because|about|as|regarding)\b|\btouching base\b|\bcircling back\b/i;
 /* Opening on who we are. */
 const US_FIRST = /^(?:(?:i(?:'|’)?m|i am|this is|my name is|it(?:'|’)?s) (?:mack|shruti|hemang|himanshu|vansh|with |from |at |the (?:founder|ceo))|(?:here )?at (?:tech transpire|true lean)|(?:tech transpire|true lean(?: solutions)?|tls|we) (?:is |are |helps? |works? |builds? |offers? |provides? |speciali[sz]\w+ ))/i;
@@ -218,6 +224,8 @@ export function problems(c) {
   if (c.known && US_FIRST.test(openingOf(body))) add('us_first', `It opens on us: "${quote(openingOf(body))}". They know who we are. Open on them: what they said, asked or are working on.`);
   const filler = FILLER.exec(body);
   if (filler) add('filler', `"${quote(filler[0])}" says nothing. Start with the reason for writing.`);
+  const feeling = FEELING.exec(body);
+  if (feeling) add('feeling', `It gives the sender a feeling or a habit that nothing on record shows: "${quote(feeling[0])}". Leave it out, and open on what was said, asked or done.`);
   const offer = OFFER.exec(body);
   if (offer && !c.offerOk && !(body.match(URL_RE) || []).length) add('offer', `It offers something on our behalf: "${quote(offer[0])}". Keep it only if a record shows we said we would, and copy that sentence into offer_quote. Otherwise take it out.`);
   if (!c.met && THANKS_MET.test(body)) add('not_met', 'It thanks them for a call or a meeting, and none has taken place on record.', true);
