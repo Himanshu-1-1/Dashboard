@@ -1,0 +1,108 @@
+# Calls to Claude, their cost, and the timer that starts the jobs
+
+Files: `scripts/claude_api.mjs`, `scripts/claude_plan.mjs`, `backend/models.js`, `backend/timer.js`
+
+Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.test.mjs`
+
+**How it stands** (Dec 24, 2026)
+
+- Every job calls Claude through `makeClaude` (`scripts/claude_api.mjs`). It always sends an effort and never a `thinking` field, asks once more when an answer is cut off or does not parse, and keeps what was written when the account turns a run down.
+- Claude Opus 5.6 writes the meeting briefs and the legal reviews; Claude Sonnet 5.5 does everything else. Prices are in `backend/models.js`.
+- A prompt version (`PROMPT_V`, `MERGE_V`) that goes up has everything written again. Say what that costs before doing it: a normal day is about $5, a rewrite of everyone $13 to $25 or more.
+- When API credit runs out the jobs go on through the team's Claude plan, but only once the secret `CLAUDE_CODE_OAUTH_TOKEN` is set. Until then they wait, and Data health says so.
+- Cloudflare's timer (`backend/timer.js`) starts the jobs, because GitHub starts scheduled runs late or not at all. It needs the token in `REFRESH_GH_TOKEN`, which ends on Dec 14, 2027.
+
+**Also changed by**
+
+- [Email drafts, what changed](suggested-messages.md#email-drafts-what-changed)
+- [Meeting briefs have no word limits](meetings-and-briefs.md#meeting-briefs-have-no-word-limits)
+- [Ask Claude looks things up](ask-claude.md#ask-claude-looks-things-up)
+- [Data health](page-shell.md#data-health)
+
+Oldest first below; where two entries disagree, the newer one stands.
+
+## Cloudflare's hourly timer
+
+**Cloudflare's hourly timer** (Hemang, Dec 15, 2026: GitHub starts scheduled runs late or not at all; that day TimeStation had never once run on its own schedule and the ops scan ran on schedule once; his answers: all five jobs, GitHub's own schedules kept as a backup; built on branch `cron-preview`).
+`backend/timer.js`, run by the Worker's `scheduled` handler on a Cloudflare cron of every 5 minutes (`[triggers]` in `backend/wrangler.toml`).
+Each job has a minute a few past GitHub's own slot (`JOBS`, UTC): TimeStation :10, site rebuild :25, ops scan :50, meeting briefs :45 at 00, 11 and 17, daily deal review :45 at 10.
+In its slot the timer asks GitHub whether a run of that workflow was created in the last `look` minutes (10, or 25 for the rebuild, which the laptop feed and other jobs also start), by any trigger, and starts one through `workflow_dispatch` on `main` only when none was; a slot is handled once (kv `timer:<workflow>`, the slot's minute).
+It needs the secret `REFRESH_GH_TOKEN` (a GitHub token allowed to read and run Actions on this repo, passed to the Worker by `backend/derive.mjs`), the same one that lets a Zoho change start a rebuild; without it the timer records `off: no GitHub token` and nothing is asked of GitHub.
+`/health` reports `timer`, the last result per job (when, and started, already running or ran, refused, unreachable); the deploy check requires it and warns when the token is missing.
+GitHub's schedules are unchanged, so a job can run twice when GitHub starts its own run late; every workflow has a concurrency group, so two runs queue rather than overlap.
+Tests: `tests/timer.test.mjs` (5), one updated in `tests/ask-worker.test.mjs` (430 pass).
+
+**Merged to `main` on Dec 15, 2026 at 14:20 UTC (`a1942d2`; Hemang: "Sure").**
+The backend deploy passed every check and `/health` named the new commit with `timer` listed for all five jobs; it read `rebuild: false`, so `REFRESH_GH_TOKEN` was not set yet and the timer records off: no GitHub token until it is added and the backend workflow is run again.
+
+**The token was added on Dec 15, 2026** (a fine-grained token on Himanshu's account named Dashboard timer, the Dashboard repo only, Actions read and write, expiring Dec 14, 2027; filled in from his browser, generated and pasted by him) and the backend was run again at 17:31 UTC (`/health` read `rebuild: true`).
+The first slots after it worked: meeting briefs started at 17:45 UTC and the hourly scan at 17:50 UTC, both by the timer, with GitHub's own schedule starting neither.
+Renew the token before Dec 14, 2027, or the timer and the rebuild after a Zoho change stop.
+
+## Claude Opus 5.6, email drafts, briefs and lookups
+
+**Claude Opus 5.6, email drafts, briefs and lookups** (Hemang, Dec 23, 2026, after a review of every prompt and call against Anthropic's guide for Claude Opus 5.6; his words: "Do 1-5", "Meeting breif should not have word limits", "Ask claude I think does not get the full context when I ask it anything", "I want you to focus especially on email drafts and how those should and can be improved"; built on branch `opus-5-6-preview`).
+
+**Supersedes** what the older entries say about these four: the retry with the thinking off, `ASK_PRICE_IN` and `ASK_PRICE_OUT`, `personPack`'s 90,000 characters, the word counts in the meeting brief prompt, `PROMPT_V` d4 and the cautions under every draft.
+
+*Parts of it kept elsewhere: [Email drafts, what was wrong](suggested-messages.md#email-drafts-what-was-wrong); [Email drafts, what changed](suggested-messages.md#email-drafts-what-changed); [Meeting briefs have no word limits](meetings-and-briefs.md#meeting-briefs-have-no-word-limits); [Ask Claude looks things up](ask-claude.md#ask-claude-looks-things-up); [Ask Claude, checked on the live data, Dec 23, 2026](ask-claude.md#ask-claude-checked-on-the-live-data-dec-23-2026).*
+
+## Calls to Claude
+
+**Calls to Claude.** `backend/models.js` holds what each model costs (in, out, cache writes and reads, web search; an unknown model is costed at the dearest price Anthropic lists, so the $50 month can only stop early), what a request cost, and how a refusal or a model the account cannot use looks.
+`scripts/claude_api.mjs` (`makeClaude`, tests `tests/claude-api.test.mjs`) is the one way every daily job calls Claude: effort always sent, never a `thinking` field (Opus 5.6 refuses one that switches thinking off, which is what the old retry did), an answer that ran out of room asked for again at low effort with twice the limit, one that does not parse asked for once more, a refusal named as one and never read as an empty answer, a key or credit problem stopping the run, and a model the account cannot use replaced by the fallback for the rest of the run and said so.
+Run rows carry `spend` (calls, asked again, refused, tokens, dollars); log lines carry tokens only, since the Actions logs are public.
+
+**Models**: Legal review (`LEGAL_MODEL`) and the meeting briefs (`MEET_BRIEFS_MODEL`) are on `claude-opus-5-6` with Sonnet 5.5 behind them; everything else stays on `claude-sonnet-5-5`.
+
+**Opus 5.6 needs 30 days of data retention on the Anthropic account**; without it both fall back to Sonnet 5.5 and say so.
+Efforts and limits: Ask Claude draft 8,000 at low, person and screen 16,000 at medium; Legal review 40,000 at medium and asked for every finding in full; briefs 32,000 at medium; drafts 9,000, deal review 12,000 and 8,000, missed follow-ups 6,000, all at medium; call scoring 6,000, research 8,000 and the hourly scan 10,000 at low.
+
+- **Not known until it runs for real** (written before the merge; the first runs are at the end of this entry): no new prompt has met the real API or a real person, because the keys live only in GitHub; read the first drafts and briefs before trusting them, and measure the drafts again with the counts above.
+  Estimates, not measurements: 4 to 5 cents a draft, so about $2 on the first run, $45 to $55 on the second and about $8 a day after; about 20 cents a brief; 10 to 20 cents for a question with lookups (about 5 before), so the $50 month covers some 250 to 400 of them.
+- **Tests**: 603 unit tests pass; outside the repo, `/tmp/zc/t-ask.cjs` (31) and `t-ask2.cjs` (18) on the locked synthetic build with the real Worker code and a stand-in for Claude that asks for lookups (`SE=1 MD=1 MS=1 FEED=1 bash rebuild.sh lock`; they replace `/tmp/ak`), the five daily jobs against stand-in APIs, and every earlier page suite giving what `main` gives at the same hour.
+  The standalone demo answers the three new My day questions and no longer prints undefined for a deal's name.
+- **Merged to `main` on Dec 23, 2026 at 11:34 UTC (`9d9820a`; Hemang: "Sure")**; the backend deploy, the site build and the leak guard passed, and `/health` names Opus 5.6 for Legal review.
+  **First real run of the drafts** (the daily job started by hand the same minute): 1,098 people, 40 written (24 email, 12 LinkedIn, 4 WhatsApp), none failed, 10 sent back once with their faults and none left with one, 51 model calls, $1.40, about 3.5 cents a draft, so the other 1,058 would be about $37 and not the $45 to $55 estimated.
+  **First real run of the briefs** (its own schedule, 11:45 UTC): 19 written on Opus 5.6 with no fallback, so **the account can use it and the 30-day data retention question is settled**, none failed, $5.21, about 27 cents each; with no word limits a brief runs 2,236 words at the median where the ones before ran 717, the part The brief about 750 against 290.
+  Two were read in full (not checked line by line against their records): specific, open about what is not on record, and clear on what has to be settled before the meeting.
+  What reading the 40 drafts showed is the next entry.
+
+## A run the Claude account turns down keeps its work
+
+**A run the Claude account turns down keeps its work** (Dec 23, 2026, same branch).
+The credit ran out at 17:38 UTC, two and a half minutes into the daily drafts, and everything that run had written and paid for was lost, because a job saved only at its end and a credit problem ended it on the spot.
+`makeClaude` now ends a run only when nothing was ever answered (`onFatal`, once no request is on its way any more).
+With something to keep it stops asking (`claude.stopped`: credit, limit, key or access; every later call fails at once, unsent), and the drafts, the deal review, the missed follow-ups and the briefs write out what they have, publish it, and leave the rest waiting, never counted as failed.
+The hourly scan always goes out: every piece keeps its last answer, Jira and the deals are read as usual.
+The run row says why (`spend.stopped`).
+
+- **Data health** says it: a job stopped partway is behind however recent it is, with the reason; when the newest job that asked Claude anything was turned down, the pill reads Claude is out of credit (at its spend limit, refused the key) and the list opens on what to do.
+  The hourly scan is a source of its own (behind after 3 hours).
+  An hour in which it had nothing to read says nothing about the account.
+- What a day costs, from the run rows of Dec 23: about 3.5 cents a draft, 27 cents a brief, 12 cents each for the deal review and the missed follow-ups, and a few cents for the scan.
+  Ask Claude and Legal review have a key of their own but share the account, so they stop with it.
+- **First live run with it** (the hourly scan of 19:50 UTC on Dec 23, 2026, the account still out of credit): four requests turned down, the run ended as a success with the reason in its log, every task, finance and legal item stayed published, and the next site build showed Claude is out of credit top right.
+- Tests for this branch: 709 unit tests pass (`one-person` is new; `claude-api`, `fn-drafts-job`, `health`, `lock-site`, `follow-rank` and `feed-derive` gained cases); the briefs, the missed follow-ups, the deal review and the scan were run against stand-in APIs that run out of credit after none, some and all of their requests; the page suites outside the repo give what `main` gives at the same hour.
+
+## When API credit runs out
+
+*Part of [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it).*
+
+**When API credit runs out** (Hemang: "so that … us running out of credits does not happen again"; `scripts/claude_plan.mjs`, `claude_api.mjs`): with the optional secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`, one year) a run turned down for credit or the spend limit goes on through `claude -p` on the team's Claude plan, each run with a share (`planMax`: drafts 80, deal review 40, missed follow-ups 40, briefs 30, call scores 10, the hourly scan 10 and 2 reviews).
+The API is always asked first.
+No tools, no settings, no session kept, a home that is deleted, and none of the job's other secrets.
+Web searches (company lookups in briefs, the weekly sales research) wait for credit, and so do Ask Claude, Legal review and Write one now.
+Data health says which.
+`cf-check.yml` by hand says whether the token works.
+
+**On a Pro, Max or Ultra plan what Claude Code is sent may be used for training while Help improve our AI models is on in that account's privacy settings: it has to be off before the token goes in.**
+
+## What the Claude API costs
+
+*Part of [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it).*
+
+**What the Claude API costs** (the Console's own figures, Dec 7 to 23, 2026): $200.66, all but about $2 of it the daily and hourly jobs.
+A quiet day cost $1.70 to $7.40; the nine days on which everyone's message was written again after a change of instructions, or a new job read its backlog, cost $13 to $25 each.
+The account gets $200 of credit a month with the Claude plan, spent in those 17 days; the next comes when the plan renews at the end of the month.
+So a change to `PROMPT_V` is a cost: say what it will be before making one.

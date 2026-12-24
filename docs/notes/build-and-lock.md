@@ -1,0 +1,117 @@
+# The build: from Zoho and the sealed branches to the locked site
+
+Files: `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/seal_key.pub.pem`, `scripts/lock_site.mjs`, `site/index.html`
+
+Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`
+
+**How it stands** (Dec 24, 2026)
+
+- The order: `fetch_zoho.py` writes the Zoho data, the workflow copies in the snapshot branches, `lock_site.mjs` opens the sealed files, works out the lists made at build time and locks everything, and Pages publishes it. No readable data file is ever deployed.
+- A new sealed source needs its branch name in the loop and in the leftover check of `refresh.yml`, its dataset in `DS_DEFAULTS` (`site/index.html`), and a line in Data health.
+- The backend has to know the key before the site can be locked, so a site build that follows a backend change can take ten minutes longer.
+- A push to `main` deploys. Making the repository private takes the site down until its owner turns Pages back on.
+- Branches are deleted by hand on GitHub; a Claude session cannot.
+
+**Also changed by**
+
+- [Logins](logins-and-roles.md#logins)
+- [Roles, and each login's own part of the data](logins-and-roles.md#roles-and-each-logins-own-part-of-the-data)
+- [What waits for approval, from the feed itself](chief-of-staff-feed.md#what-waits-for-approval-from-the-feed-itself)
+- [Review of the whole app, Dec 16, 2026](rounds.md#review-of-the-whole-app-dec-16-2026)
+
+Oldest first below; where two entries disagree, the newer one stands.
+
+## site/index.html
+
+`site/index.html`: the whole page (styles, data layer, charts). d3 v7.9.0 comes from cdnjs; everything else is inline.
+
+## How the data sources are merged
+
+Every data source is merged by `mergeDatasets` in that layer, in order: the defaults (`DS_DEFAULTS`, empty lists for datasets a build may not carry), then `data.js`, then `boxbyte.js`, `courier.js`, `research.js`, `mail.js`, `cal.js`, `ff.js`, `linksync.js`, `p3.js` and last the opened sealed file (`window.__SEALED__`).
+A later source wins, so the sealed file overrides a snapshot branch for the same dataset — except that an empty list never replaces rows an earlier source supplied (Hemang, Nov 8, 2026).
+That exception is what makes it safe to run two pipelines into one dataset during the Chief of Staff changeover: a feed run that returns no rows leaves the branch file's data standing instead of silently blanking a panel.
+`window.__DASH_SOURCES__` records, per dataset, which source won and how many rows it brought, so a build can be checked from the browser console.
+
+## fetch_zoho.py: the pull from Zoho
+
+`scripts/fetch_zoho.py`: pulls the datasets from Zoho CRM via COQL (`/crm/v7/coql`) and writes `site/data.js` (`window.__DASH_DATA__ = {...}`, loads from file:// and Pages alike).
+Python standard library only; no dependencies.
+`request()` retries on 429 and 5xx, on `URLError`, and — since Nov 23, 2026 — on `TimeoutError`, `ConnectionError` and `http.client.HTTPException`.
+
+**That last clause is why the 12:36 UTC run on Nov 23 failed** (1 of the last 40 runs): a timeout while reading the response body is raised inside the `with urlopen(...)` block as a bare `TimeoutError`, which is **not** a `URLError` subclass, so neither existing clause saw it and one slow Zoho page threw away the whole build — no data refresh until the next dispatch, and the hourly dispatch comes from the Chief of Staff feed, which skips unchanged hours, so the gap can be longer than an hour.
+It died paging the dataset after `wi_icp_people`.
+Tests: `/tmp/claude-0/-home-claude/459f7a4b-5dfe-5774-aa1e-f823753267e6/scratchpad/retry_test.py`, 3 cases on the real `request()` with a faked `urlopen` (recovers mid-read, gives up after `RETRIES` with the exception named, and retries a connection reset).
+
+## seal.mjs: private data on a public branch
+
+`scripts/seal.mjs` (Node standard library): seals datasets for a public branch with the RSA public key `scripts/seal_key.pub.pem` (4096-bit, committed Oct 24, 2026; RSA-OAEP-256 wrapping a fresh AES-256-GCM key).
+Only the `MAIL_KEY` secret (the private key, never in the repo or a chat) opens them.
+A sealed file goes on its orphan branch as `<name>.sealed.json`.
+In use for `b2b.sealed.json` on `b2b-snapshot` (dataset `b2b_briefs`, the Partner meeting briefs on B2B Today, with `last_ff_id` per partner so the recording link works without the private `b2b_ff`; resealed whenever the briefs are rebuilt) and for `founder.sealed.json` on `founder-snapshot`: `fn_tg_people`, `fn_tg_photos`, `fn_tg_log`, `fn_ff_meetings`, `fn_ff_links`, `fn_outlook`, `fn_reach`, `fn_sources` and `mack_network`, resealed whenever those files are rebuilt (`node scripts/seal.mjs scripts/seal_key.pub.pem founder.sealed.json name=file.json ...`, then force-push the single-commit branch).
+A dataset must carry rows unless it is passed as `name?=file.json` (Dec 12, 2026): the hourly ops job's five lists go in that way, because its first run found no finished project and the sealing step refused the empty list, so nothing that run worked out was kept (`tests/seal.test.mjs`, which also checks that the workflow marks every list the scan writes).
+
+## refresh.yml: when the site is rebuilt
+
+`.github/workflows/refresh.yml`: runs the fetch at 12:30 UTC (6:00 PM IST), **every hour at :17** (Hemang, Dec 4, 2026), on push to `main` and on demand, then deploys `site/` with `actions/deploy-pages`.
+Until Dec 4 the only hourly trigger was the laptop feed's dispatch, which runs only while the laptop is awake and skips hours whose feed content did not change, so a Zoho edit could wait hours to reach the site (Dec 4: no build between 06:36 and 09:36 UTC); GitHub also starts the daily cron hours late (Dec 3 at 15:14, Dec 1 at 02:56 the next day).
+
+**Missing conversation notes are usually the bot's approval queue, not the fetch**: on Dec 4, 2026 the fetch matched Zoho row for row (Contacts 6,394, B2B-tagged 905, notes 432, B2B events 237, Priority History 1,195) while 87 conversation notes (68 of them about Dec 3) and 65 new Contacts sat `pending` in the bot's `approvals` table, which is why Who we spoke with read 0 for Dec 3.
+Pending `zoho_create` approvals carry no expiry.
+Check `select action, state, count(*) from approvals group by 1,2` on a copy of `cos.db` before calling a low day a fetch fault.
+
+## Load: only the open tab is drawn, the data is compressed, and a device keeps what it has
+
+**Load: only the open tab is drawn, the data is compressed, and a device keeps what it has** (Hemang, Dec 10, 2026; built on branch `speed-health-preview`).
+Measured on the live page that day: `data.lock.json` was 20.7 MB on the wire (27.3 MB of base64 holding 19.3 MB of JSON), `cos_feed.lock.json` another 24.8 MB (97 MB of JSON, 92.9 MB of it the 91,969 items), both fetched `no-store` on every visit, the feed even on B2B Today because Founder Network Today asked for it while hidden; and every data event drew all sixteen tabs.
+
+**Drawing** (data layer in `site/index.html`): `dash.onData(fn, tab)` takes an optional tab id or list; such a listener runs on a data event only while one of its tabs is open, is otherwise marked and runs when its tab is opened (`dash.tabShown(id)`, called by `show`), and `dash.stale(tab)` marks a tab for redraw after a change outside a data event (`cc-marks` in `spoke.js`, `cc-fn-review` in `qa.js`); `dash.activeTab()` says which is open; a listener with no tab runs every time.
+`TAB_NEEDS` = `{qa: ['fn']}`: Quality Assurance draws Founder Network too, whose review it reads.
+Registered by tab: the main script's `redrawAll` (overview, rp, ref, icp, fn, mc, bb, deals, wi, pipeline), `b2b-today.js`, `follow.js`, `spoke.js`, `p3check.js`, `p3quiet.js`, `p1move.js`, `upcoming.js` (today), `qa.js` (qa), `network.js` (mn), `fn.js` and `fn-today.js` (fn), `campaign90.js` and `accounting.js` (deals); `resources.js`, `partners.js` and `cos.js` already waited for their own tab and are unchanged; search, the row icons, marks, Zoho changes, meeting briefs, the partner view and data health are not tied to a tab.
+
+**A new tab's file must pass its tab id to `dash.onData`, and anything one tab publishes for another needs an entry in `TAB_NEEDS`.**
+B2B Today's freshness line and Reload button are drawn by their own listener with no tab.
+Found on the way: `load()` stamped the plain "Data from Zoho CRM as of" line after the listeners ran, wiping the freshness line (and its red state for stale data) until some later redraw; it now stamps first.
+
+**Lock format 2** (`scripts/lock_site.mjs`): `data.lock.json` is a small header (`v: 2`, the key derivation, `check` = a few bytes under the data key, `core` = `{file, iv, bytes, enc}`, `built_at`, the per-person entries as before) and the data is `data.<hash>.bin`: the bundle's JSON, gzip, then AES-256-GCM, raw bytes with no base64 (about 3 MB for the live data, measured as 2.96 MB of gzip from 19.3 MB).
+Lazy parts are `<name>.<hash>.bin` and `__LAZY__` holds `{file, iv, bytes}` per part.
+A part's IV is the first 12 bytes of HMAC-SHA256(data key, name and content), so the same content gives the same bytes and file name on every build and different content a different IV.
+
+**The feed is cut by month** (`SPLIT`, `splitLazy`): a head (everything but `items`) and one file per month of `items` by `at` (`cos_feed-<YYYY-MM>`, by year before 2025, `0000` for undated), listed newest first in `__LAZY__.cos_feed` as `{split, head, parts}`; a list that would not come back in its original order is left in one file.
+
+**Page**: a wrong password fails on `check` before anything large is fetched; each part is kept in Cache Storage (`cc-data-v2`) under its own name and read from there until a build changes it, older copies of the same part deleted; the download shows its progress in the gate, and a remembered device shows a loading card where it used to show a blank page; a failed download is reported as one (`err.say`) and never clears a remembered device; a part that fails to open is fetched once more past every cache; Lock this device also deletes the kept copies; `CC_LAZY` fetches the head and the months six at a time and joins them; the old format (`lock.data`, a lazy file name as a string) still opens.
+So a visit to B2B Today downloads about 3 MB once per build and no feed; the first brief or Ask Claude of a visit fetches the feed once, and after a new feed only its head and the newest month.
+The core file needs `DecompressionStream` (Chrome 80, Safari 16.4, Firefox 113), which the feed already needed.
+For up to ten minutes after the first deploy of this format a browser holding the old page shows No data yet; the Reload button fixes it.
+Dataset `build_sources` (written by the lock step into the opened sealed data, in `DS_DEFAULTS`): one row per sealed file with `sealed_at`, its datasets and lazy parts.
+Not done: splitting the data itself by tab.
+B2B Today, Founder Network and search read most of it (`qa_contacts` and `mack_network` alone are 40% of the bytes), so after compression a split would save under 1 MB and a tab reading a part that had not arrived would show wrong numbers.
+Tests: `tests/lock-users.test.mjs` (7: the header, the same file for the same data, the feed cut and joined in order, one changed month renaming one file, an unordered feed left whole); outside the repo, `/tmp/eq/eq.cjs` draws every tab on `main` and on the branch from the same synthetic data, in three visiting orders, and compares the text (identical but for the header line fixed above), and `/tmp/ld/t.cjs` (38 Playwright assertions on a locked synthetic build with a sealed month-cut feed: the check, one download, no feed on B2B Today, tabs drawn when opened, the kept copy on the next visit, a new build fetching the changed data and one month, a failed download, Lock this device, and a `main`-built lock still opening); every earlier suite rerun unchanged (53, 25, 4, 51, 73, 32, 11; `/tmp/zc/t-se2.cjs` gives the same 5 of 12 on `main` and on the branch when run in the evening Central time, its fixture placing meetings from the real clock).
+
+**Merged to `main` on Dec 10, 2026 at 01:04 UTC** (Hemang's go-ahead) and checked on the live page in Chrome as a remembered device: the header is 1.6 KB and the data file 3.06 MB (2,989 KB on the wire in under half a second, where it was 20.7 MB); B2B Today drew with no feed request and Founder Network undrawn; the first `CC_LAZY('cos_feed')` fetched 28 files, 24.0 MB, in 3.4 seconds (head 788 KB, December 4.1 MB, so a later feed costs about 4.9 MB) and returned all 91,969 items in order; every tab drew when opened with no page error; a second visit downloaded no `.bin` at all and read the feed from the device in 2.2 seconds.
+Data health read 2 sources behind: the approval snapshot of Dec 4 and Mack's connections export of Oct 15.
+
+## lock_site.mjs: the lock step
+
+`scripts/lock_site.mjs` (Node standard library): run by the workflow with the `MAIL_KEY` secret and `DASH_BACKEND_URL` (repo variable, default `https://dash-ask.tls-dashboard.workers.dev`).
+Since Dec 11, 2026 (lock format 3, see Logins) it asks the backend's `/health` which epoch to lock for, waiting up to `DASH_BACKEND_WAIT` seconds (default 600) until the backend holds the same key root as `MAIL_KEY`, and fails, publishing nothing, when it cannot.
+It opens any `site/*.sealed.json` with `MAIL_KEY` (served as `window.__SEALED__`), then encrypts `data.js`, `boxbyte.js`, `courier.js`, `research.js` and the opened datasets into `site/data.lock.json` and the files it names, with the data key for that epoch (`scripts/lock_kdf.mjs`), deletes the readable files and strips their script tags.
+`DASH_PASSCODE` and `DASH_USERS` are no longer read here.
+The page shows a sign-in (`gateOrLoad` in the data layer); see Logins for the session, Sign out and what a device keeps.
+Run locally with a plaintext `data.js`, the page skips the gate.
+
+## Branches cannot be deleted from a Claude session
+
+*Part of [What waits for approval, from the feed itself](chief-of-staff-feed.md#what-waits-for-approval-from-the-feed-itself).*
+
+**Branches cannot be deleted from a Claude session**: `git push --delete` is refused with a 403 while ordinary pushes go through, so an old branch is deleted by hand on GitHub's Branches page.
+
+## Dec 24, 2026: the shared passcode retired, and the repository private for 38 minutes
+
+*Part of [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it).*
+
+**The same morning, on live**: the shared passcode was retired at 02:38 UTC on Dec 24, 2026 (Hemang: "Sure go ahead"; no device was signed in with it and every teammate had signed in with their own password), so `/health` reads `team: false` from epoch 4 on.
+
+**The repository was private from 01:52 to 02:30 UTC, which took the site down**: on GitHub's free plan Pages is unpublished when a repository goes private, and it stays off when the repository is public again, until its owner (Himanshu's account; a collaborator's gets a 404 there) sets Settings > Pages > Source to GitHub Actions.
+Only then can `refresh.yml` deploy; until then its build stops at `configure-pages`.
+The backend, the data and the logins are not touched by it.
+On a private repository the jobs would use about 8,400 billed Actions minutes a month at that week's pace (195 of the 282 a day are the 68 site builds), against 2,000 included.
