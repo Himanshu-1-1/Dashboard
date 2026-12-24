@@ -88,7 +88,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { examplesFor, styleFor, voiceOf } from '../backend/voice.mjs';
 import { makeClaude } from './claude_api.mjs';
-import { callDays, CALL_MIN_HELD, callSolo, ctDay, isAutoMail, matchPeople, meetTitleSet, normCo, OUR_REL } from './feed_derive.mjs';
+import { callDays, CALL_MIN_HELD, callSolo, ctDay, emailsOf, isAutoMail, isEmail, matchPeople, meetTitleSet, normCo, OUR_REL } from './feed_derive.mjs';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
@@ -273,6 +273,18 @@ for (const r of ffsum) {
   if (!ffDays.has(k)) ffDays.set(k, []);
   ffDays.get(k).push(x);
 }
+/* Someone else who wrote on a thread is named, and said to be a colleague of this person when they write from the same
+   firm's domain (Dec 24, 2026: a colleague of theirs had sent us two candidates for a role of ours, and the message asked
+   how the role stood on their side). */
+const zMail = new Map([...everyone, ...fnRows, ...b2bRows].map((z) => [str(z.id), mailsOf(z)]));
+const mailAt = new Map([...zMail].map(([id, list]) => [id, new Set(list)]));
+for (const [pid, m] of match) { const at = mailAt.get(str(m.zid)); if (at) for (const e of emailsOf(fPeople.get(pid))) at.add(e); }
+const workOf = (list) => [...(list || [])].map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
+const otherOn = (pid, z) => { const n = str((fPeople.get(pid) || {}).name).trim(); const at = new Set(workOf(mailAt.get(z))); return { name: isEmail(n) ? '' : n.slice(0, 60), same: workOf(emailsOf(fPeople.get(pid))).some((d) => at.has(d)) }; };
+/* An email of ours that came back is no message from anybody. It says an address does not work, for the person whose
+   address it names (Dec 24, 2026: a dozen messages were suggested by email to addresses that had just sent one back). */
+const BOUNCED = /^\s*(?:undeliverable|undelivered mail|mail delivery (?:failed|failure|subsystem)|delivery status notification|delivery (?:has )?failed|returned mail|failure notice)\b/i;
+const cameBack = new Map(); /* contact id -> { at, list: the addresses that failed } */
 for (const it of (feed && feed.items) || []) {
   if (EXCLUDE_SRC.test(str(it.src)) || !LABEL[it.src]) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
@@ -287,6 +299,14 @@ for (const it of (feed && feed.items) || []) {
       const same = ffDays.get(z + '|' + day(it.at));
       if (same) { const x = same.slice().sort((a, b) => Math.abs(Date.parse(a.at) - Date.parse(it.at)) - Math.abs(Date.parse(b.at) - Date.parse(it.at)))[0]; if (!x.tr) { x.tr = str(it.text); x.n = outside.length; } continue; }
       people.get(z).h.push({ at: it.at, ch: 'Call', who: 'call', mate: mateOf(), title: str(it.title), sum: str(it.sum), actions: '', tr: str(it.text), n: outside.length });
+    }
+    continue;
+  }
+  if (it.src === 'm365_mail' && !fromUs && BOUNCED.test(str(it.title))) {
+    const said = str(it.text).toLowerCase();
+    for (const z of theirs) {
+      const failedAt = [...(mailAt.get(z) || [])].filter((a) => said.includes(a)); if (!failedAt.length) continue;
+      const b = cameBack.get(z) || { at: '', list: new Set() }; failedAt.forEach((a) => b.list.add(a)); if (str(it.at) > b.at) b.at = str(it.at); cameBack.set(z, b);
     }
     continue;
   }
@@ -306,7 +326,7 @@ for (const it of (feed && feed.items) || []) {
     const k = it.src === 'm365_mail' ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
     if (seenMsg.has(k)) continue;
     seenMsg.add(k);
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}) });
+    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}), ...(who === 'other' && sender ? { by: otherOn(sender[0], z) } : {}) });
   }
 }
 /* The bot's conversation notes, read by the page's own engine: a note of exact messages gives one record per message
@@ -483,7 +503,19 @@ const chanOf = (c) => CHANNEL_OF[c] || c;
 const DRAFT_CH = ['LinkedIn', 'Email', 'WhatsApp', 'Text', 'Telegram']; /* the channels a draft is written for */
 const BY = { Email: 'by email', Text: 'by text message' }; const byWay = (c) => BY[c] || `on ${c}`;
 const answered = (p, since) => p.h.some((x) => x.who === 'us' && Date.parse(x.at) > (Date.parse(since) || Infinity));
+/* The day our last email to them came back, while every address Zoho holds for them is one that failed and they have not
+   written by email since. A new address in Zoho clears it. */
+const deadMail = (p) => {
+  const b = cameBack.get(p.zid); const held = zMail.get(p.zid) || [];
+  return b && held.every((a) => b.list.has(a)) && !p.h.some((x) => x.who === 'them' && x.ch === 'Email' && str(x.at) > b.at) ? day(b.at) : '';
+};
 function senderOf(p) {
+  const s = usualSender(p); p.dead = deadMail(p);
+  if (!p.dead || s.channel !== 'Email') return s;
+  const m = liMack.get(p.zid); const on = m && m.actual === 'connected' ? 'Mack' : shrutiSince.has(p.zid) ? 'Shruti' : /^connected$/i.test(p.li) ? s.from : '';
+  return on ? { from: on, channel: 'LinkedIn', why: `our email of ${F.dateWords(p.dead)} to them came back` } : s;
+}
+function usualSender(p) {
   const m = liMack.get(p.zid); const s = liShruti.get(p.zid);
   if (m && m.reply_needed === true && !answered(p, m.last_in)) return { from: 'Mack', channel: 'LinkedIn', why: 'Mack owes a LinkedIn reply' };
   if (s && s.reply_needed === true && !answered(p, s.last)) return { from: 'Shruti', channel: 'LinkedIn', why: 'Shruti owes a LinkedIn reply' };
@@ -613,7 +645,7 @@ function relWords(p) {
   if (!out.length && /founder network/i.test(rel)) out.push('someone one of us knows and thinks well of');
   return out.length ? out.join('; ') : 'a contact we have been in touch with';
 }
-const WHO_LABEL = { us: (x) => `from our side${x.mate ? ' (' + x.mate + ')' : ''}`, them: () => 'from them', note: (x) => `our note${x.mate ? ' (' + x.mate + '\'s LinkedIn)' : ''}`, call: () => 'call or meeting', missed: () => 'a call they were not on', other: () => 'someone else on the thread' };
+const WHO_LABEL = { us: (x) => `from our side${x.mate ? ' (' + x.mate + ')' : ''}`, them: () => 'from them', note: (x) => `our note${x.mate ? ' (' + x.mate + '\'s LinkedIn)' : ''}`, call: () => 'call or meeting', missed: () => 'a call they were not on', other: (x) => { const o = x.by || {}; const what = o.same ? 'a colleague of theirs' : 'someone else on the thread'; return o.name ? `from ${o.name}, ${what}` : o.same ? `from ${what}` : what; } };
 const histText = (p) => {
   const out = []; let size = 0; let left = 0; let oldest = '';
   for (const x of p.h) {
@@ -772,7 +804,7 @@ for (const p of people.values()) {
     zid: p.zid, meetings: p.meet, docs: p.docs, tasks: tasksBy.get(p.zid), ours: oursTo.get(p.zid), theirs: theirsTo.get(p.zid), nexts, marked: markedOn.get(p.zid),
     by: byIntro.get(p.zid), brought: brought.get(p.zid), deals: dealsOf(p).map((d) => ({ name: d.Deal_Name, type: typeOf(d), stage: d.Stage, next: d.Next_Step })),
     links: [m && m.actual === 'connected' && { who: 'Mack', since: m.connected_on }, shrutiSince.has(p.zid) && { who: 'Shruti', since: shrutiSince.get(p.zid) }].filter(Boolean),
-    does: p.company ? firmOf.get(normCo(p.company)) : '', told: toldBy.get(p.accountId),
+    does: p.company ? firmOf.get(normCo(p.company)) : '', told: toldBy.get(p.accountId), cameBack: p.dead,
   }, nowMs);
   /* a LinkedIn conversation whose words are not on record still has its dates, from the review of the export */
   const lm = liMack.get(p.zid); const ls = liShruti.get(p.zid); const latest = (...xs) => { const v = xs.map((x) => (typeof x === 'number' ? x : Date.parse(x))).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
@@ -800,6 +832,7 @@ for (const p of people.values()) {
   const asked = (writtenBy.get(p.zid) || [])[0];
   if (asked && asked.t >= (Number.isFinite(lastAny) ? lastAny : 0) && nowMs - asked.t <= L.SET.pairDays * DAY) { p.asked = true; continue; } /* written on the dashboard, and nothing has happened since */
   if (!c || !c.message || c.h !== p.hh || (c.channel === 'Email' && !str(c.subject))) { work.push(p); continue; } /* an email with no subject is not finished */
+  if (!(c.flags || []).some((k) => k === 'feeling' || k === 'filing' || k === 'address') && C.mustGoBack(c.message, c.thread ? '' : c.subject, c.channel)) { work.push(p); continue; } /* a newer check would send it back; once it has been, it stays */
   const had = new Set(c.rules || []);
   if ([...had].some((k) => !liveKeys.has(k))) { work.push(p); continue; } /* written with a rule that is off or has lapsed */
   if (mine.some((r) => !had.has(r.key))) roll.push(p); /* a new rule applies: rewritten a few at a time */
@@ -809,7 +842,12 @@ const inTurn = (a, b) => O.compare(a, b, nowMs);
 const due = work.filter((p) => p.turn.k).sort(inTurn); const dueN = O.tally(due);
 const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, ROLL);
 const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
-const inOrder = [...due, ...rolled];
+/* A run started by hand to use what is left of the plan goes on, after everyone who is due, to the people who come due
+   next (those we wrote to in the last week) and then to everyone else whose message is out of date: nobody is about to
+   write to them, but the message on their page is then written by the rules now in force. */
+const later = ENV.FN_DRAFTS_ALSO === 'all' ? work.filter((p) => !p.turn.k) : [];
+const comesNext = (p) => p.turn.why === 'we wrote in the last week';
+const inOrder = [...due, ...rolled, ...later.filter(comesNext).sort(inTurn), ...later.filter((p) => !comesNext(p)).sort(inTurn)];
 const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
 let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
@@ -819,7 +857,7 @@ function userText(p, examples) {
   const lines = [
     TODAY_LINE,
     `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}. ${p.call ? `Address them as ${p.call}` : 'Their own name is not on record, so greet them without one'}.`,
-    `Channel: ${p.s.channel}.`,
+    `Channel: ${p.s.channel}.${p.s.channel === 'Email' ? (p.dead ? ' The address we hold does not work. The sender will find another one first, so write it as the first email of ours they will see, and say nothing about the address.' : ' It goes to the address we already hold for them, so never ask for one.') : ''}`,
     `<sender>\n${voiceOf(p.s.from, p.s.channel) || voiceOf('Mack', p.s.channel)}\n</sender>`,
     `<facts>\n${p.facts.lines.map((l) => '- ' + l).join('\n')}${p.rev ? '\n' + p.rev.split('\n').map((l) => '- ' + l).join('\n') : ''}\n- ${p.st.side === 'them' ? `They wrote last, on ${F.dateWords(day(p.st.theirs.at))} (${p.st.theirs.ch}).` : p.st.side === 'us' ? `Our side wrote last, on ${F.dateWords(day(p.st.ours.at))} (${p.st.ours.ch}${p.st.ours.by ? ', ' + p.st.ours.by : ''}).` : p.reviewed ? 'The words of their LinkedIn conversation with us are not on record, only the review above.' : 'No message either way is on record.'}\n</facts>`,
     `<purpose>\n${F.spoken(p.purpose.text, todayDay)}\n</purpose>`,
@@ -846,9 +884,9 @@ for (const [z, list] of writtenBy) shelve(z, list[0].message);
 async function draftOne(p) {
   let examples = L.pickExamples(models, { zid: p.zid, by: p.s.from, ch: p.s.channel, kind: p.expect, cls: p.cls }, nowMs, mass);
   const email = p.s.channel === 'Email'; const system = systemFor(p.s.channel);
-  const own = [p.name, p.company, p.title, p.rev, ...p.facts.lines, ...p.h.map((x) => x.text)].join(' \n ');
+  const own = [p.name, p.company, p.title, p.rev, ...p.facts.lines, ...p.h.map((x) => `${(x.by && x.by.name) || ''} ${x.text}`)].join(' \n ');
   /* everything the writer was shown, which is what a date, a time or a promise in the message is held to */
-  const records = [TODAY_LINE, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
+  const records = [TODAY_LINE, `${p.title} ${p.company}`, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
   /* what is in writing between us, which is what a figure in the message is held to */
   const written = p.h.filter((x) => (x.who === 'us' || x.who === 'them' || x.who === 'other') && !x.mark).map((x) => scrub(x.text)).join('\n');
   const sentBefore = p.h.filter((x) => x.who === 'us' && !x.mark && str(x.body || x.text).trim()).slice(0, 8).map((x) => x.body || x.text);
@@ -929,7 +967,7 @@ async function draftOne(p) {
   const prev = was && was.message ? [{ at: was.at, kind: was.kind, channel: was.channel, from: was.from, message: was.message, paired: Boolean(was.paired), rules: was.rules || [], v: was.v || '' }, ...(Array.isArray(was.prev) ? was.prev : [])].slice(0, L.SET.keepDrafts) : [];
   cache.set(p.zid, { zid: p.zid, h: p.hh, v: PROMPT_V, at: today.toISOString(), open, kind,
     channel: p.s.channel, from: p.s.from, fromWhy: p.s.why, subject: d.subject, message: d.message, thread: d.inThread,
-    basis: lineOf(out.basis, 260), caution: [C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), C.checkLine(d.check)].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
+    basis: lineOf(out.basis, 260), caution: [p.dead && p.s.channel === 'Email' ? `Our email of ${F.dateWords(p.dead)} came back undelivered: find an address that works first.` : '', C.tellSender(left), left.some((f) => f.k === 'amount') ? '' : C.moneyLine(d.message), C.checkLine(d.check)].filter(Boolean).join(' '), flags: left.map((f) => f.k), purpose: p.purpose.k, last: p.hist.last, records: p.hist.n,
     talk, talk_date: talkDate, provider,
     mood, mood_quote: mood && mood !== 'none' ? quote : '', mood_date: mood && mood !== 'none' && /^\d{4}-\d\d-\d\d$/.test(str(out.mood_date)) ? str(out.mood_date) : '',
     words: wordsFor(p), words_basis: p.len.basis, b2b: p.b2b, core: p.core,
@@ -961,6 +999,7 @@ for (const [copy, main] of twin) { const r = byZid.get(main); if (!r) continue; 
 const wrote = (p) => { const c = cache.get(p.zid); return Boolean(c && c.message && c.h === p.hh); };
 const pending = due.filter((p) => !wrote(p)).length;
 const resting = [...people.values()].filter((p) => !p.turn.k && !p.asked).length;
+const restWhy = [...people.values()].filter((p) => !p.turn.k && !p.asked).reduce((o, p) => { o[p.turn.why] = (o[p.turn.why] || 0) + 1; return o; }, {});
 const others = [...people.values()].filter((p) => !p.core).length;
 const run = { kind_row: 'run', at: today.toISOString(), model: MODEL, people: people.size, campaign: people.size - others, others, drafted, pending, failed, limit: MAX_CALLS, due: dueN, resting, asked: [...people.values()].filter((p) => p.asked).length, first_run: firstRun, calls: claude.tally.calls, own_left_out: ownSkipped.size, joined: [...twin.values()].filter((z) => people.has(z)).length, checks, spend: claude.row(), feed: Boolean(feed), linkedin: liDm.length > 0, shruti: shruti.length > 0, v: PROMPT_V };
 mkdirSync(outDir, { recursive: true });
@@ -1004,7 +1043,7 @@ const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid))
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
 state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
-console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now; ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
+console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now (${Object.entries(restWhy).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}); ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);

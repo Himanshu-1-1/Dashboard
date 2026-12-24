@@ -81,13 +81,13 @@ export const emailsOf = (p) => {
    Never across companies, never for a free mailbox, never without a shared meeting. */
 const FREE_MAIL = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
 const alnum = (v) => str(v).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
+/* an email domain that spells the company's name, or part of it */
+const namesFirm = (domain, co) => { const core = alnum(domain.split('.').slice(0, -1).join('.')); return core.length >= 4 && co.length >= 4 && (co.includes(core) || core.includes(co)); };
 export function sameAsContact(address, h) {
   if (!h || !isEmail(address)) return false;
   const [local, domain] = str(address).trim().toLowerCase().split('@');
   if (FREE_MAIL.test(domain)) return false;
-  const core = alnum(domain.split('.').slice(0, -1).join('.'));
-  const coOk = h.domains.has(domain) || (core.length >= 4 && h.co.length >= 4 && (h.co.includes(core) || core.includes(h.co)));
-  if (!coOk) return false;
+  if (!h.domains.has(domain) && !namesFirm(domain, h.co)) return false;
   return mailboxReads(local, h.name);
 }
 
@@ -95,8 +95,17 @@ export function sameAsContact(address, h) {
    address (Dec 17, 2026: a partner who had changed employer joined from the new address, which Zoho held nowhere);
    Secondary Email exists in Zoho but is on no layout, so nothing can be saved to it. */
 export const EMAIL_FIELDS = ['Email', 'Personal_Email', 'Additional_Email_1', 'Additional_Email_2', 'Secondary_Email'];
+const tenDigits = (v) => { const d = str(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const nameWords = (v) => normName(v).split(/[ '-]+/).filter((w) => w.length >= 3);
+/* the words before the @, when they are a person's own and not an office's */
+const boxOf = (e) => { const l = str(e).trim().toLowerCase().split('@')[0]; return l.length >= 6 && !/^(?:info|admin|office|contact|sales|support|hello|billing|accounts?|careers?|recruit\w*|jobs|team|success|service\w*|noreply|no-reply)\b/.test(l) ? l : ''; };
+const workDomains = (p) => emailsOf(p).map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
+/* two email domains of one firm: their own words begin alike (acme.com and acme-na.com, acme.co and acmegroup.com) */
+const firmWord = (d) => { const l = d.split('.').slice(0, -1); if (l.length > 1 && /^(?:co|com|net|org|ac)$/.test(l[l.length - 1])) l.pop(); return (l.pop() || '').split('-')[0]; };
+const oneFirm = (a, b) => { const x = firmWord(a); const y = firmWord(b); return Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x)); };
+const workBoxes = (list) => list.map((e) => [boxOf(e), str(e).trim().toLowerCase().split('@')[1]]).filter(([l, d]) => l && d && !FREE_MAIL.test(d));
 export function matchPeople(feed, contacts) {
-  const byEmail = new Map(); const byName = new Map(); const known = new Set(); const hint = new Map();
+  const byEmail = new Map(); const byName = new Map(); const byPhone = new Map(); const boxes = new Map(); const known = new Set(); const hint = new Map();
   const add = (m, k, id) => { if (!k) return; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
   for (const c of contacts || []) {
     const id = str(c.id); if (!id) continue;
@@ -104,6 +113,8 @@ export function matchPeople(feed, contacts) {
     for (const f of EMAIL_FIELDS) if (isEmail(c[f])) add(byEmail, str(c[f]).trim().toLowerCase(), id);
     const name = normName(c.Full_Name || `${str(c.First_Name)} ${str(c.Last_Name)}`);
     if (name.split(' ').length >= 2) add(byName, name, { id, co: normCo(lookupName(c.Account_Name)) });
+    for (const f of ['Phone', 'Mobile']) add(byPhone, tenDigits(c[f]), id);
+    boxes.set(id, workBoxes(EMAIL_FIELDS.map((f) => c[f]).filter(isEmail)));
     hint.set(id, { name, co: alnum(normCo(lookupName(c.Account_Name))),
       domains: new Set(EMAIL_FIELDS.map((f) => (isEmail(c[f]) ? str(c[f]).trim().toLowerCase().split('@')[1] : '')).filter((d) => d && !FREE_MAIL.test(d))) });
   }
@@ -117,7 +128,27 @@ export function matchPeople(feed, contacts) {
     if (hits.size > 1 || isEmail(p.name)) continue;
     const co = normCo(p.org);
     const named = [...(byName.get(normName(p.name)) || [])].filter((x) => co && x.co && (x.co === co || x.co.includes(co) || co.includes(x.co)));
-    if (named.length === 1) out.set(p.id, { zid: named[0].id, by: 'name' });
+    if (named.length === 1) { out.set(p.id, { zid: named[0].id, by: 'name' }); continue; }
+    /* The bot can hold someone twice, and the second record names no company (Dec 24, 2026: a message was written that said
+       sorry for a silence to someone met the week before). Their own phone number with their first name says who it
+       is, and so does their full name with the same words before the @ at another domain of the same firm. A name alone
+       never does, nor a name with an address made of it: two people can both be first.last at two companies. */
+    const rung = new Set((p.ids || []).filter((x) => Array.isArray(x) && /phone/i.test(str(x[0]))).flatMap((x) => [...(byPhone.get(tenDigits(x[1])) || [])])
+      .filter((id) => { const [first] = nameWords((hint.get(id) || {}).name); return first && nameWords(p.name).includes(first); })); /* the first name: a family can share the last one and the phone */
+    if (rung.size === 1) { out.set(p.id, { zid: [...rung][0], by: 'phone' }); continue; }
+    const mine = workBoxes(emailsOf(p));
+    const boxed = mine.length ? [...(byName.get(normName(p.name)) || [])].filter((x) => mine.some(([l, d]) => boxes.get(x.id).some(([k, at]) => k === l && oneFirm(at, d)))) : [];
+    if (boxed.length === 1) out.set(p.id, { zid: boxed[0].id, by: 'address' });
+  }
+  /* and so does their full name at an email domain that is already theirs, on the contact or on a record tied above (one
+     person can write from two mailboxes of one firm), or that spells the company Zoho has for them */
+  const home = new Map([...hint].map(([id, h]) => [id, new Set(h.domains)]));
+  for (const p of (feed && feed.people) || []) { const m = out.get(p.id); if (m && home.has(m.zid)) for (const d of workDomains(p)) home.get(m.zid).add(d); }
+  for (const p of (feed && feed.people) || []) {
+    if (out.has(p.id) || OUR_REL.has(p.rel) || isEmail(p.name)) continue;
+    const at = workDomains(p);
+    const homed = at.length ? [...(byName.get(normName(p.name)) || [])].filter((x) => at.some((d) => home.get(x.id).has(d) || namesFirm(d, hint.get(x.id).co))) : [];
+    if (homed.length === 1) out.set(p.id, { zid: homed[0].id, by: 'domain' });
   }
   /* the second copy of someone already matched, found on a meeting they share (see sameAsContact) */
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));

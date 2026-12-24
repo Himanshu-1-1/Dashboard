@@ -12,8 +12,8 @@
 //    no words in it and was already read as contact, not a message; Google's says "Dana Reyes has accepted this invitation.
 //    When ... Where ..." and read as an email waiting on our reply. The words a person added to their answer are kept and
 //    the rest goes, so an answer with nothing added has no text, like Outlook's. Other notices a system sends in someone's
-//    name (an automatic reply, an invitation, a cancellation) keep their text and carry `auto`: they are not messages to
-//    answer.
+//    name (an automatic reply, an invitation, a cancellation, a booking tool's reminder) keep their text and carry `auto`:
+//    they are not messages to answer.
 //
 // 3. Who a WhatsApp message went to. The bot names who wrote it and nobody else, so our half of every chat belonged to no
 //    one: 666 one-to-one messages of ours in December, none of them tied to the person they were sent to. A message of ours
@@ -42,7 +42,7 @@ function withSender(it) {
 
 /* ---------- answers to an invitation ---------- */
 const RESPONSE = /^\s*(?:accepted|declined|tentative(?:ly accepted)?|new time propos(?:ed|al))\s*:/i;
-const NOTICE = /^\s*(?:auto(?:matic)?[- ]?reply\b|out of (?:the )?office\b|(?:updated )?invitation\s*:|cancell?ed(?: event)?\s*:|appointment cancell?ed\b|you booked a meeting\b|meeting forward notification\b)/i;
+const NOTICE = /^\s*(?:auto(?:matic)?[- ]?reply\b|out of (?:the )?office\b|(?:updated )?invitation\s*:|cancell?ed(?: event)?\s*:|appointment cancell?ed\b|you booked a meeting\b|meeting forward notification\b|(?:a |your )?(?:meeting )?reminder (?:for|about|of) (?:our|your|the) (?:upcoming )?(?:meeting|call|appointment)\s*$)/i;
 /* "Dana Reyes has accepted this invitation", "... has replied "Maybe" to this invitation", "... has accepted the event" */
 const STOCK = /\bhas (?:accepted|declined|tentatively accepted|replied\s+["“']?\w+["”']?\s+to)\s+(?:this|the|your)\s+(?:invitation|event|meeting|appointment)\b/i;
 const NOTE = /\bwith (?:this|a) note\s*:?\s*["“]([\s\S]*?)["”]\s*(?:\n|$)/i;

@@ -64,7 +64,7 @@ const meetings = [
   { at: '2026-12-29T16:00:00Z', end: '2026-12-29T17:00:00Z', title: 'Shelf app rollout', p: ['u1', 'p3001'], cancelled: false },
   { at: '2026-12-19T16:00:00Z', end: '2026-12-19T16:30:00Z', title: 'Intro with Harper', p: ['u3', 'p3008'], cancelled: false },
 ];
-const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = meetings, fn = [], b2b = [], more = [], names = {} } = {}) => {
+const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = meetings, fn = [], b2b = [], more = [], names = {}, folks = [] } = {}) => {
   const all = [...everyone, ...fn, ...b2b, ...more];
   mkdirSync(join(dir, 'in'), { recursive: true });
   writeFileSync(join(dir, 'review.json'), JSON.stringify({ datasets: {
@@ -75,7 +75,7 @@ const writeInputs = ({ items = baseItems(), notes = [], state = null, meets = me
     sign_docs: rows([{ id: 's1', Name: 'Referral Partner Agreement', zohosign__Document_Status: 'Signed', zohosign__Date_Sent: '2026-11-01', zohosign__Date_Completed: '2026-11-05', zohosign__Contact: { id: '3002' }, zohosign__Account: null }]),
     introductions: rows([{ id: '3009', Full_Name: 'Indra Moss', Introduced_By_Contact: { id: '3003', name: 'Casey Thorne' } }]), wa_threads: rows([]), account_sizes: rows([]),
   } }));
-  const feed = { v: 1, built_at: '2026-12-23T10:00:00Z', people: [...people, ...all.slice(everyone.length).map((z) => P('p' + z.id, z.Full_Name, 'partner', z.id))], items, partner_notes: [], meetings: meets, chat_names: names, stats: {},
+  const feed = { v: 1, built_at: '2026-12-23T10:00:00Z', people: [...people, ...all.slice(everyone.length).map((z) => P('p' + z.id, z.Full_Name, 'partner', z.id)), ...folks], items, partner_notes: [], meetings: meets, chat_names: names, stats: {},
     commitments: [{ id: 'k1', iid: 'x', owner: 'u1', who: 'p3002', status: 'open', due: null, text: 'Send one example of a NetSuite cleanup', quote: '', at: '2026-11-20T15:00:00Z', upd: '2026-11-20T15:00:00Z' }] };
   seal('cos.sealed.json', { datasets: { b2b_cal: [] }, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify(feed))).toString('base64') } });
   seal('firms.sealed.json', { datasets: { res_firms: [{ co: 'Moss Works LLC', what: 'Runs two veterinary clinics in north Texas' }] } });
@@ -433,6 +433,34 @@ test('however the bot files who sent what, the writer is told the same story (De
   assert.equal(r.code, 0, r.log);
   assert.deepEqual(asked.filter((a) => !a.fix && !a.subj).map((a) => a.user).sort(), usual);
   assert.match(r.log, /The bot's history: 12 of 13 items named their sender another way/);
+});
+
+test('someone else who wrote on a thread is named, and said to be a colleague when they work at the same firm', async () => {
+  const folks = [['q1', 'Rae Ito', 'rae@marlowco.example'], ['q2', 'Sol Wren', 'sol@elsewhere.example'], ['q3', 'lee@marlowco.example', 'lee@marlowco.example']].map(([id, name, e]) => ({ ...P(id, name, 'unknown'), ids: [['email', e]] }));
+  const to = ['u1', 'p3002'];
+  writeInputs({ folks, items: [...baseItems(), mail('2026-12-02T15:00:00Z', 'q1', to, 'Two profiles', 'Please find two profiles for your role attached.'), mail('2026-12-02T16:00:00Z', 'q2', to, 'Two profiles', 'Adding the rate sheet here.'), mail('2026-12-02T17:00:00Z', 'q3', to, 'Two profiles', 'One more for you both.')] });
+  const r = await run('2026-12-23T16:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  const seen = request('Blake');
+  assert.match(seen, /from Rae Ito, a colleague of theirs\]\nSubject: Two profiles\nPlease find two profiles/);
+  assert.match(seen, /from Sol Wren, someone else on the thread\]/);
+  assert.match(seen, /from a colleague of theirs\]/, 'an address is never shown as a name');
+  assert.match(seen, /Channel: Email\. It goes to the address we already hold for them/);
+});
+
+test('an email that came back is a dead address, not a message: another channel, or a word to the sender', async () => {
+  const tess = Z(3040, 'Tess', 'Arden', { tags: [B2B], pr: '1', li: 'Connected' }); const uma = Z(3041, 'Uma', 'Finch', { tags: [B2B], pr: '1' }); const vic = Z(3042, 'Vic', 'Lowe', { tags: [B2B], pr: '1' });
+  const back = (z, day) => mail(`2026-12-${day}T15:01:00Z`, 'q9', ['u1', 'p' + z.id], 'Undeliverable: Open roles', `Delivery has failed to these recipients or groups: ${z.Email}. Your message wasn't delivered.`);
+  const sent = (z) => mail('2026-12-09T15:00:00Z', 'u1', 'p' + z.id, 'Open roles', `Hi ${z.First_Name}, we have five open roles this month. Do you have people who fit?`);
+  writeInputs({ folks: [P('q9', 'Microsoft Outlook', 'unknown')], b2b: [tess, uma, vic], items: [...baseItems(), ...[tess, uma, vic].flatMap((z) => [sent(z), back(z, '09')]), mail('2026-12-11T15:00:00Z', 'p3042', 'u1', 'Roles', 'New mailbox here, the old one was down. Two of ours could fit.')] });
+  const r = await run('2026-12-23T16:00:00Z');
+  assert.equal(r.code, 0, r.log);
+  assert.equal(of(r, 3040).channel, 'LinkedIn'); assert.equal(of(r, 3040).caution.includes('undelivered'), false);
+  assert.match(request('Tess'), /The email we sent them on December 9[^\n]{0,40} came back undelivered/);
+  for (const n of ['Tess', 'Uma', 'Vic']) assert.doesNotMatch(request(n), /Microsoft Outlook|Delivery has failed/, n);
+  assert.equal(of(r, 3041).channel, 'Email'); assert.match(of(r, 3041).caution, /^Our email of December 9(?:, 2026)? came back undelivered: find an address that works first\./);
+  assert.match(request('Uma'), /The address we hold does not work/);
+  assert.equal(of(r, 3042).channel, 'Email'); assert.equal(of(r, 3042).caution.includes('undelivered'), false, 'they have written since'); assert.doesNotMatch(request('Vic'), /came back undelivered/);
 });
 
 test('our answer on WhatsApp is an answer, an accepted invitation asks for nothing, and a group is said to be one', async () => {

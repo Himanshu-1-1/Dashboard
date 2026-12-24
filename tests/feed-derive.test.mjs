@@ -37,6 +37,29 @@ test('matchPeople: the bot link, then one exact email, then an exact name at the
   assert.equal(m.has('me'), false);
 });
 
+test('matchPeople: a second record with no company is tied by a phone or a mailbox name, never by a name alone', () => {
+  const cs = [{ id: '200', Full_Name: 'Kit Moreno', Email: 'kit.moreno@harbor.test', Phone: '+1 (555) 222-3333', Account_Name: { name: 'Harbor LLC', id: '5' } }, { id: '201', Full_Name: 'Lee Moreno', Mobile: '555-444-3333' }, { id: '202', Full_Name: 'Noa Field', Account_Name: { name: 'Bright Quarry Ltd', id: '4' } }];
+  const ps = [
+    { id: 'k1', name: 'Kit Moreno', rel: 'unknown', ids: [['email', 'Kit.Moreno@harbor-systems.test']] },
+    { id: 'k2', name: 'Kit', rel: 'unknown', ids: [['phone', '15552223333']] },
+    { id: 'k3', name: 'Ana Moreno', rel: 'unknown', ids: [['phone', '15552223333']] },
+    { id: 'k4', name: 'Kit Moreno', rel: 'unknown', ids: [['email', 'support1@other.test']] },
+    { id: 'k5', name: 'Kit Moreno', rel: 'unknown', ids: [] },
+    { id: 'k6', name: 'Kit Moreno', rel: 'unknown', org: 'Somewhere Else', ids: [['email', 'moreno.k@else.test']] },
+    { id: 'k7', name: 'Kit Moreno', rel: 'unknown', zoho_lead: '9', ids: [['email', 'kit@harbor-systems.test']] },
+    { id: 'k8', name: 'Kim Moreno', rel: 'unknown', ids: [['email', 'kim@harbor-systems.test']] },
+    { id: 'k9', name: 'Kit Moreno', rel: 'unknown', ids: [['email', 'kit@gmail.com']] },
+    { id: 'k10', name: 'Kit Moreno', rel: 'unknown', ids: [['email', 'kit.moreno@tallpine.test']] },
+    { id: 'n1', name: 'Noa Field', rel: 'unknown', ids: [['email', 'noa@brightquarry.test']] },
+    { id: 'n2', name: 'Noa Field', rel: 'unknown', ids: [['email', 'noa.field@tallpine.test']] },
+  ];
+  const m = matchPeople({ people: ps }, cs);
+  assert.deepEqual(m.get('k1'), { zid: '200', by: 'address' }); assert.deepEqual(m.get('k2'), { zid: '200', by: 'phone' });
+  assert.deepEqual(m.get('k7'), { zid: '200', by: 'domain' }, 'a second mailbox at the firm of a record tied above');
+  assert.deepEqual(m.get('n1'), { zid: '202', by: 'domain' }, 'a domain that spells the company Zoho has');
+  for (const k of ['k3', 'k4', 'k5', 'k6', 'k8', 'k9', 'k10', 'n2']) assert.equal(m.has(k), false, k);
+});
+
 test('meetDays: one row a person a day for past calendar meetings, whatever mailbox and whatever campaign', () => {
   const mt = (id, box, title, when, p, extra = {}) => Object.assign({ id, box, title, at: when, p, external: true }, extra);
   const feed = { people, meetings: [

@@ -258,7 +258,8 @@ export const KIND_OF = { answer: 'reply', 'meeting+answer': 'reply', meeting: 'f
      deals     deals on them or their company ({name, stage, type, next})
      links     LinkedIn: who of ours they are connected with, and since when ({who, since})
      does, told    what their company does, from public sources; what they told us about their work ({text, at, src})
-     marked    messages a teammate marked as sent whose words are not on record ({day, ch, by}) */
+     marked    messages a teammate marked as sent whose words are not on record ({day, ch, by})
+     cameBack  the day our last email to them came back undelivered */
 export function factLines(f, nowMs) {
   const today = ctDay(nowMs);
   const out = []; const add = (t) => out.push(t);
@@ -272,6 +273,7 @@ export function factLines(f, nowMs) {
   for (const o of m.off.slice(0, 2)) add(o.why === 'called off' ? `The meeting set for ${when(o.day)} was called off.` : `The meeting set for ${when(o.day)} did not take place.`);
   for (const u of m.unsure.slice(0, 1)) add(`Zoho lists a meeting on ${when(u.day)}, but nothing confirms that it took place: do not thank them for it.`);
   for (const l of agreementLines(f.docs, f.zid)) add(l);
+  if (f.cameBack) add(`The email we sent them on ${when(f.cameBack)} came back undelivered: the address we hold does not work, and they have not seen what it said.`);
   for (const s of (f.marked || []).slice(0, 2)) add(`${s.by || 'A teammate'} wrote to them on ${when(s.day)}${s.ch ? `, by ${s.ch}` : ''}; what it said is not on record, so do not contradict it or repeat an earlier ask as if nothing had been sent.`);
   const day = (v) => ctDay(v) || day10(v);
   const said = (x) => { const d = day(x.at); return `"${scrub(str(x.text)).replace(/"/g, "'").replace(/\s+/g, ' ').trim().slice(0, 240)}"${d ? `, said on ${when(d)}` : ''}`; };

@@ -96,7 +96,7 @@ Mack`, check: 'She also asked what the second phase would cost; nothing on recor
       subject: 'Your warehouse client and the shared spreadsheet',
       message: `Hi Luis,
 
-Your client running three warehouses from one shared spreadsheet has stayed with me since we spoke on December 9. It is a problem our team knows well, and I can see why you want someone you trust to hand it to.
+On December 9 you told me about your client running three warehouses from one shared spreadsheet. It is a problem our team knows well, and I can see why you want someone you trust to hand it to.
 
 You mentioned you would speak with them once their year-end count is done. When you do, this page lets the two of you pick a time that suits everyone:
 https://techtranspire.zohobookings.com/#/4733816000000230048
