@@ -206,7 +206,6 @@ The run's log now says why people are not due, in numbers.
 
 *Not solved*: a contact that holds two people gives one of them the other's words (one such contact, in Zoho), and a contact made as a test gets a message like anybody.
 A role someone sent us candidates for is still asked about as if it were theirs in one message: nothing on record says whose role it is.
-Of the twelve messages that promise to send something, one (a link a client had asked for) has no check line saying it is still to be sent.
 
 *Tests*: `draft-check` (2 new and more cases), `fn-drafts-job` (2 new), `feed-derive`, `feed-tidy`; 793 pass.
 
