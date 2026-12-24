@@ -172,7 +172,7 @@ test('the shape of an email, and of a chat message', () => {
   assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: 'Jordan, which warehouse goes first?' }), []);
   assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: Array(6).fill(FINE).join(' ') }), ['long']);
   /* an email never asks for the address it goes to; a chat may */
-  for (const t of ['Could you send me the best email address to reach you at?', 'What is your best email address?', 'Please confirm your email address for the invite.']) {
+  for (const t of ['Could you send me the best email address to reach you at?', 'What is your best email address?', 'Please confirm your email address for the invite.', 'I do not yet have your email address on my side. Could you send me the best one to use?']) {
     assert.deepEqual(kinds({ message: EMAIL(`${FINE} ${t}`) }), ['address'], t); assert.ok(mustGoBack(EMAIL(t), '', 'Email'), t);
     assert.deepEqual(kinds({ channel: 'LinkedIn', subject: '', message: `Jordan, ${t}` }), [], t); assert.equal(mustGoBack(t, '', 'LinkedIn'), false, t);
   }

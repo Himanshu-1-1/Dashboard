@@ -88,7 +88,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { examplesFor, styleFor, voiceOf } from '../backend/voice.mjs';
 import { makeClaude } from './claude_api.mjs';
-import { callDays, CALL_MIN_HELD, callSolo, ctDay, isAutoMail, matchPeople, meetTitleSet, normCo, OUR_REL } from './feed_derive.mjs';
+import { callDays, CALL_MIN_HELD, callSolo, ctDay, emailsOf, isAutoMail, isEmail, matchPeople, meetTitleSet, normCo, OUR_REL } from './feed_derive.mjs';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
@@ -273,6 +273,13 @@ for (const r of ffsum) {
   if (!ffDays.has(k)) ffDays.set(k, []);
   ffDays.get(k).push(x);
 }
+/* Someone else who wrote on a thread is named, and said to be a colleague of this person when they write from the same
+   firm's domain (Dec 24, 2026: a colleague of theirs had sent us two candidates for a role of ours, and the message asked
+   how the role stood on their side). */
+const workAt = new Map([...everyone, ...fnRows, ...b2bRows].map((z) => [str(z.id), new Set(domainsOf(z))]));
+const feedDomains = (pid) => emailsOf(fPeople.get(pid)).map((e) => e.split('@')[1]).filter((d) => d && !FREE_MAIL.test(d));
+for (const [pid, m] of match) { const at = workAt.get(str(m.zid)); if (at) for (const d of feedDomains(pid)) at.add(d); }
+const otherOn = (pid, z) => { const n = str((fPeople.get(pid) || {}).name).trim(); const at = workAt.get(z); return { name: isEmail(n) ? '' : n.slice(0, 60), same: Boolean(at && feedDomains(pid).some((d) => at.has(d))) }; };
 for (const it of (feed && feed.items) || []) {
   if (EXCLUDE_SRC.test(str(it.src)) || !LABEL[it.src]) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
@@ -306,7 +313,7 @@ for (const it of (feed && feed.items) || []) {
     const k = it.src === 'm365_mail' ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
     if (seenMsg.has(k)) continue;
     seenMsg.add(k);
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}) });
+    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}), ...(who === 'other' && sender ? { by: otherOn(sender[0], z) } : {}) });
   }
 }
 /* The bot's conversation notes, read by the page's own engine: a note of exact messages gives one record per message
@@ -613,7 +620,7 @@ function relWords(p) {
   if (!out.length && /founder network/i.test(rel)) out.push('someone one of us knows and thinks well of');
   return out.length ? out.join('; ') : 'a contact we have been in touch with';
 }
-const WHO_LABEL = { us: (x) => `from our side${x.mate ? ' (' + x.mate + ')' : ''}`, them: () => 'from them', note: (x) => `our note${x.mate ? ' (' + x.mate + '\'s LinkedIn)' : ''}`, call: () => 'call or meeting', missed: () => 'a call they were not on', other: () => 'someone else on the thread' };
+const WHO_LABEL = { us: (x) => `from our side${x.mate ? ' (' + x.mate + ')' : ''}`, them: () => 'from them', note: (x) => `our note${x.mate ? ' (' + x.mate + '\'s LinkedIn)' : ''}`, call: () => 'call or meeting', missed: () => 'a call they were not on', other: (x) => { const o = x.by || {}; const what = o.same ? 'a colleague of theirs' : 'someone else on the thread'; return o.name ? `from ${o.name}, ${what}` : o.same ? `from ${what}` : what; } };
 const histText = (p) => {
   const out = []; let size = 0; let left = 0; let oldest = '';
   for (const x of p.h) {
@@ -825,7 +832,7 @@ function userText(p, examples) {
   const lines = [
     TODAY_LINE,
     `To: ${p.name}${p.title ? ', ' + p.title : ''}${p.company ? ' at ' + p.company : ''}. They are ${relWords(p)}. ${p.call ? `Address them as ${p.call}` : 'Their own name is not on record, so greet them without one'}.`,
-    `Channel: ${p.s.channel}.`,
+    `Channel: ${p.s.channel}.${p.s.channel === 'Email' ? ' It goes to the address we already hold for them, so never ask for one.' : ''}`,
     `<sender>\n${voiceOf(p.s.from, p.s.channel) || voiceOf('Mack', p.s.channel)}\n</sender>`,
     `<facts>\n${p.facts.lines.map((l) => '- ' + l).join('\n')}${p.rev ? '\n' + p.rev.split('\n').map((l) => '- ' + l).join('\n') : ''}\n- ${p.st.side === 'them' ? `They wrote last, on ${F.dateWords(day(p.st.theirs.at))} (${p.st.theirs.ch}).` : p.st.side === 'us' ? `Our side wrote last, on ${F.dateWords(day(p.st.ours.at))} (${p.st.ours.ch}${p.st.ours.by ? ', ' + p.st.ours.by : ''}).` : p.reviewed ? 'The words of their LinkedIn conversation with us are not on record, only the review above.' : 'No message either way is on record.'}\n</facts>`,
     `<purpose>\n${F.spoken(p.purpose.text, todayDay)}\n</purpose>`,
@@ -852,7 +859,7 @@ for (const [z, list] of writtenBy) shelve(z, list[0].message);
 async function draftOne(p) {
   let examples = L.pickExamples(models, { zid: p.zid, by: p.s.from, ch: p.s.channel, kind: p.expect, cls: p.cls }, nowMs, mass);
   const email = p.s.channel === 'Email'; const system = systemFor(p.s.channel);
-  const own = [p.name, p.company, p.title, p.rev, ...p.facts.lines, ...p.h.map((x) => x.text)].join(' \n ');
+  const own = [p.name, p.company, p.title, p.rev, ...p.facts.lines, ...p.h.map((x) => `${(x.by && x.by.name) || ''} ${x.text}`)].join(' \n ');
   /* everything the writer was shown, which is what a date, a time or a promise in the message is held to */
   const records = [TODAY_LINE, `${p.title} ${p.company}`, ...p.facts.lines, F.spoken(p.purpose.text, todayDay), p.rev, p.hist.text].join('\n'); const recordsNorm = norm(records);
   /* what is in writing between us, which is what a figure in the message is held to */

@@ -9,6 +9,7 @@ Tests: `tests/one-person.test.mjs`, `tests/li-chat.test.mjs`, `tests/feed-tidy.t
 - Anything that opens the history goes through `openFeed` (`scripts/open_feed.mjs`) with the full list of Zoho contacts: one record per person, LinkedIn chats a message at a time, who really sent each item.
 - Who wrote an item is its `sender`, never the direction of a mailbox: our own email lands as inbound in every other team mailbox.
 - `cos_feed.mjs` runs every hour on Hemang's laptop from `C:\cos-dashboard-feed`. The copy here is the one to change: try it with `--dry-run` on a copy of the bot's database, copy it over, and compare the two by hash. Installing it needs his yes.
+- A second record of someone, under another mailbox, joins the first by their phone, by their full name with the same mailbox name at the same firm, or by their full name at an email domain that is theirs or spells their company. A name alone never joins two records.
 - After merging two contacts in Zoho, add the pair to `scripts/merged_contacts.json`.
 - `C:\chief-of-staff` is the bot's own repository and is never changed from here. What it should do is asked for in `scripts/cos_*_spec.md` and `cos_note_contract.md`.
 - The mail and calendar scripts (`b2b_mail.py`, `b2b_cal.py`) are retired since Nov 9, 2026 and kept only so they can be turned on again.
@@ -208,6 +209,33 @@ The bot also holds some people twice, under their name and under an address a bo
   The live page drew all 19 tabs with no error.
   **The 13 merges were made in Zoho the same hour**, one at a time through the connector, with every record saved before and compared after in code: only the values carried over changed, and all 14 meetings and 65 notes stand on the contact that was kept.
   The build after them traced 45 people, 10 of them by `merged_contacts.json`, and all 61 messages and calls and 8 calendar meetings of the other side stand on the kept person.
+
+## One person with several mailboxes
+
+**One person with several mailboxes** (found on Dec 24, 2026 while reading the suggested messages; branch `plan-by-hand`).
+The bot keeps one record per address. When someone writes from two mailboxes of one firm and Zoho holds only one of the addresses, the second record is tied to no contact, or to an old Lead, and what was said there shows on nobody.
+In the case found, a contact's last email read as three weeks old although we had written to each other and met the week before.
+
+`matchPeople` (`scripts/feed_derive.mjs`), which already tied a record by the bot's own link, by one exact address and by the full name at the same company, now also ties it by:
+
+1. **their phone**, when it carries their first name (a family can share a phone and a last name);
+2. **their full name with the same words before the @ at another domain of the same firm** (`oneFirm`: the domains' own words begin alike);
+3. **their full name at an email domain that is already theirs**, on the contact or on a record tied above, or that spells the company Zoho has for them (`namesFirm`, the rule meetings already used).
+
+Free mail (Gmail, Outlook and the like) counts for none of the three, two contacts of the same name match neither, and **a name with an address made of it is not enough**: the first version tied two people called the same at two companies, whose addresses were both first.last, and one message mixed their histories.
+It was caught by reading the 23 people it had joined, one by one, on the live history, and that message was written again.
+
+**Measured on the live history**: 49 second records joined (42 before), 23 people tied for the first time (3 before): 20 of them work at one client group with several domains, and the other few were each checked by hand.
+The build's log now says how each was tied, in numbers (`HOW` in `one_person.mjs`).
+
+**A booking tool's reminder** ("A reminder for our upcoming meeting"), sent in the other person's name, was read as a message of theirs, and a reply thanked them for it.
+`NOTICE` in `feed_tidy.mjs` marks it `auto`, like an invitation; a reply under that title is still a person writing.
+
+*For the bot's builder*: join a person's records when the same full name writes from two addresses of one company, and move a record tied to a Lead to the Contact once there is one.
+
+*Tests*: `feed-derive` (1 new, 12 cases), `feed-tidy`, `one-person`.
+
+*To undo*: take the three rules out of `matchPeople`, and the last alternative out of `NOTICE`.
 
 ## Which Contacts fields are on no layout
 

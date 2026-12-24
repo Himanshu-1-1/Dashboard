@@ -125,7 +125,7 @@ const FILED = [
   /\b(?:i|we) (?:(?:do not|don(?:'|’)?t) have (?:any )?|have no )notes\b/i,
 ];
 /* An email that asks someone for the address it is being sent to. */
-const ASKS_ADDRESS = /(?<!\b(?:i|we)(?:'ll|’ll| will| can| could| would| am going to| are going to)? (?:also |then |gladly )?)\b(?:send|share|give|confirm|tell|what(?:'s|’s| is))\b[^.?!\n]{0,40}\b(?:your (?:best |right |correct |current )?e-?mail(?: address)?|(?:best|right) e-?mail(?: address)?(?: to (?:reach|use|write)| for you))\b/i;
+const ASKS_ADDRESS = /(?<!\b(?:i|we)(?:'ll|’ll| will| can| could| would| am going to| are going to)? (?:also |then |gladly )?)\b(?:send|share|give|confirm|tell|what(?:'s|’s| is))\b[^.?!\n]{0,40}\b(?:your (?:best |right |correct |current )?e-?mail(?: address)?|(?:best|right) e-?mail(?: address)?(?: to (?:reach|use|write)| for you))\b|\b(?:do not|don(?:'|’)?t) (?:yet |currently )?have your e-?mail\b|\byour e-?mail address\b[^?\n]{0,60}\b(?:send|share|give) (?:it|me|us)\b/i;
 /* A feeling or a habit the sender is given and nothing shows: 40 of the 887 messages read on Dec 24, 2026 had kept thinking
    of the person or followed their work. */
 const FEELING = /\bstay(?:ed|s) with me\b|\b(?:i|we)(?:(?:'|’)ve| have| had)? (?:often |also |still |just )*(?:thought|been thinking) (?:of|about|back)\b|\b(?:on|cross(?:ed|es)|came to) my mind\b|\b(?:i|we)(?:(?:'|’)ve| have) (?:been |also |long |always )*(?:follow(?:ed|ing)|admir(?:ed|ing)|watch(?:ed|ing)) (?:you|your|what|how|the|along)\b|\b(?:i|we) (?:really )?enjoy(?:ed)? (?:following|watching)\b/i;

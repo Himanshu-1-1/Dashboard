@@ -7,7 +7,8 @@ Tests: `tests/fn-drafts-job.test.mjs`, `tests/draft-order.test.mjs`, `tests/draf
 **How it stands** (Dec 24, 2026)
 
 - A run (`fn_drafts.mjs`, a step of `deal-signals.yml`) writes for at most 200 people, in the order of `draft_order.mjs`: a reply we owe, a meeting near, something we promised, then follow-ups. Everyone else keeps the message they had, or gets one from Write one now.
-- Code decides who it comes from, the channel, what the message is for and how long it is; Claude writes it; `draft_check.mjs` reads it afterwards and sends it back once.
+- Started by hand with `until`, a run goes on after those who are due to everyone whose message is out of date (see The daily jobs by hand in `claude-and-jobs.md`).
+- Code decides who it comes from, the channel, what the message is for and how long it is; Claude writes it; `draft_check.mjs` reads it afterwards and sends it back once. Among other things it sends back a feeling nobody had, a word about our records or notes, and an email that asks for the address it goes to; a message that already stands and would fail one of those three is written again once (`mustGoBack`).
 - `backend/voice.mjs` is the one copy of each teammate's voice and of the guide for each channel. The daily job, Write one now and Ask Claude's revisions all read it.
 - The instructions are version d6 (`PROMPT_V`). Raising it has everyone's message written again, at about 3.5 cents each: say what it will cost first. The first run after it writes 40, so they can be read before the rest (`FN_DRAFTS_FIRST_RUN`).
 - It learns per teammate and per channel from what was really sent. A message sent to three or more people teaches nothing. What had been learned before Dec 23, 2026 was dropped.
@@ -174,6 +175,36 @@ Zoho is not changed; merging them is still done by hand.
 Nobody we wrote to in the last 7 days, who asked us to wait, declined, or no channel reaches.
 A message whose situation has not changed stands; one that repeats what we sent them, or a sentence two other people already have in theirs, goes back once (`draft_check.mjs` `sharedWith`, `wrong_sign`).
 Everyone else keeps the message they had.
+
+## Everyone's message written in one afternoon
+
+**Everyone's message written in one afternoon, and what reading them showed** (Hemang, Dec 24, 2026: "draft any and all messages that you can"; and his standing request of Dec 23, to focus on the drafts "and how those should and can be improved"; branch `plan-by-hand`).
+Seven runs between 1:27 and 2:14 PM IST wrote 1,145 messages; each of the 1,087 people on the list has one written by the rules in force (version d6), and none was left waiting or failed.
+Until then 198 people nobody is about to write to still had one written by older rules.
+More than 100 were read in full afterwards, every reply we owe and every message around a meeting among them.
+Most were good: they answer what was asked, name the right day and say what they rest on.
+These faults were found and put right:
+
+- **A feeling nobody had.** About 40 of the first 887 said that something the person said "has stayed with me", or that the sender had "followed" their work.
+  The cause was one of our own worked examples in `backend/voice.mjs`; it now opens on what was said and when.
+  `FEELING` in `draft_check.mjs` sends such a line back.
+- **Our own records.** 8 told the person what we do or do not have "on record"; `FILED` now covers records and notes.
+- **An email that asked for the person's email address** (`ASKS_ADDRESS`). A chat may ask for it.
+- **A verb after a day read as a date.** "December 9 may have" was taken for May 9 and reported as a day not on record; a month in small letters after a number no longer counts (`daysNamed`).
+- **A company whose name looks like a website** was reported as a link nobody had checked; the person's title and company are now part of what a message is held to.
+- **Half of someone's history.** One message said sorry for a silence of three weeks to someone met the week before: the bot knew that person three times, and only one record was tied to their contact.
+  See [One person with several mailboxes](chief-of-staff-feed.md#one-person-with-several-mailboxes).
+
+**`FN_DRAFTS_ALSO=all`**, set by `until`: after everyone who is due come those we wrote to in the last week, then everyone else whose message is out of date.
+The run's log now says why people are not due, in numbers.
+
+*Not solved*: a contact that holds two people gives one of them the other's words (one such contact, in Zoho).
+Of the twelve messages that promise to send something, one (a link a client had asked for) has no check line saying it is still to be sent.
+
+*Tests*: `draft-check` (2 new and more cases), `feed-derive`, `feed-tidy`; 791 pass.
+
+*To undo*: take `FEELING`, the last three lines of `FILED`, `ASKS_ADDRESS` and `mustGoBack` out of `draft_check.mjs`, and the line that calls it out of `fn_drafts.mjs`.
+A message already written stays.
 
 ## Write one now
 
