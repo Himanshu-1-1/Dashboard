@@ -161,7 +161,17 @@ So joining the files saves about half a second in a tab someone is looking at, a
 
 **Checked** on his live data in his browser, looking only, three openings each in turns, in a tab in front and with the code already on the device: the first screen after about 1.6 seconds (0.3 of them for the page itself) where the live site takes 3.5 to 3.8, and freezes that add up to 2.2 to 2.3 seconds where it is 11 to 11.8, the longest 0.6 where it is 3.4.
 The page suites give the same on the joined page with the data in pieces as on `main`, and the loading suite has five new checks: a missing piece falls back to the whole, only changed pieces are downloaded, an early answer for another epoch is not used, a page from before opens the new lock, and the single files stand in for the joined one.
-**Not known until it is live**: an opening right after a build, expected at about 2 seconds (as many bytes from the same place took 0.1 to 0.6), and how long the branch step takes on GitHub (6.9 seconds against 20.7 in the test).
+**On the live site, half an hour after the merge**, in a tab in front, first screen after:
+
+| | Before | Now |
+|---|---|---|
+| The first opening on a device (37 data files, 4.1 MB) | 5.3 to 5.8 s | 2.0 s |
+| Right after a build (0.2 to 0.35 MB of data) | 5.3 to 5.8 s | 1.4 to 1.7 s |
+| Everything still on the device | 3.5 to 3.8 s | 0.9 to 1.2 s |
+
+The freezes add up to 1.9 to 2.2 seconds, the longest 0.6; in a tab opened behind another one the code is in after 0.9 seconds where it took 9.9.
+All twenty tabs opened without an error.
+Fetching the branches takes 3 to 4 seconds of a build.
 
 **For whoever adds a script**: it is one closed function with nothing declared at its top level, because joining hides such a name from the other scripts; the step refuses it and the site goes out file by file. `tests/pack-site.test.mjs` also fails when a script the page names is not on the `cp` line of `refresh.yml` or not in `.gitignore`.
 Undo, each apart from the others: take the step "Join the page's scripts and stylesheets" out of `refresh.yml`; call nothing in place of `inPieces()`; take out the call of `askEarly`.

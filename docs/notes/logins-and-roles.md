@@ -183,6 +183,6 @@ New tick **Can change which tabs they see** (`views`; the three have it without 
 - The saved session (`cc-session-v1`) also keeps the backend's address and the epoch it last answered for, so the check can be sent before the lock header is read. It holds nothing else that it did not hold before.
 - `sessionFor` takes an early answer only when its epoch is the lock's. After a password change, a removal or Sign out everywhere the epoch has moved, the early answer is dropped, and the device is asked to sign in as before.
 - Nothing is opened, drawn or kept on the word of an early request alone: the data key still comes only from the backend's yes.
-- `checkSession` (`backend/logins.js`) and the marks (`backend/marks.js`) put their questions to the database together instead of one after another. A check took about 540 ms from India, 120 of them the way there and back; about 330 is expected once it is deployed.
+- `checkSession` (`backend/logins.js`) and the marks (`backend/marks.js`) put their questions to the database together instead of one after another. A check took about 540 ms from India, 120 of them the way there and back, and takes about 450 since; the marks went from 640 to 445.
 Tests: `tests/logins.test.mjs`, and the loading suite outside the repository (an early yes for another epoch, a session that has ended).
 Undo: take the call of `askEarly` out of `site/index.html`; the backend answers old and new pages alike.
