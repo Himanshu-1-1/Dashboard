@@ -845,6 +845,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     try {
       loading('Loading the data…');
       const o = await openWith(got, lock, (t) => loading('Loading the data… ' + t));
+      /* the marks left with the session's check and are a moment behind it: waited for briefly, so that the page is
+         worked out once, with them */
+      if (early.marks && got.key) { await Promise.race([early.marks, new Promise((r) => setTimeout(r, 400))]); await new Promise((r) => setTimeout(r, 0)); }
       enter(o, user, saved.token, o.demo ? await brandFor(brandMeta, { name: saved.name, token: saved.token }) : null);
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
