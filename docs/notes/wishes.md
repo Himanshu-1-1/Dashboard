@@ -164,6 +164,8 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 
 **On LinkedIn, Mack’s and Shruti’s** (Hemang, Dec 25, 2026, 12:55 AM IST, with a picture of the LinkedIn list: "under linkedin filter can u add mack and shruti so it filters out mack and shruti", and at 1:00 AM: "assigned to mack goes to mack"; branch `wishes-owner`).
 
+**On `main` since Dec 26, 2026, 5:05 PM IST** (Hemang: "Go ahead").
+
 *The rule* (`owners`, `ownerOf` in `artifact/wishes.js`):
 
 - With LinkedIn chosen, a second row of buttons reads Assigned to: Everyone, Mack, Shruti, anybody else who has people there, and Not assigned, each with its count. They add up to the LinkedIn list. It goes by Assigned in Zoho, which every row now shows.
