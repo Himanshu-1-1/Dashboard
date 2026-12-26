@@ -44,8 +44,10 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dayF = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }); };
 
+  /* who is asking: the signed-in person, or, while the data is still being opened, the one the backend has just let in */
+  let ahead = null; let first = null;
   const ident = async () => {
-    const u = window.CC_USER;
+    const u = window.CC_USER || ahead;
     if (u && u.name && u.auth) return { user: u.name, auth: u.auth };
     return null;
   };
@@ -91,7 +93,8 @@
       if (!id) { setTimeout(() => load(false), 1500); return null; }
       /* a login with only part of the data reads no marks: they are about people it does not hold, and the backend refuses it */
       if (window.CC_SCOPE && window.CC_SCOPE.full === false) { marks.clear(); state.loaded = true; state.at = Date.now(); settle(false); return null; }
-      return call('GET', '/marks').then((j) => {
+      const got = first; first = null; /* the answer the page asked for before this file had arrived */
+      return (got ? got.then((j) => (j && j.ok ? j : call('GET', '/marks'))) : call('GET', '/marks')).then((j) => {
         marks.clear();
         (Array.isArray(j.marks) ? j.marks : []).forEach((m) => { if (m && m.kind && m.ref) marks.set(key(m.kind, m.ref), { kind: str(m.kind), ref: str(m.ref), by: str(m.by), at: str(m.at), note: m.note || null }); });
         words.clear();
@@ -475,5 +478,13 @@
     setInterval(() => { if (!document.hidden) load(false); }, 60000);
     if (typeof dash.onData === 'function') dash.onData(() => { queue(); if (!state.loaded) load(false); });
   };
+  /* A login that holds all the data: the marks are asked for as soon as the backend has let the device in, so that the
+     page is worked out once, with them, and not a second time when they arrive (Dec 26, 2026). */
+  document.addEventListener('cc-session', (e) => {
+    const d = e.detail || {};
+    if (!d.name || !d.auth || state.loaded || state.loading) return;
+    ahead = { name: str(d.name), auth: str(d.auth) }; first = d.marks || null;
+    load(true);
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

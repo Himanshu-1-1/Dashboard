@@ -221,6 +221,10 @@ test('a name carried out of an example is caught; this person’s own names are 
   assert.deepEqual(leaked('Hi Jordan, shall we talk on Monday about LinkedIn?', ex, 'Jordan Lee'), [], 'everyday capitalized words are not names');
   assert.deepEqual(leaked('Priya will join. Thanks for asking.', ex, 'Jordan Lee'), [], 'a word that opens a sentence is not read as a name');
   assert.deepEqual(leaked('I asked Priya to join us.', ex, 'Jordan Lee'), ['Priya']);
+  /* Dec 25, 2026: half of the day's drafts went back, without the team's messages to go by, for a holiday or an hour */
+  const xmas = ['Hi [name], merry Christmas to you and yours. Happy Holidays, and see you in the New Year.', 'Does Tuesday at 2 PM Central work? The [company] Services team will be there, and so will Priya.'];
+  assert.deepEqual(leaked('Hi Jordan, I hope that you had a merry Christmas. Shall we say 3 PM Central in the New Year, with your Services team?', xmas, 'Jordan Lee'), []);
+  assert.deepEqual(leaked('Hi Jordan, merry Christmas from me and Priya.', xmas, 'Jordan Lee'), ['Priya'], 'a name beside them still counts');
 });
 
 test('who wrote last is read from the records; a system notice is not a message', () => {

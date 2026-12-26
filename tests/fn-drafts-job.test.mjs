@@ -573,3 +573,30 @@ test('two people are never handed the same words', async () => {
     assert.equal(of(r, 3012).caution, '');
   } finally { echo = null; delete process.env.FN_DRAFTS_PARALLEL; }
 });
+
+test('a new rule reaches a set number of messages a day, however often the job runs (Dec 26, 2026)', async () => {
+  const headOf = (r) => r.drafts.find((d) => d.kind_row === 'run'); const lessons = (r) => r.learn.find((d) => d.kind_row === 'run');
+  const withRule = (state, at) => { const s = structuredClone(state); const learn = s.find((x) => x.kind === 'learn');
+    learn.pairs = [1, 2, 3, 4, 5, 6].map((k) => ({ id: 'made' + k, zid: String(3010 + (k % 5)), by: 'Mack', dby: 'Mack', ch: 'Email', kind: 'follow_up', cls: `kind${k}.follow_up`, t: Date.parse(at) - k * 36e5, at, src: 'record', sim: 0.6, ratio: 0.7, outcome: 'edited', tags: ['shorter'], why: '', rules: [], pv: 'd6' })); return s; };
+  process.env.DRAFT_LEARN_ROLL = '2';
+  try {
+    writeInputs();
+    const first = await run('2026-12-23T16:00:00Z');
+    assert.equal(first.code, 0, first.log);
+    assert.equal(lessons(first).rolled, 0);
+    /* a rule for how one teammate writes comes into force: every email of his could take it on */
+    writeInputs({ state: withRule(first.state, '2026-12-23T18:00:00Z') });
+    const taught = await run('2026-12-23T19:00:00Z');
+    assert.equal(taught.learn.filter((x) => x.kind_row === 'rule').length, 1, taught.log);
+    assert.deepEqual([headOf(taught).drafted, lessons(taught).rolled], [2, 2], taught.log);
+    assert.match(taught.log, /2 of them only to take on a new rule/);
+    /* the same evening the job starts again: nobody has come due, and nobody is written again for the rule alone */
+    writeInputs({ state: taught.state });
+    const again = await run('2026-12-24T01:00:00Z');
+    assert.deepEqual([headOf(again).drafted, lessons(again).rolled, asked.length], [0, 0, 0], again.log);
+    /* the next day it goes on from there */
+    writeInputs({ state: again.state });
+    const next = await run('2026-12-24T19:00:00Z');
+    assert.equal(lessons(next).rolled, 1, 'the one that was left: ' + next.log);
+  } finally { delete process.env.DRAFT_LEARN_ROLL; }
+});

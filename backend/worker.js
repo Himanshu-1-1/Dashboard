@@ -514,9 +514,8 @@ async function route(req, env, now, ctx, headers) {
   if (path === '/marks') {
     if (req.method === 'GET') {
       /* which sent marks carry the words that were sent (never the words: backend/learn.js) */
-      let words = [];
-      try { words = await listWords(env); } catch (err) { words = []; }
-      return { ok: true, marks: await listMarks(env), can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, words, now: now.toISOString() };
+      const [words, marks] = await Promise.all([listWords(env).catch(() => []), listMarks(env)]);
+      return { ok: true, marks, can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, words, now: now.toISOString() };
     }
     if (req.method === 'POST') return setMark(env, now, who, canChange(env, who), await readBody(req));
   }

@@ -8,13 +8,14 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSy
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { webcrypto as wc, generateKeyPairSync, publicEncrypt, randomBytes, createCipheriv, constants } from 'node:crypto';
+import { webcrypto as wc, createHash, generateKeyPairSync, publicEncrypt, randomBytes, createCipheriv, constants } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from '../scripts/lock_kdf.mjs';
 import { partDs } from '../scripts/data_parts.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'lock_site.mjs');
 const b64 = (s) => Uint8Array.from(Buffer.from(s, 'base64'));
+const wcHash = (v) => createHash('sha512').update(v).digest('base64');
 const PAIR = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = PAIR.privateKey.export({ type: 'pkcs8', format: 'pem' });
 const ROOT = dataRootFrom(PEM);
@@ -419,4 +420,33 @@ test('payroll opens only with its own key; the whole data and the other parts ho
   const acct = await openFile(partKeyFor(ROOT, 1, 'accounting'), dir, l.parts.accounting);
   assert.equal(JSON.stringify(acct).includes('Pat'), false, 'the accounting part carries no pay');
   assert.ok(!existsSync(join(dir, 'timestation.sealed.json')) && !existsSync(join(dir, 'pay.sealed.json')), 'the sealed files are gone');
+});
+
+test('the data also goes out in pieces, and a build renames only what has changed (Dec 26, 2026)', async () => {
+  /* words that do not compress to nothing, the same on every run */
+  const long = (seed, n) => Array.from({ length: n }, (_, i) => ({ id: `${seed}${i}`, note: wcHash(`${seed}|${i}`) }));
+  const data = (over = {}) => ({ generated_at: '2026-12-26T10:00:00Z', datasets: { small: [1, 2, 3], contacts: long('c', 400), notes: long('n', 300), late: [4], ...over } });
+  const a = await lock({}, data());
+  assert.equal(a.run.status, 0, a.run.stderr);
+  const l = a.lock; const key = await aes(dataKeyFor(ROOT, 1));
+  const read = async (dir, p) => JSON.parse(gunzipSync(Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, key, readFileSync(join(dir, p.file))))).toString('utf8'));
+  assert.match(l.pieces.head.file, /^d-head\.[0-9a-f]{16}\.bin$/);
+  assert.equal(l.pieces.files.length, 2, 'the two long lists');
+  for (const f of l.pieces.files) { assert.match(f.file, /^d-[0-9a-f]{10}\.[0-9a-f]{16}\.bin$/, 'a name that says nothing of the list'); assert.deepEqual(Object.keys(f).sort(), ['bytes', 'file']); assert.equal(readFileSync(join(a.dir, f.file)).length, f.bytes); }
+  assert.doesNotMatch(JSON.stringify(l.pieces), /contacts|notes/, 'nor does the header');
+  /* put together as the page does, it is the whole, in the same order */
+  const whole = await openData(dataKeyFor(ROOT, 1), l);
+  const top = await read(a.dir, l.pieces.head); const list = top.__PIECES__; delete top.__PIECES__;
+  assert.deepEqual(list.map((x) => [x.into, x.id]), [['__DASH_DATA__', 'contacts'], ['__DASH_DATA__', 'notes']]);
+  for (const x of list) { assert.equal(top[x.into].datasets[x.id], null); top[x.into].datasets[x.id] = await read(a.dir, x); }
+  assert.equal(JSON.stringify(top), JSON.stringify(whole));
+  /* one short list changed: the head has a new name, the long lists keep theirs */
+  const names = (x) => x.pieces.files.map((f) => f.file);
+  const b = await lock({}, data({ small: [1, 2, 3, 4] }));
+  assert.deepEqual(names(b.lock), names(l)); assert.notEqual(b.lock.pieces.head.file, l.pieces.head.file); assert.notEqual(b.lock.core.file, l.core.file);
+  const c = await lock({}, data({ notes: long('m', 300) }));
+  assert.equal(names(c.lock)[0], names(l)[0]); assert.notEqual(names(c.lock)[1], names(l)[1]);
+  assert.equal(names(c.lock)[1].split('.')[0], names(l)[1].split('.')[0], 'the same list keeps its code, so a device drops its old copy');
+  /* nothing long in it: only the whole */
+  assert.equal('pieces' in (await lock()).lock, false);
 });

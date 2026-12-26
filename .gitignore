@@ -7,6 +7,9 @@ site/boxbyte.js
 site/courier.js
 site/research.js
 site/data.lock.json
+site/fast-dates.js
+site/app.*.js
+site/app.*.css
 site/b2b-today.js
 site/b2b-today.css
 site/qa.js
@@ -120,3 +123,5 @@ site/drafts-learn.js
 site/drafts-learn.css
 site/phone.js
 site/phone.css
+site/users.js
+site/users.css

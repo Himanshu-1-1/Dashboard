@@ -113,7 +113,11 @@ const MAX_CALLS = Number(ENV.FN_DRAFTS_MAX_CALLS || O.SET.aDay); /* drafts a run
    at the next run (Dec 23, 2026: a change of instructions rewrites about 1,100 drafts). */
 const FIRST_RUN = Number(ENV.FN_DRAFTS_FIRST_RUN || 40);
 const LEARN_CALLS = Number(ENV.DRAFT_LEARN_MAX_CALLS || 150); /* comparisons a run that need reading; the rest wait a day */
-const ROLL = Number(ENV.DRAFT_LEARN_ROLL || 60); /* drafts a run rewritten only because a new rule applies to them */
+/* Drafts a day rewritten only because a new rule applies to them. A day and not a run since Dec 26, 2026: GitHub's own
+   schedule starts the job a second time on most evenings, and on Dec 25 that run wrote 60 messages again for a rule
+   alone and 11 for someone who had come due. */
+const ROLL = Number(ENV.DRAFT_LEARN_ROLL || 60);
+const ROLL_MS = 20 * 36e5;
 const HISTORY_CHARS = 45000; /* per person, newest first; what does not fit is counted, never silently dropped */
 const ITEM_CHARS = 6000; /* one email, message or note */
 const CALL_CHARS = 4000; /* one call: its summary and action items, else the start of the transcript */
@@ -840,7 +844,8 @@ for (const p of people.values()) {
 /* Only the people someone is due to write to, in that order; a message that only takes a new rule on comes after them. */
 const inTurn = (a, b) => O.compare(a, b, nowMs);
 const due = work.filter((p) => p.turn.k).sort(inTurn); const dueN = O.tally(due);
-const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, ROLL);
+const rolledBefore = learnRow.rolled && nowMs - Date.parse(learnRow.rolled.at) < ROLL_MS ? { at: learnRow.rolled.at, n: Number(learnRow.rolled.n) || 0 } : { at: today.toISOString(), n: 0 };
+const rolled = roll.filter((p) => p.turn.k).sort(inTurn).slice(0, Math.max(0, ROLL - rolledBefore.n)); const rolling = new Set(rolled.map((p) => p.zid)); let rolledNow = 0;
 const firstRun = prevState.length > 0 && learnRow.pv !== PROMPT_V;
 /* A run started by hand to use what is left of the plan goes on, after everyone who is due, to the people who come due
    next (those we wrote to in the last week) and then to everyone else whose message is out of date: nobody is about to
@@ -849,7 +854,7 @@ const later = ENV.FN_DRAFTS_ALSO === 'all' ? work.filter((p) => !p.turn.k) : [];
 const comesNext = (p) => p.turn.why === 'we wrote in the last week';
 const inOrder = [...due, ...rolled, ...later.filter(comesNext).sort(inTurn), ...later.filter((p) => !comesNext(p)).sort(inTurn)];
 const queue = firstRun ? F.firstPick(inOrder, Math.min(FIRST_RUN, MAX_CALLS)) : inOrder.slice(0, MAX_CALLS);
-let drafted = 0; let streak = 0; let redone = 0; const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
+let drafted = 0; let streak = 0; let redone = 0; const carriedOver = {}; /* the words, kept only in the sealed file: they may be names */ const checks = { checked: 0, sent_back: 0, found: {}, left: {} };
 const TODAY_LINE = `Today is ${F.weekday(todayDay)}, ${F.dateWords(todayDay)} (Central time).`;
 const wordsFor = (p) => { const l = LEN[p.s.channel] || LEN.LinkedIn; return Math.max(l.min, Math.min(Math.round(l.max * 1.3), L.targetWords(p.len.words, p.mine))); };
 function userText(p, examples) {
@@ -905,7 +910,8 @@ async function draftOne(p) {
     out = await claude.json({ system, user: request, max: 9000, effort: 'medium' }); streak = 0;
     d = read(out);
     /* a name carried over from someone else's message: written again with no examples */
-    if (examples.length && L.leaked(d.message, examples.map((c) => L.maskExample(c)), own).length) { redone += 1; examples = []; out = await claude.json({ system, user: userText(p, examples), max: 9000, effort: 'medium' }); d = read(out); }
+    const carried = examples.length ? L.leaked(d.message, examples.map((c) => L.maskExample(c)), own) : [];
+    if (carried.length) { redone += 1; for (const w of carried) carriedOver[w] = (carriedOver[w] || 0) + 1; examples = []; out = await claude.json({ system, user: userText(p, examples), max: 9000, effort: 'medium' }); d = read(out); }
     /* read in code before anyone sees it, and sent back once with what is wrong */
     checks.checked += 1; left = d.message ? faults(d) : [];
     if (left.length) {
@@ -976,7 +982,7 @@ async function draftOne(p) {
   shelve(p.zid, d.message);
   /* what was on record when this was written cannot be what was sent in answer to it */
   for (const x of p.h) if (x.today && x.who === 'us' && !x.mark) seen.set(sentKey(p.zid, x.body || x.text), nowMs);
-  drafted += 1;
+  drafted += 1; if (rolling.has(p.zid)) rolledNow += 1;
 }
 await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) await draftOne(queue.shift()); }));
 
@@ -1010,7 +1016,7 @@ const ruleRows = rules.map((r) => ({ kind_row: 'rule', key: r.key, scope: r.scop
 const weekRows = L.weekStats(pairs, nowMs).map((w) => Object.assign({ kind_row: 'week' }, w));
 const pairRows = [...pairs].sort((a, b) => b.t - a.t).slice(0, 80).map((p) => ({ kind_row: 'pair', zid: p.zid, by: p.by, ch: p.ch, at: p.at, src: p.src, outcome: p.outcome, tags: p.tags, why: p.why || '' }));
 const learnRun = { kind_row: 'run', at: today.toISOString(), backend: learnIn.ok, all_off: allOff, compared_new: pairsNew, compared: pairs.length, waiting: learnWaiting, stale_skipped: skippedStale, learn_calls: learnCalls, notes_new: notesNew,
-  notes_people: [...cache.values()].filter((c) => c && c.zid && people.has(c.zid) && Array.isArray(c.notes) && c.notes.length).length, rules: rules.length, rules_off: rules.filter((r) => r.off).length, words: learnIn.words.length, edits: learnIn.edits.length, examples_from: models.length, mailings: bulkN, dropped: pairsDropped, v: PROMPT_V, redone };
+  notes_people: [...cache.values()].filter((c) => c && c.zid && people.has(c.zid) && Array.isArray(c.notes) && c.notes.length).length, rules: rules.length, rules_off: rules.filter((r) => r.off).length, words: learnIn.words.length, edits: learnIn.edits.length, examples_from: models.length, mailings: bulkN, dropped: pairsDropped, v: PROMPT_V, redone, carried: Object.entries(carriedOver).sort((a, b) => b[1] - a[1]).slice(0, 12), rolled: rolledNow };
 writeFileSync(join(outDir, 'draft_learn.json'), JSON.stringify([learnRun, ...ruleRows, ...weekRows, ...pairRows]));
 
 /* ---------- capabilities added to Zoho (backend/caps.js), only what changed since the last run ---------- */
@@ -1041,9 +1047,9 @@ console.log(`Platform providers: ${rows.filter((r) => r.provider && (r.provider.
 
 const state = [...cache.values()].filter((c) => c && c.zid && people.has(c.zid));
 state.push({ kind: 'capw', at: today.toISOString(), sent: Object.fromEntries(capSent) });
-state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held });
+state.push({ kind: 'learn', at: today.toISOString(), pv: PROMPT_V, pairs, seen: [...seen].map(([k, t]) => ({ k, t })), held: ruled.held, rolled: { at: rolledBefore.at, n: rolledBefore.n + rolledNow } });
 writeFileSync(join(outDir, 'fn_drafts_state.json'), JSON.stringify(state));
-console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}; nobody is due to write to ${resting} of them now (${Object.entries(restWhy).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}); ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
+console.log(`Drafts: ${people.size} people (${people.size - others} in the two campaigns, ${others} others with a conversation on record; ${coreN} campaign people before anyone was dropped); due a message today and without a current one ${due.length} (${O.TURNS.map((k) => `${O.SAID[k]} ${dueN[k]}`).join(', ')}); drafted ${drafted} of at most ${MAX_CALLS}, still waiting ${pending}${firstRun ? ` (the first run with new instructions writes ${FIRST_RUN}, the next one goes on from there)` : ''}, failed ${failed}${rolledNow ? `; ${rolledNow} of them only to take on a new rule` : ''}; nobody is due to write to ${resting} of them now (${Object.entries(restWhy).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}); ${ownSkipped.size} records of our own people left out, ${run.joined} second contacts read as the person the team works with. ${claude.line()}.`);
 const tallyOf = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 console.log(`Checks: ${checks.checked} drafts read in code, ${checks.sent_back} sent back once (${tallyOf(checks.found)}); left after that: ${tallyOf(checks.left)}.`);
 console.log(`Learning: ${pairsNew} new comparisons (${learnCalls} read by the model, ${learnWaiting} waiting for the next run, ${skippedStale} left out because they wrote in between), ${pairs.length} on record; ${notesNew} new notes on people; ${rules.length} rules in force (${rules.filter((r) => r.off).length} switched off); ${learnIn.words.length} pasted messages and ${learnIn.edits.length} saved edits read from the backend${learnIn.ok ? '' : ' (the backend did not answer)'}; ${redone} drafts written again without examples; ${bulkN} messages that went to several people in the same words taught nothing${pairsDropped ? `, and ${pairsDropped} earlier comparisons with them were dropped` : ''}.`);
