@@ -185,6 +185,8 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 
 *Not known*: somebody Zoho calls Connected who is in neither export (about 60) may be connected with a teammate other than Mack and Shruti; the row says nothing then.
 
+*The first run on it* (Dec 26, 2026, 10:09 PM IST): 60 people, 35 of them on LinkedIn. All 32 who are assigned to somebody are written from that person; the three assigned to nobody are written from Mack.
+
 **Supersedes** `wayOf` under "Where to message them, and the message large".
 
 **Undo**: `pick('ws-own', …)`, `own` and `mine` in `artifact/wishes-tab.js` for the buttons; `placeOf` in `artifact/wishes.js` for who is under LinkedIn; `theirsNow` in `scripts/wishes.mjs` for the writing.
