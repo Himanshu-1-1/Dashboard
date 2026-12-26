@@ -39,17 +39,29 @@
   });
 
   /* ---------- the people ---------- */
-  const SOURCES = ['qa_contact_rows', 'touch_all', 'fn_drafts', 'wish_days', 'wish_people', 'wish_drafts'];
+  const SOURCES = ['qa_contact_rows', 'touch_all', 'fn_drafts', 'wish_days', 'wish_people', 'wish_drafts', 'mn_rows', 'sn_rows'];
   const ms = (v) => Date.parse(v) || 0;
   /* The name their own suggested message greets them by: the daily job has already worked out how they are called. */
   const greeted = (d) => { const m = /^\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))[ ,]+(\p{Lu}[\p{L}'’-]+)\s*[,!.]/iu.exec(str(d && d.message)); return m && !/^(?:there|all|team|both|everyone|sir|madam|folks)$/i.test(m[1]) ? m[1] : ''; };
   /* A birthday from Zoho, or the day we last wished them on, a belated wish only when there is nothing better. */
   const birthdayOf = (own, days) => { if (own) return { md: own, from: 'zoho' }; const d = days.slice().sort((a, b) => Number(Boolean(a.late)) - Number(Boolean(b.late)) || b.d.localeCompare(a.d))[0]; return d ? { md: d.d.slice(5), from: d.late ? 'late' : 'said', day: d.d } : null; };
+  /* Whose LinkedIn connection someone is: by their profile; or by name, as Mack's Network matches people (network.js), when
+     Zoho has no profile of theirs, whose address is then the one in the export. Two people can share a name, so with
+     another profile in Zoho a name says nothing unless Zoho calls them connected. */
+  const isLink = (u) => /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(u));
+  const network = (rows) => {
+    const slugs = new Set(); const named = new Map();
+    rows.forEach((r) => {
+      const m = /linkedin\.com\/(?:in|pub)\/([^/?#\s]+)/i.exec(str(r.url)); if (m) { try { slugs.add(decodeURIComponent(m[1]).toLowerCase()); } catch (err) { slugs.add(m[1].toLowerCase()); } }
+      if (r.zoho_id && r.zoho_by !== 'LinkedIn profile') named.set(str(r.zoho_id), isLink(r.url) ? r.url : '');
+    });
+    return (z) => { const n = named.get(str(z.id)); return z.li_slug ? (slugs.has(z.li_slug) || (n != null && z.li === 'Connected') ? { url: '' } : null) : n != null ? { url: n } : null; };
+  };
   let memo = { src: null, rev: -1, map: new Map() };
   const people = () => {
     const src = SOURCES.map(rowsOf); const rev = marks().rev();
     if (memo.src && memo.rev === rev && src.every((s, i) => s === memo.src[i])) return memo.map;
-    const [contacts, touch, drafts, days, more] = src;
+    const [contacts, touch, drafts, days, more, , mack, shruti] = src; const nets = [network(mack), network(shruti)];
     const T = new Map(touch.filter((t) => str(t.key).startsWith('z:')).map((t) => [str(t.key).slice(2), t]));
     const D = new Map(drafts.filter((d) => d && d.kind_row === 'draft' && d.zid).map((d) => [str(d.zid), d]));
     const M = new Map(more.map((r) => [str(r.id), r]));
@@ -67,13 +79,15 @@
       const id = str(z.id); const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
       const said = [t && t.in && { at: t.in.at, ch: t.in.ch }, t && t.out && { at: t.out.at, ch: t.out.ch, by: t.out.by }, t && t.call && { at: t.call, ch: 'a call' }, t && t.held && { at: t.held, ch: 'a meeting' }, d && d.last && { at: d.last, ch: '' }].filter((x) => x && ms(x.at)).sort((a, b) => ms(b.at) - ms(a.at));
       const last = said[0] || null; const wrote = said.find((x) => ['LinkedIn', 'WhatsApp', 'Email'].includes(x.ch)); /* a call is no place to write to */
-      const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []);
+      const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []); const [inM, inS] = nets.map((f) => f(z)); const own = isLink(z.linkedin) ? z.linkedin : ''; const found = own ? '' : (inM && inM.url) || (inS && inS.url) || '';
       map.set(id, {
         id, name: z.name, call: greeted(d) || W.firstName(z.first, z.name), title: z.title, company: z.account, priority: z.priority, camps: z.camps || [], staff: Boolean(z.staff), dnc: Boolean(z.dnc),
         talked: said.length > 0 || Number(z.meetings) > 0, lastAt: last ? last.at : null, last, channel: d ? d.channel : wrote ? wrote.ch : '', from: d ? d.from : '',
         land, bday: b ? b.md : null, bdayFrom: b, seen: S.get(id) || {}, on: on.get(id) || null, off: off.get(id) || null,
         phone: W.phoneOf(z.raw_mobile, land) || W.phoneOf(z.raw_phone, land), noCode: Boolean((z.raw_mobile || z.raw_phone) && !W.phoneOf(z.raw_mobile, land) && !W.phoneOf(z.raw_phone, land)),
-        email: z.email || z.email2 || null, linkedin: /^https?:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(z.linkedin)) ? z.linkedin : null, linked: z.li === 'Connected', draft: d || null,
+        email: z.email || z.email2 || null, linkedin: own || found || null, byName: Boolean(found), draft: d || null,
+        owner: z.assigned || '', li: z.li || '', net: { Mack: Boolean(inM), Shruti: Boolean(inS) },
+        linked: Boolean(z.li === 'Connected' || inM || inS || (t && t.in && t.in.ch === 'LinkedIn') || (d && d.kind === 'reply' && d.channel === 'LinkedIn')),
       });
     });
     memo = { src, rev, map };
@@ -127,11 +141,11 @@
     document.body.append(d); d.showModal();
   };
   /* The box: `list` holds the wishes offered (one on the tab, every one in season on a card); `way` is where the list is
-     being sent just now, whose button then comes first; `big` is the expanded one. */
+     being sent just now, whose button then comes first; `as` is who is sending it; `big` is the expanded one. */
   const wishBox = (p, list, how = {}) => {
-    const { card = false, big = false, way = '', onSent } = how;
+    const { card = false, big = false, way = '', as = '', onSent } = how;
     const key = p.id + '|' + (card ? 'card' : refOf(p, list[0])); const st = pickOf(key);
-    const groups = list.map((w) => ({ w, name: W.get(w.key).name, options: optionsOf(p, w) }));
+    const groups = list.map((w) => ({ w, name: W.get(w.key).name, options: W.from(optionsOf(p, w), as) }));
     if (card && p.draft && p.draft.message) groups.push({ w: null, name: 'Their next message', options: [{ id: 'draft', label: `${KIND[p.draft.kind] || 'Suggested message'}, ${p.draft.channel} from ${p.draft.from}`, text: (p.draft.subject ? `Subject: ${p.draft.subject}\n\n` : '') + str(p.draft.message) }] });
     const all = groups.flatMap((g) => g.options.map((o) => ({ ...o, w: g.w })));
     const cur = () => all.find((o) => o.id === st.id) || all[0];
@@ -150,7 +164,7 @@
     const ways = () => {
       const out = [];
       if (p.phone) out.push(['WhatsApp', link('Open in WhatsApp', () => `https://wa.me/${p.phone.digits}?text=${encodeURIComponent(body().text)}`, 'WhatsApp', `Opens WhatsApp for +${p.phone.digits} with the message typed in. You press send.`)]);
-      if (p.linkedin) { const b = btn('cc-go', 'Copy and open LinkedIn', () => { copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C')); window.open(p.linkedin, '_blank', 'noopener'); st.used = 'LinkedIn'; setTimeout(drawActs, 1700); }); b.title = p.linked ? 'Copies the message and opens their profile, where Message is.' : 'Copies the message and opens their profile. Zoho does not say you are connected yet.'; out.push(['LinkedIn', b]); }
+      if (p.linkedin) { const b = btn('cc-go', 'Copy and open LinkedIn', () => { copy(body().text).then(() => flash(b, 'Copied')).catch(() => flash(b, 'Press Ctrl-C')); window.open(p.linkedin, '_blank', 'noopener'); st.used = 'LinkedIn'; setTimeout(drawActs, 1700); }); b.title = p.linked ? 'Copies the message and opens their profile, where Message is.' : 'Copies the message and opens their profile. You are not connected yet, so LinkedIn may only offer Connect.'; out.push(['LinkedIn', b]); }
       if (p.email) { const a = link('Email', () => { const x = body(); return `mailto:${encodeURIComponent(p.email)}?subject=${encodeURIComponent(x.subject)}&body=${encodeURIComponent(x.text)}`; }, 'Email', 'Opens your mail app with the subject and the message.'); a.removeAttribute('target'); out.push(['Email', a]); }
       const first = out.findIndex(([k]) => k === (way || p.channel)); if (first > 0) out.unshift(...out.splice(first, 1));
       return out.map(([, n]) => n);
@@ -169,6 +183,7 @@
       if (o.claude) note.append(o.claude.basis && o.claude.about === 'role' ? 'Nothing personal is on record with them yet, so it goes by where they work.' : o.claude.basis ? `From your conversations: ${o.claude.basis}` : 'Nothing on record with them suits a wish, so this one is plain.');
       else if (o.id === 'draft') note.append('Their suggested message, not a wish. It is written out in full further down, with what it rests on.');
       else if (card && !all.some((x) => x.claude) && o.w) { const ask = [...document.querySelectorAll('dialog.cc-fd-dlg[open] .cc-ask-brief button')].find((x) => x.textContent.trim() === o.w.label); if (ask) note.append('Ready for anyone. ', btn('cc-ws-link', 'Have Claude write one from your last conversation', () => { ask.scrollIntoView({ block: 'center' }); ask.click(); })); }
+      const other = as && !o.claude ? (all.find((x) => x.claude && x.claude.from && x.claude.from !== as) || {}).claude : null; if (other) also(`Claude wrote theirs from ${other.from}, so it is further down the menu.`);
       if (p.noCode && !p.phone) also(`Their phone number in Zoho has no country code, so WhatsApp cannot open it.${byHand ? ' Copy the message into your chat with them.' : ''}`);
       else if (byHand) also('Zoho has no phone number for them, so copy the message into your WhatsApp chat with them.');
       note.hidden = !note.childNodes.length;
@@ -225,7 +240,7 @@
   });
 
   /* ---------- the tab ---------- */
-  const view = { key: null, q: '', by: '', also: false, shown: new Map(), add: '' };
+  const view = { key: null, q: '', by: '', own: '', also: false, shown: new Map(), add: '' };
   const root = () => document.getElementById('ws-root');
   /* the day an occasion is next on; for someone's birthday, their own */
   const wishFor = (key, p, today) => { const n = W.next(W.get(key), today, p && p.bday); return n ? { key, label: W.get(key).label, day: n.day, days: n.days } : null; };
@@ -247,12 +262,14 @@
     if (key === 'birthday') return BDAY.map((g) => ({ ...g, rows: rows.filter((r) => g.t(r.w.days)).sort((a, b) => a.w.days - b.w.days || W.order(a.p, b.p)) })).filter((g) => g.rows.length);
     return W.GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => W.groupOf(r.p, r.s.k === 'theirs') === g.k).sort((a, b) => W.order(a.p, b.p)) })).filter((g) => g.rows.length);
   };
-  const WAY = { WhatsApp: (p) => p.phone, LinkedIn: (p) => p.linkedin, Email: (p) => p.email };
-  /* Where somebody is messaged: the place we last wrote to each other; with nobody we have written with, LinkedIn before a
-     phone number before an address. One place each, so two people can share the list out and nobody gets two. */
-  const wayOf = (p) => (WAY[p.channel] ? p.channel : ['LinkedIn', 'WhatsApp', 'Email'].find((k) => WAY[k](p)) || '');
-  const byWay = (p) => !view.by || wayOf(p) === view.by || (view.also && Boolean(WAY[view.by](p)));
-  const matches = (p) => { const q = view.q.trim().toLowerCase(); return (!q || `${p.name} ${p.company || ''} ${p.title || ''}`.toLowerCase().includes(q)) && byWay(p); };
+  const NO = 'none'; /* the button for those there is no way to message yet */
+  const WAY = [['WhatsApp', 'WhatsApp'], ['LinkedIn', 'LinkedIn'], ['Email', 'Email'], [NO, 'Cannot message yet']];
+  const placeKey = (p) => W.placeOf(p) || NO;
+  const byWay = (p) => !view.by || placeKey(p) === view.by || (view.also && Boolean(W.WAYS[view.by]) && W.WAYS[view.by](p));
+  /* whose it is counts on LinkedIn, where it goes out from somebody's own account */
+  const own = () => (view.by === 'LinkedIn' ? view.own : '');
+  const mine = (p) => !own() || W.ownerOf(p) === own();
+  const matches = (p) => { const q = view.q.trim().toLowerCase(); return (!q || `${p.name} ${p.company || ''} ${p.title || ''}`.toLowerCase().includes(q)) && byWay(p) && mine(p); };
   const CAMP = { fn: 'Founder Network', rp: 'B2B', icp: 'ICP', mc: 'Medical Courier' };
   const whenText = (key, w) => (w.days === 0 ? 'today' : w.days === 1 ? 'tomorrow' : w.days < 0 ? (w.days === -1 ? 'yesterday' : `${-w.days} days ago`) : `${W.get(key).about ? 'about ' : ''}${dayF(w.day)}`);
   const nameBtn = (p) => { const b = btn('cc-ws-name', p.name, () => { if (window.CC_BRIEF) window.CC_BRIEF(p.id); }); b.dataset.norl = '1'; b.title = 'Open their card'; return b; };
@@ -267,13 +284,15 @@
   const rowOf = (key, r, i) => {
     const li = el('li', 'cc-ws-row'); li.dataset.i = String(i); const who = el('div', 'cc-ws-who'); who.append(nameBtn(r.p));
     const sub = [r.p.title, r.p.company].filter(Boolean).join(', '); if (sub) who.append(el('span', 'cc-ws-sub', sub));
-    const camp = [r.p.priority ? 'Priority ' + r.p.priority : '', ...r.p.camps.map((c) => CAMP[c])].filter(Boolean).join(' · '); if (camp) who.append(el('span', 'cc-ws-sub', camp));
+    const camp = [r.p.priority ? 'Priority ' + r.p.priority : '', ...r.p.camps.map((c) => CAMP[c]), r.p.owner ? 'Assigned to ' + r.p.owner : ''].filter(Boolean).join(' · '); if (camp) who.append(el('span', 'cc-ws-sub', camp));
     who.append(el('span', 'cc-ws-sub', lastText(r.p)));
+    const net = view.by === 'LinkedIn' ? W.connection(r.p) : view.by === NO ? (!r.p.linkedin ? 'Zoho has no LinkedIn profile for them' : r.p.li === 'Requested' ? 'LinkedIn request not accepted yet' : 'Not connected on LinkedIn yet') : ''; if (net) who.append(el('span', 'cc-ws-sub', net));
+    if (r.p.byName) who.append(el('span', 'cc-ws-sub', 'LinkedIn profile found by name, not in Zoho'));
     if (r.s.k === 'theirs') who.append(el('span', 'cc-ws-theirs', stateText(r.s)));
     if (key === 'birthday') who.append(el('span', 'cc-ws-when', r.w.days === 0 ? 'Today' : r.w.days < 0 ? whenText(key, r.w) : `${dayLong(r.w.day)}, in ${r.w.days} ${r.w.days === 1 ? 'day' : 'days'}`));
     const why = whyOn(key, r.p); if (why) who.append(el('span', 'cc-ws-sub', why));
     if (marks().can() && r.s.k !== 'marked') { const b = btn('cc-ws-link', 'Leave out', () => { b.disabled = true; marks().set('wish_off', `${r.p.id}|${key}`).catch((err) => { b.disabled = false; b.after(el('span', 'cc-ws-err', (err && err.message) || 'That could not be saved.')); }); }); b.title = `Take them off the ${W.get(key).name} list for everyone, this year and later. It can be put back below.`; who.append(b); }
-    li.append(who, wishBox(r.p, [r.w], { way: view.by, onSent: () => { view.focus = i; } }));
+    li.append(who, wishBox(r.p, [r.w], { way: view.by, as: own() === '-' ? '' : own(), onSent: () => { view.focus = i; } }));
     return li;
   };
   const GID = { answer: 'ws-g-answer', 1: 'ws-g-1', 99: 'ws-g-99', 3: 'ws-g-3', rest: 'ws-g-rest', past: 'ws-g-past', today: 'ws-g-today', week: 'ws-g-week', later: 'ws-g-later' }; /* the list beside the page (rail.js) names them */
@@ -326,14 +345,20 @@
     const tools = el('div', 'cc-ws-tools'); const q = el('input', 'cc-ws-in cc-ws-q'); q.type = 'search'; q.placeholder = 'Find someone on this list'; q.setAttribute('aria-label', q.placeholder); q.value = view.q; let wait = null;
     q.addEventListener('input', () => { view.q = q.value; clearTimeout(wait); wait = setTimeout(draw, 180); });
     tools.append(q); if (marks().can() && key !== 'birthday') tools.append(adder(key, L)); card.append(tools);
-    const on = el('div', 'cc-ws-bar'); on.id = 'ws-ways'; on.setAttribute('role', 'group'); on.setAttribute('aria-label', 'Where to message them'); on.append(el('span', 'cc-ws-sub', 'Message them on'));
-    [['', 'Any', L.todo.length], ...Object.keys(WAY).map((k) => [k, k, L.todo.filter((x) => wayOf(x.p) === k).length])].forEach(([k, name, n]) => { const x = btn('cc-chip', name, () => { view.by = k; view.also = false; view.shown.clear(); draw(); const f = document.querySelector('#ws-ways [aria-pressed="true"]'); if (f) f.focus({ preventScroll: true }); }); x.setAttribute('aria-pressed', String(view.by === k)); x.append(' ', el('span', 'cc-ws-chipn', num(n))); on.append(x); });
-    card.append(on);
+    /* a row of buttons of which one is pressed; the cursor stays on it when the list is drawn again */
+    const pick = (id, name, now, list, take) => {
+      const set = el('div', 'cc-ws-bar'); set.id = id; set.setAttribute('role', 'group'); set.setAttribute('aria-label', name); set.append(el('span', 'cc-ws-sub', name));
+      list.forEach(([k, label, n]) => { const x = btn('cc-chip', label, () => { take(k); view.shown.clear(); draw(); const f = document.querySelector(`#${id} [aria-pressed="true"]`); if (f) f.focus({ preventScroll: true }); }); x.setAttribute('aria-pressed', String(now === k)); x.append(' ', el('span', 'cc-ws-chipn', num(n))); set.append(x); });
+      card.append(set);
+    };
+    const there = (k) => L.todo.filter((x) => placeKey(x.p) === k).length;
+    pick('ws-ways', 'Message them on', view.by, [['', 'Any', L.todo.length], ...WAY.map(([k, name]) => [k, name, there(k)]).filter(([k, , n]) => k !== NO || n || view.by === NO)], (k) => { view.by = k; view.also = false; });
+    if (view.by === 'LinkedIn') { const l = L.todo.filter((x) => byWay(x.p)).map((x) => x.p); pick('ws-own', 'Assigned to', view.own, [['', 'Everyone', l.length], ...W.owners(l).map((x) => [x.k, x.name, x.n])], (k) => { view.own = k; }); }
     if (view.by) {
-      const more = L.todo.filter((x) => wayOf(x.p) !== view.by && WAY[view.by](x.p)).length;
-      const has = { WhatsApp: 'a phone number', LinkedIn: 'a LinkedIn profile', Email: 'an email address' }[view.by];
-      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp', LinkedIn: 'The people you last wrote with on LinkedIn, and those you have never written with', Email: 'The people you last wrote with by email' }[view.by]);
-      if (more) say.append(view.also ? `, and ${num(more)} more who have ${has} in Zoho. ` : `. ${num(more)} more ${more === 1 ? 'has' : 'have'} ${has} in Zoho. `, btn('cc-ws-link', view.also ? 'Leave those out' : 'Show them too', () => { view.also = !view.also; view.shown.clear(); draw(); })); else say.append('.');
+      const more = view.by === NO ? 0 : L.todo.filter((x) => placeKey(x.p) !== view.by && W.WAYS[view.by](x.p) && mine(x.p)).length; const one = more === 1;
+      const has = { WhatsApp: `${one ? 'has' : 'have'} a phone number in Zoho`, LinkedIn: `${one ? 'is' : 'are'} connected with you on LinkedIn too`, Email: `${one ? 'has' : 'have'} an email address in Zoho` }[view.by];
+      const say = el('p', 'cc-ws-note', { WhatsApp: 'The people you last wrote with on WhatsApp, or have met and have a number for', LinkedIn: 'The people you last wrote with on LinkedIn, and connections you have never written with', Email: 'The people you last wrote with by email, or can only reach there', [NO]: 'LinkedIn only lets you message connections, and Zoho has no email address for these people. They move over once either changes' }[view.by]);
+      if (more) say.append(view.also ? `, and ${num(more)} more who ${has}. ` : `. ${num(more)} more ${has}. `, btn('cc-ws-link', view.also ? 'Leave those out' : 'Show them too', () => { view.also = !view.also; view.shown.clear(); draw(); })); else say.append('.');
       card.append(say);
     }
     const rows = L.todo.filter((x) => matches(x.p)); let at = 0;

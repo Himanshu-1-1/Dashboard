@@ -201,6 +201,43 @@
       .filter((w) => w && inSeason(get(w.key), w.days)).sort((a, b) => Math.abs(a.days) - Math.abs(b.days));
   };
 
+  /* ---------- where to message someone, and on whose LinkedIn ----------
+     Here a person also has { channel, phone, email, linkedin, linked, li, owner, net }:
+       channel  where we last wrote to each other
+       linked   LinkedIn would let one of us message them: they are a connection, or have written to us there. A request
+                they have not accepted is no way to reach them, whatever was written with it.
+       li       LI Connect in Zoho; owner, Assigned in Zoho
+       net      { Mack, Shruti }: whose LinkedIn export they are in */
+  const WAYS = { LinkedIn: (p) => Boolean(p.linkedin && p.linked), WhatsApp: (p) => Boolean(p.phone), Email: (p) => Boolean(p.email) };
+  /* One place each, so two people can share a list out and nobody gets two: where we last wrote; with nobody we have
+     written with, a LinkedIn connection before a phone number before an address; '' when there is no way yet. Nobody gets
+     their first word from us on WhatsApp: a number in Zoho is a way only to someone we have talked with. */
+  const placeOf = (p) => {
+    if (p.channel === 'LinkedIn' ? p.linked : WAYS[p.channel]) return p.channel;
+    return Object.keys(WAYS).find((k) => WAYS[k](p) && (k !== 'WhatsApp' || p.talked)) || '';
+  };
+  /* On LinkedIn a wish goes out from whoever they are assigned to (Hemang, Dec 25, 2026): Mack’s from Mack, Shruti’s from Shruti. */
+  const LEADS = ['Mack', 'Shruti']; const NOBODY = '-';
+  const ownerOf = (p) => str(p.owner).trim() || NOBODY;
+  const owners = (list) => {
+    const n = new Map(LEADS.map((k) => [k, 0])); list.forEach((p) => { const k = ownerOf(p); n.set(k, (n.get(k) || 0) + 1); });
+    const rest = [...n.keys()].filter((k) => !LEADS.includes(k) && k !== NOBODY).sort((a, b) => n.get(b) - n.get(a) || a.localeCompare(b));
+    return [...LEADS, ...rest, ...(n.has(NOBODY) ? [NOBODY] : [])].map((k) => ({ k, name: k === NOBODY ? 'Not assigned' : k, n: n.get(k) }));
+  };
+  /* Who a wish is written from: on LinkedIn the one they are assigned to; elsewhere whoever is in the conversation (`from`,
+     the sender of their suggested message) before that one. `team` is who can be written from. */
+  const senderOf = (p, team) => {
+    const who = [p.from, ownerOf(p)]; if (p.channel === 'LinkedIn') who.reverse();
+    return who.find((n) => team.includes(n)) || LEADS[0];
+  };
+  /* whose connection they are, when the one they are assigned to is not */
+  const connection = (p) => {
+    const who = LEADS.filter((k) => p.net && p.net[k]); const o = ownerOf(p);
+    return !who.length || who.includes(o) ? '' : `Connected with ${who.join(' and ')} on LinkedIn${LEADS.includes(o) ? `, not with ${o}` : ''}`;
+  };
+  /* The messages for a list that one of us is sending: a wish says I, so one written from somebody else never opens first. */
+  const from = (options, as) => { const other = (o) => Boolean(as && o.claude && o.claude.from && o.claude.from !== as); return [...options.filter((o) => !other(o)), ...options.filter(other)]; };
+
   /* ---------- where someone is, and their number on WhatsApp ---------- */
   const STATES = 'alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia';
   const LANDS = [
@@ -274,5 +311,5 @@
   /* the buttons for one person's box, in the shape artifact/ask.js draws; `list` is that person's own (dueFor) */
   const buttons = (first, now, list, bday) => (list || due(now)).map((w) => ({ label: w.label, tip: 'Written from what you last talked about, for today', ask: ask(w.key, first, now, bday), quick: RECORD })).filter((b) => b.ask);
 
-  return { OCCASIONS, GROUPS, FIRST, RECORD, get, dayOf, shift, between, nearest, next, tag, inSeason, due, dueFor, coming, known, fits, listed, said, groupOf, order, landOf, phoneOf, firstName, ready, subject, ask, buttons };
+  return { OCCASIONS, GROUPS, FIRST, RECORD, get, dayOf, shift, between, nearest, next, tag, inSeason, due, dueFor, coming, known, fits, listed, said, groupOf, order, WAYS, placeOf, owners, ownerOf, senderOf, connection, from, landOf, phoneOf, firstName, ready, subject, ask, buttons };
 }));
