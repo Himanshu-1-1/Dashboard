@@ -958,7 +958,11 @@
   };
 
   /* ---------- render ---------- */
+  /* These are the classic views, behind a button of Founder Network Today (fn-today.js). While they are out of sight they
+     are not drawn: they work out the whole network a second time, on every change and every opening of the tab. */
+  const away = () => typeof window.CC_FN_CLASSIC === 'function' && !window.CC_FN_CLASSIC();
   const render = () => {
+    if (away()) return;
     const m = getModel();
     nav.replaceChildren(...VIEWS.map(([k, label]) => { const b = btn('cc-fx-tab', label, () => { if (st.view !== k) { st.view = k; render(); } }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(st.view === k)); return b; }));
     if (!m) {
@@ -981,4 +985,5 @@
     foot.textContent = 'Read-only: make every change in Zoho. Private to this dashboard.';
   };
   dash.onData(render, 'fn');
+  document.addEventListener('cc-fn-classic', render);
 })();

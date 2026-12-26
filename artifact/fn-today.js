@@ -1436,6 +1436,7 @@
   const body = el('div', 'cc-ft-body');
   rootEl.append(bar, body);
   let classic = false;
+  window.CC_FN_CLASSIC = () => classic; /* fn.js draws the classic views only while they are asked for */
   const place = () => {
     const r = fx(); if (!r) return false;
     if (rootEl.parentNode !== r) r.prepend(rootEl);
@@ -1728,7 +1729,7 @@
     const base = getBase();
     bar.replaceChildren(); body.replaceChildren();
     if (!place()) return;
-    const tog = btn('cc-chip', classic ? 'Back to Founder Network Today' : 'Show the classic views', () => { classic = !classic; draw(); });
+    const tog = btn('cc-chip', classic ? 'Back to Founder Network Today' : 'Show the classic views', () => { classic = !classic; draw(); document.dispatchEvent(new CustomEvent('cc-fn-classic')); });
     bar.append(tog);
     if (classic) return;
     if (!base) { body.append(el('p', 'cc-ft-sub', 'Loading the Founder Network from Zoho and the imported sources…')); return; }
