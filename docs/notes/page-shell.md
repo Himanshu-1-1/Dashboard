@@ -204,6 +204,7 @@ Measured on the live data in his browser, with a stopwatch on every part of the 
 - **Messages.** `fn-today.js` reads only the opening of a long message where only the opening is shown.
 
 Opening a tab for the first time, in milliseconds of standing still, before and after: B2B 2,137 and 328; Founder Network 2,170 and 1,077; Find a resource 2,645 and 840; Chief of Staff 599 and 144; Platform providers 347 and 151; the others under 260 on both, except Quality Assurance, which was not touched and read 306 before and 288 to 480 after. A second opening costs nothing.
+Measured again the same afternoon against the live page itself: B2B 2,293 and 353, Founder Network 2,534 and 897, Find a resource 2,687 and 886, Chief of Staff 687 and 182, Platform providers 375 and 145, Quality Assurance 334 and 279.
 **What is left** on Founder Network is spread thin: matching two LinkedIn networks with Zoho by name, and the drawing itself.
 
 **A rule for new code**: never build a formatter inside a function that runs for every row. `fast-dates.js` forgives it, but a stopwatch does not.

@@ -5,8 +5,9 @@
 //   node scripts/pack_site.mjs site            (DASH_BACKEND_URL is optional)
 //
 // Why (Hemang, Dec 26, 2026: "can you take a look at how we can improve the system to be more efficient?"). The page
-// asked for 104 files, and the browser took them one after another: ten of the twelve seconds an opening took on his
-// laptop, again after every build, because GitHub Pages marks every file as changed each time the site goes out.
+// asked for 104 files, again after every build, because GitHub Pages marks every file as changed each time the site goes
+// out. In a tab someone is looking at they come side by side and take about half a second on his laptop. In a tab opened
+// behind another one Chrome lets three through at a time, and they took ten.
 //
 // What it writes into the folder:
 //   app.<hash>.css   every stylesheet, in the order the page names them.
