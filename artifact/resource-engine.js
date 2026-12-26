@@ -362,9 +362,29 @@
   const SOLO = new Set(['consultant', 'consulting', 'advisor', 'adviser', 'advisory', 'strategist', 'specialist', 'administrator', 'administrative', 'coordinator', 'governance', 'quality', 'research', 'growth', 'implementation', 'deployment', 'host', 'store', 'stores', 'sourcing', 'contracts', 'contracting', 'policy', 'expansion', 'scaling', 'professional services', 'it']);
 
   const VENDOR_TERMS = new Set(['cisco', 'juniper', 'aruba', 'fortinet', 'palo alto', 'meraki', 'oracle', 'sap', 'salesforce', 'zoho', 'hubspot', 'odoo', 'workday', 'adp', 'servicenow', 'netsuite', 'agentforce', 'sage', 'infor', 'ifs', 'epic', 'entra', 'copilot', 'tableau crm', 'wordpress', 'shopify developer', 'sql', 'database', 'react', 'node', 'swift', 'scrum', 'agile', 'payroll', 'tax', 'accounting', 'cabling', 'voip', 'wireless', 'backup', 'dashboards', 'analytics', 'staffing', 'recruit', 'placement']);
+  /* Which skills a word can begin a term of. A term stands between characters that are neither letters nor digits, so its
+     first run of letters and digits is always a whole word of the text, and a skill none of whose terms begins with one
+     of the words of a text need not be looked for in it. Every skill was looked for in every text of six thousand
+     people before, which took two and a half seconds each time the tab was first opened (Dec 26, 2026). */
+  const WORD = /[A-Za-z0-9]+/g;
+  const OPENS = new Map();
+  const ANYWAY = [];
+  COMPILED.forEach((c, i) => c.s.terms.concat(c.s.acr || []).forEach((t) => {
+    const w = (String(t).match(WORD) || [])[0];
+    if (!w) { ANYWAY.push(i); return; }
+    const k = w.toLowerCase(); if (!OPENS.has(k)) OPENS.set(k, new Set()); OPENS.get(k).add(i);
+  }));
+  const skillsNear = (text) => {
+    const near = new Set(ANYWAY);
+    (text.match(WORD) || []).forEach((w) => { const l = OPENS.get(w.toLowerCase()); if (l) l.forEach((i) => near.add(i)); });
+    return near;
+  };
   const scanText = (text, src, out) => {
     if (!text) return;
-    COMPILED.forEach(({ s, parts, weak }) => {
+    const near = skillsNear(text);
+    if (!near.size) return;
+    COMPILED.forEach(({ s, parts, weak }, i) => {
+      if (!near.has(i)) return;
       const hits = [];
       if (parts.cig) { const re = parts.cig; re.lastIndex = 0; let m; while ((m = re.exec(text))) hits.push(m[0]); }
       if (parts.csg) { const re = parts.csg; re.lastIndex = 0; let m; while ((m = re.exec(text))) hits.push(m[0]); }

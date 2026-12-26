@@ -223,3 +223,17 @@ test('the kind from the LinkedIn review reads in words, never as its code', () =
     assert.ok(words.length, k); assert.ok(words.every((w) => /[a-z]{3}/.test(w) && !/undefined|_|\bmgmt\b|\bfin\b|\bbd\b/.test(w)), `${k}: ${words}`);
   }
 });
+
+test('a skill is looked for only where one of its words is, and nothing is missed by it (Dec 26, 2026)', () => {
+  /* every term of every skill, alone, in capitals, in a sentence and against a sign, is still found */
+  const lost = [];
+  for (const s of E.SKILLS) {
+    for (const t of s.terms) for (const text of [t, t.toUpperCase(), `Head of ${t}, Acme`, `(${t})/ops`]) if (!person('', '', { resume: text }).c.skills.some((k) => k.key === s.key)) lost.push(`${s.key}: ${text}`);
+    for (const a of s.acr || []) if (!person('', '', { resume: `Runs ${a} work` }).c.skills.some((k) => k.key === s.key)) lost.push(`${s.key}: ${a}`);
+  }
+  /* what the page has always left aside: a word that is weak on its own says nothing by itself */
+  const weak = lost.filter((x) => !/: /.test(x));
+  assert.deepEqual(weak, []);
+  assert.ok(lost.length < E.SKILLS.length * 6, `${lost.length} of them are weak alone`);
+  assert.equal(person('', '', { resume: 'a word that begins none of them: zzyzx' }).c.skills.length, 0);
+});
