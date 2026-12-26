@@ -188,6 +188,9 @@ To undo: drop the two files, their two tags in `site/index.html`, and their name
 ## Kept dates, notes read once, and closed views not drawn
 
 **Kept dates, notes read once, and closed views not drawn** (Hemang, Dec 26, 2026: "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`, with [One script, one stylesheet, everything asked for at once, and only the data that changed](build-and-lock.md#one-script-one-stylesheet-everything-asked-for-at-once-and-only-the-data-that-changed)).
+
+**On `main` since Dec 26, 2026, 5:05 PM IST** (Hemang: "Go ahead").
+
 Measured on the live data in his browser, with a stopwatch on every part of the page.
 
 | How long the page stood still, first 15 seconds on My day | Seconds |

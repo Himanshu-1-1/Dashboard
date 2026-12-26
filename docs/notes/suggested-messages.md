@@ -227,6 +227,9 @@ The daily run leaves it standing until something happens (14 days) and learns fr
 ## Two reasons messages were written twice
 
 **Two reasons messages were written twice** (found on Dec 26, 2026, while measuring where the Claude plan goes; Hemang had asked "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`).
+
+**On `main` since Dec 26, 2026, 5:05 PM IST** (Hemang: "Go ahead").
+
 On Dec 25 the two daily runs wrote 180 messages, 60 of them for people who were due.
 
 - **A new rule was meant to reach 60 messages a day and reached 60 a run.** The daily job starts twice (Cloudflare's timer, and GitHub's own schedule as a backup), so 120 messages were rewritten only because the team's edits had taught it something. The day's count is now kept with what it has learned (`rolled`, for 20 hours), and the second run writes only for those who are due.

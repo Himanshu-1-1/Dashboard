@@ -135,6 +135,9 @@ Undo: the file as it was is `git show a8aada6:CLAUDE.md`.
 ## One script, one stylesheet, everything asked for at once, and only the data that changed
 
 **One script, one stylesheet, everything asked for at once, and only the data that changed** (Hemang, Dec 26, 2026: "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`).
+
+**On `main` since Dec 26, 2026, 5:05 PM IST** (Hemang: "Go ahead").
+
 He had seen a reel about measuring where the time goes, and measuring again after every change; that is how this was done.
 
 **Where the time went**, on his laptop, on the live site, right after a build, in a tab he is looking at: 5.3 to 5.8 seconds to the first screen, and freezes that add up to 11 seconds, the longest 3.4 at a stretch.
