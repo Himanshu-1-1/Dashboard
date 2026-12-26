@@ -4,9 +4,9 @@ Files: `artifact/fn-today.js`, `artifact/fn-today.css`, `artifact/fn-engine.js`,
 
 Tests: `tests/fn-today.test.mjs`, `tests/fn-engine.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
-- The tab opens on Founder Network Today (`fn-today.js`). The older views (`fn.js`) are behind its Show the classic views button; both run on `fn-engine.js`.
+- The tab opens on Founder Network Today (`fn-today.js`). The older views (`fn.js`) are behind its Show the classic views button and are drawn only when it is pressed (Dec 26, 2026, [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)); both run on `fn-engine.js`.
 - Someone is in the Founder Network when their Relationship Type in Zoho holds Founder Network: people the core team vouches for, so the page says people, not founders.
 - The overview card (a ring and bars) is the filter. There is no CRM owner filter.
 - Anyone who also carries the B2B tag is worked on the B2B tab and left off the lists here by default, but the scorecard counts them in both campaigns.

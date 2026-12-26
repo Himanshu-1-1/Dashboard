@@ -86,8 +86,10 @@ const allowed = (may) => { if (!may) throw new MarkRefused(403, 'forbidden', 'Th
 
 export async function listMarks(env) {
   const from = ctDay(new Date(Date.now() - SENT_KEEP_DAYS * 86400000));
-  const rows = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) <> 'wish_' AND (kind <> 'sent' OR substr(ref, instr(ref, '|') + 1) >= ?2) ORDER BY at DESC LIMIT ?1").bind(LIST_MAX, from).all();
-  const wishes = await env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) = 'wish_' AND (kind <> 'wish_sent' OR at >= ?2) ORDER BY at DESC LIMIT ?1").bind(WISH_LIST_MAX, new Date(Date.now() - WISH_KEEP_DAYS * 86400000).toISOString()).all();
+  const [rows, wishes] = await Promise.all([
+    env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) <> 'wish_' AND (kind <> 'sent' OR substr(ref, instr(ref, '|') + 1) >= ?2) ORDER BY at DESC LIMIT ?1").bind(LIST_MAX, from).all(),
+    env.DB.prepare("SELECT kind, ref, by, at, note FROM marks WHERE substr(kind, 1, 5) = 'wish_' AND (kind <> 'wish_sent' OR at >= ?2) ORDER BY at DESC LIMIT ?1").bind(WISH_LIST_MAX, new Date(Date.now() - WISH_KEEP_DAYS * 86400000).toISOString()).all(),
+  ]);
   return [...(rows.results || []), ...(wishes.results || [])].map((r) => ({ kind: r.kind, ref: r.ref, by: r.by, at: r.at, note: r.note || null }));
 }
 

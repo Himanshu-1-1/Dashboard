@@ -75,6 +75,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
 .cc-nodata p { margin: 0; color: var(--color-fg-muted); }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="fast-dates.js"></script>
 <script src="data.js"></script>
 <script src="boxbyte.js"></script>
 <script src="courier.js"></script>
@@ -150,8 +151,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     activeTab: () => activeTab,
     /* Something a tab shows has changed outside a data event: draw it now when it is open, else when it is opened. */
     stale(tab) { listeners.forEach((l) => { if (l.tab && tabsOf(l).includes(tab)) { if (due(l)) runOne(l); else l.dirty = true; } }); },
-    /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed). */
-    recalc() { if (raw) { cache = {}; runAll(); } },
+    /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed).
+       The rows Zoho sent are the same rows, so what the loaders made of them stays, and so does all that is kept by row. */
+    recalc() { if (raw) { const sets = raw.datasets || {}; Object.keys(cache).forEach((id) => { if (!Object.prototype.hasOwnProperty.call(sets, id)) delete cache[id]; }); runAll(); } },
     setLink(name) { try { history.replaceState(null, '', '#' + name); } catch (err) { /* ignore */ } },
     params: () => ({}),
     setParams() {},
@@ -203,11 +205,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   const PART_CACHE = 'cc-data-v2';
   const mbF = (n) => (n / 1048576).toFixed(1);
   const partStore = async () => { try { return window.caches ? await caches.open(PART_CACHE) : null; } catch (err) { return null; } };
-  const downloadPart = async (part, say, fresh) => {
+  const tickOf = (part, say) => (say ? (n) => say(`${mbF(Math.min(n, part.bytes))} of ${mbF(part.bytes)} MB`) : null);
+  const downloadPart = async (part, tick, fresh) => {
     let res;
     try { res = await fetch(part.file, fresh ? { cache: 'reload' } : undefined); } catch (err) { const e = new Error('The data didn’t download. Check the connection and try again.'); e.say = e.message; throw e; }
     if (!res.ok) { const e = new Error(`The data didn’t download (${part.file}, HTTP ${res.status}). Reload in a minute.`); e.say = e.message; throw e; }
-    if (!res.body || !part.bytes || !say) return res.arrayBuffer();
+    if (!res.body || !part.bytes || !tick) return res.arrayBuffer();
     const out = new Uint8Array(part.bytes);
     const reader = res.body.getReader();
     let got = 0;
@@ -218,43 +221,77 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       if (!spill && got + value.length <= out.length) out.set(value, got);
       else { spill = spill || [out.slice(0, got)]; spill.push(value); }
       got += value.length;
-      say(`${mbF(Math.min(got, part.bytes))} of ${mbF(part.bytes)} MB`);
+      tick(got);
     }
     if (spill) return new Blob(spill).arrayBuffer();
     return got === out.length ? out.buffer : out.slice(0, got).buffer;
   };
-  const fetchPart = async (part, say, fresh) => {
+  /* Parts on their way: whoever needs one that was asked for early (see Asked for at once) is handed that one. */
+  const flying = new Map();
+  const fetchPart = (part, tick, fresh, early) => {
+    if (fresh) return getPart(part, tick, true);
+    let f = flying.get(part.file);
+    if (f) f.tick = tick || f.tick;
+    else {
+      f = { tick, buf: null };
+      f.buf = getPart(part, (n) => { if (f.tick) f.tick(n); }, false);
+      flying.set(part.file, f);
+    }
+    if (!early) { const done = () => { if (flying.get(part.file) === f) flying.delete(part.file); }; f.buf.then(done, done); }
+    return f.buf;
+  };
+  const getPart = async (part, tick, fresh) => {
     const store = await partStore();
     if (store && !fresh) {
       try {
         const hit = await store.match(part.file);
-        if (hit) { const buf = await hit.arrayBuffer(); if (!part.bytes || buf.byteLength === part.bytes) return buf; }
+        if (hit) { const buf = await hit.arrayBuffer(); if (!part.bytes || buf.byteLength === part.bytes) { if (tick) tick(buf.byteLength); return buf; } }
       } catch (err) { /* read it from the network instead */ }
     }
-    const buf = await downloadPart(part, say, fresh);
-    if (store) {
-      try {
-        await store.put(part.file, new Response(buf.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } }));
-        const family = part.file.split('.')[0] + '.';
-        (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (n.startsWith(family) && n !== part.file) store.delete(req); });
-      } catch (err) { /* no room, or a private window: the part is simply downloaded again next time */ }
-    }
+    const buf = await downloadPart(part, tick, fresh);
+    if (store) keepPart(store, part, buf.slice(0)); /* the page does not wait for the device to have written it down */
     return buf;
   };
-  const openPart = async (raw32, part, say) => {
+  const keepPart = async (store, part, copy) => {
+    try {
+      await store.put(part.file, new Response(copy, { headers: { 'Content-Type': 'application/octet-stream' } }));
+      const family = part.file.split('.')[0] + '.';
+      (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (n.startsWith(family) && n !== part.file) store.delete(req); });
+    } catch (err) { /* no room, or a private window: the part is simply downloaded again next time */ }
+  };
+  const openPart = async (raw32, part, say, tick) => {
     const key = await aesKey(raw32);
-    const open = async (fresh) => gunzipJson(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(part.iv) }, key, await fetchPart(part, say, fresh))));
+    const open = async (fresh) => gunzipJson(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(part.iv) }, key, await fetchPart(part, tick || tickOf(part, say), fresh))));
     try { return await open(false); } catch (err) {
       if (err && err.say) throw err;
       /* A damaged copy, in the cache or on the way: fetch it once more, past every cache. */
       try { return await open(true); } catch (err2) { const e = new Error('The data arrived damaged. Reload the page.'); e.say = err2 && err2.say ? err2.say : e.message; throw e; }
     }
   };
+  /* The data in pieces (scripts/lock_site.mjs): a small head, and each large list in a file of its own, so a new build
+     costs a device the lists that changed and not all 4 MB. What it kept of earlier builds goes once this one is open. */
+  const openPieces = async (raw32, lock, say) => {
+    const { head, files } = lock.pieces;
+    const all = [head, ...files];
+    const got = new Map();
+    const sum = all.reduce((n, f) => n + f.bytes, 0);
+    const meter = { say };
+    lock.meter = meter;
+    const tick = (file) => (n) => { got.set(file, n); if (meter.say) meter.say(`${mbF([...got.values()].reduce((a, b) => a + b, 0))} of ${mbF(sum)} MB`); };
+    const top = await openPart(raw32, head, null, tick(head.file));
+    const list = top.__PIECES__ || [];
+    delete top.__PIECES__;
+    await Promise.all(list.map(async (x) => { top[x.into].datasets[x.id] = await openPart(raw32, x, null, tick(x.file)); }));
+    const keep = new Set(all.map((f) => f.file));
+    partStore().then(async (store) => { if (store) (await store.keys()).forEach((req) => { const n = req.url.split('/').pop(); if (/^(?:data|d-\w+)\./.test(n) && !keep.has(n)) store.delete(req); }); }).catch(() => { /* nothing kept */ });
+    return top;
+  };
   /* Opens the lock with a 32-byte key. A wrong key fails on the short check, before anything large is fetched; any
      later failure carries `say`, the words to show, so it is never reported as a wrong password. */
   const openLock = async (raw32, lock, say) => {
     if (lock.core) {
       await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.check.iv) }, await aesKey(raw32), b64(lock.check.data));
+      if (lock.pieces) { try { return await openPieces(raw32, lock, say); } catch (err) { /* a piece did not arrive: the whole, then */ } }
       return openPart(raw32, lock.core, say);
     }
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(lock.iv) }, await aesKey(raw32), b64(lock.data));
@@ -367,7 +404,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   const openWith = async (got, lock, say) => {
     if (!got.key && got.keys && got.keys.demo) return openDemo(got.keys.demo, lock, say);
     if (got.key) {
-      const bundle = await openLock(b64(got.key), lock, say);
+      const bundle = (await openedEarly(got.key, lock, say)) || await openLock(b64(got.key), lock, say);
       const scanned = Object.keys(lock.parts || {}).some((id) => isTaskKey(id));
       window.CC_TASKS = { held: false, scanned };
       try {
@@ -480,11 +517,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   let lockHeader = null;
   let backendUrl = '';
   let current = null;
-  const api = async (path, body, who) => {
+  const api = async (path, body, who, at) => {
     const headers = { 'content-type': 'application/json' };
     if (who) { headers['x-cc-user'] = who.name; headers['x-cc-auth'] = who.token; }
     let res;
-    try { res = await fetch(backendUrl + path, { method: 'POST', headers, body: JSON.stringify(body || {}), cache: 'no-store' }); } catch (err) { return { status: 0, json: null }; }
+    try { res = await fetch((at || backendUrl) + path, { method: 'POST', headers, body: JSON.stringify(body || {}), cache: 'no-store' }); } catch (err) { return { status: 0, json: null }; }
     let json = null;
     try { json = await res.json(); } catch (err) { json = null; }
     return { status: res.status, json };
@@ -597,6 +634,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   const unlocked = (bundle, raw32) => {
     loading(null);
+    flying.clear(); /* what was asked for early and is not needed after all */
     lazyKey = raw32 || null;
     Object.entries(bundle).forEach(([name, value]) => { if (/^__[A-Z0-9_]+__$/.test(name)) window[name] = value; });
     document.body.classList.remove('cc-locked');
@@ -690,7 +728,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
           msg.textContent = err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.';
           return;
         }
-        session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key || null, keys: r.json.keys || null, epoch: r.json.epoch, user: r.json.user }, remember.checked);
+        session.set({ name: r.json.user.name, token: r.json.token, key: r.json.key || null, keys: r.json.keys || null, epoch: r.json.epoch, backend: lock.backend, user: r.json.user }, remember.checked);
         input.value = '';
         msg.textContent = '';
         enter(o, r.json.user, r.json.token, o.demo ? await brandFor(r.json.brand || null, { name: r.json.user.name, token: r.json.token }) : null);
@@ -700,6 +738,52 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
         btn.disabled = false;
       }
     });
+  };
+  /* Asked for at once (Dec 26, 2026). What a signed-in device needs before it can draw was asked for one thing after
+     another, and only once all of the page's code was in: the lock, then the session, then the data. Now all three
+     are on their way while the code arrives. Nothing is decided early: the session's answer is used only when it
+     comes from the backend and is for the epoch that the lock names, the data files are ciphertext that anyone may
+     download, and what this device can already open with the key it holds is handed to the page only after the
+     backend has said that the session still stands. */
+  const early = { lock: null, session: null, open: null, marks: null, saved: null };
+  const partsOf = async (saved, lock) => {
+    const parts = lock.parts || {};
+    const mine = (await keyList(saved.keys, lock)).filter((w) => w.have).map((w) => parts[w.id]);
+    const whole = lock.pieces ? [lock.pieces.head, ...lock.pieces.files] : lock.core ? [lock.core] : [];
+    return (saved.key ? whole : []).concat(mine);
+  };
+  const askEarly = () => {
+    if (window.__DASH_DATA__ || !/^https?:$/.test(location.protocol)) return;
+    early.lock = fetch('data.lock.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const saved = session.get();
+    if (!saved || !window.crypto || !crypto.subtle) return;
+    early.saved = saved;
+    if (/^https:\/\/|^http:\/\/localhost[:/]/.test(saved.backend || '') && saved.epoch) {
+      early.session = api('/auth/session', { epoch: saved.epoch }, saved, saved.backend);
+      /* the team's marks too, for a login that holds all the data: marks.js takes them once the session stands, and the
+         page is worked out once, with them */
+      if (saved.key) early.marks = fetch(saved.backend + '/marks', { cache: 'no-store', headers: { 'content-type': 'application/json', 'x-cc-user': saved.name, 'x-cc-auth': saved.token } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    }
+    early.lock.then(async (lock) => {
+      if (!lock || lock.v !== 3) return;
+      (await partsOf(saved, lock)).forEach((part) => { fetchPart(part, null, false, true).catch(() => {}); });
+      if (saved.key && saved.epoch === lock.epoch) { early.open = openLock(b64(saved.key), lock, null); early.open.catch(() => {}); }
+    }).catch(() => { /* asked for again below */ });
+  };
+  /* The data as this device opened it while the backend was being asked, when the backend handed back the same key. */
+  const openedEarly = async (key, lock, say) => {
+    const open = early.open; early.open = null;
+    if (!open || key !== early.saved.key) return null;
+    if (lock.meter) lock.meter.say = say;
+    const on = lock.core && flying.get(lock.core.file);
+    if (on) on.tick = tickOf(lock.core, say);
+    try { return await open; } catch (err) { return null; }
+  };
+  /* The backend's word on this device's session: the early one when it fits this lock, else asked for now. */
+  const sessionFor = async (saved, lock) => {
+    const r = early.session && saved.token === early.saved.token && saved.backend === lock.backend ? await early.session : null;
+    if (r && (r.status === 401 || (r.status === 200 && r.json && r.json.epoch === lock.epoch))) return r;
+    return api('/auth/session', { epoch: lock.epoch }, saved);
   };
   const gateOrLoad = async () => {
     const lockBtn = document.getElementById('cc-lock');
@@ -715,8 +799,8 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     /* A page that carries its data (a local run, or the public demo) opens with no gate. The demo names a made-up
        login (demo/demo-pre.js), so the parts of the page that follow the signed-in person behave as for a teammate. */
     if (window.__DASH_DATA__) { if (window.__DEMO_USER__) signIn(window.__DEMO_USER__, 'demo'); document.body.classList.remove('cc-locked'); load(); return; }
-    let lock = null;
-    try {
+    let lock = early.lock ? await early.lock : null;
+    if (!lock) try {
       const res = await fetch('data.lock.json', { cache: 'no-store' });
       if (res.ok) lock = await res.json();
     } catch (err) { /* file:// or offline: fall through to the no-data banner */ }
@@ -736,7 +820,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const saved = session.get();
     if (!saved) { session.clear(); showGate(lock, note); return; }
     loading('Checking your sign-in…');
-    const r = await api('/auth/session', { epoch: lock.epoch }, saved);
+    const r = await sessionFor(saved, lock);
     let got = null;
     let user = saved.user || null;
     let brandMeta;      /* stays undefined when the backend did not answer */
@@ -745,7 +829,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       got = { key: r.json.key || null, keys: r.json.keys || null };
       user = r.json.user;
       const { kept, key: k1, keys: k2, ...rest } = saved;
-      session.set({ ...rest, ...got, epoch: lock.epoch, user }, kept);
+      session.set({ ...rest, ...got, epoch: lock.epoch, backend: lock.backend, user }, kept);
+      /* a login that holds all the data: what the page asks the backend for next can go out while the data opens */
+      if (got.key && user) { try { document.dispatchEvent(new CustomEvent('cc-session', { detail: { name: user.name, auth: saved.token, marks: early.marks } })); } catch (err) { /* asked for later */ } }
     } else if (r.status === 401) {
       session.clear();
       showGate(lock, (r.json && NOTES[r.json.code]) || NOTES.signed_out);
@@ -759,6 +845,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     try {
       loading('Loading the data…');
       const o = await openWith(got, lock, (t) => loading('Loading the data… ' + t));
+      /* the marks left with the session's check and are a moment behind it: waited for briefly, so that the page is
+         worked out once, with them */
+      if (early.marks && got.key) { await Promise.race([early.marks, new Promise((r) => setTimeout(r, 400))]); await new Promise((r) => setTimeout(r, 0)); }
       enter(o, user, saved.token, o.demo ? await brandFor(brandMeta, { name: saved.name, token: saved.token }) : null);
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
@@ -899,6 +988,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       banner();
     }
   };
+  try { askEarly(); } catch (err) { /* everything is asked for in its turn */ }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', gateOrLoad);
   else gateOrLoad();
   let resizeTimer;

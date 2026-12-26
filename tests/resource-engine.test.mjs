@@ -223,3 +223,16 @@ test('the kind from the LinkedIn review reads in words, never as its code', () =
     assert.ok(words.length, k); assert.ok(words.every((w) => /[a-z]{3}/.test(w) && !/undefined|_|\bmgmt\b|\bfin\b|\bbd\b/.test(w)), `${k}: ${words}`);
   }
 });
+
+test('a skill is looked for only where one of its words is, and nothing is missed by it (Dec 26, 2026)', () => {
+  /* every term of every skill, as a title of its own, in capitals and between signs, still names that skill */
+  const lost = []; let n = 0;
+  const has = (text, key) => person(text, '').c.skills.some((k) => k.key === key);
+  for (const s of E.SKILLS) {
+    for (const t of s.terms) for (const text of [t, t.toUpperCase(), `(${t})`]) { n += 1; if (!has(text, s.key)) lost.push(`${s.key}: ${text}`); }
+    for (const a of s.acr || []) { n += 1; if (!has(a, s.key)) lost.push(`${s.key}: ${a}`); }
+  }
+  assert.ok(n > 1500);
+  assert.deepEqual(lost, []);
+  assert.equal(person('zzyzx, which begins none of them', '').c.skills.length, 0);
+});

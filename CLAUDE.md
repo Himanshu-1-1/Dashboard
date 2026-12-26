@@ -8,11 +8,11 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 
 ## Stack
 
-- **Page:** plain JavaScript and CSS, no framework and no bundler. `site/index.html` holds the markup, the styles and the data layer; every card or tab has its own script and stylesheet in `artifact/`. d3 7.9.0 comes from cdnjs.
+- **Page:** plain JavaScript and CSS, no framework. `site/index.html` holds the markup, the styles and the data layer; every card or tab has its own script and stylesheet in `artifact/`. The build joins them into one of each as its last step (`scripts/pack_site.mjs`) and publishes the single files beside them. d3 7.9.0 comes from cdnjs.
 - **Data:** `scripts/fetch_zoho.py` (Python 3.12) and Node 22 modules, standard library only on both sides.
 - **Backend:** one Cloudflare Worker with a D1 database (`backend/`), deployed with wrangler 4.
 - **Claude:** the Anthropic API, from the jobs (`scripts/claude_api.mjs`) and from the Worker.
-- **Demo:** `demo/` alone has a dependency (esbuild).
+- **esbuild** is the one dependency, pinned in `demo/`: the demo build and the joining step use it.
 
 ## Commands
 
@@ -22,6 +22,7 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - See a branch on the live data without deploying it, looking only: push the branch, open any plain file of the live site in a browser signed in to the dashboard (`…/Dashboard/rowlinks.css`, so no script of the site runs), fetch `site/index.html` and each `artifact/` file of that commit from `raw.githubusercontent.com`, take out the plaintext data script tags, point the other `src` and `href` values at blob URLs of what was fetched, and `document.write` it. The session on that device opens the data. Press nothing that saves: the backend is the real one. A dataset the lock step works out itself is missing until a build carries it.
 - Read the notes on one subject: `grep -rn '^## ' docs/notes` lists every entry; "see <title>" in a note means the entry with that heading.
 - Start a job by hand: `gh workflow run refresh.yml -R Himanshu-1-1/Dashboard --ref main` (the names are below), then `gh run watch`.
+- Join the page's files as the build does: `npm ci --prefix demo --ignore-scripts`, then `node scripts/pack_site.mjs <a copy of site/ with artifact/ copied in and the data locked>`.
 - Build the standalone demo: `npm ci --prefix demo`, then `node demo/build.mjs <a folder outside the repository>`.
 
 ## Layout
@@ -78,8 +79,8 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 | [zoho-changes.md](docs/notes/zoho-changes.md) (13 KB) | Anything the dashboard writes to Zoho, and the buttons that ask for it | `backend/zoho.js`, `backend/newcontact.js`, `artifact/zoho-change.js` |
 | [logins-and-roles.md](docs/notes/logins-and-roles.md) (29 KB) | Who can sign in, what each login may see and do, the keys, the Logins screen, the activity log | `backend/logins.js`, `scope.js`, `activity.js`, `prefs.js`, `artifact/users.js`, `artifact/activity.js`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs` |
 | [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (14 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `.github/workflows/` |
-| [build-and-lock.md](docs/notes/build-and-lock.md) (17 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
-| [page-shell.md](docs/notes/page-shell.md) (28 KB) | What every tab shares: the menu, the list of sections beside the page, tables, colors, freshness | `artifact/nav.js`, `rail.js`, `health.js`, `rowlinks.js`, the styles of `site/index.html` |
+| [build-and-lock.md](docs/notes/build-and-lock.md) (17 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
+| [page-shell.md](docs/notes/page-shell.md) (28 KB) | What every tab shares: the menu, the list of sections beside the page, tables, colors, freshness, and what makes the page slow | `artifact/nav.js`, `rail.js`, `health.js`, `rowlinks.js`, `fast-dates.js`, the styles of `site/index.html` |
 | [demo.md](docs/notes/demo.md) (32 KB) | Anything a prospect may see | `demo/`, `scripts/demo_profile.mjs`, `artifact/brand*.js`, `backend/brand.js` |
 | [rounds.md](docs/notes/rounds.md) (47 KB) | What was decided together in one call or review | nothing of its own: read it when another file points to it |
 
@@ -109,7 +110,8 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - Compare times with `Date.parse`, never as text: Zoho's offsets move with daylight saving.
 
 **The page**
-- A new script for the page goes in four places: the `cp` line of `refresh.yml`, `.gitignore`, a tag in `site/index.html`, and `LEFT_OUT` in `demo/build.mjs` if a prospect should not get it.
+- A new script for the page goes in four places: the `cp` line of `refresh.yml`, `.gitignore`, a tag in `site/index.html`, and `LEFT_OUT` in `demo/build.mjs` if a prospect should not get it. It is one closed function that declares nothing at its top level, or it cannot be joined with the others.
+- Never build a date or number formatter inside a function that runs for every row.
 - Pass the tab's id to `dash.onData(fn, tab)` so it draws only while its tab is open. What one tab publishes for another needs an entry in `TAB_NEEDS`.
 - A new section on the B2B tab needs its id and a short name in `PLACE` (`artifact/b2b-work.js`). On every other tab the list beside the page (`artifact/rail.js`) finds a new card by its heading.
 - Colors come from the custom properties in `:root`, with a dark value for each. A status is always also said in words, never by color alone.

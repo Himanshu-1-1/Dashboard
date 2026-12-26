@@ -352,15 +352,20 @@ export function maskExample(c) {
 }
 /* A draft must not carry a name out of an example. A name here is a capitalized word of four letters or more that
    does not open a sentence. One that the examples hold, the draft holds and this person's own records do not is a
-   leak; the job then writes the draft again without examples. Returns the words found. */
+   leak; the job then writes the draft again without examples. Returns the words found.
+   The days people wish each other, the words of a time zone and the words any company's name ends in are nobody's
+   name (Dec 26, 2026): on Christmas Day half of the drafts were written twice, the second time without the team's own
+   messages to go by, and a name had been carried over in next to none of them the day before. */
 const EVERYDAY = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
-  'linkedin', 'whatsapp', 'zoom', 'teams', 'email', 'telegram', 'google', 'microsoft', 'outlook', 'tech', 'transpire', 'true', 'lean', 'solutions', 'akhani', 'mack', 'shruti', 'hemang', 'himanshu', 'vansh', 'thanks', 'regards', 'best', 'cheers', 'subject']);
+  'linkedin', 'whatsapp', 'zoom', 'teams', 'email', 'telegram', 'google', 'microsoft', 'outlook', 'tech', 'transpire', 'true', 'lean', 'solutions', 'akhani', 'mack', 'shruti', 'hemang', 'himanshu', 'vansh', 'thanks', 'regards', 'best', 'cheers', 'subject',
+  'christmas', 'xmas', 'merry', 'happy', 'holiday', 'holidays', 'year', 'years', 'year\'s', 'season', 'season\'s', 'seasons', 'greetings', 'thanksgiving', 'diwali', 'deepavali', 'holi', 'easter', 'hanukkah', 'ramadan', 'navratri',
+  'central', 'eastern', 'pacific', 'standard', 'daylight', 'time', 'team', 'website', 'project', 'call', 'meeting', 'calendar', 'network', 'office']);
 export function properNouns(text) {
   const out = new Set();
   for (const line of str(text).split('\n')) {
     for (const sent of line.split(/(?<=[.!?:])\s+/)) {
       const ws = sent.trim().split(/\s+/);
-      ws.forEach((w, i) => { const k = w.replace(/[^\p{L}'-]/gu, ''); if (i > 0 && k.length >= 4 && /^\p{Lu}/u.test(k) && !EVERYDAY.has(k.toLowerCase())) out.add(k); });
+      ws.forEach((w, i) => { const k = w.replace(/[^\p{L}'-]/gu, ''); if (i > 0 && k.length >= 4 && /^\p{Lu}/u.test(k) && !EVERYDAY.has(k.toLowerCase()) && !GENERIC_CO.test(k)) out.add(k); });
     }
   }
   return out;

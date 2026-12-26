@@ -45,12 +45,32 @@ jobs:
             exit 1
           fi
 
+      - name: Fetch the snapshot branches
+        run: |
+          # All of them in one request, each kept here as refs/snap/<name>. One request for each took ten seconds of a
+          # build on a good hour and more than two minutes on a bad one (Dec 26, 2026). When GitHub does not answer
+          # after three tries the build stops and the site keeps its last copy, instead of going out without its sources.
+          want="boxbyte courier research mail cal ff linkedin p3 founder b2b lidm shruti cos sheet invites resources partners pending signals drafts tgmatch candidates firms briefs missed ops bbtrack timestation pay coach wishes ffsum"
+          for try in 1 2 3; do
+            if have=$(git ls-remote origin 'refs/heads/*-snapshot') && [ -n "$have" ]; then
+              specs=""
+              for b in $want; do
+                if printf '%s\n' "$have" | grep -q "refs/heads/$b-snapshot$"; then specs="$specs +refs/heads/$b-snapshot:refs/snap/$b"; fi
+              done
+              # shellcheck disable=SC2086
+              if git fetch -q --depth=1 origin $specs; then echo "Fetched $(git for-each-ref refs/snap | wc -l) snapshot branches."; exit 0; fi
+            fi
+            echo "Try $try did not work."; sleep $((try * 10))
+          done
+          echo "::error::The snapshot branches could not be fetched, so nothing is published; the site keeps its last copy."
+          exit 1
+
       - name: Add the Box Byte batch file
         run: |
           # The latest Box Byte batch (drafted messages, held prospects, leads by profile) lives on its own
           # branch so prospect data never lands on main. Replace it when a new batch file arrives.
-          if git fetch --depth=1 origin boxbyte-snapshot 2>/dev/null; then
-            git show FETCH_HEAD:boxbyte.js > site/boxbyte.js
+          if git cat-file -e refs/snap/boxbyte:boxbyte.js 2>/dev/null; then
+            git show refs/snap/boxbyte:boxbyte.js > site/boxbyte.js
           else
             echo "::warning::No boxbyte-snapshot branch, so the Box Byte tab can't show the batch file."
           fi
@@ -59,8 +79,8 @@ jobs:
         run: |
           # Courier outreach (emailed, followed up, replied per phase) comes from the prospects sheet, kept on
           # its own branch: only company names and outreach flags, no email addresses, phones or people.
-          if git fetch --depth=1 origin courier-snapshot 2>/dev/null; then
-            git show FETCH_HEAD:courier.js > site/courier.js
+          if git cat-file -e refs/snap/courier:courier.js 2>/dev/null; then
+            git show refs/snap/courier:courier.js > site/courier.js
           else
             echo "::warning::No courier-snapshot branch, so the Medical Courier tab can't show email outreach."
           fi
@@ -69,8 +89,8 @@ jobs:
         run: |
           # Decision makers found by web research for target accounts with no one else in Zoho: name, title,
           # company, public LinkedIn profile and source only. Kept on its own branch; Zoho records replace them once imported.
-          if git fetch --depth=1 origin research-snapshot 2>/dev/null; then
-            git show FETCH_HEAD:research.js > site/research.js
+          if git cat-file -e refs/snap/research:research.js 2>/dev/null; then
+            git show refs/snap/research:research.js > site/research.js
           else
             echo "::warning::No research-snapshot branch, so Warm Intros shows only people in Zoho."
           fi
@@ -85,8 +105,8 @@ jobs:
           # never show. They are still copied in so that re-enabling the mail and calendar tasks is a one-step revert.
           for pair in mail:mail.js cal:cal.js ff:ff.js linkedin:linksync.js p3:p3.js; do
             b="${pair%%:*}"; f="${pair##*:}"
-            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$f" 2>/dev/null; then
-              git show "FETCH_HEAD:$f" > "site/$f"
+            if git cat-file -e "refs/snap/$b:$f" 2>/dev/null; then
+              git show "refs/snap/$b:$f" > "site/$f"
             else
               echo "::warning::No $f on the $b-snapshot branch, so B2B Today goes out without it."
             fi
@@ -98,15 +118,15 @@ jobs:
           # LinkedIn export), Mack's reviewed LinkedIn conversations (lidm), Shruti's LinkedIn network (shruti), the Chief of Staff bot's work conversations (cos, written hourly by scripts/cos_feed.mjs on Hemang's laptop) the B2B partner meeting briefs (Fireflies summaries) and the 90-day sheet's Follow up B2B names through Nov 30, 2026 and its New B2B Partners Introduced names through Dec 1, 2026 (sheet), the pending LinkedIn invitations from Mack's and Shruti's exports, with the day each was sent (invites), and the people Mack and Shruti are connected with plus the capability map's curated facts for the Find a resource tab (resources), and the points each company made about itself on calls and in email plus short email summaries for the Partners tab (partners), and a one-time snapshot of the Chief of Staff bot's conversation notes and new contacts still awaiting approval (pending), and the daily deal-signal review of what Founder Network people said (signals, written by .github/workflows/deal-signals.yml) and the daily suggested messages for Founder Network Today's queue (drafts, written by the same job), and the screened TLS candidates from the candidate submissions Drive folder for Find a resource (candidates), and what each connection's employer does, from web research on the company (firms), and the meeting briefs written for everyone with a meeting booked (briefs, written by .github/workflows/meeting-briefs.yml), and TimeStation's hours and rates (timestation, written hourly by .github/workflows/timestation.yml) and the accounting sheet's pay terms and payments (pay, imported by hand), which the lock step puts only in the payroll part, and Box Byte's outreach from the four LinkedIn accounts they run, read from those accounts' exports (bbtrack, scripts/bb_track.py), and the hourly ops scan's task lists, finance mail, open legal items and finished-project flags (ops, written by .github/workflows/ops-scan.yml; the lock step puts each person's tasks in a part only they can open) sit on their own branches sealed with scripts/seal.mjs (RSA public key in scripts/seal_key.pub.pem);
           # only the MAIL_KEY secret opens them, in the lock step below.
           for b in mail linkedin founder b2b lidm shruti cos sheet invites resources partners pending signals drafts tgmatch candidates firms briefs missed ops bbtrack timestation pay coach wishes; do
-            if git fetch --depth=1 origin "$b-snapshot" 2>/dev/null && git cat-file -e "FETCH_HEAD:$b.sealed.json" 2>/dev/null; then
-              git show "FETCH_HEAD:$b.sealed.json" > "site/$b.sealed.json"
+            if git cat-file -e "refs/snap/$b:$b.sealed.json" 2>/dev/null; then
+              git show "refs/snap/$b:$b.sealed.json" > "site/$b.sealed.json"
             fi
           done
           # Fireflies meeting summaries (scripts/ff_summaries.py): one sealed part per daily run under parts/ on the
           # ffsum-snapshot branch, joined by row key in the lock step (APPEND in scripts/lock_site.mjs).
-          if git fetch --depth=1 origin ffsum-snapshot 2>/dev/null; then
-            for f in $(git ls-tree --name-only FETCH_HEAD parts/ | grep '\.sealed\.json$'); do
-              git show "FETCH_HEAD:$f" > "site/ffsum-$(basename "$f")"
+          if git rev-parse -q --verify refs/snap/ffsum >/dev/null; then
+            for f in $(git ls-tree --name-only refs/snap/ffsum parts/ | grep '\.sealed\.json$'); do
+              git show "refs/snap/ffsum:$f" > "site/ffsum-$(basename "$f")"
             done
           else
             echo "::warning::No ffsum-snapshot branch, so the Meetings card goes out without Fireflies summaries."
@@ -115,7 +135,7 @@ jobs:
       - name: Add the B2B Today, Quality Assurance and Founder Network tabs
         run: |
           # Source lives in artifact/ (shared with the private Claude Dashboard); the public page loads the same files.
-          cp artifact/b2b-today.js artifact/b2b-today.css artifact/qa.js artifact/qa.css artifact/fn-engine.js artifact/fn.js artifact/fn.css artifact/fn-today.js artifact/fn-today.css artifact/network.js artifact/network.css artifact/partner-view.js artifact/partner-view.css artifact/cos.js artifact/cos.css artifact/notes-engine.js artifact/search.js artifact/search.css artifact/campaign90.js artifact/campaign90.css artifact/accounting.js artifact/accounting.css artifact/payroll-rules.js artifact/payroll.js artifact/invoices.js artifact/payroll.css artifact/period.js artifact/period.css artifact/spoke.js artifact/spoke.css artifact/nonzoho.js artifact/nonzoho.css artifact/p3check.js artifact/p3check.css artifact/p3quiet.js artifact/p99check.js artifact/p99check.css artifact/upcoming.js artifact/upcoming.css artifact/meetbrief.js artifact/meetbrief.css artifact/marks.js artifact/marks.css artifact/drafts-learn.js artifact/drafts-learn.css artifact/p1move.js artifact/p1move.css artifact/ask-data.js artifact/ask.js artifact/wishes.js artifact/wishes-tab.js artifact/wishes.css artifact/ask.css artifact/zoho-change.js artifact/zoho-change.css artifact/deal-edit.js artifact/deal-edit.css artifact/phone.js artifact/phone.css artifact/b2b-work.js artifact/b2b-work.css artifact/activity.js artifact/activity.css artifact/brand-rules.js artifact/brand.js artifact/brand.css artifact/users.js artifact/users.css artifact/health.js artifact/health.css artifact/nav.js artifact/nav.css artifact/rail.js artifact/rail.css artifact/bbtrack.js artifact/bbtrack.css artifact/target.js artifact/target.css artifact/myday.js artifact/myday.css artifact/roleday.js artifact/roleday.css artifact/ops.js artifact/ops.css artifact/missed.js artifact/missed.css artifact/legal.js artifact/legal-read.js artifact/legal.css artifact/follow-rank.js artifact/follow.js artifact/follow.css artifact/rowlinks.js artifact/rowlinks.css artifact/resource-engine.js artifact/smart-search.js artifact/resources.js artifact/resources.css artifact/providers-rules.js artifact/partners.js artifact/partners.css artifact/gaps-rules.js artifact/gaps.js artifact/gaps.css site/
+          cp artifact/fast-dates.js artifact/b2b-today.js artifact/b2b-today.css artifact/qa.js artifact/qa.css artifact/fn-engine.js artifact/fn.js artifact/fn.css artifact/fn-today.js artifact/fn-today.css artifact/network.js artifact/network.css artifact/partner-view.js artifact/partner-view.css artifact/cos.js artifact/cos.css artifact/notes-engine.js artifact/search.js artifact/search.css artifact/campaign90.js artifact/campaign90.css artifact/accounting.js artifact/accounting.css artifact/payroll-rules.js artifact/payroll.js artifact/invoices.js artifact/payroll.css artifact/period.js artifact/period.css artifact/spoke.js artifact/spoke.css artifact/nonzoho.js artifact/nonzoho.css artifact/p3check.js artifact/p3check.css artifact/p3quiet.js artifact/p99check.js artifact/p99check.css artifact/upcoming.js artifact/upcoming.css artifact/meetbrief.js artifact/meetbrief.css artifact/marks.js artifact/marks.css artifact/drafts-learn.js artifact/drafts-learn.css artifact/p1move.js artifact/p1move.css artifact/ask-data.js artifact/ask.js artifact/wishes.js artifact/wishes-tab.js artifact/wishes.css artifact/ask.css artifact/zoho-change.js artifact/zoho-change.css artifact/deal-edit.js artifact/deal-edit.css artifact/phone.js artifact/phone.css artifact/b2b-work.js artifact/b2b-work.css artifact/activity.js artifact/activity.css artifact/brand-rules.js artifact/brand.js artifact/brand.css artifact/users.js artifact/users.css artifact/health.js artifact/health.css artifact/nav.js artifact/nav.css artifact/rail.js artifact/rail.css artifact/bbtrack.js artifact/bbtrack.css artifact/target.js artifact/target.css artifact/myday.js artifact/myday.css artifact/roleday.js artifact/roleday.css artifact/ops.js artifact/ops.css artifact/missed.js artifact/missed.css artifact/legal.js artifact/legal-read.js artifact/legal.css artifact/follow-rank.js artifact/follow.js artifact/follow.css artifact/rowlinks.js artifact/rowlinks.css artifact/resource-engine.js artifact/smart-search.js artifact/resources.js artifact/resources.css artifact/providers-rules.js artifact/partners.js artifact/partners.css artifact/gaps-rules.js artifact/gaps.js artifact/gaps.css site/
 
       - name: Lock the data so only a signed-in device can open it
         env:
@@ -131,6 +151,15 @@ jobs:
             if [ -e "site/$f" ]; then echo "::error::site/$f is still present"; exit 1; fi
           done
           if ls site/*.sealed.json >/dev/null 2>&1; then echo "::error::a sealed file is still in site/"; exit 1; fi
+
+      - name: Join the page's scripts and stylesheets
+        env:
+          DASH_BACKEND_URL: ${{ vars.DASH_BACKEND_URL || 'https://dash-ask.tls-dashboard.workers.dev' }}
+        run: |
+          # One script and one stylesheet instead of a hundred files (scripts/pack_site.mjs), with esbuild at the version
+          # the demo build is pinned to. When either line fails the site goes out file by file, as it did before.
+          npm ci --prefix demo --ignore-scripts --no-audit --no-fund --loglevel=error || echo "::warning::esbuild could not be installed."
+          node scripts/pack_site.mjs site
 
       - uses: actions/configure-pages@v5
 

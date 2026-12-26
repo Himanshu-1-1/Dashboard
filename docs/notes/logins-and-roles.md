@@ -4,13 +4,14 @@ Files: `backend/logins.js`, `backend/scope.js`, `backend/activity.js`, `backend/
 
 Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs`, `tests/prefs.test.mjs`, `tests/lock-site.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - People are added, changed and removed on the Logins screen, never in the database by hand. A password never leaves the browser it is typed in.
 - The shared passcode was retired on Dec 24, 2026. `DASH_PASSCODE` and `DASH_USERS` are no longer how anyone signs in.
 - What may be seen is decided in `backend/scope.js`: a login gets all the data, or only the parts its roles and tabs need, each with its own key. Hiding a tab from a login that holds all the data is a convenience, not a lock.
 - Hemang, Mack and Himanshu (`LOGIN_OWNERS` in `backend/wrangler.toml`) may change any login. Anyone else who manages logins changes only other people's, and gives nothing they do not have.
 - Removing someone, signing them out everywhere, giving them a new password or taking data away from them moves the data key on, so the next build is locked with a new one.
+- A signed-in device asks whether its session still stands while the page's code is still arriving. The answer counts only when it is for the key epoch the data was locked with; anything else is asked again the ordinary way.
 
 **Also changed by**
 
@@ -175,3 +176,13 @@ The live page in Chrome, signed in as Himanshu, read-only: the Accounting tab sh
 Anyone else who manages logins changes other people's only: never their own, never one of the three's, never a login that can do or see more than theirs, and cannot give what their own login lacks (`heldBack`, `mayGive`, `beyond` in `backend/logins.js`; the Logins screen shows the same reason on the row).
 They may still sign out their own other devices.
 New tick **Can change which tabs they see** (`views`; the three have it without the tick): a Choose tabs button puts tabs away and brings them back (`backend/prefs.js` `hidden_tabs`, mirrored in `cc-hidden-tabs-v1`); it never adds a tab, and a tab put away still opens from a link.
+
+## The session is checked while the page loads
+
+**The session is checked while the page loads** (Hemang, Dec 26, 2026; part of [One script, one stylesheet, everything asked for at once, and only the data that changed](build-and-lock.md#one-script-one-stylesheet-everything-asked-for-at-once-and-only-the-data-that-changed)).
+- The saved session (`cc-session-v1`) also keeps the backend's address and the epoch it last answered for, so the check can be sent before the lock header is read. It holds nothing else that it did not hold before.
+- `sessionFor` takes an early answer only when its epoch is the lock's. After a password change, a removal or Sign out everywhere the epoch has moved, the early answer is dropped, and the device is asked to sign in as before.
+- Nothing is opened, drawn or kept on the word of an early request alone: the data key still comes only from the backend's yes.
+- `checkSession` (`backend/logins.js`) and the marks (`backend/marks.js`) put their questions to the database together instead of one after another. A check took about 540 ms from India, 120 of them the way there and back; about 330 is expected once it is deployed.
+Tests: `tests/logins.test.mjs`, and the loading suite outside the repository (an early yes for another epoch, a session that has ended).
+Undo: take the call of `askEarly` out of `site/index.html`; the backend answers old and new pages alike.

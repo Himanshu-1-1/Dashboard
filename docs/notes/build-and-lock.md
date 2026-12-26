@@ -1,13 +1,15 @@
 # The build: from Zoho and the sealed branches to the locked site
 
-Files: `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/seal_key.pub.pem`, `scripts/lock_site.mjs`, `site/index.html`
+Files: `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/seal_key.pub.pem`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, `site/index.html`
 
-Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`
+Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`, `tests/pack-site.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
-- The order: `fetch_zoho.py` writes the Zoho data, the workflow copies in the snapshot branches, `lock_site.mjs` opens the sealed files, works out the lists made at build time and locks everything, and Pages publishes it. No readable data file is ever deployed.
-- A new sealed source needs its branch name in the loop and in the leftover check of `refresh.yml`, its dataset in `DS_DEFAULTS` (`site/index.html`), and a line in Data health.
+- The order: `fetch_zoho.py` writes the Zoho data, the workflow fetches every snapshot branch in one request and copies in what they carry, `lock_site.mjs` opens the sealed files, works out the lists made at build time and locks everything, `pack_site.mjs` joins the page's scripts and stylesheets, and Pages publishes it. No readable data file is ever deployed.
+- A new sealed source needs its branch name in the `want` list, in the loop and in the leftover check of `refresh.yml`, its dataset in `DS_DEFAULTS` (`site/index.html`), and a line in Data health.
+- The page opens with one script and one stylesheet. The single files are published beside them and are what a page falls back on, so both have to work: `fail` in either step means slower, never broken.
+- The data is published twice: in one piece, and list by list (`d-*.bin`), so a device downloads only the lists that changed since its last visit.
 - The backend has to know the key before the site can be locked, so a site build that follows a backend change can take ten minutes longer.
 - A push to `main` deploys. Making the repository private takes the site down until its owner turns Pages back on.
 - Branches are deleted by hand on GitHub; a Claude session cannot.
@@ -129,3 +131,37 @@ Added around them: a heading for each entry, a new line after each sentence, the
 It now says what is true, how the site updates, and which secrets each part needs.
 Where a How it stands and an entry disagree, the entry is the record and the summary is what needs correcting.
 Undo: the file as it was is `git show a8aada6:CLAUDE.md`.
+
+## One script, one stylesheet, everything asked for at once, and only the data that changed
+
+**One script, one stylesheet, everything asked for at once, and only the data that changed** (Hemang, Dec 26, 2026: "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`).
+
+**On `main` since Dec 26, 2026, 5:05 PM IST** (Hemang: "Go ahead").
+
+He had seen a reel about measuring where the time goes, and measuring again after every change; that is how this was done.
+
+**Where the time went**, on his laptop, on the live site, right after a build, in a tab he is looking at: 5.3 to 5.8 seconds to the first screen, and freezes that add up to 11 seconds, the longest 3.4 at a stretch.
+The code was in after 0.9 seconds, the data after 2.5 to 3.1, because it was asked for only once the code was in and the session had been checked; the rest was the page working (that half is in [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)).
+GitHub Pages marks every file as changed each time the site goes out, one to three times an hour, so an opening more than ten minutes after the last one downloads all of it again.
+
+**The first figures were wrong** (Hemang, on the table he was shown: "This doesn't look correct").
+They said 12.3 seconds to the first screen, 10.2 of them on 104 files taken one after another.
+They had been timed in a tab opened behind another one, and Chrome lets a hidden tab fetch about three files at a time: the same 104 files took 9.9 seconds there and 0.6 in a tab in front.
+So joining the files saves about half a second in a tab someone is looking at, and about nine in one opened in the background; most of the gain is work the page no longer does, and asking for the session and the data while the code arrives.
+**Before believing a time**, read `performance.getEntriesByType('visibility-state')`: it has to say `visible` from the start.
+
+**What was built**
+- `scripts/pack_site.mjs`, the last step before publishing: the 60 scripts and the lines between them in one file, the 45 stylesheets in another, 762 KB on the wire where they were 966. Each script still runs apart from the others, so one that fails does not stop the rest. Only white space and comments are taken out (esbuild, at the version the demo build is pinned to); nothing is renamed, so an error still names what it is about.
+- The page asks for what it will need while the code is still arriving: the lock header, whether the session still stands, the marks, and the data files (`askEarly`, `site/index.html`). An answer counts only for the key epoch the lock was made for, and nothing is opened before the backend has said yes. It works from a device's second opening on, because the saved session has to say where the backend is.
+- The data also goes out list by list (`inPieces`, `scripts/lock_site.mjs`): each list over 12 KB is a file named after its content under the data key, and `d-head` says which lists there are. The first opening on a device is 38 such files, side by side, for the same 4.1 MB. After that the head always comes again (0.2 MB, all the small lists), and of the others only those that changed: none between two builds twelve minutes apart, and up to 0.4 MB for each list of contacts once somebody in it is edited. The file with everything in one piece is still published, for a page from before this and for a device that cannot get a piece.
+- The first drawing waits up to 0.4 seconds for the marks, instead of drawing once without them and again with them.
+- `refresh.yml` fetches the snapshot branches in one request (`refs/snap/<name>`). One request for each took 10 to 22 seconds of a build, and 111 and 161 on two bad hours. When GitHub does not answer after three tries the build stops and the site keeps its last copy; until now it went out with those sources missing.
+
+**When a step fails**: joining that fails leaves the site going out file by file with a warning in the log. A page that cannot get the joined script loads the single ones, and the same holds for the stylesheet.
+
+**Checked** on his live data in his browser, looking only, three openings each in turns, in a tab in front and with the code already on the device: the first screen after about 1.6 seconds (0.3 of them for the page itself) where the live site takes 3.5 to 3.8, and freezes that add up to 2.2 to 2.3 seconds where it is 11 to 11.8, the longest 0.6 where it is 3.4.
+The page suites give the same on the joined page with the data in pieces as on `main`, and the loading suite has five new checks: a missing piece falls back to the whole, only changed pieces are downloaded, an early answer for another epoch is not used, a page from before opens the new lock, and the single files stand in for the joined one.
+**Not known until it is live**: an opening right after a build, expected at about 2 seconds (as many bytes from the same place took 0.1 to 0.6), and how long the branch step takes on GitHub (6.9 seconds against 20.7 in the test).
+
+**For whoever adds a script**: it is one closed function with nothing declared at its top level, because joining hides such a name from the other scripts; the step refuses it and the site goes out file by file. `tests/pack-site.test.mjs` also fails when a script the page names is not on the `cp` line of `refresh.yml` or not in `.gitignore`.
+Undo, each apart from the others: take the step "Join the page's scripts and stylesheets" out of `refresh.yml`; call nothing in place of `inPieces()`; take out the call of `askEarly`.

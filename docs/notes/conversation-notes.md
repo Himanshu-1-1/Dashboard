@@ -13,6 +13,7 @@ Tests: `tests/notes-engine.test.mjs`
 
 **Also changed by**
 
+- [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)
 - [Three rulings from the Dec 2, 2026 sales call](who-we-spoke-with.md#three-rulings-from-the-dec-2-2026-sales-call)
 - [Lists that settle themselves](follow-up-lists.md#lists-that-settle-themselves)
 - [Live check in Chrome, Dec 9, 2026](rounds.md#live-check-in-chrome-dec-9-2026)

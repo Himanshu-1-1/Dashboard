@@ -21,6 +21,9 @@
 //                             into what it sends (`signin`), a short `check` that proves the key before anything large is
 //                             downloaded, and `core`, which names the data file.
 //   data.<hash>.bin           the data: AES-256-GCM over the gzip of the bundle's JSON, raw bytes, no base64.
+//   d-<code>.<hash>.bin       the same data in pieces (Dec 26, 2026): one file for each large list and d-head for the
+//                             rest, named in the header's `pieces`. The page reads these, and the whole only when one
+//                             of them does not arrive.
 //   <name>.<hash>.bin         each `lazy` part of a sealed file (name -> base64 gzip of JSON, for example the Chief of
 //                             Staff feed), encrypted the same way, listed in the bundle as window.__LAZY__ and fetched
 //                             by the page only when something asks for it (CC_LAZY). The feed is cut by month into
@@ -314,7 +317,35 @@ for (const [name, gz] of Object.entries(lazyParts)) {
 }
 if (Object.keys(lazyFiles).length) bundle.__LAZY__ = lazyFiles;
 const plain = Buffer.from(JSON.stringify(bundle), 'utf8');
-const core = lockPart('data', gzipSync(plain, { level: 9 }));
+const core = lockPart('data', gzipSync(plain, { level: 6 })); /* the fallback now, so made quickly */
+/* The same data in pieces (Dec 26, 2026). The whole is one file of 4 MB, under a new name after every build, and most
+   of what is in it has not changed for hours or for weeks: of the 4.2 MB, 0.1 MB differed between two builds ten
+   minutes apart. So each large list also goes out as a file of its own, the rest in a small head that says what is in
+   which, and a device downloads only the files that are new to it. A list under PIECE_MIN stays in the head.
+   A piece is named by a code made with the data key and never by its list: the files of a public site then do not say
+   which list has changed. The whole stays beside them, for a copy of the page from before this and for a piece that
+   does not arrive. */
+const PIECE_MIN = Number(process.env.LOCK_PIECE_MIN) || 12 * 1024; /* smaller only in the tests */
+const inPieces = () => {
+  const head = { ...bundle }; const list = [];
+  for (const into of ['__DASH_DATA__', '__SEALED__']) {
+    const from = bundle[into] && bundle[into].datasets;
+    if (!from) continue;
+    const stays = {};
+    for (const [id, v] of Object.entries(from)) {
+      const gz = gzipSync(Buffer.from(JSON.stringify(v), 'utf8'), { level: 9 });
+      stays[id] = gz.length < PIECE_MIN ? v : null; /* null keeps its place in the order */
+      if (stays[id] === v) continue;
+      list.push({ into, id, ...lockPart('d-' + createHmac('sha256', key).update(`cc-piece-name|${into}|${id}`).digest('hex').slice(0, 10), gz) });
+    }
+    head[into] = { ...bundle[into], datasets: stays };
+  }
+  if (!list.length) return null;
+  const top = lockPart('d-head', gzipSync(Buffer.from(JSON.stringify({ ...head, __PIECES__: list }), 'utf8'), { level: 9 }));
+  console.log(`The same in pieces: a head of ${top.bytes} bytes and ${list.length} lists of ${list.reduce((n, x) => n + x.bytes, 0)}.`);
+  return { head: top, files: list.map((x) => ({ file: x.file, bytes: x.bytes })) };
+};
+const pieces = inPieces();
 const civ = randomBytes(12);
 const cc = createCipheriv('aes-256-gcm', key, civ);
 /* A short proof under a key, so the page tells a wrong key from a failed download before anything large arrives. */
@@ -417,6 +448,7 @@ const lockFile = {
   /* A few bytes under the data key: the page opens them to tell a wrong key from a failed download. */
   check: { iv: civ.toString('base64'), data: Buffer.concat([cc.update('cc-lock-check-v3', 'utf8'), cc.final(), cc.getAuthTag()]).toString('base64') },
   core: { ...core, enc: 'gzip-json' },
+  ...(pieces ? { pieces } : {}),
   parts,
   built_at: new Date().toISOString(),
 };

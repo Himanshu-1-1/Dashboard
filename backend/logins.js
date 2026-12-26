@@ -173,8 +173,8 @@ export async function whySignedOut(req, env) {
 }
 
 /* ---------- signing in ---------- */
-const epochFor = async (env, asked) => {
-  const now = await epochNow(env);
+const epochFor = async (env, asked) => epochFrom(await epochNow(env), asked);
+const epochFrom = (now, asked) => {
   if (asked == null || asked === '') return now;
   const n = Number(asked);
   if (!Number.isInteger(n) || n < 1) throw new LoginRefused(400, 'bad', 'The request was not readable.');
@@ -226,12 +226,17 @@ export async function signIn(env, now, req, body) {
 /* A page load on a signed-in device: is the session still good, and the key for the build the page holds. */
 export async function checkSession(env, now, who, body) {
   if (!who || who.deploy || !who.session) throw new LoginRefused(401, 'signed_out', 'Sign in again.');
-  const epoch = await epochFor(env, body && body.epoch);
-  if (!who.lastSeen || now.getTime() - Date.parse(who.lastSeen) > SEEN_EVERY_MS) {
-    await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run();
-  }
+  /* What this needs from the database is asked for together (Dec 26, 2026): each trip there and back takes about a tenth
+     of a second, and a person waits for this answer every time the dashboard opens. */
+  const late = !who.lastSeen || now.getTime() - Date.parse(who.lastSeen) > SEEN_EVERY_MS;
+  const [current, brand] = await Promise.all([
+    epochNow(env),
+    who.team ? null : brandMeta(env, who.id, who.roles),
+    late ? env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id = ?2').bind(now.toISOString(), who.session).run() : null,
+  ]);
+  const epoch = epochFrom(current, body && body.epoch);
   const view = userView(env, who.name, [...who.perms], who.tabs, who.team, who.roles);
-  return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: await epochNow(env), brand: who.team ? null : await brandMeta(env, who.id, who.roles) };
+  return { ok: true, user: view, ...(await keysFor(env, epoch, view)), epoch, epoch_now: current, brand };
 }
 
 export async function signOut(env, now, who) {
