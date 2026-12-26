@@ -419,7 +419,18 @@
     .split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n');
 
   /* ---------- one note, parsed ---------- */
+  /* A note is read once. A dozen cards ask for the same notes, and each used to read all of them again, every time the
+     page worked itself out (Dec 26, 2026). What was read is kept by the row itself, so new data is always read afresh,
+     and everyone gets a copy of their own. */
+  const readNotes = typeof WeakMap === 'function' ? new WeakMap() : null;
   function parseNote(r, settings) {
+    const keep = readNotes && r && typeof r === 'object' && (!settings || settings === DEFAULTS);
+    if (!keep) return readNote(r, settings);
+    let n = readNotes.get(r);
+    if (!n) { n = readNote(r, settings); readNotes.set(r, n); }
+    return Object.assign({}, n);
+  }
+  function readNote(r, settings) {
     const s = settings || DEFAULTS;
     const tagged = tagOf(decodeEnts(stripTags(r.Note_Content)));
     const text = tagged.text;
@@ -474,8 +485,18 @@
   function timelineFor(rows, contactId, settings) {
     const id = str(contactId);
     if (!id) return [];
-    return (rows || []).filter((r) => isBotNote(r, settings) && str(r.Parent_Id_id) === id)
-      .map((r) => parseNote(r, settings)).sort(byNewest);
+    return (byContact(rows || [], settings).get(id) || []).map((r) => parseNote(r, settings)).sort(byNewest);
+  }
+  /* The rows of a list by contact, sorted out once per list: the Founder Network asks for hundreds of people in a row. */
+  const shelves = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function byContact(rows, settings) {
+    const keep = shelves && (!settings || settings === DEFAULTS);
+    const had = keep ? shelves.get(rows) : null;
+    if (had && had.n === rows.length) return had.m;
+    const m = new Map();
+    for (const r of rows) { if (!isBotNote(r, settings)) continue; const k = str(r.Parent_Id_id); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+    if (keep) shelves.set(rows, { n: rows.length, m });
+    return m;
   }
 
   /* ---------- the action items ---------- */

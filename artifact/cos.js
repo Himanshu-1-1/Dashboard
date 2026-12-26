@@ -775,6 +775,6 @@
   /* Wait for the unlock: before it, the lazy file list isn't known yet. */
   const visible = () => !section.hidden && dash.data('cos_digest').status !== 'loading';
   new MutationObserver(() => { if (visible()) ensure(); }).observe(section, { attributes: true, attributeFilter: ['hidden'] });
-  dash.onData(() => { if (visible()) ensure(); draw(); });
-  draw();
+  /* Drawn while its tab is open, and when it is opened; a closed one used to rebuild its whole table on every change. */
+  dash.onData(() => { if (visible()) ensure(); draw(); }, 'cos');
 })();

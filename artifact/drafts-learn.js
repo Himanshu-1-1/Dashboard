@@ -21,11 +21,12 @@
   'use strict';
   const str = (v) => (v == null ? '' : String(v));
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
   const dayOf = (v) => {
     const s = str(v);
     if (DAY_RE.test(s)) return s;
     const t = Date.parse(s);
-    return Number.isFinite(t) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)) : '';
+    return Number.isFinite(t) ? dayFmt.format(new Date(t)) : '';
   };
   const dayWords = (v, today) => {
     const d = dayOf(v);

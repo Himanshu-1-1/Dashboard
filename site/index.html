@@ -151,8 +151,9 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     activeTab: () => activeTab,
     /* Something a tab shows has changed outside a data event: draw it now when it is open, else when it is opened. */
     stale(tab) { listeners.forEach((l) => { if (l.tab && tabsOf(l).includes(tab)) { if (due(l)) runOne(l); else l.dirty = true; } }); },
-    /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed). */
-    recalc() { if (raw) { cache = {}; runAll(); } },
+    /* Work every derived value out again and redraw, on the same data (marks.js: the team's marks arrived or changed).
+       The rows Zoho sent are the same rows, so what the loaders made of them stays, and so does all that is kept by row. */
+    recalc() { if (raw) { const sets = raw.datasets || {}; Object.keys(cache).forEach((id) => { if (!Object.prototype.hasOwnProperty.call(sets, id)) delete cache[id]; }); runAll(); } },
     setLink(name) { try { history.replaceState(null, '', '#' + name); } catch (err) { /* ignore */ } },
     params: () => ({}),
     setParams() {},

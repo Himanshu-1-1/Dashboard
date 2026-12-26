@@ -90,12 +90,13 @@
     let n = 0; for (let d = addDays(a, 1); d <= b; d = addDays(d, 1)) { const w = weekday(d); if (w && w < 6) n += 1; }
     return n;
   };
+  /* one formatter per time zone, kept: building one takes 40 times as long as using it, and this runs for every message */
+  const DAY_FMT = {}; const dayFmtOf = (tz) => DAY_FMT[tz] || (DAY_FMT[tz] = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }));
   const ctDay = (v, tz = SET.tz) => {
     if (!v) return null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(str(v))) return str(v);
     const t = new Date(v); if (Number.isNaN(t.getTime())) return null;
-    const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
-    return p;
+    return dayFmtOf(tz).format(t);
   };
   const maxDay = (ds) => ds.filter(Boolean).sort().pop() || null;
   const slugOf = (u) => { const m = /linkedin\.com\/(?:in|pub)\/([^/?#]+)/i.exec(str(u)); try { return m ? decodeURIComponent(m[1]).toLowerCase().replace(/\/$/, '') : null; } catch (e) { return m ? m[1].toLowerCase() : null; } };
@@ -109,6 +110,9 @@
   const FEED_CH = { m365_mail: ['Email', 'email'], whatsapp: ['WhatsApp', 'msg'], telegram: ['Telegram', 'msg'], linkedin: ['LinkedIn', 'msg'], fireflies: ['Call', 'call'] };
   const normName = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\([^)]*\)/g, ' ').split(',')[0]
     .replace(/[^a-z' -]/g, ' ').replace(/\s+/g, ' ').trim();
+  /* normName reads a text up to its first comma outside brackets. With no bracket before that comma the rest changes
+     nothing, so it is cut off first: most messages are long and only their opening words are ever looked at. */
+  const headOf = (v) => { const s = str(v); const c = s.indexOf(','); if (c < 0) return s; const b = s.indexOf('('); return b < 0 || b > c ? s.slice(0, c) : s; };
   const nameKeyOf = (first, last) => {
     const a = normName(first).split(/[ -]/).filter(Boolean); const b = normName(last).split(/[ -]/).filter(Boolean);
     const fi = a[0]; const la = b[b.length - 1];
@@ -122,8 +126,16 @@
     const sig = founders.map((x) => x.zid).join(',');
     const hit = feedCache && feedCache.get(feed);
     if (hit && hit.sig === sig) return hit.idx;
-    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: SET.tz, year: 'numeric', month: '2-digit', day: '2-digit' });
-    const dayOf = (v) => { const t = new Date(v); return Number.isNaN(t.getTime()) ? null : fmt.format(t); };
+    const fmt = dayFmtOf(SET.tz);
+    /* All of a UTC hour falls on one Central day, so the day is worked out once an hour, not once a message. */
+    const hours = new Map();
+    const dayOf = (v) => {
+      const s = typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:.*Z$/.test(v) ? v.slice(0, 13) : null;
+      if (s && hours.has(s)) return hours.get(s);
+      const t = new Date(v); const day = Number.isNaN(t.getTime()) ? null : fmt.format(t);
+      if (s && day) hours.set(s, day);
+      return day;
+    };
     const zids = new Set(founders.map((x) => x.zid));
     const person = new Map((feed.people || []).map((p) => [p.id, p]));
     const zOf = (pid) => { const p = person.get(pid); const z = p && p.zoho_id ? str(p.zoho_id) : null; return z && zids.has(z) ? z : null; };
@@ -159,7 +171,7 @@
         continue;
       }
       if ((it.src === 'telegram' || it.src === 'whatsapp') && it.text && byLast.size) {
-        const words = normName(it.text).split(/[^a-z']+/);
+        const words = normName(headOf(it.text)).split(/[^a-z']+/);
         const seen = new Set();
         for (let i = 1; i < words.length; i += 1) {
           const c = byLast.get(words[i]); if (!c) continue;
