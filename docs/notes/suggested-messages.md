@@ -4,13 +4,14 @@ Files: `scripts/fn_drafts.mjs`, `scripts/draft_order.mjs`, `scripts/draft_facts.
 
 Tests: `tests/fn-drafts-job.test.mjs`, `tests/draft-order.test.mjs`, `tests/draft-facts.test.mjs`, `tests/draft-learn.test.mjs`, `tests/draft-check.test.mjs`, `tests/drafts-learn-view.test.mjs`, `tests/learn-backend.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - A run (`fn_drafts.mjs`, a step of `deal-signals.yml`) writes for at most 200 people, in the order of `draft_order.mjs`: a reply we owe, a meeting near, something we promised, then follow-ups. Everyone else keeps the message they had, or gets one from Write one now.
 - Started by hand with `until`, a run goes on after those who are due to everyone whose message is out of date (see The daily jobs by hand in `claude-and-jobs.md`).
 - Code decides who it comes from, the channel, what the message is for and how long it is; Claude writes it; `draft_check.mjs` reads it afterwards and sends it back once. Among other things it sends back a feeling nobody had, a word about our records or notes, and an email that asks for the address it goes to; a message that already stands and would fail one of those three is written again once (`mustGoBack`).
 - `backend/voice.mjs` is the one copy of each teammate's voice and of the guide for each channel. The daily job, Write one now and Ask Claude's revisions all read it.
 - The instructions are version d6 (`PROMPT_V`). Raising it has everyone's message written again, at about 3.5 cents each: say what it will cost first. The first run after it writes 40, so they can be read before the rest (`FN_DRAFTS_FIRST_RUN`).
+- A new rule reaches at most 60 messages a day (`DRAFT_LEARN_ROLL`), however many runs the day has; those who are due come first and are not counted in it.
 - It learns per teammate and per channel from what was really sent. A message sent to three or more people teaches nothing. What had been learned before Dec 23, 2026 was dropped.
 - Nothing is ever sent from the page.
 
@@ -222,3 +223,16 @@ A host leaves `<div class="cc-ask-slot" data-write-zid="<contact id>">` (`data-w
 The teammate can pick the channel and the sender; it opens on whoever on our side was last in touch, else the CRM owner.
 Same voice, channel guide and checks as the daily ones, with lookups, sent back once with its faults; one of the 100 asks a day; saved for everyone by a login that may change Zoho.
 The daily run leaves it standing until something happens (14 days) and learns from what was then sent.
+
+## Two reasons messages were written twice
+
+**Two reasons messages were written twice** (found on Dec 26, 2026, while measuring where the Claude plan goes; Hemang had asked "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`).
+On Dec 25 the two daily runs wrote 180 messages, 60 of them for people who were due.
+
+- **A new rule was meant to reach 60 messages a day and reached 60 a run.** The daily job starts twice (Cloudflare's timer, and GitHub's own schedule as a backup), so 120 messages were rewritten only because the team's edits had taught it something. The day's count is now kept with what it has learned (`rolled`, for 20 hours), and the second run writes only for those who are due.
+- **A holiday word was read as somebody's name.** A finished message is checked for words carried over from the examples it was shown, such as another person's name. In the days before Christmas nearly every example said Christmas, so 55 of 109 messages, and 40 of 71 in the second run, came back as if they had taken a name, and were written again without any example: twice the cost, and further from how the team writes. On an ordinary day it is none to two of fifty. Holidays, time zones and the ordinary words around them are now known (`EVERYDAY`, `scripts/draft_learn.mjs`), and so is the ending of a company's name.
+
+Which words set the check off is now written down in the sealed run row (`carried`), never in the log, because until now nobody could see them. That the words were holiday words is the likely reading of the numbers; the first run after the merge shows them.
+**What to look at then**: `rewritten without examples` close to nought, `rolled` 60 on the first run of the day and nought on the second.
+Tests: `tests/draft-learn.test.mjs`, `tests/fn-drafts-job.test.mjs` (three days in a row on made-up people).
+Undo: `DRAFT_LEARN_ROLL` (60) is how many a day; the holiday words are one list in `scripts/draft_learn.mjs`.

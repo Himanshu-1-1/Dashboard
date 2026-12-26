@@ -1,10 +1,10 @@
 # The page itself: menu, tables, icons, colors, freshness
 
-Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`
+Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`, `artifact/fast-dates.js`
 
-Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`
+Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
 - On a window of 1200 px or more the open tab's sections are listed left of the page, always in sight (`rail.js`). It reads them from the page, so a new card shows by its own heading. A shorter name, or an empty one to leave a card out, goes in `NAMES`, and in `PLACE` (`b2b-work.js`) for the B2B tab.
@@ -13,6 +13,8 @@ Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`
 - Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
 - Data health (top right) lists every source with its age. A new source needs its line there.
 - GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
+- `fast-dates.js` runs before every other script and keeps one date formatter per language and set of options. Without it every date on the page builds a new one, which was half of all the time the page stood still.
+- What is out of sight is not worked out: a tab that is closed, and the classic Founder Network views while Founder Network Today is on screen.
 
 **Also changed by**
 
@@ -182,3 +184,28 @@ Looked at on the live data without deploying it (Chrome, signed in as Hemang, 2,
 Not known: how it sits with Mack and Shruti, whose windows are narrower and give up width to it; the hide button is for that.
 To undo: drop the two files, their two tags in `site/index.html`, and their names in `refresh.yml` and `.gitignore`.
 **Merged to `main` on Dec 24, 2026, 1:10 PM IST (`1ebeb22`; Hemang: "Go ahead")**, together with [Who to contact, in order can be hidden](b2b-tab.md#who-to-contact-in-order-can-be-hidden).
+
+## Kept dates, notes read once, and closed views not drawn
+
+**Kept dates, notes read once, and closed views not drawn** (Hemang, Dec 26, 2026: "can you take a look at how we can improve the system to be more efficient?"; built on branch `faster`, with [One script, one stylesheet, everything asked for at once, and only the data that changed](build-and-lock.md#one-script-one-stylesheet-everything-asked-for-at-once-and-only-the-data-that-changed)).
+Measured on the live data in his browser, with a stopwatch on every part of the page.
+
+| How long the page stood still, first 15 seconds on My day | Seconds |
+|---|---|
+| Before | 11.3 |
+| One formatter kept for each kind of date | 6.5 |
+| Each note read once, rows kept when marks change, closed tabs left alone | 2.8 |
+| The first drawing waits for the marks | 2.2 |
+
+- **Dates.** The browser builds a formatter for every `toLocaleDateString` and `toLocaleString`, and the page writes tens of thousands of dates. `artifact/fast-dates.js` stands in for those calls and for `toLocaleTimeString`, keeps the formatter it built and uses it again; anything unusual goes to the browser's own function. What is written on the page is the same to the letter.
+- **Notes.** `parseNote` keeps what it read, by the row it came from, and hands out a copy; `timelineFor` sorts the rows by person once (`artifact/notes-engine.js`).
+- **Rows.** `dash.recalc()`, which runs when a mark changes, keeps the rows read from Zoho and works out again only what rests on the marks.
+- **Closed views.** The Chief of Staff tab drew itself while closed (`artifact/cos.js`). The classic Founder Network views worked out the whole network a second time behind Founder Network Today, on every opening and every change; `fn.js` now draws them when Show the classic views is pressed.
+- **Messages.** `fn-today.js` reads only the opening of a long message where only the opening is shown.
+
+Opening a tab for the first time, in milliseconds of standing still, before and after: B2B 2,137 and 328; Founder Network 2,170 and 1,077; Find a resource 2,645 and 840; Chief of Staff 599 and 144; Platform providers 347 and 151; the others under 260 on both, except Quality Assurance, which was not touched and read 306 before and 288 to 480 after. A second opening costs nothing.
+**What is left** on Founder Network is spread thin: matching two LinkedIn networks with Zoho by name, and the drawing itself.
+
+**A rule for new code**: never build a formatter inside a function that runs for every row. `fast-dates.js` forgives it, but a stopwatch does not.
+**A trap while measuring**: `dash.onData` without a tab runs for every arriving list, so a listener that forgets its tab shows up under every tab's time.
+Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from the `cp` line); each of the other changes stands alone in its file.

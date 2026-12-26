@@ -4,10 +4,10 @@ Files: `artifact/myday.js`, `artifact/myday.css`, `artifact/marks.js`, `artifact
 
 Tests: `tests/myday.test.mjs`, `tests/marks.test.mjs`, `tests/ops-rules.test.mjs`, `tests/ops-view.test.mjs`, `tests/round2-backend.test.mjs`, `tests/phone.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - My day has no rule of its own: it reads the lists the other tabs work out, for one person. Meetings come first, then who we owe, then the person's own tasks.
-- A mark (`backend/marks.js`) is a decision Zoho has no field for: I sent it, did or did not take place, not needed, dismissed. Shared by everyone, logged, never written to Zoho.
+- A mark (`backend/marks.js`) is a decision Zoho has no field for: I sent it, did or did not take place, not needed, dismissed. Shared by everyone, logged, never written to Zoho. On a device that is signed in they are asked for early, and the first drawing waits up to 0.4 seconds for them ([The session is checked while the page loads](logins-and-roles.md#the-session-is-checked-while-the-page-loads)).
 - Tasks come from the hourly scan (`ops_scan.mjs`), and each person is handed only their own. Who gets which list is in `scripts/ops_team.json`, which holds the ids of their chats and Jira accounts only as hashes.
 - Jira is not connected: its secrets are not set.
 - On a phone every table restacks one block a row (`phone.js`); `data-nostack` leaves one alone.

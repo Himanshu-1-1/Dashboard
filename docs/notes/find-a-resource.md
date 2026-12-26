@@ -4,7 +4,7 @@ Files: `artifact/resource-engine.js`, `artifact/resources.js`, `artifact/resourc
 
 Tests: `tests/resource-engine.test.mjs`, `tests/smart-search.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - It searches people Mack or Shruti are connected with, our own team, TLS candidates and Zoho firms. Never anyone marked Do Not Contact.
 - Claude reads the request and ranks a shortlist the page made; every reason shown is a line from our own records. Plain keyword results stand below it.
@@ -161,3 +161,14 @@ Tests: 6 in `tests/smart-search.test.mjs` and 1 in `tests/ask-worker.test.mjs` (
 **Merged to `main` on Dec 14, 2026 at 20:52 UTC (`5b6eda5`; Hemang: "show it in live dashboard")**; the backend deploy and the site build both passed.
 First real search on the live page (Chrome, signed in as Hemang), "network engineer in Mexico" through the `#res=` link: the tab opened and ran it, 62 on the shortlist, 4 picked (a recruiter who told Mack he has a contact in Mexico for Mexico roles, a recruiter whose title covers Mexico, Baja Nearshore's CEO, and an IT staffing consultant Mack had asked for Mexico experts), each with its record lines; Claude said plainly that no network engineer in Mexico is on our records.
 A browser that had the page open before the deploy kept running the old `resources.js` from cache with the new `smart-search.js`, so no panel showed until a reload past the 10-minute cache (the Reload dashboard button does this).
+
+## A skill is looked for only where one of its words is
+
+**A skill is looked for only where one of its words is** (Hemang, Dec 26, 2026; part of [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)).
+The first opening of the tab ran every skill's pattern over every line of six thousand people, which held the page still for 2.6 seconds.
+`skillsNear` (`artifact/resource-engine.js`) first looks which skills could be in a line at all, by the first word of each of their names (`OPENS`), and runs only those patterns.
+The pattern that finds a person's name in a sentence of a recorded call is built only for people who have one (`heardOf`, `artifact/resources.js`).
+The same result is what counts: on 6,000 made-up people and 105,174 skills, `main` and the branch read not one differently, and a test holds every skill's own names against it.
+The test tries every term of every skill as it stands, in capitals and between signs, and fails when one is missed, so a new skill whose pattern begins in a way its terms do not show is noticed.
+First opening on the live data: 2,645 ms before, 840 after.
+Undo: have `skillsNear` return every skill.

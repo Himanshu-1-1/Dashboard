@@ -4,7 +4,7 @@ Files: `scripts/claude_api.mjs`, `scripts/claude_plan.mjs`, `backend/models.js`,
 
 Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 26, 2026)
 
 - Every job calls Claude through `makeClaude` (`scripts/claude_api.mjs`). It always sends an effort and never a `thinking` field, asks once more when an answer is cut off or does not parse, and keeps what was written when the account turns a run down.
 - Claude Opus 5.6 writes the meeting briefs and the legal reviews; Claude Sonnet 5.5 does everything else. Prices are in `backend/models.js`.
@@ -175,3 +175,21 @@ So a change to `PROMPT_V` is a cost: say what it will be before making one.
 *Undo*: set the repository variable `CLAUDE_FIRST` to `api`; nothing has to be deployed.
 
 **Supersedes** "The API is always asked first" and the shares under When API credit runs out.
+
+## What a day on the Claude plan uses
+
+**What a day on the Claude plan uses** (measured on Dec 26, 2026 from the logs of Dec 25, the first whole day on the plan; Hemang had asked "can you take a look at how we can improve the system to be more efficient?").
+
+| Job | Runs | Tokens read | Tokens written |
+|---|---|---|---|
+| Suggested messages, 4:15 PM IST | 1 | 1,300,000 | 173,000 |
+| Suggested messages, the second start at 10:53 PM IST | 1 | 953,000 | 96,000 |
+| Meeting briefs | several | 513,000 | 115,000 |
+| Wishes, 41 of them | 1 | 209,000 | 48,000 |
+| Possible deals, missed follow-ups, scored calls | 1 | 200,000 | 8,000 |
+| The hourly scan, in an hour with nothing new | 24 | 0 | 0 |
+
+- **The messages are two thirds of it**, and most of those were written for two reasons that are now gone: see [Two reasons messages were written twice](suggested-messages.md#two-reasons-messages-were-written-twice).
+- The daily job took 9 minutes 48 seconds, side by side already. More of it at once would save minutes nobody waits for, and use the same tokens.
+- GitHub's own schedule starts some jobs a second time on purpose, for the day Cloudflare's timer fails. A second start costs little once it writes only what is new.
+- Anthropic counts plan usage at half from Dec 21, 2026 to Jan 3, 2027, 4 PM Pacific time (5:30 AM IST on Jan 4), for the weekly limit too. It does not cover the API or credits ([Holiday 2026 usage promotion](https://support.claude.com/en/articles/19096155)), and its page does not say whether jobs started by a program count.

@@ -16,6 +16,7 @@ Tests: `tests/one-person.test.mjs`, `tests/li-chat.test.mjs`, `tests/feed-tidy.t
 
 **Also changed by**
 
+- [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)
 - [WhatsApp day notes](conversation-notes.md#whatsapp-day-notes)
 - [People we talk with who are not in Zoho](who-we-spoke-with.md#people-we-talk-with-who-are-not-in-zoho)
 - [Meetings for everyone, and Possibly missed](follow-up-lists.md#meetings-for-everyone-and-possibly-missed)
