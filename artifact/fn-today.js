@@ -1372,7 +1372,7 @@
     return w;
   };
   const pill = (text, tone) => el('span', 'cc-ft-pill cc-ft-' + (tone || 'muted'), text);
-  const cut = (t, n) => (root.CC_FOLLOW && root.CC_FOLLOW.lineOf ? root.CC_FOLLOW.lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
+  const cut = (t, n) => (window.CC_FOLLOW && window.CC_FOLLOW.lineOf ? window.CC_FOLLOW.lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
   /* red is kept for a day that has passed (Dec 27, 2026): a Zoho task past its due date. A reply or a promise we owe is not
      late by a date anyone set, and a list where every row is red has no red row. */
   const isLate = (a) => a.type === 'Zoho task';
@@ -1927,7 +1927,6 @@
     /* verdict */
     const pace = T.paceOf(base.model.targets.map((t) => (t.id === 'meetings' && m.meetingsAll.length > (t.actual || 0)
       ? Object.assign({}, t, { actual: m.meetingsAll.length, classicActual: t.actual, status: E.metricStatus({ actual: m.meetingsAll.length, target: t.target, today }).status || t.status }) : t)), today, E.DEFAULTS.campaign.end);
-    const mt = pace.find((p) => p.id === 'meetings');
     const q = m.queue;
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
     const reading = feedState === 'loading' || (feedState === 'idle' && typeof window.CC_LAZY === 'function');
