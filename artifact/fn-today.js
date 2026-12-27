@@ -444,7 +444,7 @@
   }
   const rolesLine = (roles) => roles.filter((r) => r.key !== 'personal' || roles.length === 1).map((r) => r.label + (r.state === 'pursued' ? ` (${(ROLES[r.key] && ROLES[r.key].todo) || 'not yet agreed'})` : '')).join(' + ');
 
-  const clip = (t, n) => { const x = str(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x; };
+  const clip = (t, n) => (FR() && FR().lineOf ? FR().lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
   const fmtDayE = (d) => { if (!d) return ''; const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
   /* ---------- one founder, read ---------- */
   function readFounder(f, X, E, today) {
@@ -518,9 +518,9 @@
       if (lid) return { said: '', about: str(lid[0].note), to: to.length ? to : [lid[1]] };
       /* the message itself, where the build read none for them (somebody the bot counts as one of us), else what a
          conversation note of that day tells of it */
-      if (str(m.said).trim()) return { said: plain(m.said).slice(0, 240), to };
+      if (str(m.said).trim()) return { said: clip(plain(m.said), 240), to };
       const nt = zid && m.src === 'Conversation note' ? X.notesFor(zid).find((n) => n.on === m.day && n.kind === 'theirs') : null;
-      if (nt) { const said = nt.exact ? (nt.messages || []).filter((y) => !y.ours && !y.unknown).pop() : null; return { said: said ? plain(said.text).slice(0, 240) : '', about: said ? '' : str(nt.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''), to }; }
+      if (nt) { const said = nt.exact ? (nt.messages || []).filter((y) => !y.ours && !y.unknown).pop() : null; return { said: said ? clip(plain(said.text), 240) : '', about: said ? '' : str(nt.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''), to }; }
       return { said: '', to };
     };
     let owed = null;

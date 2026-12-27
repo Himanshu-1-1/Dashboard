@@ -45,6 +45,8 @@
     const s = str(v);
     return Date.parse(/^\d{4}-\d\d-\d\d$/.test(s) ? s + 'T12:00:00Z' : s);
   };
+  /* a line of somebody's words for a list: cut at a word, and said to be cut */
+  const lineOf = (t, n) => { const x = str(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/[\s,;:.]*(?:\s\S*)?$/, '') + '…' : x; };
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
 
   const agoF = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
@@ -495,7 +497,7 @@
     return mate(by) || greeted(said) || named(step) || (told.length ? (told.includes(own) ? own : told[0]) : own);
   }
 
-  const api = { TEAM, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { TEAM, lineOf, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

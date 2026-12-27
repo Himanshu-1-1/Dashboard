@@ -50,7 +50,7 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* Dec 9, with the year only when it is not this one */
   const nice = (day, now) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(day)); if (!m) return str(day); const y = ctDay(now).slice(0, 4); return `${MON[Number(m[2]) - 1]} ${Number(m[3])}${m[1] === y ? '' : ', ' + m[1]}`; };
-  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return FR().lineOf(s, n); };
 
   function flagsOf(inp) {
     const now = inp.now; const skipped = inp.skipped || (() => false); const F = FR();

@@ -28,7 +28,7 @@ import { stripSignature } from './mail_words.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 /* whether a message asks anything back is one rule, the page's own (artifact/follow-rank.js) */
-const { isAck, mailboxReads, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
+const { isAck, lineOf, mailboxReads, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -317,7 +317,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
       const s = get(sender); if (!s) continue;
       const words = mail ? stripSignature(text) : text;
       const v = askOf(words, team);
-      const e = { at: it.at, ch, text: scrub(words).slice(0, 240), v }; const to = toOf(it); if (to.length) e.to = to;
+      const e = { at: it.at, ch, text: lineOf(scrub(words), 240), v }; const to = toOf(it); if (to.length) e.to = to;
       if (!s.in || e.at > s.in.at) s.in = e;
       if (v === 'no') { if (!s.quiet[ch] || e.at > s.quiet[ch]) s.quiet[ch] = e.at; } else if (!s.ask || e.at > s.ask.at) s.ask = e;
     } else {
@@ -341,7 +341,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
     const it = itemById.get(c.iid);
     const to = it ? [...new Set((it.p || []).map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))] : [];
     if (!to.length || to.length > 3) continue; /* a promise in a team chat is a task, not a follow-up owed to someone */
-    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: scrub(c.text).slice(0, 200), by: first(c.owner) }); }
+    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: lineOf(scrub(c.text), 200), by: first(c.owner) }); }
   }
   const rows = [];
   for (const s of S.values()) {
