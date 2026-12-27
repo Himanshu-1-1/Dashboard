@@ -39,6 +39,11 @@
    Accounting's carries what falls due in the next few days, and the Accounting section keeps the billing lists. On
    the sales day, someone who manages logins is asked about projects that may be finished (#md-finished).
 
+   As it stands since Dec 27, 2026 (Hemang: "Go ahead and do all 7", of a review of how people use the dashboard): what got
+   done this week in one line, the day's meetings, about seven things for today (day-list.js), and everything else folded
+   under them. A row stands on the page of whoever has to act (`doerOf` in follow-rank.js); messages to send next and
+   records to fix go by the CRM owner. The whole of it is in docs/notes/my-day-and-tasks.md.
+
    Rules are pure (`window.CC_MYDAY`, `module.exports`; tests/myday.test.mjs). Public passcode-locked site only. Undo:
    drop this file, its stylesheet, the tab button and the section; nothing else reads it. */
 (function (root) {
@@ -548,12 +553,12 @@
   };
   const orDash = (v) => v || 'Not assigned';
   const mateOf = (v) => { const F = root.CC_FOLLOW; return F && F.mate ? F.mate(v) : ''; };
-  /* what got done lately, for the line on top: people written to, people who wrote back, people met */
+  /* what got done lately, for the line on top: people written to, people heard from, people met */
   const wonLine = (owner, mine, g) => {
     const DR = root.CC_DAY_RULES; if (!DR || owner === '-') return '';
     const w = DR.weekOf({ done: rowsOf('week_done') || [], met: rowsOf('met_days') || [], ownerOf: (id) => firstName((g.people.get(str(id)) || {}).assigned), who: owner, day: g.today });
     const out = [];
-    if (w.wrote) out.push(`${mine ? 'you' : owner || 'the team'} wrote to ${plural(w.wrote, 'person', 'people')}${w.back ? ` and ${intF(w.back)} wrote back` : ''}`);
+    if (w.wrote) out.push(`${mine ? 'you' : owner || 'the team'} wrote to ${plural(w.wrote, 'person', 'people')}${w.back ? ` and heard from ${intF(w.back)}` : ''}`);
     else if (w.back) out.push(`${plural(w.back, 'person', 'people')} wrote to ${mine ? 'you' : owner || 'us'}`);
     if (w.met) out.push(`${plural(w.met, 'person', 'people')} ${owner ? `${mine ? 'you own' : owner + ' owns'} in Zoho ` : ''}had a meeting with us`);
     const F = root.FN_TODAY; const wk = g.fnModel && g.fnModel.week && (w.last ? g.fnModel.week.lastWeek : g.fnModel.week.thisWeek); const goals = F && F.SET && F.SET.weekGoals;
@@ -643,7 +648,7 @@
     const settled = (!F || (st.fnAsked && (!d.fnPeople || ['ok', 'failed'].includes(F.feed())))) && (!M || M.loaded()) && own.ready;
     if (!settled && !st.waiting) { st.waiting = true; root.setTimeout(() => { st.waited = true; render(); }, 12000); } /* a slow line never keeps the list back for good */
     const things = DR ? DR.thingsOf({ owed: d.owed, next: d.next, flags, tasks: own.today, now: g.now }) : [];
-    const L = DL ? DL.draw(daySlot, { who: owner, mine, day: g.today, now: g.now, things, ready: settled || st.waited, doneTasks: own.done, open: st.open,
+    const L = DL ? DL.draw(daySlot, { who: owner, mine, everyone: mine ? () => { st.owner = ''; st.picked = true; st.all.clear(); render(); } : null, day: g.today, now: g.now, things, ready: settled || st.waited, doneTasks: own.done, open: st.open,
       name: (zid) => str((g.people.get(str(zid)) || {}).name), nameNode, camps: (r) => campsOf(g.people.get(str(r.zid)), r.camp).map((k) => (k === 'none' ? '' : CAMP[k])).filter(Boolean).join(' and '), draftBox, sinceF: (t) => (Number.isFinite(t) ? sinceF(t, g.now) : ''), redraw: render,
       other: owner && owner !== '-' && !mine ? `As this device works it out. ${owner}’s own page also has ${owner}’s tasks, which only that login can open.` : '' }) : { rows: [] };
     const listed = new Set(); const shownFlags = new Set();

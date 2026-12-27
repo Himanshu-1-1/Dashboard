@@ -200,6 +200,8 @@ Before, every row went by the CRM owner, so promises Hemang had made stood on Ma
 
 *Their words*: a reply we owe now shows what they wrote, or what the note says about it, on My day, on Founder Network Today and in its queue. With neither on record it says so and points to the chat. "Nothing has gone back" could be a thank-you or a question, and nobody could tell which without opening each one.
 
+*Nothing to answer* (`isAck` in `follow-rank.js`, read by every list): a wish that comes back to ours ("Thanks, and here is to a healthy 2027") joins the thank-yous. In a chat, a picture or a sticker with no words does too, on Founder Network Today as everywhere else: two of the first three replies on Mack's day were of that kind. Anything that also asks for something is still a reply owed.
+
 *Possibly missed*: its first line counts people, not flags ("27 people the other lists do not show"). On My day it shows only what that person has to do about, leaves out what the day's list already holds, starts folded, and is gone when there is nothing.
 
 *Checked*: unit tests for `doerOf`, `readTo` and both lists. On the live data, looking only, over 45 days of one-to-one messages: email mostly names info@ or Mack, LinkedIn names Mack or Shruti, and WhatsApp names only the sender, which is why a chat goes to whoever of us wrote in it last.

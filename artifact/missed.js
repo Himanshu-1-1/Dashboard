@@ -333,7 +333,7 @@
     const parts = [['reply', 'wrote and got no answer'], ['ask', 'asked something still open'], ['said', 'were told we would do something'], ['promise', 'were promised something'], ['met', 'met us with nothing since'], ['later', 'asked us to come back'], ['intro', 'were introduced and never contacted'], ['quiet', 'at a client gone quiet']]
       .map(([kd, words]) => [count(kd), count(kd) === 1 ? words.replace(/^were /, 'was ') : words]).filter((x) => x[0]);
     k.sub.textContent = all.length
-      ? `${intF(all.length)} ${all.length === 1 ? 'person' : 'people'} the other lists do not show${parts.length > 1 ? ' (some in more than one way)' : ''}: ${parts.map(([n, w]) => `${intF(n)} ${w}`).join(', ')}.${read ? '' : ' Claude’s read of open questions has not run yet.'}`
+      ? `${intF(all.length)} ${all.length === 1 ? 'person' : 'people'} the other lists do not show${parts.reduce((t, [n]) => t + n, 0) > all.length ? ' (some in more than one way)' : ''}: ${parts.map(([n, w]) => `${intF(n)} ${w}`).join(', ')}.${read ? '' : ' Claude’s read of open questions has not run yet.'}`
       : `Nothing found that the other lists do not already show.${read ? '' : ' Claude’s read of open questions has not run yet.'}`;
     if (scope === 'myday') k.c.hidden = !all.length; /* nothing to say is said by not being there */
     k.toggle.hidden = !all.length;

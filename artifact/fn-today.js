@@ -164,7 +164,10 @@
           else if (role === 'sender') {
             /* an accepted invitation, an automatic reply or a file with no words is contact, nothing to answer */
             const quiet = it.auto || (it.src === 'm365_mail' && !String(it.text || '').trim());
-            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ch[1], src: 'Chief of Staff' });
+            /* in a chat, a thank-you, a wish or a picture with no words is contact and nothing to answer (an email's words
+               are read by the build, without its signature) */
+            const ack = !quiet && it.src !== 'm365_mail' && Boolean(FR() && FR().isAck(it.text));
+            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : ch[1], src: 'Chief of Staff' });
           }
           else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }

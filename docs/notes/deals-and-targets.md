@@ -107,7 +107,7 @@ In the daily deal review a signed deal at Closed covers what the client says abo
 
 *Why*: "1 of 300 meetings" said the same thing every day. A line that never moves is one people learn not to read.
 
-*The rule* (`stepOf` in `artifact/week-step.js`): one better than our average over the last four full weeks (Monday to Sunday, Central time). Doing it moves the average, so the step rises with us. It never asks for more than the whole goal for a week where there is one. A week with no working day in it (`CC_RULES.daysOff`) is passed over. With fewer than two full weeks to go by, or where the page holds no dates for something, it says nothing.
+*The rule* (`stepOf` in `artifact/week-step.js`): one better than our average over the last four full weeks (Monday to Sunday, Central time). Doing it moves the average, so the step rises with us. It goes by working days (`CC_RULES.daysOff`): a week with a holiday in it asks for its share, and a week with no working day is passed over. It never asks for more than the whole goal for a week where there is one. With fewer than two full weeks to go by, or where the page holds no dates for something, it says nothing.
 
 *Where it stands*:
 
@@ -119,6 +119,6 @@ In the daily deal review a signed deal at Closed covers what the client says abo
 
 *Path to target on My day* shows the money, the days left and the step. What can close the gap and each campaign's number are behind Show what can close it; on the Deals tab all of it stands open. "Not in reach yet" is no longer red.
 
-*Checked*: 5 unit tests; the page on made-up data; the figures on the live data against a count by hand.
+*Checked*: 6 unit tests; the page on made-up data; the figures on the live data against a count by hand.
 
 **Undo**: drop `week-step.js` from `refresh.yml`, `.gitignore` and `site/index.html`. Every place that asks for it works without.

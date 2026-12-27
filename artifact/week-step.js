@@ -2,8 +2,9 @@
    "1 of 300 meetings" said the same thing every day, and a line that never moves is a line nobody reads).
 
    The targets stay as they are. Next to one that is still far off stands what this week can do about it: one better than
-   our own average over the last four full weeks. Doing it moves the average, so the step rises with us. It never asks
-   for more than the whole goal for a week where there is one, and a week with no working day in it is passed over.
+   our own average over the last four full weeks. Doing it moves the average, so the step rises with us. It goes by working
+   days, so a week with a holiday in it asks for less and one with none is passed over, and it never asks for more than
+   the whole goal for a week where there is one.
    Where the page holds no dates for something (LinkedIn connections of ICP executives), it says nothing.
 
    `week_steps`: { campaign, step, now, avg, goal } for the rings on the Overview, ICP Prospecting, Medical Courier and
@@ -26,19 +27,20 @@
   function stepOf(days, { today, from, goal, off } = {}) {
     const at = from || monday(today); const list = (days || []).filter(isDay);
     const count = (a, b) => list.filter((d) => d >= a && d <= b).length;
-    const free = (mon) => [0, 1, 2, 3, 4].every((i) => off && off.has(shift(mon, i)));
+    const work = (mon) => [0, 1, 2, 3, 4].filter((i) => !(off && off.has(shift(mon, i)))).length; /* working days in a week */
     const past = [];
-    for (let i = 1; i <= LOOK && past.length < WEEKS; i += 1) { const mon = shift(at, -7 * i); if (!free(mon)) past.push(count(mon, shift(mon, 6))); }
-    if (past.length < 2) return null;
-    const avg = past.reduce((a, b) => a + b, 0) / past.length;
-    const next = Math.floor(avg) + 1; const full = goal > 0 ? goal : null;
+    for (let i = 1; i <= LOOK && past.length < WEEKS; i += 1) { const mon = shift(at, -7 * i); if (work(mon)) past.push([count(mon, shift(mon, 6)), work(mon)]); }
+    const days5 = work(at); if (past.length < 2 || !days5) return null;
+    const sum = (k) => past.reduce((a, x) => a + x[k], 0);
+    const avg = sum(0) / past.length; const pace = (sum(0) / sum(1)) * days5; /* what that average comes to in this week's working days */
+    const next = Math.floor(pace + 1e-9) + 1; const full = goal > 0 ? goal : null;
     const step = full && next > full ? full : next;
     const end = shift(at, 6); const now = count(at, today < end ? today : end);
-    return { from: at, now, avg: Math.round(avg * 10) / 10, step, left: Math.max(0, step - now), full };
+    return { from: at, now, avg: Math.round(avg * 10) / 10, step, left: Math.max(0, step - now), full, work: days5 };
   }
   /* "2 of 3 this week", and where the 3 comes from */
   const words = (s) => (s ? `${s.now} of ${s.step} this week` : '');
-  const why = (s) => (s ? `A step for the week: ${s.full && s.step === s.full ? 'the whole goal, which we already average' : `one better than our average of ${s.avg} over the last four full weeks`}. The target stays as it is.` : '');
+  const why = (s) => (s ? `A step for the week: ${s.full && s.step === s.full ? 'the whole goal' : `one better than our average of ${s.avg} over the last four full weeks${s.work && s.work < 5 ? `, for the ${s.work} working days of this one` : ''}`}. The target stays as it is.` : '');
   return { stepOf, words, why, monday, shift };
 }));
 
@@ -48,7 +50,7 @@
   const dayOf = (v) => { if (!v) return null; if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v); const t = Date.parse(v); return Number.isFinite(t) ? CT.format(t) : null; };
   window.dash.calc('week_steps', {
     title: 'The step for this week',
-    description: 'For each campaign target whose progress is dated: how many this week, our average over the last four full weeks, and the step (one better than that average).',
+    description: 'For each campaign target whose progress is dated: how many this week, our average over the last four full weeks, and the step (one better than that average, for the working days this week has).',
     inputs: ['met_days', 'qa_contact_rows', 'mc_people', 'deals_tagged', 'agreements', 'rb_rows'],
     fn: (met_days, qa_contact_rows, mc_people, deals_tagged, agreements, rb_rows) => {
       const today = CT.format(Date.now());
@@ -68,7 +70,7 @@
         ['rp', 'agreements', agreements.filter((a) => a.kind === 'Referral agreement').map((a) => dayOf(a.sent))],
         ['rp', 'referred', rb_rows.filter((d) => d.referred).map((d) => dayOf(d.created))],
       ];
-      return rows.map(([campaign, step, days]) => { const s = R.stepOf(days, { today, off }); return s ? { campaign, step, now: s.now, avg: s.avg, goal: s.step } : null; }).filter(Boolean);
+      return rows.map(([campaign, step, days]) => { const s = R.stepOf(days, { today, off }); return s ? { campaign, step, now: s.now, avg: s.avg, goal: s.step, work: s.work } : null; }).filter(Boolean);
     },
   });
 })();

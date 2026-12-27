@@ -1425,6 +1425,7 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 .cc-ring-cap { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; line-height: 1.35; }
 .cc-pacenote { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); }
 .cc-pacenote.cc-low { color: var(--color-fg-muted); }
+.cc-pacenote { text-align: center; }
 .cc-pacenote.cc-ok { color: var(--color-ok); }
 .cc-campstats { margin: 0; display: grid; gap: 10px; }
 .cc-campstats > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--cds-gap-sm); padding-bottom: 8px; border-bottom: 1px solid var(--color-border-line); }
@@ -5355,7 +5356,7 @@ dash.calc('attention', {
       /* behind an even pace, what this week can do about it says more than that it is behind (week-step.js) */
       const WS = window.CC_WEEK_STEP; const ws = ahead ? null : (rowsOf('week_steps') || []).find((x) => x.campaign === c && x.step === step);
       note.textContent = (r.progress || 0) >= 1 ? 'Target reached' : ahead ? 'Ahead of today’s pace' : ws ? `${intF(ws.now)} of ${intF(ws.goal)} this week` : 'Behind today’s pace';
-      note.title = ws && WS ? WS.why({ step: ws.goal, avg: ws.avg }) : '';
+      note.title = ws && WS ? WS.why({ step: ws.goal, avg: ws.avg, work: ws.work }) : '';
       note.className = 'cc-pacenote ' + (ahead || (ws && ws.now >= ws.goal) ? 'cc-ok' : 'cc-low');
       const key = wrap.dataset.drill || 'ov-' + c;
       if (!wrap.dataset.bound) { clickable(wrap, key, step, 'Show details for ' + stepLabel(c, step)); wrap.dataset.bound = '1'; }

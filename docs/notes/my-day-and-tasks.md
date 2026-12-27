@@ -170,16 +170,17 @@ All 4 automatic reviews so far came from completed or signed e-signature notices
 - First up to three replies, two of the person's own tasks, one thing we said we would do and one new message, so a day is never all of one kind. Then whatever is left: replies, tasks, steps and promises, questions left open, older ones of those, messages. Newest first in each, nothing older than 14 days before something newer.
 - One line per person. What else is open with them is said under it ("Also open").
 - The picks are kept on the device by id for that Central-time day (`cc-md-today-v1`: ids and dates, never a name or a word). They are made only once every list has loaded, 12 seconds at most.
+- With nothing open for somebody it says so and offers everyone's.
 - Gone from the lists is done, whoever did it and however: a message the bot read, I sent it, No answer needed, a tick. Someone who writes after the list was made is added at the top, marked New. Not today takes a line off until tomorrow. With everything done it offers five more.
 
 *The rest of the page*, in this order:
 
-- One line on what got done: how many people were written to, how many wrote back and how many had a meeting with us, this week, or last week on a Monday and a Tuesday. People, not messages (`week_done`, [Whose message it was, and the week in two numbers](chief-of-staff-feed.md#whose-message-it-was-and-the-week-in-two-numbers)). For Mack and Everyone, the Founder Network's weekly goals that are met.
+- One line on what got done: how many people were written to, how many we heard from and how many had a meeting with us, this week, or last week on a Monday and a Tuesday. People, not messages (`week_done`, [Whose message it was, and the week in two numbers](chief-of-staff-feed.md#whose-message-it-was-and-the-week-in-two-numbers)). For Mack and Everyone, the Founder Network's weekly goals that are met.
 - Meetings today, the ones that are over folded.
 - The seven.
-- Folded, each with its count: more replies and steps, message next, gone quiet, older than a month, fix in Zoho, the person's own tasks. What is open stays open on that device (`cc-md-folds-v1`).
-- Possibly missed, folded, only what this person has to do about, and gone when there is nothing.
-- Path to target, with the detail behind a button.
+- Folded, each with its count: more replies and steps, the person's own tasks (what is due today stays in sight for Legal and Accounting), Possibly missed (only what this person has to do about, and gone when there is nothing), message next, gone quiet, more than a month old. What is open stays open on that device (`cc-md-folds-v1`).
+- Path to target, with the detail behind a button, and the line on where the sale is held back.
+- Fix in Zoho, folded.
 - How the page is put together, and the tab the dashboard opens on, at the foot.
 
 *Other rules that changed*:

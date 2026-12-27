@@ -140,6 +140,8 @@
   const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   const numF = (n) => (n < WORDS.length ? WORDS[n] : Number(n).toLocaleString('en-US'));
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  /* a second thing open with someone is a reminder, not a second row: cut at a word */
+  const brief = (t) => { const s = str(t).replace(/\s+/g, ' ').trim().replace(/[.;,\s]+$/, ''); return s.length > 96 ? s.slice(0, 95).replace(/\s+\S*$/, '') + '…' : s; };
 
   /* what the device kept, by whose day it is; in a private window it lasts until the page is closed */
   let kept = null;
@@ -206,7 +208,10 @@
       const more = Math.min(R.SET.more, L.left);
       if (!left) foot.append(el('p', 'cc-dy-end', L.total ? 'That is the day’s list. The rest can wait, and it is all below.' : 'Nothing new came in.'));
       const b = btn('cc-go' + (left ? ' cc-soft' : ' cc-do'), `${left ? 'Add' : 'Show'} ${numF(more)} more`, () => { keep(cx.who, R.addMore(L.rec, cx.things)); cx.redraw(); }); foot.append(b);
-    } else if (!left) foot.append(el('p', 'cc-dy-end', 'Nothing else is open either.'));
+    } else if (!left) {
+      foot.append(el('p', 'cc-dy-end', cx.mine && !L.total ? 'Nothing here is waiting on you.' : 'Nothing else is open either.'));
+      if (cx.everyone && !L.total) foot.append(btn('cc-go cc-do', 'See what is open for everyone', cx.everyone));
+    }
     if (cx.other) foot.append(el('p', 'cc-md-sub', cx.other));
     if (foot.childNodes.length) c.append(foot);
     slot.replaceChildren(c);
@@ -226,8 +231,8 @@
     if (w.note) what.append(el('p', 'cc-dy-note', w.note));
     if (w.none) what.append(el('p', 'cc-dy-note', 'What they wrote is not on record here. Open the chat to read it.'));
     if (!cx.mine && !cx.who) { const d = x.doer || (r && r.owner); what.append(el('p', 'cc-dy-note', d ? `For ${d}` : 'Nobody is assigned')); }
-    const also = [...((r && r.also) || []), ...x.also.map((y) => { const o = wordsOf(y, cx.mine); return o.step || o.what; })].filter(Boolean);
-    if (also.length) what.append(el('p', 'cc-dy-note', `Also open: ${also.slice(0, 3).join('; ')}${also.length > 3 ? ` and ${also.length - 3} more` : ''}`));
+    const also = [...((r && r.also) || []), ...x.also.map((y) => { const o = wordsOf(y, cx.mine); return o.step || o.what; })].filter(Boolean).map(brief);
+    if (also.length) what.append(el('p', 'cc-dy-note', `Also open: ${also.slice(0, 2).join('; ')}${also.length > 2 ? `; and ${also.length - 2} more` : ''}`));
     const acts = el('div', 'cc-dy-acts'); const known = Boolean(r.zid);
     if (known) {
       const on = cx.open.has(line.key);
