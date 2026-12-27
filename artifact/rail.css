@@ -9,9 +9,18 @@
   body.cc-rail-on .cc-bw-index { display: none; } /* the same links, now beside the page */
 
   .cc-rail:not([hidden]) {
-    position: fixed; z-index: 20; top: 28px; left: max(16px, calc(50% - 660px - var(--rail-gap) - var(--rail-w))); width: var(--rail-w); max-height: calc(100vh - 48px);
+    position: fixed; z-index: 20; top: 20px; left: max(16px, calc(50% - 660px - var(--rail-gap) - var(--rail-w))); width: var(--rail-w); max-height: calc(100vh - 48px);
     display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 1.35;
   }
+  /* how current the data is and Reload stand under the list: in the corners of the window they covered buttons of the page */
+  body.cc-rail-on:not(.cc-locked) .cc-rail:not([hidden]) { max-height: calc(100vh - 116px); }
+  body.cc-rail-on:not(.cc-locked) :is(.cc-health, .cc-reloadfab) { position: fixed; right: auto; top: auto; left: max(16px, calc(50% - 660px - var(--rail-gap) - var(--rail-w))); max-width: var(--rail-w); padding: 4px 0; border: 0; border-radius: 4px; background: none; box-shadow: none; font-size: 12.5px; font-weight: 400; color: var(--color-fg-muted); text-align: left; }
+  body.cc-rail-on:not(.cc-locked) .cc-health { bottom: 38px; }
+  body.cc-rail-on:not(.cc-locked) .cc-reloadfab { bottom: 12px; }
+  body.cc-rail-on:not(.cc-locked) :is(.cc-health, .cc-reloadfab):hover { color: var(--color-fg); text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 4px; }
+  body.cc-rail-on:not(.cc-locked) .cc-health-warn { color: var(--color-warn); font-weight: 500; }
+  body.cc-rail-on:not(.cc-locked) .cc-health-bad { color: var(--color-bad); font-weight: 500; }
+
   .cc-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; }
   .cc-rail button { appearance: none; font: inherit; text-align: left; color: var(--color-fg-muted); background: none; border: 0; border-radius: 4px; margin: 0; cursor: pointer; }
   .cc-rail button:hover { color: var(--color-fg); }

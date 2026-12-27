@@ -442,3 +442,25 @@ test('what kind of partner someone is reads in words, never as a code, and the w
   for (const k of ['EMPLOYEE', 'INVESTOR', 'ENTERPRISE_EXEC', 'STUDENT', 'SALES_BD']) assert.deepEqual(of(k), [], k);
   for (const k of ['COACH', 'SALES_BD', 'MGMT_CONSULT', 'ADVISOR_FIN', 'FRACTIONAL', 'STAFFING', 'IT_SERVICES', 'ERP_CRM', 'AGENCY', 'VENDOR_ALLIANCE', 'INVESTOR', 'ENTERPRISE_EXEC', 'EMPLOYEE']) assert.doesNotMatch(F.kindName(k), /_|^[A-Z ]+$/, k);
 });
+
+test('whose move it is: the promise, the greeting, the note, who it was written to, and only then the CRM owner (Dec 27, 2026)', () => {
+  const is = (x, who, why) => assert.equal(F.doerOf(x), who, why);
+  is({ by: 'Hemang', said: 'Hi Mack', owner: 'Mack Stone' }, 'Hemang', 'whoever promised');
+  is({ said: 'Hi Shruti, could you send it?', to: ['Mack'], owner: 'Mack Akhani' }, 'Shruti', 'greeted by name');
+  is({ said: 'Mack, are we still on?', to: ['Shruti'], owner: 'Shruti Rao' }, 'Mack', 'called by name');
+  is({ said: 'Mackenzie, are we still on?', to: ['Shruti'], owner: 'Mack Akhani' }, 'Shruti', 'part of another name is not his');
+  is({ said: 'I spoke with Mack about it', to: ['Shruti'], owner: 'Mack Akhani' }, 'Shruti', 'being spoken of is not being asked');
+  is({ step: 'Shruti to send the deck', owner: 'Mack Akhani' }, 'Shruti');
+  is({ step: 'Waiting on Devjit for the invoice', owner: 'Mack Akhani' }, 'Devjet', 'either spelling');
+  is({ step: 'We owe them a call with Shruti', owner: 'Mack Akhani' }, 'Mack', 'a name further on is not the one who acts');
+  is({ said: 'Sounds good', to: ['Mack', 'Shruti'], owner: 'Shruti Rao' }, 'Shruti', 'the owner when they are among its readers');
+  is({ said: 'Sounds good', to: ['info@'], owner: 'Mack Akhani' }, 'Mack', 'a shared mailbox is nobody');
+  is({ by: 'Someone Else', owner: 'Mack Akhani' }, 'Mack', 'somebody with no login here has no page to see it on');
+  is({ owner: 'Pat Smith' }, 'Pat'); is({}, ''); is(undefined, '');
+});
+
+test('which of us a message was written to comes along with it, from whichever source says so', () => {
+  const now = Date.parse('2026-12-10T18:00:00Z'); const t = now - 5 * 36e5;
+  const r = F.waitingOn({ theirs: [{ t, ch: 'Email', text: 'Could you share the plan?', v: 'yes' }, { t: t + 1000, ch: 'Email', to: ['Shruti'] }] }, now);
+  assert.equal(r.state, 'owed'); assert.deepEqual(r.msg.to, ['Shruti']); assert.equal(r.msg.text, 'Could you share the plan?');
+});

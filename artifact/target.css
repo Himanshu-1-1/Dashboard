@@ -50,6 +50,8 @@
 .cc-tg-tag { display: inline-block; padding: 0 7px; border-radius: 999px; border: 1px solid var(--color-border-line); font-size: 12px; color: var(--color-fg-muted); white-space: nowrap; }
 .cc-tg-tag.is-asked { border-color: currentColor; color: var(--color-fg); }
 .cc-tg-make:empty { display: none; }
+.cc-tg-step { margin: 0; }
+.cc-tg-whole { margin-left: auto; }
 @media (max-width: 720px) {
   .cc-tg-row { grid-template-columns: minmax(0, 1fr); }
   .cc-tg-open { justify-self: start; }

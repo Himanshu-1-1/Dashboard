@@ -180,3 +180,12 @@ test('introduced and never contacted; a client company gone quiet; order and own
   assert.equal(after[0].morePromises, 1);
   assert.equal(M.isAck('Thanks, can you send the deck?'), false);
 });
+
+test('each flag says what was asked and of whom, for the day’s list (Dec 27, 2026)', () => {
+  const people = run({ touch: [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send the pricing for the pilot?', to: ['Shruti'] }, promises: [{ id: 'c-1', by: 'Hemang', text: 'Send the case study', at: dAgo(4) }] })],
+    reads: [{ key: 'z:1', at: dAgo(1), relevant: true, open: [{ k: 'k1', who: 'us', what: 'We said we would book a room', quote: 'I will book the room', date: '2026-12-08' }] }] });
+  const f = Object.fromEntries(people[0].flags.map((x) => [x.kind, x]));
+  assert.deepEqual([f.reply.said, f.reply.to, f.reply.ch], ['Could you send the pricing for the pilot?', ['Shruti'], 'Email']);
+  assert.deepEqual([f.promise.by, f.promise.step], ['Hemang', 'Send the case study']);
+  assert.deepEqual([f.said.step, f.said.said], ['We said we would book a room', 'I will book the room']);
+});

@@ -507,7 +507,7 @@
   const input = el('input', 'cc-fd-input');
   input.type = 'search';
   input.id = 'cc-fd-input';
-  input.placeholder = 'Search a contact — name, company or email';
+  input.placeholder = 'Find a person or company'; /* short enough to be read whole at laptop widths; the label below says the rest */
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('role', 'combobox');

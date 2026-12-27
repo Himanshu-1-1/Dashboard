@@ -67,7 +67,8 @@ test('every name in the list belongs to something still on the page', () => {
     return !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(code);
   });
   assert.deepEqual(gone, [], 'renamed or removed: change it in NAMES too');
-  for (const [tab, bar] of Object.entries(R.VIEWS)) assert.ok(code.includes(bar.slice(1)), `${tab}: ${bar}`);
+  /* a tab with more than one bar names them all, with a comma between */
+  for (const [tab, bars] of Object.entries(R.VIEWS)) for (const bar of bars.split(', ')) assert.ok(code.includes(bar.slice(1)), `${tab}: ${bar}`);
   for (const tab of [...Object.keys(R.NAMES), ...Object.keys(R.VIEWS), ...R.INSIDE]) assert.ok(code.includes(`id="${tab}" role="tabpanel"`), tab);
 });
 
@@ -80,4 +81,14 @@ test('every section of the B2B tab has a short name, the one its row of links us
   assert.equal(new Set(pairs.map((p) => p[1])).size, 30, 'no two read the same');
   pairs.forEach(([id, name]) => assert.ok(name.length <= 26, `${id}: ${name}`));
   assert.ok(Object.values(R.NAMES).flatMap((own) => Object.values(own)).every((n) => n.length <= 26), 'a line of the list stays short');
+});
+
+test('every section of the Founder Network tab stands in one of its three views', () => {
+  const src = read('artifact/fn-today.js');
+  const at = src.indexOf('const PLACE = {'); assert.ok(at > 0, 'the list of views');
+  const place = src.slice(at, src.indexOf('};', at));
+  const ids = [...place.matchAll(/'((?:ft|cc)-[\w-]+)'/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, 'each stands in one view');
+  const cards = [...new Set([...src.matchAll(/\bcard\('(ft-[\w-]+)'/g)].map((m) => m[1]))];
+  assert.deepEqual(cards.filter((id) => !ids.includes(id)), [], 'a new card needs its view in PLACE');
 });

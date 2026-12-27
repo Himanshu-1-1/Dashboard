@@ -22,7 +22,7 @@
   /* By tab, then by id, or by class where a card has no id. An empty name leaves the card out. Cards side by side under one
      name are one line. A tab keeps to one line of code here: the demo's build takes out the lines of the tabs it hides. */
   const NAMES = {
-    myday: { '.cc-md-hero': '', '#md-gaps': '', '#md-finished': 'Finished projects' },
+    myday: { '.cc-md-hero': '', '#md-gaps': '', '#md-finished': 'Finished projects', '#md-day': 'Today’s list', '#md-quiet': 'Gone quiet', '#md-older': 'More than a month old' },
     overview: { '#attention': 'Backlog', '#ov-rp': 'Each campaign', '#ov-icp': 'Each campaign', '#ov-fn': 'Each campaign', '#ov-mc': 'Each campaign', '#ov-river': 'How each one flows', '#ov-targets': 'Targets', '#definitions': 'How it is counted' },
     today: { '#b2-list': '' }, /* the drill opens under the section it came from, so it is not a place of its own */
     fn: { '.cc-ft-ov': 'Who is in it', '#ft-clients': 'Clients in the network', '#ft-tg': 'Named on Telegram', '#ft-missed': 'Follow-ups we missed', '#cc-ms-fn': 'Possibly missed', '#ft-log': 'Followed up with', '#ft-deals': 'Possible deals', '#ft-suggest': 'Suggested people', '#ft-pace': 'Scorecard', '#ft-stages': 'Where each stands', '#ft-activation': 'Agreements' },
@@ -33,7 +33,7 @@
     res: { '.cc-res-box': 'Search', '.cc-res-shortbox': 'Shortlist', '.cc-res-facets': '', '.cc-res-ai': 'Claude’s search', '.cc-res-results': 'Results', '.cc-res-demand': 'What we are asked for', '.cc-res-browsegrid': 'Function and industry', '.cc-res-grid': 'By capability' },
     pt: { '.cc-pt-box': 'Search', '.cc-pt-needs': 'What we must have', '.cc-pt-first': 'Who to call first', '.cc-pt-tblwrap': 'Firms' },
     mn: { '.cc-mn-head': 'At a glance', '.cc-mn-learn': 'What starts a conversation', '.cc-mn-likely': 'Who to approach first', '.cc-mn-known': 'Known, not in Zoho', '.cc-mn-types': 'Where partners are', '.cc-mn-list': 'The whole list' },
-    ws: { '#ws-top': 'Occasions', '#ws-g-answer': 'They wished you first', '#ws-g-1': 'Priority 1', '#ws-g-99': 'Priority 99', '#ws-g-3': 'Priority 3', '#ws-g-rest': 'Others you talked with', '#ws-g-past': 'Just passed', '#ws-g-today': 'Today', '#ws-g-week': 'Next 7 days', '#ws-g-later': 'Later', '#ws-done': 'Already wished', '#ws-off': 'Left out' },
+    ws: { '#ws-top': 'Occasions', '#ws-next': 'The next ten', '#ws-g-answer': 'They wished you first', '#ws-g-1': 'Priority 1', '#ws-g-99': 'Priority 99', '#ws-g-3': 'Priority 3', '#ws-g-rest': 'Others you talked with', '#ws-g-past': 'Just passed', '#ws-g-today': 'Today', '#ws-g-week': 'Next 7 days', '#ws-g-later': 'Later', '#ws-done': 'Already wished', '#ws-off': 'Left out' },
     wi: { '#wi-kpis': 'At a glance', '#wi-list': 'Target accounts', '#wi-conc': 'Who opens doors', '#wi-schema': 'Recording introductions' },
     deals: { '#dl-kpis': 'At a glance', '#cc-c90': '90-day campaign' },
     pipeline: { '#pipe-stage': 'By stage and campaign' },
@@ -43,7 +43,7 @@
     cos: { '.cc-cos-head': '', '.cc-cos-body': '' },
   };
   /* the tabs with views of their own, and where the buttons that turn them are */
-  const VIEWS = { today: '.cc-bw-bar', cos: '.cc-cos-views', mn: '.cc-mn-views', fn: '.cc-fx-nav' };
+  const VIEWS = { today: '.cc-bw-bar', cos: '.cc-cos-views', mn: '.cc-mn-views', fn: '.cc-ft-views, .cc-fx-nav' };
   const INSIDE = ['res', 'pt', 'ws']; /* one card each, so its parts are the sections */
   const BOX = '.cc-card, section, article';
 
@@ -139,7 +139,9 @@
   const topOf = (x) => { const n = x.nodes.find((y) => y.isConnected); return n ? Math.min(...x.nodes.filter((y) => y.isConnected).map((y) => y.getBoundingClientRect().top)) : null; };
   const go = (i, keyboard) => {
     read(); /* a redraw may have replaced the card since the list was drawn */
-    const x = items[i]; const top = x && topOf(x);
+    const x = items[i];
+    if (x) x.nodes.forEach((n) => n.dispatchEvent(new CustomEvent('cc-open'))); /* a folded list opens when it is gone to (myday.js) */
+    const top = x && topOf(x);
     if (top == null) return;
     to(window.scrollY + top - 20);
     lock = { name: x.name, y: window.scrollY };

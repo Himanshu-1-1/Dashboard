@@ -119,7 +119,9 @@
     const beside = (e) => e !== m && sameCh(e, m) && (e.day || m.day ? dayOf(e) === dayOf(m) : Math.abs(e.t - m.t) <= H / 6);
     const asked = m.need === true || all.some((r) => r.e.need === true && beside(r.e));
     const words = str(m.text).trim() ? null : all.find((r) => str(r.e.text).trim() && r.v !== 'no' && beside(r.e));
-    if (words || (asked && m.need !== true)) m = Object.assign({}, m, words ? { text: words.e.text } : {}, asked ? { need: true } : {});
+    /* and which of us it was written to, from whichever source says */
+    const whom = (m.to || []).length ? null : all.find((r) => (r.e.to || []).length && beside(r.e));
+    if (words || whom || (asked && m.need !== true)) m = Object.assign({}, m, words ? { text: words.e.text } : {}, whom ? { to: whom.e.to } : {}, asked ? { need: true } : {});
     const none = (why) => ({ state: 'none', msg: m, why });
     /* A review that read the whole conversation says an answer is wanted: one of ours known only by that same day came
        before their message, not after it, unless a note shows the order or a teammate marked it sent. */
@@ -415,7 +417,7 @@
       const words = saidIn(m); const said = words ? ': ' + words : '';
       const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
         action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
-        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)), skip: closedRef(w.id, shut ? { day: r.shut.day } : m),
+        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, words: str(m.text), about: str(m.note), to: m.to || [], late: Math.max(0, Math.floor((now - m.t) / D)), skip: closedRef(w.id, shut ? { day: r.shut.day } : m),
         done: 'Your reply is sent, or you said it needs none', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
       if (waits) { rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
       /* someone who declined is answered only when their message asks for something */
@@ -457,7 +459,32 @@
     return box === first[0] || (rest.length > 0 && (box === words.map((w) => w[0]).join('') || box === first[0] + rest[rest.length - 1][0]));
   }
 
-  const api = { SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  /* ---------- whose move it is, among us ----------
+     Hemang, Dec 27, 2026, from the review of the dashboard: 26 promises he had made stood on Mack's page, because every row
+     went by who owns the contact in Zoho, and his own page said nobody was owed anything. The one who has to act is, in this
+     order: whoever made the promise; the teammate their message greets by name; the teammate our note names as the one to
+     act; whoever of us the message was written to (the CRM owner when they are among them); and only then the CRM owner.
+     Only teammates with a login of their own are named: a row on the page of someone who cannot open it is a row nobody
+     sees. A new login needs its first name here. */
+  const TEAM = ['Mack', 'Shruti', 'Hemang', 'Himanshu', 'Devjet'];
+  const SPELLED = { devjit: 'Devjet' };
+  const first = (v) => str(v).trim().split(/\s+/)[0] || '';
+  const mate = (v) => { const k = first(v).toLowerCase().replace(/[^a-z]/g, ''); return SPELLED[k] || TEAM.find((n) => n.toLowerCase() === k) || ''; };
+  const HELLO = /^\W*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening|day)|thanks|thank you|thx)\b[\s,.!-]*(?:there\b[\s,.!-]*)?([a-z]+)/i;
+  const CALLED = /^\W*([A-Z][a-z]+)\s*[,!:\u2013\u2014-]/;
+  const greeted = (t) => { const s = str(t).slice(0, 120); const h = HELLO.exec(s); const c = CALLED.exec(s); return (h && mate(h[1])) || (c && mate(c[1])) || ''; };
+  const WAITS = /^\W*(?:(?:we(?:['\u2019]re| are) )?waiting (?:on|for)|ask|have|get|remind)\s+([a-z]+)\b/i;
+  const TODO = /^\W*([a-z]+)(?:\s*(?:,|&|\/|\band\b|\bor\b)\s*[a-z]+)?\s+(?:to|will|needs?|should|must|has to|is to|owes?)\b/i;
+  const TAGGED = /^\W*([a-z]+)\s*:/i;
+  const named = (t) => { const s = str(t).slice(0, 160); for (const re of [WAITS, TODO, TAGGED]) { const m = re.exec(s); const who = m && mate(m[1]); if (who) return who; } return ''; };
+  /* `said` their words, `step` ours, `by` who promised, `to` who it was written to, `owner` the CRM owner */
+  function doerOf({ said, step, by, to, owner } = {}) {
+    const own = mate(owner) || first(owner);
+    const told = (to || []).map(mate).filter(Boolean);
+    return mate(by) || greeted(said) || named(step) || (told.length ? (told.includes(own) ? own : told[0]) : own);
+  }
+
+  const api = { TEAM, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

@@ -304,7 +304,7 @@
 
   /* ---------- the card ---------- */
   const SHOW = 15;
-  const st = { kind: '', pri: '', owner: '', met: '', msg: '', q: '', n: SHOW, open: new Set(), shut: load(SHUT_KEY) === '1' };
+  const st = { kind: '', pri: '', owner: '', met: '', msg: '', q: '', n: SHOW, open: new Set(), shut: load(SHUT_KEY) === '1', more: false };
   const card = el('section', 'cc-card cc-bw');
   card.id = 'b2-work';
   card.setAttribute('aria-labelledby', 'b2-work-title');
@@ -349,7 +349,7 @@
   /* ---------- a row, and what opens under it ---------- */
   const MET = ['Never met', 'Met once', 'Met twice', 'Met three times'];
   const slot = (name, value, cls) => { const s = el('span', cls || ''); s.dataset[name] = value; return s; };
-  const canMark = () => Boolean(window.CC_MARKS && typeof window.CC_MARKS.can === 'function' && window.CC_MARKS.can());
+  const canMark = () => Boolean(window.CC_MARKS && typeof window.CC_MARKS.can === 'function' && window.CC_MARKS.can('missed_skip'));
   const notNeeded = (key) => {
     if (!canMark()) return null;
     const b = btn('cc-bw-small', 'Not needed', async () => {
@@ -399,7 +399,7 @@
     if (row.nz) {
       const say = el('div', 'cc-bw-nzacts');
       say.append(btn('cc-go', 'Open the conversation', () => window.CC_NZ.open(row.nzKey)));
-      if (canMark()) say.append(btn('cc-chip', 'Add to Zoho', () => window.CC_NZ.add(row.nzKey)));
+      if (window.CC_ZCHANGE && typeof window.CC_ZCHANGE.can === 'function' && window.CC_ZCHANGE.can()) say.append(btn('cc-chip', 'Add to Zoho', () => window.CC_NZ.add(row.nzKey)));
       left.append(el('p', 'cc-b2-insight', 'Not a Zoho contact, so no message is drafted for them. The conversation shows what was said, with Add to Zoho, Link to an existing contact and Dismiss on the Not in Zoho list below.'), say);
     } else if (window.CC_FOLLOW_VIEW && typeof window.CC_FOLLOW_VIEW.draftBox === 'function') left.append(window.CC_FOLLOW_VIEW.draftBox(row.w));
     if (row.reasons.length) {
@@ -463,7 +463,7 @@
       if (row.nextMeeting && Date.parse(row.nextMeeting) > Date.now()) met.append(el('small', null, 'next ' + dayF(row.nextMeeting)));
       const act = cell('', 'cc-bw-act'); const isOpen = st.open.has(row.key);
       const d = w && w.draft;
-      const mb = btn('cc-chip cc-days-btn', isOpen ? 'Close' : row.nz ? 'Open' : lead && lead.kind === 'reply' ? 'Reply' : d || (lead && TALK.has(lead.kind)) ? 'Message' : 'Details', () => {
+      const mb = btn('cc-chip cc-days-btn cc-do' + (offset + i === 0 && !isOpen ? ' cc-do-first' : ''), isOpen ? 'Close' : row.nz ? 'Open' : lead && lead.kind === 'reply' ? 'Reply' : d || (lead && TALK.has(lead.kind)) ? 'Message' : 'Details', () => {
         if (st.open.has(row.key)) { st.open.delete(row.key); kept.delete(row.key); } else st.open.add(row.key);
         render();
         const again = body.querySelector(`[data-rowkey="${row.key}"]`); if (again) again.focus({ preventScroll: true });
@@ -522,8 +522,13 @@
     const go = (k) => () => { st.kind = k; st.n = SHOW; if (st.shut) setShut(false); render(); };
     const parts = R.KINDS.filter((x) => n[x.k]).map((x) => { const s = el('span'); s.append(btn('cc-bw-count', intF(n[x.k]), go(x.k)), document.createTextNode(' ' + (n[x.k] === 1 ? x.one : x.many))); return s; });
     const all = btn('cc-bw-count cc-bw-count-all', intF(n.all), go('')); all.title = 'Show everyone there is something to do for';
-    lede.replaceChildren(all, document.createTextNode(` ${n.all === 1 ? 'person' : 'people'} to work${parts.length ? ': ' : '.'}`));
-    parts.forEach((p, i) => { lede.append(p); lede.append(document.createTextNode(i === parts.length - 1 ? '.' : i === parts.length - 2 ? ' and ' : ', ')); });
+    /* the three most pressing kinds by name and everyone else in one number (Hemang, Dec 27, 2026: eleven numbers and six
+       drop-downs stood above the first person). The first drop-down still counts every kind. */
+    const TOP = 3; const lead3 = parts.slice(0, TOP); const restN = R.pickRows(mine, '').filter(({ lead }) => lead && !R.KINDS.filter((x) => n[x.k]).slice(0, TOP).some((x) => x.k === lead.kind)).length;
+    lede.replaceChildren();
+    lead3.forEach((p, i) => { lede.append(i ? (i === lead3.length - 1 && !restN ? ' and ' : ', ') : '', p); });
+    if (restN) { all.textContent = intF(lead3.length ? restN : n.all); lede.append(lead3.length ? ', then ' : '', all, ` ${lead3.length ? 'more ' : ''}${restN === 1 ? 'person' : 'people'} with a next step`); }
+    lede.append(lead3.length || restN ? '.' : 'Nobody to work right now.');
 
     const pick = (label, value, opts, onPick) => {
       const w = el('label', 'cc-fu-pick'); w.append(el('span', 'cc-fu-picklab', label));
@@ -538,13 +543,16 @@
     const dirty = st.kind || st.pri || st.owner || st.met || st.msg || st.q;
     const had = document.activeElement === find; const at = had ? find.selectionStart : 0; /* before the box moves */
     const findBox = el('label', 'cc-fu-pick cc-bw-findbox'); findBox.append(el('span', 'cc-fu-picklab', 'Find'), find);
+    const set = [st.pri, st.owner, st.met, st.msg].filter(Boolean).length; const more = st.more || set > 0; /* one that is set is never out of sight */
+    const moreB = btn('cc-go cc-soft cc-bw-moref', more ? 'Fewer filters' : 'More filters', () => { st.more = !more; if (more) Object.assign(st, { pri: '', owner: '', met: '', msg: '', n: SHOW }); render(); const b2 = tools.querySelector('.cc-bw-moref'); if (b2) b2.focus(); });
+    moreB.setAttribute('aria-expanded', String(more)); moreB.title = more ? 'Put Priority, CRM owner, Meetings and Messages away, and clear them' : 'Priority, CRM owner, Meetings and Messages';
     tools.replaceChildren(
       pick('What to do', st.kind, [['', 'Everything to do', n.all], { group: 'To do', items: R.KINDS.filter((x) => n[x.k] || st.kind === x.k).map((x) => [x.k, x.pick, n[x.k]]) }, { group: 'Nothing to do today', items: R.QUIET.filter((x) => n[x.k] || st.kind === x.k).map((x) => [x.k, x.pick, n[x.k]]) }], (v) => { st.kind = v; }),
-      pick('Priority', st.pri, [['', 'Any'], ...[['1', 'Priority 1'], ['99', 'Signed (99)'], ['3', 'Priority 3'], ['5', 'Priority 5'], ['-', 'None set']].map(([v, l]) => [v, l, cnt('pri', (r) => (v === '-' ? !r.priority : r.priority === v))])], (v) => { st.pri = v; }),
+      findBox, moreB,
+      ...(more ? [pick('Priority', st.pri, [['', 'Any'], ...[['1', 'Priority 1'], ['99', 'Signed (99)'], ['3', 'Priority 3'], ['5', 'Priority 5'], ['-', 'None set']].map(([v, l]) => [v, l, cnt('pri', (r) => (v === '-' ? !r.priority : r.priority === v))])], (v) => { st.pri = v; }),
       pick('CRM owner', st.owner, [['', 'Everyone'], ...owners.map((o) => [o, o, cnt('owner', (r) => r.owner === o)]), ['-', 'Not assigned', cnt('owner', (r) => !r.owner)]], (v) => { st.owner = v; }),
       pick('Meetings', st.met, [['', 'Any'], ...[...MET, 'Met 4+ times'].map((l, i) => [String(i), l, cnt('met', (r) => (i === 0 ? !r.met : i === 4 ? r.met >= 4 : r.met === i))])], (v) => { st.met = v; }),
-      pick('Messages', st.msg, [['', 'Any'], ['never', 'Never messaged', cnt('msg', (r) => !wrote(r))], ['some', 'Messaged before', cnt('msg', wrote)]], (v) => { st.msg = v; }),
-      findBox,
+      pick('Messages', st.msg, [['', 'Any'], ['never', 'Never messaged', cnt('msg', (r) => !wrote(r))], ['some', 'Messaged before', cnt('msg', wrote)]], (v) => { st.msg = v; })] : []),
       ...(dirty ? [btn('cc-chip cc-fu-reset', 'Reset', () => { Object.assign(st, { kind: '', pri: '', owner: '', met: '', msg: '', q: '', n: SHOW }); find.value = ''; render(); })] : []),
     );
     if (had) { find.focus({ preventScroll: true }); try { find.setSelectionRange(at, at); } catch (e) { /* not a text field in this browser */ } }

@@ -155,7 +155,7 @@
   }
   const go = (label, id, anchor) => {
     if (!tabOk(id)) return null;
-    return btn('cc-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
+    return btn('cc-go', label, () => { const t = document.getElementById('tab-' + id); if (t) t.click(); if (anchor) root.requestAnimationFrame(() => { const n = root.CC_REVEAL ? root.CC_REVEAL(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); }); });
   };
   const head = (title, sub) => { const h = el('div', 'cc-card-head'); h.append(el('h2', null, title)); if (sub) h.append(el('p', null, sub)); return h; };
 

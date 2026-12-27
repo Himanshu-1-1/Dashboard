@@ -154,9 +154,9 @@
       const md = mailDay.get(id); if (md) send(md.day, 'Email', str(md.by));
 
       const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: reach(last, asOf), note } : { note });
-      send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', read(l.status, l.reply_needed, l.last_in, l.as_of, l.note));
-      if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note)); }
-      for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn'); }
+      send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', { ...read(l.status, l.reply_needed, l.last_in, l.as_of, l.note), to: ['Mack'] });
+      if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', { ...read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note), to: ['Shruti'] }); }
+      for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn', str(r.who)[0] ? { to: [boxName(r.who)] } : undefined); }
 
       for (const n of notes.get(id) || []) {
         const ch = n.app === 'Text message' ? 'Text' : n.app || 'Chat';
@@ -180,11 +180,12 @@
         }
       }
       (wa.ours.get(id) || []).slice(0, 3).forEach((x) => send(x.raw, 'WhatsApp', x.by));
-      (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined }));
+      const waWho = str(((wa.ours.get(id) || [])[0] || {}).by).split(' ')[0]; /* a chat is with whoever of us writes in it */
+      (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined, to: waWho ? [waWho] : undefined }));
       (SENT ? SENT.of(id) : []).forEach((x) => send(x.exact ? x.t : x.day, x.channel, x.by, { label: `${x.channel} (${x.by}, marked sent)`, mark: true }));
 
       if (tc) {
-        [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v }); });
+        [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v, to: e.to }); });
         Object.entries(tc.quiet || {}).forEach(([ch, at]) => get(at, ch, { v: 'no' }));
         if (tc.out) send(tc.out.at, tc.out.ch, tc.out.by);
         [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(id, F.ctDay(t), how))) settled.push({ t }); });

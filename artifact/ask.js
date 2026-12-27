@@ -319,8 +319,10 @@
       `MEETINGS TODAY (${intF(d.meetings.length)})`,
       ...(d.meetings.length ? d.meetings.map((m) => `- ${time(m.t)} | ${m.name}${m.z && m.z.account ? ', ' + m.z.account : ''} | ${m.camp && M.CAMP ? M.CAMP[m.camp] || '' : ''}${m.title ? ' | ' + clip(m.title, 100) : ''} | ${U ? U.whereOf(m) : ''} | ${m.owner || 'nobody'}${m.kind ? ' | ' + m.kind : ''}`) : ['- none']),
     ];
-    const lines = [`WE OWE THEM (${intF(d.owed.length)}: replies newest first, then steps oldest first)`,
-      ...byMine(d.owed).map((r) => `- ${who(r)} | ${r.kind}: ${clip(r.what, 220)}${r.why ? ` (${clip(r.why, 200)})` : ''}${Number.isFinite(r.since) && r.since ? ' | since ' + dayOf(r.since) : ''} | ${r.owner || 'nobody'}${r.also && r.also.length ? ' | also: ' + r.also.map((x) => clip(x, 120)).join('; ') : ''}`)];
+    const owes = (r) => `- ${who(r)} | ${r.kind}: ${clip(r.what, 220)}${r.said ? ` (they wrote: “${clip(r.said, 220)}”)` : r.why || r.about ? ` (${clip(r.why || r.about, 200)})` : ''}${Number.isFinite(r.since) && r.since ? ' | since ' + dayOf(r.since) : ''} | ${r.owner || 'nobody'}${r.also && r.also.length ? ' | also: ' + r.also.map((x) => clip(x, 120)).join('; ') : ''}`;
+    const lines = [`WE OWE THEM (${intF(d.owed.length)}: replies, then steps and promises, newest first; each names whose move it is)`, ...byMine(d.owed).map(owes)];
+    if ((d.older || []).length) lines.push(`OPEN FOR MORE THAN A MONTH, MAY NO LONGER STAND (${intF(d.older.length)})`, ...byMine(d.older).map(owes));
+    if ((d.quiet || []).length) lines.push(`GONE QUIET, THEIR TURN: MACK MAY STEP BACK IN (${intF(d.quiet.length)})`, ...byMine(d.quiet).map(owes));
     let missed = [];
     try { missed = window.CC_MISSED && typeof window.CC_MISSED.people === 'function' ? window.CC_MISSED.people() || [] : []; } catch (err) { missed = []; }
     if (missed.length) lines.push(`POSSIBLY MISSED (${intF(missed.length)}: what no other list shows)`, ...byMine(missed).map((r) => `- ${r.name}${r.company ? ', ' + r.company : ''} | ${r.flags.slice(0, 4).map((f) => clip(f.text, 220)).join('; ')} | ${r.owner || 'nobody'}`));
@@ -783,6 +785,6 @@
   };
   const queue = () => { if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(scan); } };
   const start = () => { scan(); new MutationObserver(queue).observe(document.body, { childList: true, subtree: true }); };
-  window.CC_ASK = { personPack, screenPack, open: openScreen };
+  window.CC_ASK = { personPack, screenPack, open: openScreen, unpaid };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

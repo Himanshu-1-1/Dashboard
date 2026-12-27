@@ -539,6 +539,8 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   text.setAttribute('aria-label', 'The text of the document');
   text.placeholder = 'Paste the full text of the document here.';
   const count = el('p', 'cc-lg-count');
+  /* said before a document is pasted, as Ask Claude says it before a question is typed (ask.js, unpaid) */
+  const owed = el('p', 'cc-lg-owed'); owed.hidden = true;
 
   const go = btn('cc-lg-go', 'Review the document', () => run());
   const stop = btn('cc-chip', 'Stop', () => { if (S.ctl) { S.stopped = true; S.ctl.abort(); } });
@@ -548,7 +550,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
   actions.append(go, stop, clear);
   const status = el('p', 'cc-lg-status');
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-  intro.append(verW, fields, notesW, recW, drop, text, count, actions, status, el('p', 'cc-lg-sub', NOTE_KEEP), el('p', 'cc-lg-sub', 'A first-pass review, not legal advice. The text goes to Claude through the dashboard’s backend.'));
+  intro.append(verW, fields, notesW, recW, drop, text, count, owed, actions, status, el('p', 'cc-lg-sub', NOTE_KEEP), el('p', 'cc-lg-sub', 'A first-pass review, not legal advice. The text goes to Claude through the dashboard’s backend.'));
 
   const result = el('div', 'cc-lg-result');
   const closed = el('article', 'cc-card cc-lg-card');
@@ -562,6 +564,7 @@ ${email && !own ? `<h2>Email to the sender</h2><p><b>Subject:</b> ${esc(email.su
     count.textContent = `${intF(n)} of ${intF(LIMITS.maxText)} characters${n > LIMITS.maxText ? '. Too long for one review: split the document in two.' : ''}`;
     count.className = 'cc-lg-count' + (n > LIMITS.maxText ? ' cc-lg-bad' : '');
     go.disabled = S.running || n < LIMITS.minText || n > LIMITS.maxText;
+    const A = root.CC_ASK; const w = A && A.unpaid ? A.unpaid() : ''; owed.textContent = w ? w.replace('so Claude may not be able to answer. If that has been put right since, go ahead and ask.', 'so a review may not start. If that has been put right since, go ahead.') : ''; owed.hidden = !w;
   };
   text.addEventListener('input', meter);
 

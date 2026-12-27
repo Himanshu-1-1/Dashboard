@@ -158,13 +158,13 @@
   const dayF = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
   const shortF = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
   const rowsOf = (id) => { let d = null; try { d = dash.data(id); } catch (err) { d = null; } return d && d.status === 'ok' ? d.data || [] : null; };
-  const STATE = { met: ['Target met', 'ok'], reachable: ['In reach if the open deals close', 'info'], short: ['Not in reach yet', 'bad'] };
+  const STATE = { met: ['Target met', 'ok'], reachable: ['In reach if the open deals close', 'info'], short: ['Not in reach yet', 'dim'] }; /* far off is not late: red is kept for what is (Dec 27, 2026) */
   const plural = (n, one, many) => `${intF(n)} ${n === 1 ? one : many}`;
 
   const goTab = (id, anchor) => () => {
     const tab = document.getElementById('tab-' + id);
     if (tab) tab.click();
-    if (anchor) requestAnimationFrame(() => { const n = root.CC_B2_VIEW ? root.CC_B2_VIEW.reveal(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); });
+    if (anchor) requestAnimationFrame(() => { const n = root.CC_REVEAL ? root.CC_REVEAL(anchor) : document.getElementById(anchor); if (n) n.scrollIntoView({ block: 'start' }); });
   };
   /* a tab this login does not see gets no link, and data its role was not given says so (backend/scope.js) */
   const tabOk = (id) => { const t = document.getElementById('tab-' + id); return Boolean(t) && !t.hidden && (typeof root.CC_TAB_OK !== 'function' || root.CC_TAB_OK(id)); };
@@ -285,6 +285,19 @@
       fig(intF(p.left), `${p.left === 1 ? 'working day' : 'working days'} left, through ${shortF(p.to)}`),
     );
     card.append(sum);
+    /* what this week can do about it (week-step.js): the money moves in single deals, so the step is counted in deals */
+    const WS = root.CC_WEEK_STEP; const made7 = rowsOf('rb_rows');
+    const step = WS && made7 && p.gap ? WS.stepOf(made7.map((d) => d.created), { today: ctDay(Date.now()), off: typeof CC_RULES === 'undefined' ? null : CC_RULES.daysOff }) : null;
+    if (step) {
+      const l = el('p', 'cc-tg-line cc-tg-step'); l.title = WS.why(step);
+      l.append(b('Step for this week: '), `${plural(step.step, 'new client deal', 'new client deals')} logged, ${!step.left ? `reached with ${intF(step.now)}` : step.now ? `${intF(step.now)} so far` : 'none so far'} (we have averaged ${step.avg} a week)${p.openNoNext ? `, and a next step on ${p.openNoNext === 1 ? 'the open deal' : `the ${intF(p.openNoNext)} open deals`} that ${p.openNoNext === 1 ? 'has' : 'have'} none` : ''}.`);
+      card.append(l);
+    }
+    /* My day is for today: the money and the step stand there, what can close it and each campaign's number open on request */
+    if (where === 'myday') {
+      const x = btn('cc-go cc-tg-whole', S.whole ? 'Hide the detail' : 'Show what can close it', () => { S.whole = !S.whole; draw(where); }); x.setAttribute('aria-expanded', String(Boolean(S.whole))); head.append(x);
+      if (!S.whole) return;
+    }
 
     /* 2. what can close it */
     card.append(el('h3', 'cc-tg-h', p.gap ? `What can close the ${money(p.gap)}` : 'What else is open'));
