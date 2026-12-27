@@ -368,7 +368,7 @@
   const ON = { Email: 'by email', LinkedIn: 'on LinkedIn', WhatsApp: 'on WhatsApp', Telegram: 'on Telegram', Text: 'by text', Call: 'by phone', 'In person': 'in person' };
   const onCh = (ch) => ON[ch] || 'in a chat';
   const THEIRS = { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Telegram: 'Telegram message', Text: 'text' };
-  const cutTo = (t, n) => { const x = str(t).replace(/\[(?:link|email|number)\]/g, '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x; };
+  const cutTo = (t, n) => lineOf(str(t).replace(/\[(?:link|email|number)\]/g, ''), n);
   const full = (t) => { const x = str(t).trim(); return !x || /[.!?…”]$/.test(x) ? x : x + '.'; };
   /* What a waiting message says, for a line on any card: “the words”, or the note on the conversation where the words are
      not on record. */

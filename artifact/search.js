@@ -90,7 +90,7 @@
 
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
   const plural = (n, one, many) => `${intF(n)} ${n === 1 ? one : many || one + 's'}`;
-  const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+  const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s,;:.]*(?:\s\S*)?$/, '') + '…' : t; };
 
   const yearNow = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', year: 'numeric' });
   const ctDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); };

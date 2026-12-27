@@ -1372,7 +1372,7 @@
     return w;
   };
   const pill = (text, tone) => el('span', 'cc-ft-pill cc-ft-' + (tone || 'muted'), text);
-  const cut = (t, n) => { const x = str(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x; };
+  const cut = (t, n) => (root.CC_FOLLOW && root.CC_FOLLOW.lineOf ? root.CC_FOLLOW.lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
   /* red is kept for a day that has passed (Dec 27, 2026): a Zoho task past its due date. A reply or a promise we owe is not
      late by a date anyone set, and a list where every row is red has no red row. */
   const isLate = (a) => a.type === 'Zoho task';

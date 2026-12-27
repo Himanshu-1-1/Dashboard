@@ -287,7 +287,7 @@
       const ask = r.reach.owed ? r.reply.msg : null;
       const them = last(ask ? ask.t : r.lastTheirs, ask ? ask.label : r.theirsLabel);
       const words = ask ? str(ask.text || ask.note).replace(/\s+/g, ' ').trim() : '';
-      if (words) them.append(el('small', 'cc-fu-quote', ask.text ? `“${words.slice(0, 120)}${words.length > 120 ? '…' : ''}”` : words.slice(0, 120)));
+      if (words) them.append(el('small', 'cc-fu-quote', ask.text ? `“${F.lineOf(words, 120)}”` : F.lineOf(words, 120)));
       const days = el('td', null, r.reach.daysSince == null ? 'Never' : String(r.reach.daysSince)); days.append(why);
       tr.append(el('td', null, String(i + 1)), who, el('td', null, r.priority === '99' ? 'P99' : 'P' + r.priority), el('td', null, MET[r.met]), days,
         last(r.lastOurs, r.oursLabel), them, re, biz, el('td', null, String(r.score)), msg);
