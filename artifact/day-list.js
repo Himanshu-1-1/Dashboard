@@ -165,7 +165,8 @@
       if (x.kind === 'next') return { what: r.what || KIND.next, note: r.why || '' };
       return { what: r.kind === 'We promised' ? did('promised') : r.kind, step: r.what, note: r.kind === 'We promised' ? '' : r.why || '' };
     }
-    if (f.kind === 'reply') return { what: `Reply on ${f.ch || 'their message'}`, said: str(f.said), none: !f.said };
+    /* a conversation note or a screenshot is where we read it, not where to answer */
+    if (f.kind === 'reply') return { what: !f.ch || /^(?:conversation note|chat|chat screenshot|other)$/i.test(f.ch) ? 'Reply to their message' : `Reply on ${f.ch}`, said: str(f.said), note: str(f.about), none: !f.said && !f.about };
     if (f.kind === 'promise') return { what: did('promised'), step: f.step };
     if (f.kind === 'said') return { what: 'We said we would', step: f.step, said: str(f.said) };
     return { what: 'They asked', step: f.step, said: str(f.said) };

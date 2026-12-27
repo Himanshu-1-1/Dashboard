@@ -625,16 +625,18 @@
      kind for a prose one, an Unknown sender counted for neither side. For "we wrote, nothing back since" checks. */
   function lastSides(notes) {
     const by = new Map();
-    const put = (id, side, on) => {
+    /* `last`: their newest message as the note has it, its words (`said`) or what the note tells of it (`about`), and the app */
+    const put = (id, side, on, x) => {
       let e = by.get(id);
-      if (!e) { e = { ours: null, theirs: null }; by.set(id, e); }
+      if (!e) { e = { ours: null, theirs: null, last: null }; by.set(id, e); }
+      if (on && x && side === 'theirs' && (!e.theirs || on >= e.theirs)) e.last = x;
       if (on && (!e[side] || on > e[side])) e[side] = on;
     };
     for (const n of notes || []) {
       if (!n || !n.contactId || !n.on) continue;
-      if (n.exact && n.messages) { for (const m of n.messages) if (!m.unknown) put(n.contactId, m.ours ? 'ours' : 'theirs', m.on || n.on); }
+      if (n.exact && n.messages) { for (const m of n.messages) if (!m.unknown) put(n.contactId, m.ours ? 'ours' : 'theirs', m.on || n.on, { said: squash(m.text), about: '', app: n.app || null }); }
       else if (isOutbound(n.kind)) put(n.contactId, 'ours', n.on);
-      else if (n.kind === 'theirs') { put(n.contactId, 'theirs', n.on); if (ourLine(n.story)) put(n.contactId, 'ours', n.on); }
+      else if (n.kind === 'theirs') { put(n.contactId, 'theirs', n.on, { said: '', about: previewOf(n), app: n.app || null }); if (ourLine(n.story)) put(n.contactId, 'ours', n.on); }
     }
     return by;
   }

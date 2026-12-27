@@ -567,9 +567,10 @@
     if (!out.length) return fnLineText.trim();
     return `${w.last ? 'Last' : 'This'} week ${out.join(', and ')}.${fnLineText}`;
   };
-  /* one folded list: its count in the heading, one line, and the rows while it is open */
+  /* one folded list: its count in the heading, one line, and the rows while it is open. Until every list has loaded the
+     counts would climb while they are read, so none is shown yet. */
   const fold = (x, n, text, build) => {
-    x.c.hidden = !n; if (!n) { x.body.replaceChildren(); return; }
+    x.c.hidden = !n || st.hold; if (x.c.hidden) { x.body.replaceChildren(); return; }
     x.h.textContent = `${x.name} (${intF(n)})`; x.sub.textContent = text;
     const open = folds.has(x.key); x.toggle.textContent = open ? 'Hide' : 'Show'; x.toggle.setAttribute('aria-expanded', String(open)); x.toggle.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} ${x.name.toLowerCase()}`);
     x.c.classList.toggle('cc-md-open', open);
@@ -647,6 +648,7 @@
     const flags = MS && MS.flags ? MS.flags(owner) : [];
     const settled = (!F || (st.fnAsked && (!d.fnPeople || ['ok', 'failed'].includes(F.feed())))) && (!M || M.loaded()) && own.ready;
     if (!settled && !st.waiting) { st.waiting = true; root.setTimeout(() => { st.waited = true; render(); }, 12000); } /* a slow line never keeps the list back for good */
+    st.hold = !(settled || st.waited);
     const things = DR ? DR.thingsOf({ owed: d.owed, next: d.next, flags, tasks: own.today, now: g.now }) : [];
     const L = DL ? DL.draw(daySlot, { who: owner, mine, everyone: mine ? () => { st.owner = ''; st.picked = true; st.all.clear(); render(); } : null, day: g.today, now: g.now, things, ready: settled || st.waited, doneTasks: own.done, open: st.open,
       name: (zid) => str((g.people.get(str(zid)) || {}).name), nameNode, camps: (r) => campsOf(g.people.get(str(r.zid)), r.camp).map((k) => (k === 'none' ? '' : CAMP[k])).filter(Boolean).join(' and '), draftBox, sinceF: (t) => (Number.isFinite(t) ? sinceF(t, g.now) : ''), redraw: render,

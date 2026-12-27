@@ -189,3 +189,15 @@ test('each flag says what was asked and of whom, for the day’s list (Dec 27, 2
   assert.deepEqual([f.promise.by, f.promise.step], ['Hemang', 'Send the case study']);
   assert.deepEqual([f.said.step, f.said.said], ['We said we would book a room', 'I will book the room']);
 });
+
+test('a message known from a conversation note comes with its words, or with what the note tells of it', () => {
+  const day = (n) => dAgo(n).slice(0, 10);
+  const sides = new Map([
+    ['1', { ours: null, theirs: day(3), last: { said: 'Can you resend the form?', about: '', app: 'LinkedIn' } }],
+    ['7', { ours: null, theirs: day(2), last: { said: '', about: 'Gus replied and asked for a call next week.', app: null } }],
+  ]);
+  const by = Object.fromEntries(run({ sides }).map((p) => [p.key, p.flags.find((f) => f.kind === 'reply')]));
+  assert.deepEqual([by['z:1'].ch, by['z:1'].said, by['z:1'].about], ['LinkedIn', 'Can you resend the form?', '']);
+  assert.deepEqual([by['z:7'].ch, by['z:7'].said, by['z:7'].about], ['Conversation note', '', 'Gus replied and asked for a call next week.']);
+  assert.match(by['z:7'].text, /: Gus replied and asked for a call next week\.$/);
+});

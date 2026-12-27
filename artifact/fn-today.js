@@ -118,6 +118,8 @@
     const fi = a[0]; const la = b[b.length - 1];
     return fi && la && fi.length >= 2 && la.length >= 2 && fi !== la ? fi + ' ' + la : null;
   };
+  /* a line of a message for a list: no links, addresses or numbers */
+  const plain = (v) => str(v).replace(/https?:\/\/\S+|\S*linkedin\.com\S*/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
   const EMPTY_FEED = { touches: new Map(), mentions: new Map(), commitments: new Map(), newest: null, team: { zids: new Set(), keys: new Set() }, loaded: false };
   const feedCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
   /* founders: [{ zid, keys: ['pat doe', ...] }] — a key shared by two founders is dropped, never guessed between */
@@ -167,7 +169,7 @@
             /* in a chat, a thank-you, a wish or a picture with no words is contact and nothing to answer (an email's words
                are read by the build, without its signature) */
             const ack = !quiet && it.src !== 'm365_mail' && Boolean(FR() && FR().isAck(it.text));
-            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : ch[1], src: 'Chief of Staff' });
+            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : ch[1], src: 'Chief of Staff', said: quiet || ack || ch[1] !== 'msg' ? '' : it.text });
           }
           else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }
@@ -182,7 +184,7 @@
         }
         /* a message naming four or more founders is a list (a roster, an attendee dump), not a conversation about one */
         if (seen.size && seen.size < 4) {
-          const text = str(it.text).replace(/https?:\/\/\S+|\S*linkedin\.com\S*/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim().slice(0, 160);
+          const text = plain(it.text).slice(0, 160);
           for (const z of seen) push(mentions, z, { day, src: ch[0], text });
         }
       }
@@ -273,7 +275,7 @@
     const t = [];
     /* a meeting or a call the page's one rule leaves out (a no-show, a booking nothing confirms) is not contact either */
     const metOn = f.met ? new Set(f.met.days) : null;
-    const add = (day, ch, dir, kind, src, at) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null }); };
+    const add = (day, ch, dir, kind, src, at, said) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null, ...(said ? { said } : {}) }); };
     for (const a of f.activities || []) {
       if (a.type === 'Meeting' && a.held) add(a.day, a.source === 'Fireflies' ? 'Call' : 'Meeting', 'both', a.source === 'Fireflies' ? 'call' : 'meeting', a.source);
       else if (a.type === 'Recorded call') add(a.day, 'Call', 'both', 'call', 'Fireflies');
@@ -292,7 +294,7 @@
         }
       }
       for (const r of X.ff.get(zid) || []) add(ctDay(r.at), 'Call', 'both', 'call', 'Fireflies');
-      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src, x.at);
+      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src, x.at, x.said);
       for (const e of X.meetings.get(zid) || []) {
         const day = ctDay(e.Start_DateTime);
         if (str(e.Meeting_Status) === 'Completed') add(day, 'Meeting', 'both', 'meeting', 'Zoho');
@@ -327,7 +329,7 @@
       /* a thank-you the same day neither hides what they asked nor moves its hour */
       if (!was || (was.kind === 'ack' && x.kind !== 'ack')) byKey.set(k, x);
       else if (x.kind === 'ack' && was.kind !== 'ack') continue;
-      else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }));
+      else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }, x.said ? { said: x.said } : {}));
     }
     /* A thank-you, a wish or "I will come back to you" is contact and nothing to answer, on any channel (Dec 23, 2026):
        the build read the words of their newest messages (touch_all). An export's row holds the plain UTC date of the same
@@ -514,6 +516,11 @@
       for (const th of m.ch === 'WhatsApp' && X.wa ? X.wa.get(zid) || [] : []) { const x = (th.msgs || []).filter((y) => y.side === 'theirs' && on(y.at) && str(y.t).trim()).pop(); if (x) return { said: str(x.t), to: to.length ? to : [str(th.last_ours_by).split(' ')[0]].filter(Boolean) }; }
       const lid = m.ch === 'LinkedIn' ? [[f.liDm, 'Mack'], [f.linkedinConn && f.linkedinConn.dm, (f.linkedinConn && f.linkedinConn.net) || 'Shruti']].find(([x]) => x && on(x.last_in || x.last)) : null;
       if (lid) return { said: '', about: str(lid[0].note), to: to.length ? to : [lid[1]] };
+      /* the message itself, where the build read none for them (somebody the bot counts as one of us), else what a
+         conversation note of that day tells of it */
+      if (str(m.said).trim()) return { said: plain(m.said).slice(0, 240), to };
+      const nt = zid && m.src === 'Conversation note' ? X.notesFor(zid).find((n) => n.on === m.day && n.kind === 'theirs') : null;
+      if (nt) { const said = nt.exact ? (nt.messages || []).filter((y) => !y.ours && !y.unknown).pop() : null; return { said: said ? plain(said.text).slice(0, 240) : '', about: said ? '' : str(nt.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''), to }; }
       return { said: '', to };
     };
     let owed = null;

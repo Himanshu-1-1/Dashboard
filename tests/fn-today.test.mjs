@@ -509,6 +509,18 @@ test('a thank-you by email is contact and no reply owed; the question before it 
   assert.ok(!(between.owed && between.owed.who === 'ours'), 'asked at 1 PM, answered at 2, thanked at 3');
 });
 
+test('what they wrote is shown even where the build read no words for them, and a chat with no words is nothing to answer', () => {
+  const wa = (id, at, text) => ({ id, src: 'whatsapp', at, text, p: [['pat', 'sender'], ['us', 'to']] });
+  const r = T.readFounder(founder(), feedX([wa('1', '2026-12-04T18:00:00Z', 'Thank you'), wa('2', '2026-12-04T19:00:00Z', 'Call me on 214-555-0100 when the draft is ready'), wa('3', '2026-12-04T20:00:00Z', '')]), E, TODAY);
+  assert.equal(r.owed.ch, 'WhatsApp');
+  assert.equal(r.owed.said, 'Call me on [number] when the draft is ready', 'the message that asks, with the number taken out');
+  assert.equal(T.readFounder(founder(), feedX([wa('1', '2026-12-04T18:00:00Z', ''), wa('2', '2026-12-04T19:00:00Z', 'Happy holidays to you too!')]), E, TODAY).owed, null);
+  /* the build's reading, where there is one, is the one used */
+  const ask = { at: '2026-12-04T19:00:00Z', ch: 'WhatsApp', text: 'As the build reads it', v: 'yes', to: ['Shruti'] };
+  const b = T.readFounder(founder(), feedX([wa('2', ask.at, 'The message as it came')], heard({ in: ask })), E, TODAY);
+  assert.deepEqual([b.owed.said, b.owed.to], ['As the build reads it', ['Shruti']]);
+});
+
 test('an export holds the UTC day of a message the bot read the evening before; one courtesy, not a message to answer', () => {
   const at = '2026-12-05T02:30:00Z'; /* 8:30 PM Central on the 4th */
   const x = (over) => X(Object.assign({ twoway: new Map([['pat-doe', [{ slug: 'pat-doe', last_in: '2026-12-05', last_out: '2026-12-01' }]]]) }, over));

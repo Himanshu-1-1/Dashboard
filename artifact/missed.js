@@ -66,7 +66,7 @@
       return s;
     };
     /* `v` is the build's reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later' */
-    const putIn = (s, t, ch, text, v, to) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text), v: v || '', to: to || [] }; };
+    const putIn = (s, t, ch, text, v, to, about) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text), v: v || '', to: to || [], about: str(about) }; };
     const putOut = (s, t, ch, by) => { if (Number.isFinite(t) && (!s.out || t > s.out.t)) s.out = { t, ch, by: str(by) }; };
     const putHeld = (s, t) => { if (Number.isFinite(t) && t <= now && t > s.held) s.held = t; };
     const putNext = (s, t) => { if (Number.isFinite(t) && t > now && (!s.next || t < s.next)) s.next = t; };
@@ -83,7 +83,7 @@
       (r.promises || []).forEach((p) => s.promises.push(p));
     }
     const zOnly = (zid) => (byZ.has(str(zid)) ? get('z:' + str(zid)) : null);
-    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, Date.parse(e.ours + 'T23:59:00Z') + 6 * 36e5, 'Conversation note', ''); if (e.theirs) putIn(s, Date.parse(e.theirs + 'T18:00:00Z'), 'Conversation note', ''); });
+    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, Date.parse(e.ours + 'T23:59:00Z') + 6 * 36e5, 'Conversation note', ''); if (e.theirs) { const w = e.last || {}; putIn(s, Date.parse(e.theirs + 'T18:00:00Z'), w.app || 'Conversation note', w.said, '', null, w.about); } });
     for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, Date.parse(r.last_out), 'LinkedIn', 'Mack'); putIn(s, Date.parse(r.last_in), 'LinkedIn', '', '', ['Mack']); }
     for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; putOut(s, Date.parse(t.last_ours), 'WhatsApp', t.last_ours_by); putIn(s, Date.parse(t.last_theirs), 'WhatsApp', t.their_words, '', t.last_ours_by ? [str(t.last_ours_by).split(' ')[0]] : []); }
     /* Box Byte wrote to them from one of our LinkedIn accounts: that is a message from our side (bb_track; Dec 24, 2026, 93
@@ -137,7 +137,7 @@
       if (wroteLast && putOff) {
         if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${dayOf(inT)}`, kind: 'later', t: inT, text: `${s.in.ch}, ${said(inT)}: “${cut(s.in.text, 150)}”` });
       } else if (wroteLast && worth && !onReplyList && now - inT <= SET.replyDays * DAY && !courtesy) {
-        add(s, { key: `reply:${s.key}:${dayOf(inT)}`, kind: 'reply', t: inT, ch: s.in.ch, said: cut(s.in.text, 220), to: s.in.to, text: `${s.in.ch}, ${said(inT)}${s.in.text ? ': “' + cut(s.in.text, 150) + '”' : ''}` });
+        add(s, { key: `reply:${s.key}:${dayOf(inT)}`, kind: 'reply', t: inT, ch: s.in.ch, said: cut(s.in.text, 220), about: cut(s.in.about, 220), to: s.in.to, text: `${s.in.ch}, ${said(inT)}${s.in.text ? ': “' + cut(s.in.text, 150) + '”' : s.in.about ? ': ' + cut(s.in.about, 150) : ''}` });
       }
       const age = s.held ? (now - s.held) / DAY : -1;
       if (s.held && age >= SET.metMin && age <= SET.metMax && !(outT > s.held) && !s.next) {
