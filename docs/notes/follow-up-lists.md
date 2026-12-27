@@ -4,9 +4,10 @@ Files: `artifact/follow-rank.js`, `artifact/follow.js`, `artifact/follow.css`, `
 
 Tests: `tests/follow-rank.test.mjs`, `tests/missed.test.mjs`, `tests/feed-derive.test.mjs`, `tests/b2b-work.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - Whether a reply is owed is decided in one place, `waitingOn` in `follow-rank.js`, from every message, meeting and call on every channel. Every list reads that answer; never compare two last dates anywhere else.
+- Whose move it is, is decided in one place too: `doerOf` in the same file. Never go by the CRM owner for that.
 - Its settings: a message waits on us for 30 days (120 when the review of a LinkedIn conversation says an answer is wanted), one that puts us off rests for 7, a person rests 24 hours after we write, and the usual touch is every 20 days.
 - On the B2B tab these lists are read together as Who to contact, in order (`b2b-work.js`), which has no rule of its own.
 - No answer needed and Not needed set the same shared mark (`missed_skip` in `backend/marks.js`). It covers one message or one flag, never the person, and is never written to Zoho.
@@ -182,3 +183,27 @@ A document whose own notice says it was completed came in signed: it is not revi
 Partnership deals in motion says what the meetings and the agreement call for, not what the stage suggests (`rp_motion`).
 A message Box Byte sent from one of our LinkedIn accounts counts as ours in Possibly missed.
 Founder Network Today waits for the bot's history before it counts what we owe.
+
+## Whose move it is, and their words
+
+**Whose move it is, and their words** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Whose move* (`doerOf({said, step, by, to, owner})` in `artifact/follow-rank.js`), the first of these that names a teammate with a login (`TEAM`: Mack, Shruti, Hemang, Himanshu, Devjet, each known by the spellings in use):
+
+1. whoever made the promise;
+2. the teammate their message greets by name;
+3. the teammate our conversation note names;
+4. whoever of us the message was written to: the reader an email or a LinkedIn message names, or in a WhatsApp chat whoever of us wrote there last. The CRM owner, when among them;
+5. the CRM owner.
+
+Before, every row went by the CRM owner, so promises Hemang had made stood on Mack's page while his own said nobody was owed anything.
+
+*Their words*: a reply we owe now shows what they wrote, or what the note says about it, on My day, on Founder Network Today and in its queue. With neither on record it says so and points to the chat. "Nothing has gone back" could be a thank-you or a question, and nobody could tell which without opening each one.
+
+*Possibly missed*: its first line counts people, not flags ("27 people the other lists do not show"). On My day it shows only what that person has to do about, leaves out what the day's list already holds, starts folded, and is gone when there is nothing.
+
+*Checked*: unit tests for `doerOf`, `readTo` and both lists. On the live data, looking only, over 45 days of one-to-one messages: email mostly names info@ or Mack, LinkedIn names Mack or Shruti, and WhatsApp names only the sender, which is why a chat goes to whoever of us wrote in it last.
+
+*Not known*: a message to info@ names nobody, so it falls to the CRM owner. Vansh, Divya and Bilal have no login, so nothing is put on a page of theirs.
+
+**Undo**: `doerOf` returning `owner` alone brings the old rule back everywhere.

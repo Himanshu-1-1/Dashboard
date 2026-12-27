@@ -1,8 +1,9 @@
 # Overview, ICP Prospecting, Medical Courier and Warm Intros
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - All four are drawn by `site/index.html` itself.
+- Under a ring that is behind stands the step for the week ([A step for the week](deals-and-targets.md#a-step-for-the-week)). Red in the backlog is only for a task past its day or an agreement that ran out ([One line of header, and red only for what is late](page-shell.md#one-line-of-header-and-red-only-for-what-is-late)).
 - ICP is contacts and accounts tagged 2026ICP; Medical Courier is accounts tagged 2026MedicalCourier.
 - The courier outreach counts and the web-research people come from the `courier-snapshot` and `research-snapshot` branches, rebuilt by hand.
 

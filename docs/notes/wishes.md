@@ -4,14 +4,15 @@ Files: `artifact/wishes.js`, `artifact/wishes-tab.js`, `artifact/wishes.css`, `s
 
 Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.test.mjs`, the wish tests in `tests/marks.test.mjs`
 
-**How it stands** (Dec 25, 2026)
+**How it stands** (Dec 27, 2026)
 
 - **Wishes**, a tab under People: one occasion at a time (Christmas, New Year, birthdays, Eid al-Fitr, Holi, Easter, the Fourth of July, Diwali, Thanksgiving), the people to wish for it in order, and a message ready for each.
 - **Send a Christmas wish** (or whichever is near) stands at the top of every contact card and of every suggested message in the lists. It opens one menu of all the messages there are for that person, their suggested message included on a card.
 - Order: those who wished us first, then Priority 1, 99 and 3, then everyone else we have talked with; the latest contact first inside each.
 - Nobody's background is read from their name. Holi, Diwali, Eid and Easter list only people who exchanged that wish with us before, people in a country where the day is a public holiday, and people a teammate adds.
 - **Message them on** splits a list by where we last wrote with each person: WhatsApp, LinkedIn or email, one place each. LinkedIn holds only people it lets us message; those there is no way to reach yet stand apart. Under LinkedIn, **Assigned to** splits it once more: Mack’s to Mack, Shruti’s to Shruti.
-- **Expand** opens a message large, with every other one for that person beside it.
+- The tab opens on the next occasion still ahead, **ten people at a time**, each with one button: it opens the chat, and the page then asks whether the wish went out.
+- **All messages** opens a message large, with every other one for that person beside it.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
 - Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
 - A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
@@ -188,3 +189,21 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 **Supersedes** `wayOf` under "Where to message them, and the message large".
 
 **Undo**: `pick('ws-own', …)`, `own` and `mine` in `artifact/wishes-tab.js` for the buttons; `placeOf` in `artifact/wishes.js` for who is under LinkedIn; `theirsNow` in `scripts/wishes.mjs` for the writing.
+
+## Ten at a time
+
+**Ten at a time** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Why*: Christmas had a list of 1,295 people with nine controls on each row. A teammate worked it for hours and ticked nobody off: the login was not allowed to, and the page gave no sign of getting anywhere.
+
+*The rule* (`artifact/wishes-tab.js`):
+
+- The tab opens on the next occasion that is still ahead, and on the first ten people who can be messaged, in the same order as before. The whole list is one button further.
+- The ten are picked again until one of them has been worked, then they stand: whoever is settled becomes one quiet line, and the count runs to ten. The next ten come when asked for. Anyone passed over comes back once everyone else has had a turn.
+- A row has the message and one button for the place they are reached (WhatsApp, LinkedIn or email), which copies the words and opens the chat. The page then asks "Did it go out on WhatsApp?", with Yes, it is sent and Not yet.
+- Everything else a row could do (the other places, Copy, Mark sent without opening a chat, Leave out) is under More. All messages opens the large view that Expand opened before.
+- Mark sent, Leave out and Add someone are for a login that may mark things done ([The right to mark things done](logins-and-roles.md#the-right-to-mark-things-done)); any other sees the list and copies.
+
+*Checked*: the page tests for the tab on made-up data, before and after an occasion.
+
+**Undo**: the ten (`tenOf`, `tenSection`) and `slimActs` in `artifact/wishes-tab.js`.

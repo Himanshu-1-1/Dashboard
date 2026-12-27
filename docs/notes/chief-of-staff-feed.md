@@ -248,3 +248,12 @@ So Link to existing contact on the Not in Zoho card, which writes a second phone
 **Mobile is on the layout since Dec 24, 2026** (Hemang: "Sure go ahead"), under Phone, added in Zoho Setup and read back through the API, so that step is true now; the four `qa_contacts` queries read it (`raw_mobile`) and the contact brief shows it beside Phone, marked mobile, the same number once (`phonesOf` in `search.js`); the other four are still on none.
 
 **Read a field back before trusting a write to it.**
+
+## Whose message it was, and the week in two numbers
+
+**Whose message it was, and the week in two numbers** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). Both are worked out in the lock step (`scripts/feed_derive.mjs`), from the history it already reads; the feed on the laptop did not change.
+
+- `to` on the `in` and `ask` of a `touch_all` row: the first names of the teammates that message was written to (`readTo`). An email or a LinkedIn message names its readers; a chat is with whoever of us wrote in it last.
+- `week_done`: `{ week, by, wrote, back }` for this week and the last (Monday to Sunday, Central time): how many people each of us wrote to and how many of them wrote back. `by` is empty for the team. Counts and first names of the team only.
+
+A build made before this has neither: the page then goes by the CRM owner, and the line on what got done names meetings only.

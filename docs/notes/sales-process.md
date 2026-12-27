@@ -165,3 +165,9 @@ The new outside figure is our share of the talking, 46%, from Gong's own study.
 Still due: the five weak points never researched (`proposal.stall`, `close.rate`, `pipeline.hygiene`, `account.coverage`, `collect`), which the next daily run takes first, then the ten asked the older way.
 On the live page (Chrome, a remembered device signed in as Himanshu, read-only): the tab runs the new rules, all 51 stored points show, and the constraint's panel (Referred deals, 1 against 7.6 expected with 15 signed partners waiting) now lists what the research found instead of saying the topic was not reached.
 The same run's call scoring read 30 more calls with none failed: 87 read, 43 sales calls scored, 28 waiting.
+
+## Since when it counts
+
+**Since when it counts** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+A stage read from the 90-day campaign (referred deals, client deals and deals closed on the B2B and Founder Network lines) now says so wherever its figure is written: "1 since Nov 1 against 8.9 expected by today (26 since we began)". `since` and `ever` on the stage, in `artifact/gaps-rules.js`. The verdict and the stages are worked out as before.

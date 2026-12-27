@@ -53,36 +53,36 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 
 | Notes | What it covers | Read it before touching |
 |---|---|---|
-| [b2b-tab.md](docs/notes/b2b-tab.md) (60 KB) | Every card of the B2B tab that has no file of its own below: funnel, Priority 3, pipeline movement, deals, signed partners | `artifact/b2b-today.js`, `b2b-work.js`, `p1move.js`, `p3*.js`, `p99check.js`, `period.js`, `scripts/p3_track.py` |
-| [follow-up-lists.md](docs/notes/follow-up-lists.md) (33 KB) | Replies owed, the follow-up order, Today's queue, Possibly missed, No answer needed | `artifact/follow*.js`, `artifact/missed.js`, `scripts/missed_read.mjs` |
-| [who-we-spoke-with.md](docs/notes/who-we-spoke-with.md) (49 KB) | The day-by-day follow-up count and its goals, and people we talk with who have no Zoho contact | `artifact/spoke.js`, `artifact/nonzoho.js`, `scripts/nonzoho.mjs` |
-| [founder-network.md](docs/notes/founder-network.md) (50 KB) | The Founder Network tab: Founder Network Today, Mack's review, who introduced whom, the scorecard, the classic views | `artifact/fn*.js`, `scripts/fn_import.py` |
-| [my-day-and-tasks.md](docs/notes/my-day-and-tasks.md) (29 KB) | The first tab, the hourly scan that finds tasks, the shared marks | `artifact/myday.js`, `marks.js`, `ops.js`, `phone.js`, `backend/marks.js`, `backend/work.js`, `scripts/ops_*` |
-| [suggested-messages.md](docs/notes/suggested-messages.md) (29 KB) | The message written for a person: who gets one, how it is written, checked and learned from | `scripts/fn_drafts.mjs`, `scripts/draft_*.mjs`, `backend/voice.mjs`, `backend/write.js`, `backend/learn.js`, `artifact/drafts-learn.js` |
+| [b2b-tab.md](docs/notes/b2b-tab.md) (62 KB) | Every card of the B2B tab that has no file of its own below: funnel, Priority 3, pipeline movement, deals, signed partners | `artifact/b2b-today.js`, `b2b-work.js`, `p1move.js`, `p3*.js`, `p99check.js`, `period.js`, `scripts/p3_track.py` |
+| [follow-up-lists.md](docs/notes/follow-up-lists.md) (35 KB) | Replies owed, the follow-up order, Today's queue, Possibly missed, No answer needed | `artifact/follow*.js`, `artifact/missed.js`, `scripts/missed_read.mjs` |
+| [who-we-spoke-with.md](docs/notes/who-we-spoke-with.md) (48 KB) | The day-by-day follow-up count and its goals, and people we talk with who have no Zoho contact | `artifact/spoke.js`, `artifact/nonzoho.js`, `scripts/nonzoho.mjs` |
+| [founder-network.md](docs/notes/founder-network.md) (51 KB) | The Founder Network tab: Founder Network Today, Mack's review, who introduced whom, the scorecard, the classic views | `artifact/fn*.js`, `scripts/fn_import.py` |
+| [my-day-and-tasks.md](docs/notes/my-day-and-tasks.md) (33 KB) | The first tab, the hourly scan that finds tasks, the shared marks | `artifact/myday.js`, `day-list.js`, `marks.js`, `ops.js`, `phone.js`, `backend/marks.js`, `backend/work.js`, `scripts/ops_*` |
+| [suggested-messages.md](docs/notes/suggested-messages.md) (35 KB) | The message written for a person: who gets one, how it is written, checked and learned from | `scripts/fn_drafts.mjs`, `scripts/draft_*.mjs`, `backend/voice.mjs`, `backend/write.js`, `backend/learn.js`, `artifact/drafts-learn.js` |
 | [meetings-and-briefs.md](docs/notes/meetings-and-briefs.md) (23 KB) | What counts as a meeting held, Meetings today and coming up, the meeting briefs, Fireflies recordings | `artifact/upcoming.js`, `artifact/meetbrief.js`, `scripts/meeting_*.mjs`, `scripts/b2b_ff.py`, `b2b_briefs.py`, `ff_summaries.py` |
-| [contact-brief.md](docs/notes/contact-brief.md) (10 KB) | The search bar, and everything on record about one person | `artifact/search.js` |
+| [contact-brief.md](docs/notes/contact-brief.md) (9 KB) | The search bar, and everything on record about one person | `artifact/search.js` |
 | [conversation-notes.md](docs/notes/conversation-notes.md) (15 KB) | Reading a conversation note or a WhatsApp note: who wrote, when, what is next, how urgent | `artifact/notes-engine.js`, `scripts/cos_note_contract.md` |
-| [ask-claude.md](docs/notes/ask-claude.md) (13 KB) | Questions and message changes answered by Claude, what it may look up, and how the backend is deployed | `artifact/ask.js`, `artifact/ask-data.js`, `backend/worker.js`, `lookups.js`, `schema.sql`, `wrangler.toml` |
-| [wishes.md](docs/notes/wishes.md) (7 KB) | Holiday and birthday wishes: the tab under People, the line at the top of a contact card and of a draft, who gets one, what has been said already | `artifact/wishes*.js`, `scripts/wishes.mjs`, `scripts/wish_days.mjs` |
+| [ask-claude.md](docs/notes/ask-claude.md) (15 KB) | Questions and message changes answered by Claude, what it may look up, and how the backend is deployed | `artifact/ask.js`, `artifact/ask-data.js`, `backend/worker.js`, `lookups.js`, `schema.sql`, `wrangler.toml` |
+| [wishes.md](docs/notes/wishes.md) (21 KB) | Holiday and birthday wishes: the tab under People, the line at the top of a contact card and of a draft, who gets one, what has been said already | `artifact/wishes*.js`, `scripts/wishes.mjs`, `scripts/wish_days.mjs` |
 | [icp-courier-warm-intros.md](docs/notes/icp-courier-warm-intros.md) (6 KB) | The Overview, ICP Prospecting, Medical Courier and Warm Intros tabs, drawn by the page itself | the Overview, ICP, Medical Courier and Warm Intros parts of `site/index.html` |
-| [box-byte.md](docs/notes/box-byte.md) (19 KB) | The Box Byte tab, their outreach from our LinkedIn accounts, and their own login | `artifact/bbtrack.js`, `scripts/bb_*`, `backend/boxbyte.js` |
+| [box-byte.md](docs/notes/box-byte.md) (18 KB) | The Box Byte tab, their outreach from our LinkedIn accounts, and their own login | `artifact/bbtrack.js`, `scripts/bb_*`, `backend/boxbyte.js` |
 | [sales-process.md](docs/notes/sales-process.md) (30 KB) | Where the sale is held back, the weekly research and the scored calls | `artifact/gaps*.js`, `scripts/coach_*.mjs`, `scripts/call_scores.mjs` |
-| [find-a-resource.md](docs/notes/find-a-resource.md) (26 KB) | Searching for a person or firm that can do a piece of work | `artifact/resource*.js`, `artifact/smart-search.js`, `scripts/resources_build.mjs` |
+| [find-a-resource.md](docs/notes/find-a-resource.md) (27 KB) | Searching for a person or firm that can do a piece of work | `artifact/resource*.js`, `artifact/smart-search.js`, `scripts/resources_build.mjs` |
 | [platform-providers.md](docs/notes/platform-providers.md) (14 KB) | Firms that could deliver work for our clients, their tier and capabilities | `artifact/partners.js`, `artifact/providers-rules.js`, `scripts/provider_read.mjs`, `backend/caps.js` |
-| [linkedin-and-networks.md](docs/notes/linkedin-and-networks.md) (23 KB) | Taking in a new LinkedIn export, Mack's and Shruti's networks, reviewed LinkedIn conversations | `scripts/li_*`, `artifact/network.js` |
-| [deals-and-targets.md](docs/notes/deals-and-targets.md) (17 KB) | The Deals and Pipeline tabs, the 90-day campaign, Path to target, needs with no deal yet | `artifact/campaign90.js`, `target.js`, `deal-edit.js`, `scripts/deal_signals.mjs` |
-| [referrals-partner-view.md](docs/notes/referrals-partner-view.md) (9 KB) | The Referrals tab and the full-screen view of one partner's referred deals | `artifact/partner-view.js` |
-| [accounting.md](docs/notes/accounting.md) (22 KB) | The Accounting tab | `artifact/accounting.js`, `invoices.js`, `payroll*.js`, `roleday.js`, `backend/acct.js`, `scripts/timestation.mjs` |
-| [legal.md](docs/notes/legal.md) (13 KB) | Reviewing an agreement, its history, and the legal task list | `artifact/legal*.js`, `backend/legal*.js` |
+| [linkedin-and-networks.md](docs/notes/linkedin-and-networks.md) (22 KB) | Taking in a new LinkedIn export, Mack's and Shruti's networks, reviewed LinkedIn conversations | `scripts/li_*`, `artifact/network.js` |
+| [deals-and-targets.md](docs/notes/deals-and-targets.md) (19 KB) | The Deals and Pipeline tabs, the 90-day campaign, Path to target, the step for a week, needs with no deal yet | `artifact/campaign90.js`, `target.js`, `week-step.js`, `deal-edit.js`, `scripts/deal_signals.mjs` |
+| [referrals-partner-view.md](docs/notes/referrals-partner-view.md) (10 KB) | The Referrals tab and the full-screen view of one partner's referred deals | `artifact/partner-view.js` |
+| [accounting.md](docs/notes/accounting.md) (21 KB) | The Accounting tab | `artifact/accounting.js`, `invoices.js`, `payroll*.js`, `roleday.js`, `backend/acct.js`, `scripts/timestation.mjs` |
+| [legal.md](docs/notes/legal.md) (14 KB) | Reviewing an agreement, its history, and the legal task list | `artifact/legal*.js`, `backend/legal*.js` |
 | [quality-assurance.md](docs/notes/quality-assurance.md) (4 KB) | Duplicates, missing fields and other gaps in Zoho | `artifact/qa.js` |
-| [chief-of-staff-feed.md](docs/notes/chief-of-staff-feed.md) (34 KB) | The bot's history (email, chats, calls, calendars): how it reaches the dashboard and is put in order before anything reads it | `scripts/cos_feed.mjs`, `open_feed.mjs`, `one_person.mjs`, `li_chat.mjs`, `feed_*.mjs`, `mail_words.mjs`, `scrub_rules.mjs`, `artifact/cos.js` |
+| [chief-of-staff-feed.md](docs/notes/chief-of-staff-feed.md) (37 KB) | The bot's history (email, chats, calls, calendars): how it reaches the dashboard and is put in order before anything reads it | `scripts/cos_feed.mjs`, `open_feed.mjs`, `one_person.mjs`, `li_chat.mjs`, `feed_*.mjs`, `mail_words.mjs`, `scrub_rules.mjs`, `artifact/cos.js` |
 | [zoho-changes.md](docs/notes/zoho-changes.md) (13 KB) | Anything the dashboard writes to Zoho, and the buttons that ask for it | `backend/zoho.js`, `backend/newcontact.js`, `artifact/zoho-change.js` |
-| [logins-and-roles.md](docs/notes/logins-and-roles.md) (29 KB) | Who can sign in, what each login may see and do, the keys, the Logins screen, the activity log | `backend/logins.js`, `scope.js`, `activity.js`, `prefs.js`, `artifact/users.js`, `artifact/activity.js`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs` |
-| [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (14 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `.github/workflows/` |
-| [build-and-lock.md](docs/notes/build-and-lock.md) (17 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
-| [page-shell.md](docs/notes/page-shell.md) (28 KB) | What every tab shares: the menu, the list of sections beside the page, tables, colors, freshness, and what makes the page slow | `artifact/nav.js`, `rail.js`, `health.js`, `rowlinks.js`, `fast-dates.js`, the styles of `site/index.html` |
+| [logins-and-roles.md](docs/notes/logins-and-roles.md) (32 KB) | Who can sign in, what each login may see and do, the keys, the Logins screen, the activity log | `backend/logins.js`, `scope.js`, `activity.js`, `prefs.js`, `artifact/users.js`, `artifact/activity.js`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs` |
+| [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (23 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `.github/workflows/` |
+| [build-and-lock.md](docs/notes/build-and-lock.md) (23 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
+| [page-shell.md](docs/notes/page-shell.md) (34 KB) | What every tab shares: the menu, the list of sections beside the page, tables, colors, freshness, and what makes the page slow | `artifact/nav.js`, `rail.js`, `health.js`, `rowlinks.js`, `fast-dates.js`, the styles of `site/index.html` |
 | [demo.md](docs/notes/demo.md) (32 KB) | Anything a prospect may see | `demo/`, `scripts/demo_profile.mjs`, `artifact/brand*.js`, `backend/brand.js` |
-| [rounds.md](docs/notes/rounds.md) (47 KB) | What was decided together in one call or review | nothing of its own: read it when another file points to it |
+| [rounds.md](docs/notes/rounds.md) (49 KB) | What was decided together in one call or review | nothing of its own: read it when another file points to it |
 
 ## How work is done here
 
@@ -101,7 +101,7 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - Every number on the page comes from a dataset or a `dash.calc`; don't hard-code figures in markup. Targets are constants inside the `funnel` calc.
 - A Priority of 9, 11 or 33 is left out of every campaign (`ACTIVE` in `fetch_zoho.py`, `CC_RULES.excluded` in the page). The tag `May 2026 - 100 B2B` is also a constant in eleven other files: search for it before changing it.
 - A list a build may not carry needs an empty default in `DS_DEFAULTS` (`site/index.html`), or the page errors instead of saying it is missing.
-- A meeting held, a reply owed and a working day are each decided once: `met_days` (`CC_MET`), `waitingOn` in `follow-rank.js`, `CC_RULES.workdays`. Read them; do not work them out again.
+- A meeting held, a reply owed, whose move it is and a working day are each decided once: `met_days` (`CC_MET`), `waitingOn` and `doerOf` in `follow-rank.js`, `CC_RULES.workdays`. Read them; do not work them out again. Never put a row on somebody's page by the CRM owner alone.
 - Who wrote an item in the bot's history is its sender, never the mailbox it was found in. The history is opened only through `openFeed` (`scripts/open_feed.mjs`).
 - A Zoho field on no layout accepts a write and drops it. Read it back.
 
@@ -113,7 +113,9 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - A new script for the page goes in four places: the `cp` line of `refresh.yml`, `.gitignore`, a tag in `site/index.html`, and `LEFT_OUT` in `demo/build.mjs` if a prospect should not get it. It is one closed function that declares nothing at its top level, or it cannot be joined with the others.
 - Never build a date or number formatter inside a function that runs for every row.
 - Pass the tab's id to `dash.onData(fn, tab)` so it draws only while its tab is open. What one tab publishes for another needs an entry in `TAB_NEEDS`.
-- A new section on the B2B tab needs its id and a short name in `PLACE` (`artifact/b2b-work.js`). On every other tab the list beside the page (`artifact/rail.js`) finds a new card by its heading.
+- A new section on the B2B tab needs its id and a short name in `PLACE` (`artifact/b2b-work.js`), and one on the Founder Network tab its id in `PLACE` (`artifact/fn-today.js`). On every other tab the list beside the page (`artifact/rail.js`) finds a new card by its heading. A link to a section goes through `CC_REVEAL(id)`.
+- The first screen of a tab holds the first thing to do: counts, filters and explanations come after it. A list has one filled button (`.cc-do-first`), the main action of each other row is `.cc-do`, and what settles a row is `.cc-soft`.
+- Red is only for a day that has passed. A pool nobody can empty, a target that is far off and a week still running are plain ink.
 - Colors come from the custom properties in `:root`, with a dark value for each. A status is always also said in words, never by color alone.
 - Never hand a function that takes settings as its second argument straight to `filter` or `map`.
 

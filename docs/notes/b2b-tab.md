@@ -4,10 +4,10 @@ Files: `artifact/b2b-today.js`, `artifact/b2b-today.css`, `artifact/b2b-work.js`
 
 Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.mjs`, `tests/period.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id and a short name in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
-- Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it.
+- Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it. Its first line names the three most pressing kinds and everyone else in one number; the filters used less often are under More filters.
 - The old B2B Campaign tab (`rp`) was folded in; its links land here. B2B Campaign is still the campaign's name.
 - Priority: 5 backlog, 3 building the relationship, 1 a two-way conversation, 99 a signed partner, 33 a partnership that ended, 9 and 11 out.
 - CRM owner filters open on Everyone, and the day filters on the last working day.
@@ -356,3 +356,23 @@ Nothing is rebuilt when it is hidden or shown, so a half-written message, the fi
 Checked on the made-up build with the real Worker code: 20 page checks of its own (`/tmp/zc/t-fold.cjs`, outside the repo: the button, the keyboard, new data, a reload, a count, a filter, a message being written, a link, a phone) and the 29 of the B2B list, in light and dark.
 Undo: the `fold` button, `rest`, `narrowed` and `setShut` in `b2b-work.js`.
 **Merged to `main` on Dec 24, 2026, 1:10 PM IST (`1ebeb22`; Hemang: "Go ahead")**, with the list of sections beside the page.
+
+## The list first, and a week that has not begun
+
+**The list first, and a week that has not begun** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Who to contact, in order* (`artifact/b2b-work.js`): eleven numbers and six drop-downs stood above the first person.
+
+- The first line names the three most pressing kinds with their counts, then everyone else in one number. The first drop-down still counts every kind.
+- What to do and the name search stand in one row. Priority, CRM owner, Meetings and Messages are behind More filters. One that is set is never out of sight, and Fewer filters clears them.
+- Reply or Message is the row's button, filled on the first row only. No answer needed and I sent it are quiet text beside it.
+- The training playbook is still the first thing on the tab (Hemang, Dec 6), as one line.
+
+*Partner meetings, 3 a weekday* (`drawMt3` in `artifact/b2b-today.js`): on a Sunday the card read "Behind, 0 of 12 held" for the week ahead.
+
+- Behind is for a week under way whose past days held fewer than three each. A week that is still open reads Under way, and one that has not begun Next week, both in black: how many are booked, the step for the week and how many more to book for it ([A step for the week](deals-and-targets.md#a-step-for-the-week)).
+- **Supersedes** the red of Nov 3, 2026 for any week whose held and booked meetings did not reach the target. Green is as it was, and so are the days.
+
+*Checked*: the page on made-up data; unit tests for the step.
+
+**Undo**: `TOP`, `st.more` and `moreB` in `b2b-work.js`; the `ahead` tone in `drawMt3`.

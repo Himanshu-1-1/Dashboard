@@ -1,6 +1,6 @@
 # Rounds: calls and reviews that changed several parts at once
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - Each entry is a call or a review and everything built from it. The files for the parts it changed point here.
 - Dates in the titles are the day of the call; the build is usually the same night.
@@ -279,3 +279,40 @@ Tests: 527 unit (reason, Priority 33 option, `leftP99`, demo rename); outside th
   The ones that need no secret were run by hand, and all of them against the same Worker code locally: they passed.
   On the live page (Chrome, signed in as Hemang, nothing pressed): 19 tabs with no page error, eight of them at 390 px with nothing sticking out, and the counts measured on the branch: 592 partners, 68 met, 16 signed, 444 people and 159 of 150 meetings in the Founder Network, 70 of 180 and 62 of 60 on the 90-day card, $7,875 of $82,500.
 - **Found on the live page and fixed** (branch `after-review`): a copy Zoho still calls Out for Signature 45 days or more past its deadline stands with the expired ones (`RAN_OUT` in `roleday.js`; a year-old one led the legal list as urgent); somebody who already agreed to a meeting is not also asked for a first one (`listOf` in `b2b-work.js`); and the deploy check warns and goes on when Claude refuses only because the account cannot pay (`backend.yml`; it knows that by the words `has reached its spend limit` in `worker.js`, so keep the two in step).
+
+## The dashboard as a person uses it, Dec 27, 2026
+
+**The dashboard as a person uses it** (Hemang, Dec 27, 2026, 10:14 AM IST: "What I want you to do is look at it, look at the dashboard from a human perspective, and check and see what can be improved", and a minute later: "Also take a look at it from a psychology perspective. People may think that this is too much information, this is too little information, whatever of that sort"; to the seven points that came back, 11:16 AM: "Go ahead and do all 7."; branch `calmer`).
+
+*What was found*, on the live page (all twenty tabs, at laptop size and on a phone) and in the activity log:
+
+- My day opened for Mack with 82 people owed, 556 to message and 263 records to fix. Of the 82, 36 had stopped answering us and were waiting on nobody, and only 21 of the rest were from the last two weeks. Promises Hemang had made stood on Mack's page, because a row went by the CRM owner.
+- The buttons that take something off a list were hardly ever pressed. A login without the right to change Zoho could press none of them, and the Christmas list was worked for hours on one of those.
+- The header took about 250 of the 800 pixels of a laptop screen on every tab. On Founder Network the first person stood seven screens down.
+- Every overdue-looking thing was red or amber: all 18 lines of the Overview's backlog, all four tasks on one page. A week that had not begun read "Behind, 0 of 12".
+- Two tabs counted referred deals two ways and neither said so: 26 of 20 and ahead of pace on one, 1 against 8.9 on the other.
+- Half of the replies Mack owed said only that nothing had gone back, not what the person had written.
+
+*The seven, and where each one is written down*:
+
+1. My day: [My day is a list one person can finish](my-day-and-tasks.md#my-day-is-a-list-one-person-can-finish).
+2. Ticking things off, Wishes first: [Ten at a time](wishes.md#ten-at-a-time) and [The right to mark things done](logins-and-roles.md#the-right-to-mark-things-done), which does not reach Zoho.
+3. Numbers that agree: [Two counts of referred deals, said on both tabs](referrals-partner-view.md#two-counts-of-referred-deals-said-on-both-tabs), [The list first, and a week that has not begun](b2b-tab.md#the-list-first-and-a-week-that-has-not-begun), the task counts on My day, and the figures cut off at laptop widths ([One line of header, and red only for what is late](page-shell.md#one-line-of-header-and-red-only-for-what-is-late)).
+4. The first action on the first screen: the header (the same entry), the B2B list (the same entry) and [Founder Network in three views](founder-network.md#founder-network-in-three-views).
+5. Red only for what is late: the entry of the header again.
+6. What people wrote: [Whose move it is, and their words](follow-up-lists.md#whose-move-it-is-and-their-words).
+7. [A step for the week](deals-and-targets.md#a-step-for-the-week) beside each big target.
+
+*What it asks of every new card*:
+
+- The first screen holds the first thing to do. Counts, filters and explanations come after it.
+- One filled button on a list (`.cc-do-first`), an outlined one for the main action of each other row (`.cc-do`), and quiet underlined text for what settles a row or puts it away (`.cc-soft`).
+- Red is for a day that has passed. A pool nobody can empty is plain ink, and so is a target that is far off.
+- A list says how many it asks for today, not how many there are.
+- A count and the button that opens it say the same number.
+
+*Left as they were*: Sales process, which already says one thing first; the phone layout; every target ("keep them as the same", Dec 24); and the reds Hemang asked for in so many words: the follow-up goal and its calendar under Who we spoke with, the cards of the Numbers view of the B2B tab, the campaign bars, the partner funnel.
+
+*Not known*: whether people take to it. Look at the activity log after Jan 11: how often "I sent it", "Mark sent" and "No answer needed" are pressed, and how many of a day's seven are gone by evening.
+
+**Undo**: each part has its own way back under the entry it points to.
