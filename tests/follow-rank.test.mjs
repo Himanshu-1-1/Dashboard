@@ -133,6 +133,8 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   for (const t of ['Not right now. Please send the pricing first', 'Maybe we can talk about the Q1 rollout', 'Probably best to email me the deck', 'We may need two engineers in January']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
+  for (const t of ['It was pleasure connecting with you Dana.', 'It was such a pleasure meeting you both', 'gotcha.', 'Understood', 'Hello Sam, Ignore this email.', 'Please disregard my previous message']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Yes', 'It was a pleasure meeting you. Our team needs two engineers in March.', 'Please ignore the last file. Please use this one and send it back']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Brief - Discussion 12.09.26.docx', 'PITCH DECK_24DEC2026.pdf']) assert.equal(F.isAck(t), true, `${t}: a file with no words`);
   for (const t of ['Please review the attached contract.pdf', 'Can you open pricing.xlsx?', 'The new contract.pdf has a clause we cannot sign as it stands today, so I would like to change it before we send it on.docx']) assert.equal(F.isAck(t), false, t);
   for (const t of ['I checked with a few people and nobody is ready to start. I will try again tomorrow and keep you posted as I hear more', 'We will review it this week and get back to you']) assert.equal(F.saysLater(t), true, t);
