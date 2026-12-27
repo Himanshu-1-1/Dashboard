@@ -50,7 +50,28 @@
 .cc-ws-opt:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .cc-ws-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 10px; resize: vertical; field-sizing: content; min-height: 3.9em; }
 .cc-ws-acts a.cc-go { text-decoration: none; }
-.cc-ws-acts > :first-child, .cc-ws-hot { font-weight: 600; border-color: var(--color-fg); }
+.cc-ws-acts > .cc-go:first-child:not(.cc-soft), .cc-ws-hot { font-weight: 600; border-color: var(--color-fg); }
+.cc-ws-extra { padding-top: 2px; }
+.cc-ws-extra[hidden] { display: none; }
+.cc-ws-extra > .cc-go:first-child { font-weight: 400; border-color: var(--color-border-line); }
+.cc-ws-ask { font-size: 14px; font-weight: 600; margin-right: 4px; }
+.cc-ws-from { margin: 0; font-size: 12.5px; color: var(--color-fg-muted); }
+/* ten at a time */
+.cc-ws-topcard { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.cc-ws-topcard > .cc-card-head { margin: 0; }
+.cc-ws-topcard > .cc-ws-note { flex-basis: 100%; }
+.cc-ws-tools { justify-content: space-between; }
+.cc-ws-ten { display: grid; gap: 4px; }
+.cc-ws-tenhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 6px; }
+.cc-ws-tenhead > h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.cc-ws-tenhead > .cc-done-bar { flex: 1 1 8rem; max-width: 16rem; align-self: center; }
+.cc-ws-tenfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 10px; border-top: 1px solid var(--color-border-line); }
+.cc-ws-now .cc-ws-acts > .cc-do { background: var(--color-fg); color: var(--color-bg); }
+.cc-ws-rowdone { padding: 8px 0; }
+.cc-ws-rowdone .cc-ws-name { font-weight: 400; color: var(--color-fg-muted); }
+.cc-ws-donebox { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.cc-ws-whole { margin: 0; }
+.cc-ws-how > .cc-ws-note { max-width: 46rem; margin: 4px 0; }
 .cc-ws-done { font-size: 13px; color: var(--color-ok); font-weight: 600; }
 .cc-ws-err { font-size: 13px; color: var(--color-bad); }
 .cc-ws-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--color-fg-muted); }

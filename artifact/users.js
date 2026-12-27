@@ -23,6 +23,7 @@
   const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
   const PERM_HELP = {
     zoho: 'Can change Zoho from the dashboard (Priority, owner, tasks, meetings, new deals), one confirmed change at a time, and save edited messages for everyone. Needs all the data.',
+    marks: 'Can tick things off for everyone: a message or a wish as sent, no answer needed, and who is on a wish list. Changes nothing in Zoho. Comes with Changes Zoho. Needs all the data.',
     legal: 'Can use Legal review.',
     activity: 'Can see the activity log: who used the dashboard and what they changed. Needs all the data.',
     manage: 'Can open this screen and manage other people’s logins, never their own, and never give what they don’t have themselves.',
@@ -32,7 +33,7 @@
      own login has. The backend checks it again; here it only keeps a box from being ticked for nothing. */
   const GIVE = () => (S.data && S.data.give) || { all: true };
   const mayGive = {
-    perm: (k) => { const g = GIVE(); return g.all || (g.perms || []).includes(k); },
+    perm: (k) => { const g = GIVE(); return g.all || (g.perms || []).includes(k); }, /* the backend counts Marks things done as held by whoever changes Zoho */
     everyTab: () => { const g = GIVE(); return g.all || !g.tabs; },
     tab: (id) => { const g = GIVE(); return g.all || ((!g.tabs || g.tabs.includes(id)) && (id !== ((S.data.rules || {}).pay_tab) || g.pay)); },
     role: (k) => { const g = GIVE(); if (g.all) return true; const R = S.data.rules || {}; if (k === R.demo_role) return true; if (k === R.pay_role && !g.pay) return false; return g.full || (R.role_parts || {})[k] !== null; },
@@ -53,7 +54,7 @@
     deals: 'every deal, with its stage history',
     boxbyte: 'Box Byte’s leads (their outreach records and the Zoho contacts that are Box Byte’s, with no email or phone)',
   };
-  const NEEDS_ALL = ['zoho', 'activity'];
+  const NEEDS_ALL = ['zoho', 'marks', 'activity'];
   const ACTION_WORD = { brand: 'Logo and colors', add: 'Added', update: 'Changed', password: 'New password', rename: 'Renamed', signout: 'Signed out', remove: 'Removed', retire: 'Retired the shared passcode', import: 'Carried over' };
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -288,8 +289,9 @@
   };
 
   /* ---------- the form for adding a person or changing one ---------- */
-  /* the three who may change their own login may always choose their own tabs: nothing to tick */
-  const alwaysOn = (form, key) => Boolean(form.owner && key === 'views');
+  /* the three who may change their own login may always choose their own tabs, and whoever changes Zoho may tick things
+     off: nothing to tick */
+  const alwaysOn = (form, key) => Boolean((form.owner && key === 'views') || (key === 'marks' && form.perms.has('zoho')));
   const syncBoxes = (form) => {
     const demo = (S.data && S.data.rules && S.data.rules.demo_role) || null;
     const isDemo = Boolean(demo && form.roles.has(demo));
@@ -334,9 +336,9 @@
       form.permEls = form.permEls || new Map();
       form.permEls.set(p.key, box);
       box.disabled = Boolean((S.data.rules || {}).demo_role && form.roles.has(S.data.rules.demo_role)) || alwaysOn(form, p.key) || !mayGive.perm(p.key);
-      box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); if (form.onChange) form.onChange(); });
+      box.addEventListener('change', () => { if (box.checked) form.perms.add(p.key); else form.perms.delete(p.key); syncBoxes(form); if (form.onChange) form.onChange(); });
       const txt = el('span');
-      txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', alwaysOn(form, p.key) ? `Always on for ${GIVE().owners || 'them'}.` : PERM_HELP[p.key] || ''));
+      txt.append(el('strong', null, p.label), el('span', 'cc-usr-hint', p.key === 'views' && alwaysOn(form, p.key) ? `Always on for ${GIVE().owners || 'them'}.` : PERM_HELP[p.key] || ''));
       lab.append(box, txt);
       fs.append(lab);
     });

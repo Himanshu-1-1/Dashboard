@@ -27,8 +27,10 @@ const str = (v) => (v == null ? '' : String(v));
 const enc = new TextEncoder();
 export const TEAM = 'Team';
 export const DEPLOY = 'Deploy check';
-export const PERMS = ['zoho', 'legal', 'activity', 'manage', 'views'];
-export const PERM_LABEL = { zoho: 'Changes Zoho', legal: 'Legal review', activity: 'Activity log', manage: 'Manages logins', views: 'Can change which tabs they see' };
+/* `marks` (Dec 27, 2026): ticks a message or a wish off for everyone without being able to change Zoho (backend/marks.js
+   LIGHT). Whoever changes Zoho has it already, so having `zoho` counts as having it. */
+export const PERMS = ['zoho', 'marks', 'legal', 'activity', 'manage', 'views'];
+export const PERM_LABEL = { zoho: 'Changes Zoho', marks: 'Marks things done', legal: 'Legal review', activity: 'Activity log', manage: 'Manages logins', views: 'Can change which tabs they see' };
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 const TAB_RE = /^[a-z][a-z0-9]{1,15}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,64}$/;
@@ -277,9 +279,10 @@ const demoAlone = (roles, perms) => { if (roles.includes(DEMO_ROLE) && (roles.le
 const describe = (perms, tabs, roles) => `${roles.map((r) => ROLE_LABEL[r]).join(' and ')}; ${perms.length ? perms.map((p) => PERM_LABEL[p]).join(', ') : 'Looks only'}; ${tabs ? `${tabs.length} tab${tabs.length === 1 ? '' : 's'}` : 'every tab'}; ${describeScope(scopeOf(roles, tabs))}${payOf(roles, tabs) ? ', with payroll' : ''}`;
 /* What a login can do and see, and what of it another login does not have ('' when it has all of it). */
 const reachOf = (perms, tabs, roles) => ({ perms: [...perms], tabs: Array.isArray(tabs) ? tabs : null, scope: scopeOf(roles, tabs), pay: payOf(roles, tabs) });
+const holds = (perms, p) => perms.includes(p) || (p === 'marks' && perms.includes('zoho'));
 const beyond = (mine, theirs) => {
   if (theirs.scope.demo) return '';
-  const out = theirs.perms.filter((p) => !mine.perms.includes(p)).map((p) => `“${PERM_LABEL[p]}”`);
+  const out = theirs.perms.filter((p) => !holds(mine.perms, p)).map((p) => `“${PERM_LABEL[p]}”`);
   if (theirs.pay && !mine.pay) out.push('the Accounting tab with payroll');
   if (!theirs.tabs && mine.tabs) out.push('every tab');
   else if (theirs.tabs && mine.tabs) { const n = theirs.tabs.filter((t) => t !== PAY_TAB && !mine.tabs.includes(t)).length; if (n) out.push(n === 1 ? 'a tab you don’t see' : `${n} tabs you don’t see`); }
@@ -355,7 +358,7 @@ export async function listLogins(env, now, who) {
   return {
     ok: true, me: who.name, people, perms: PERMS.map((k) => ({ key: k, label: PERM_LABEL[k] })),
     /* what this manager may give: everything for one of the three, otherwise what their own login has */
-    give: isOwner(env, who.name) ? { all: true, owners: allOf(env) } : { all: false, owners: allOf(env), perms: PERMS.filter((p) => who.perms.has(p)), tabs: who.tabs || null, pay: Boolean(who.pay), full: !who.scope || Boolean(who.scope.full) },
+    give: isOwner(env, who.name) ? { all: true, owners: allOf(env) } : { all: false, owners: allOf(env), perms: PERMS.filter((p) => holds([...who.perms], p)), tabs: who.tabs || null, pay: Boolean(who.pay), full: !who.scope || Boolean(who.scope.full) },
     /* the rule the screen uses to say what data a person will get as the boxes are ticked (backend/scope.js) */
     roles: ROLES.map((k) => ({ key: k, label: ROLE_LABEL[k] })), rules: { parts: PARTS, tab_parts: TAB_PARTS, role_parts: ROLE_PARTS, pay_tab: PAY_TAB, pay_role: 'accounting', demo_role: DEMO_ROLE },
     team: { ...t, devices: t.open ? tb.devices.length : 0, last_seen: tb.last },

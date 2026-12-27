@@ -156,3 +156,33 @@ test('wishes have a limit and a list of their own, so hundreds of them never cro
   assert.equal((await call('POST', '/marks', { body: { kind: 'noacct_dismiss', ref: C1 } })).status, 200, 'four hundred wishes today leave the other marks alone'); assert.equal((await call('POST', '/marks', { body: { kind: 'wish_sent', ref: `${C1}|christmas-2026` } })).status, 200);
   const list = (await call('GET', '/marks')).json.marks; assert.equal(list.length, 402); assert.ok(!list.some((m) => /christmas-2025/.test(m.ref)), 'last year’s are not read any more');
 });
+
+test('a login that marks things done ticks messages and wishes off, and nothing else', async () => {
+  const { call, rows, env } = setup();
+  seedLogins(env.DB.sqlite, { Tess: ['marks'] });
+  const as = (method, path, body) => call(method, path, { user: 'Tess', body });
+  const got = (await as('GET', '/marks')).json;
+  assert.equal(got.can_mark, true);
+  assert.deepEqual([...got.mark_kinds].sort(), ['missed_skip', 'sent', 'wish_off', 'wish_on', 'wish_sent']);
+  const mine = [
+    { kind: 'sent', ref: `${C1}|${today}`, note: 'LinkedIn' }, { kind: 'wish_sent', ref: `${C1}|new_year-2027`, note: 'WhatsApp' },
+    { kind: 'wish_off', ref: `${C1}|holi` }, { kind: 'missed_skip', ref: `reply:z:${C1}:${today}` },
+  ];
+  for (const body of mine) assert.equal((await as('POST', '/marks', body)).status, 200, body.kind);
+  assert.deepEqual([...new Set(rows('marks').map((r) => r.by))], ['Tess']);
+  /* a mark that changes a count, or a list of records to fix, is not theirs to make or to take away */
+  for (const body of [{ kind: 'meeting_void', ref: `${C1}|${today}` }, { kind: 'meeting_held', ref: `${C1}|${today}` }, { kind: 'noacct_dismiss', ref: C1 }, { kind: 'nz_dismiss', ref: '0123456789abcdef' }]) {
+    const r = await as('POST', '/marks', body);
+    assert.equal(r.status, 403, body.kind);
+    assert.match(r.json.error, /messages and wishes/);
+  }
+  await call('POST', '/marks', { body: { kind: 'meeting_void', ref: `${C1}|${today}` } });
+  assert.equal((await as('POST', '/marks/clear', { kind: 'meeting_void', ref: `${C1}|${today}` })).status, 403);
+  assert.equal((await as('POST', '/marks/clear', { kind: 'wish_off', ref: `${C1}|holi` })).status, 200);
+  assert.equal((await as('POST', '/sent/words', { zid: C1, day: today, text: 'What went out, word for word.' })).status, 200, 'the words that went with it');
+  /* and it opens no way into Zoho, nor to the messages saved for everyone */
+  assert.equal((await as('GET', '/changes')).json.can_change, false);
+  assert.equal((await as('POST', '/changes', { kind: 'priority', id: C1, to: '1' })).status, 403);
+  assert.equal((await as('POST', '/drafts', { zid: C1, message: 'Hello' })).status, 403);
+  assert.equal((await call('GET', '/marks')).json.mark_kinds, null, 'whoever changes Zoho may mark anything');
+});

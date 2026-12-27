@@ -285,7 +285,7 @@ test('someone who manages logins cannot change their own, nor one of the threeâ€
   const list = (await as('GET', '/logins')).json;
   const mine = list.people.find((p) => p.name === 'Shruti'); const mack = list.people.find((p) => p.name === 'Mack');
   assert.match(mine.held, /can change their own login/); assert.match(mack.held, /changed only by/); assert.equal(mack.owner, true);
-  assert.deepEqual([list.give.all, list.give.perms, list.give.tabs, list.give.pay], [false, ['zoho', 'manage'], some, false]);
+  assert.deepEqual([list.give.all, list.give.perms, list.give.tabs, list.give.pay], [false, ['zoho', 'marks', 'manage'], some, false]);
   for (const [action, body] of [['update', { id: mine.id, perms: ['zoho', 'manage'], tabs: [...some, 'acct'] }], ['update', { id: mine.id, perms: ['zoho', 'manage', 'legal'], tabs: some }], ['password', { id: mine.id, v: v('shruti2') }]]) {
     const r = await as('POST', '/logins/' + action, body);
     assert.deepEqual([r.status, r.json.code], [403, 'own'], action);
@@ -316,6 +316,8 @@ test('a manager who is not one of the three gives only what they have, and never
     const r = await give(...args);
     assert.deepEqual([r.status, r.json.code], [403, 'give'], why);
   }
+  assert.equal((await give(['zoho'], ['today', 'deals'])).status, 200);
+  assert.equal((await give(['marks'], ['today', 'deals'])).status, 200, 'marking things done comes with changing Zoho, so whoever has that can give it');
   assert.equal((await give(['zoho'], ['today', 'deals'])).status, 200);
   const more = await as('POST', '/logins/add', { name: 'Second', v: v('second-own-password-005'), perms: ['zoho'], tabs: null });
   assert.deepEqual([more.status, more.json.code], [403, 'give'], 'nor through a new login');
