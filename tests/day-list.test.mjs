@@ -105,3 +105,15 @@ test('what got done: this week, and last week on a Monday and a Tuesday', () => 
   assert.deepEqual(R.weekOf({ done, met, ownerOf, who: '', day: '2026-12-08' }), { last: true, from: '2026-11-30', to: '2026-12-06', wrote: 44, back: 20, met: 1 });
   assert.deepEqual(R.weekOf({ who: 'Mack', day }), { last: false, from: '2026-12-07', to: day, wrote: 0, back: 0, met: 0 }, 'a build without the counts says nothing');
 });
+
+test('a line says what to do, in their words where there are any', () => {
+  const flag = (f) => R.wordsOf({ kind: 'reply', flag: Object.assign({ kind: 'reply', said: '', about: '' }, f), p: {} }, true);
+  assert.equal(flag({ ch: 'LinkedIn', said: 'Can we talk?' }).what, 'Reply on LinkedIn');
+  const note = flag({ ch: 'Conversation note', about: 'Dana asked for a call.' });
+  assert.deepEqual([note.what, note.note, note.none], ['Reply to their message', 'Dana asked for a call.', false], 'a note is where we read it, not where to answer');
+  assert.equal(flag({ ch: 'WhatsApp' }).none, true, 'with neither on record the row says so');
+  const promised = { kind: 'step', flag: { kind: 'promise', step: 'Send the form' }, p: {}, doer: 'Shruti' };
+  assert.deepEqual([R.wordsOf(promised, false).what, R.wordsOf(promised, true).what], ['Shruti promised', 'You promised']);
+  const row = { kind: 'reply', row: { what: 'Reply on Email', said: '', about: '' } };
+  assert.deepEqual([R.wordsOf(row, true).what, R.wordsOf(row, true).none], ['Reply on Email', true]);
+});

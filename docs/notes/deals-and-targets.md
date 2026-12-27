@@ -119,6 +119,6 @@ In the daily deal review a signed deal at Closed covers what the client says abo
 
 *Path to target on My day* shows the money, the days left and the step. What can close the gap and each campaign's number are behind Show what can close it; on the Deals tab all of it stands open. "Not in reach yet" is no longer red.
 
-*Checked*: 6 unit tests; the page on made-up data; the figures on the live data against a count by hand.
+*Checked*: 6 unit tests; the page on made-up data; the steps for the Founder Network, the referral agreements, the referred deals and the B2B meetings on the live data against a separate count of the same weeks.
 
 **Undo**: drop `week-step.js` from `refresh.yml`, `.gitignore` and `site/index.html`. Every place that asks for it works without.

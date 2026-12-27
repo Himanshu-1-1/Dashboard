@@ -169,7 +169,7 @@ All 4 automatic reviews so far came from completed or signed e-signature notices
 
 - First up to three replies, two of the person's own tasks, one thing we said we would do and one new message, so a day is never all of one kind. Then whatever is left: replies, tasks, steps and promises, questions left open, older ones of those, messages. Newest first in each, nothing older than 14 days before something newer.
 - One line per person. What else is open with them is said under it ("Also open").
-- The picks are kept on the device by id for that Central-time day (`cc-md-today-v1`: ids and dates, never a name or a word). They are made only once every list has loaded, 12 seconds at most.
+- The picks are kept on the device by id for that Central-time day (`cc-md-today-v1`: ids and dates, never a name or a word). They are made only once every list has loaded, 12 seconds at most, and until then the folded lists show no count: on the live data one climbed from 2 to 13 while the page was read.
 - With nothing open for somebody it says so and offers everyone's.
 - Gone from the lists is done, whoever did it and however: a message the bot read, I sent it, No answer needed, a tick. Someone who writes after the list was made is added at the top, marked New. Not today takes a line off until tomorrow. With everything done it offers five more.
 
@@ -194,7 +194,7 @@ All 4 automatic reviews so far came from completed or signed e-signature notices
 
 *Replaces*: "Keep my tasks at the top" (the folded tasks stay open once opened), the counts on the names, the chips that jumped to each list, and the line that put We owe before the person's tasks.
 
-*Checked*: 11 unit tests for the list and 17 for My day; the page on made-up data as Hemang, Shruti and Devjet, light, dark and on a phone; the branch on the live data, looking only.
+*Checked*: 12 unit tests for the list and 11 for My day; the page on made-up data as Hemang, Shruti and Devjet, light, dark and on a phone; the branch on the live data, looking only, for each person on it.
 
 *Not known*: whether seven is the right number (`SET.n`).
 

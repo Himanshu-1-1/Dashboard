@@ -127,7 +127,24 @@
     const people = (met || []).filter((r) => r && (r.days || []).some((d) => d >= from && d <= to) && (!who || same(ownerOf ? ownerOf(r.id) : '', who)));
     return { last, from, to, wrote: row ? Number(row.wrote) || 0 : 0, back: row ? Number(row.back) || 0 : 0, met: people.length };
   }
-  return { SET, thingsOf, pick, listOf, putOff, addMore, weekOf, clean };
+
+  const KIND = { reply: 'Reply', step: 'We owe a step', ask: 'A question of theirs is open', next: 'Message next' };
+  /* The words of one line: what to do, what they wrote or what we said, and why it is here. */
+  const wordsOf = (x, mine) => {
+    const r = x.row; const f = x.flag; const by = x.doer || (r && r.owner) || '';
+    const did = (verb) => (mine ? `You ${verb}` : `${by || 'We'} ${verb}`);
+    if (r) {
+      if (x.kind === 'reply') return { what: r.what || KIND.reply, said: str(r.said), note: str(r.about), none: !r.said && !r.about };
+      if (x.kind === 'next') return { what: r.what || KIND.next, note: r.why || '' };
+      return { what: r.kind === 'We promised' ? did('promised') : r.kind, step: r.what, note: r.kind === 'We promised' ? '' : r.why || '' };
+    }
+    /* a conversation note or a screenshot is where we read it, not where to answer */
+    if (f.kind === 'reply') return { what: !f.ch || /^(?:conversation note|chat|chat screenshot|other)$/i.test(f.ch) ? 'Reply to their message' : `Reply on ${f.ch}`, said: str(f.said), note: str(f.about), none: !f.said && !f.about };
+    if (f.kind === 'promise') return { what: did('promised'), step: f.step };
+    if (f.kind === 'said') return { what: 'We said we would', step: f.step, said: str(f.said) };
+    return { what: 'They asked', step: f.step, said: str(f.said) };
+  };
+  return { SET, thingsOf, pick, listOf, putOff, addMore, weekOf, wordsOf, clean };
 }));
 
 (() => {
@@ -153,24 +170,7 @@
   };
 
   const called = new Map(); /* what a line was called while it was open, for the line that says it is done; never stored */
-  const KIND = { reply: 'Reply', step: 'We owe a step', ask: 'A question of theirs is open', next: 'Message next' };
   const DONE = { r: 'answered', n: 'written to', t: 'done' };
-
-  /* The words of one line: what to do, what they wrote or what we said, and why it is here. */
-  const wordsOf = (x, mine) => {
-    const r = x.row; const f = x.flag; const by = x.doer || (r && r.owner) || '';
-    const did = (verb) => (mine ? `You ${verb}` : `${by || 'We'} ${verb}`);
-    if (r) {
-      if (x.kind === 'reply') return { what: r.what || KIND.reply, said: str(r.said), note: str(r.about), none: !r.said && !r.about };
-      if (x.kind === 'next') return { what: r.what || KIND.next, note: r.why || '' };
-      return { what: r.kind === 'We promised' ? did('promised') : r.kind, step: r.what, note: r.kind === 'We promised' ? '' : r.why || '' };
-    }
-    /* a conversation note or a screenshot is where we read it, not where to answer */
-    if (f.kind === 'reply') return { what: !f.ch || /^(?:conversation note|chat|chat screenshot|other)$/i.test(f.ch) ? 'Reply to their message' : `Reply on ${f.ch}`, said: str(f.said), note: str(f.about), none: !f.said && !f.about };
-    if (f.kind === 'promise') return { what: did('promised'), step: f.step };
-    if (f.kind === 'said') return { what: 'We said we would', step: f.step, said: str(f.said) };
-    return { what: 'They asked', step: f.step, said: str(f.said) };
-  };
 
   /* `cx`: { who, mine, day, now, things, ready, doneTasks, name(zid), nameNode(row), camps(row), draftBox(row, key), sinceF(t),
      open: Set of keys whose message is open, redraw(), other: 'tasks' note } */
@@ -221,7 +221,7 @@
 
   const notToday = (key, cx) => { const b = btn('cc-go cc-soft', 'Not today', () => { const rec = read()[cx.who || '*']; if (rec) { keep(cx.who, R.putOff(rec, key)); cx.redraw(); } }); b.title = 'Off this list until tomorrow, on this device. It stays open on the lists below.'; return b; };
   function personRow(li, x, line, cx) {
-    const w = wordsOf(x, cx.mine); const r = x.row || { zid: x.p.zid, name: x.p.name, company: x.p.company, camp: x.p.camp, priority: x.p.priority, kind: x.kind === 'reply' ? 'Reply owed' : '' };
+    const w = R.wordsOf(x, cx.mine); const r = x.row || { zid: x.p.zid, name: x.p.name, company: x.p.company, camp: x.p.camp, priority: x.p.priority, kind: x.kind === 'reply' ? 'Reply owed' : '' };
     const who = el('div', 'cc-dy-who'); const nm = el('span', 'cc-dy-name'); nm.append(cx.nameNode(r)); who.append(nm); if (r.company) who.append(el('small', null, r.company));
     const place = x.p && x.p.nz ? (x.p.lead ? 'A Lead, not a Contact' : 'Not in Zoho') : cx.camps(r); if (place) who.append(el('small', null, place));
     const what = el('div', 'cc-dy-what'); const top = el('p', 'cc-dy-top');
@@ -232,7 +232,7 @@
     if (w.note) what.append(el('p', 'cc-dy-note', w.note));
     if (w.none) what.append(el('p', 'cc-dy-note', 'What they wrote is not on record here. Open the chat to read it.'));
     if (!cx.mine && !cx.who) { const d = x.doer || (r && r.owner); what.append(el('p', 'cc-dy-note', d ? `For ${d}` : 'Nobody is assigned')); }
-    const also = [...((r && r.also) || []), ...x.also.map((y) => { const o = wordsOf(y, cx.mine); return o.step || o.what; })].filter(Boolean).map(brief);
+    const also = [...((r && r.also) || []), ...x.also.map((y) => { const o = R.wordsOf(y, cx.mine); return o.step || o.what; })].filter(Boolean).map(brief);
     if (also.length) what.append(el('p', 'cc-dy-note', `Also open: ${also.slice(0, 2).join('; ')}${also.length > 2 ? `; and ${also.length - 2} more` : ''}`));
     const acts = el('div', 'cc-dy-acts'); const known = Boolean(r.zid);
     if (known) {

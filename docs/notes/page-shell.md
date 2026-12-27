@@ -237,6 +237,6 @@ Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from t
 
 *Left red on purpose* are the ones Hemang asked for in so many words; they are listed in the review.
 
-*Checked*: every tab on made-up data, light and dark, at 390, 1000 and 1440 px; the branch on the live data at 1440 and 1536 px, looking only.
+*Checked*: every tab on made-up data, light and dark, at 390, 1000 and 1440 px; the branch on the live data at 1280, 1366, 1440 and 1536 px, looking only: no error on any of the 20 tabs, nothing wider than the screen, no figure cut off.
 
 **Undo**: in the styles of `site/index.html`, the `min-width: 761px` block that starts "On a wide screen the name, the search and the sign-out stand on one line" for the header; in `backlog` of the same file, the last word of each row (`pool`, `warn`, `bad`) for the red.
