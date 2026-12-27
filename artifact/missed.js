@@ -36,11 +36,11 @@
   const DAY = 864e5;
   const str = (v) => (v == null ? '' : String(v));
   const OWN_CO = /tech\s*transpire|true\s*lean|akhani/i;
-  const ACK_RE = /^[\s\W]*(thanks?|thank you|thank u|ty|ok(ay)?|great|perfect|sounds good|got it|noted|sure|will do|you too|same to you|welcome|happy|merry|congrat|\u{1F44D}|\u{1F64F})/iu;
-  /* a file sent with no words (a WhatsApp attachment shows as its file name) asks nothing either */
-  const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
-  const isAck = (text) => Boolean(text) && !/\?/.test(text) && ((text.length < 70 && ACK_RE.test(text)) || FILE_RE.test(str(text).trim()));
-  const LATER_RE = /\b(after the (holidays?|new year|break)|in the new year|in (january|february|march|q1)|next (week|month|quarter|year)|early (january|next year|next month)|circle back|touch base (in|after|next|again)|(reach|check) (back )?(out|in)( to me| with me)? (in|after|next|again)|follow up (with me )?(in|after|next)|let'?s (re)?connect (in|after|next)|ping me (in|after|next)|when i('| a)?m back)\b/i;
+  /* Whether a message of theirs waits on us is one decision, the follow-up order's (follow-rank.js `waitingOn`), read over
+     every source at once. This card had its own until Dec 27, 2026: a thank-you hid behind an older question and came back
+     from the WhatsApp notes unread, with the usual length of that person's messages where its words should be, so the
+     day's list asked for an answer to "19". */
+  const FR = () => (typeof window !== 'undefined' && window.CC_FOLLOW) || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./follow-rank.js') : null);
   const RANK = { reply: 0, ask: 1, said: 2, promise: 2, met: 3, later: 4, intro: 5, quiet: 6 };
   const LABEL = { reply: 'They wrote, no answer', ask: 'Their question is open', said: 'We said we would', promise: 'We promised', met: 'Met, nothing since', later: 'Asked us to come back', intro: 'Introduced, never contacted', quiet: 'Client gone quiet' };
   const BOT_OK = new Set(['partner', 'prospect', 'client', 'advisor']);
@@ -53,46 +53,47 @@
   const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 
   function flagsOf(inp) {
-    const now = inp.now; const skipped = inp.skipped || (() => false);
+    const now = inp.now; const skipped = inp.skipped || (() => false); const F = FR();
     const byZ = new Map((inp.contacts || []).map((c) => [str(c.id), c]));
     const S = new Map();
     const get = (key, seed) => {
       let s = S.get(key);
       if (!s) {
-        s = Object.assign({ key, zid: null, pid: null, name: '', company: '', bot: '', lead: false, in: null, out: null, held: 0, next: 0, promises: [] }, seed || {});
+        s = Object.assign({ key, zid: null, pid: null, name: '', company: '', bot: '', lead: false, theirs: [], ours: [], held: 0, next: 0, inv: 0, promises: [] }, seed || {});
         if (key.startsWith('z:')) { s.zid = key.slice(2); s.z = byZ.get(s.zid) || null; if (s.z) { s.name = s.z.name || s.name; s.company = s.z.account || s.company; } }
         S.set(key, s);
       }
       return s;
     };
-    /* `v` is the build's reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later' */
-    const putIn = (s, t, ch, text, v, to, about) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text), v: v || '', to: to || [], about: str(about) }; };
-    const putOut = (s, t, ch, by) => { if (Number.isFinite(t) && (!s.out || t > s.out.t)) s.out = { t, ch, by: str(by) }; };
+    /* One message, either way, as `waitingOn` takes it: a source that gives only a day keeps the day. `v` is the build's
+       reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later'. */
+    const put = (arr, at, ch, more) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push(Object.assign({ t, ch }, /^\d{4}-\d\d-\d\d$/.test(str(at)) ? { day: str(at) } : {}, more)); };
+    const putIn = (s, at, ch, more) => put(s.theirs, at, ch, more);
+    const putOut = (s, at, ch, by, more) => put(s.ours, at, ch, Object.assign({ by: str(by) }, more));
     const putHeld = (s, t) => { if (Number.isFinite(t) && t <= now && t > s.held) s.held = t; };
     const putNext = (s, t) => { if (Number.isFinite(t) && t > now && (!s.next || t < s.next)) s.next = t; };
 
     for (const r of inp.touch || []) {
       if (!r || !r.key) continue;
       const s = get(r.key, { pid: r.pid || null, name: r.name || '', company: r.org || '', bot: r.rel || '', lead: Boolean(r.lead) });
-      /* a thank-you after their question does not answer it: the question is the message that counts */
-      const asks = r.in && r.in.v === 'no' && r.ask ? r.ask : r.in;
-      if (asks) putIn(s, Date.parse(asks.at), asks.ch, asks.text, asks.v, asks.to);
+      [r.in, r.ask].forEach((e) => { if (e) putIn(s, e.at, e.ch, { text: str(e.text), v: e.v || undefined, to: e.to || [] }); });
+      Object.entries(r.quiet || {}).forEach(([ch, at]) => putIn(s, at, ch, { v: 'no' }));
       s.inv = Date.parse(r.inv) || 0;
-      if (r.out) putOut(s, Date.parse(r.out.at), r.out.ch, r.out.by);
+      if (r.out) putOut(s, r.out.at, r.out.ch, r.out.by);
       putHeld(s, Date.parse(r.held)); putHeld(s, Date.parse(r.call)); putNext(s, Date.parse(r.next));
       (r.promises || []).forEach((p) => s.promises.push(p));
     }
     const zOnly = (zid) => (byZ.has(str(zid)) ? get('z:' + str(zid)) : null);
-    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, Date.parse(e.ours + 'T23:59:00Z') + 6 * 36e5, 'Conversation note', ''); if (e.theirs) { const w = e.last || {}; putIn(s, Date.parse(e.theirs + 'T18:00:00Z'), w.app || 'Conversation note', w.said, '', null, w.about); } });
-    for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, Date.parse(r.last_out), 'LinkedIn', 'Mack'); putIn(s, Date.parse(r.last_in), 'LinkedIn', '', '', ['Mack']); }
-    for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; putOut(s, Date.parse(t.last_ours), 'WhatsApp', t.last_ours_by); putIn(s, Date.parse(t.last_theirs), 'WhatsApp', t.their_words, '', t.last_ours_by ? [str(t.last_ours_by).split(' ')[0]] : []); }
+    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, e.ours, 'Chat', ''); if (e.theirs) { const w = e.last || {}; putIn(s, e.theirs, w.app || 'Chat', { text: str(w.said), note: str(w.about) }); } });
+    for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, r.last_out, 'LinkedIn', 'Mack'); putIn(s, r.last_in, 'LinkedIn', Object.assign({ to: ['Mack'], note: str(r.note) }, r.status && r.status !== 'none' ? { need: Boolean(r.reply_needed), upto: F.reviewedTo(r.last_in, r.as_of) } : {})); }
+    for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; const to = t.last_ours_by ? [str(t.last_ours_by).split(' ')[0]] : []; if (!(t.msgs || []).length) { putOut(s, t.last_ours, 'WhatsApp', t.last_ours_by); putIn(s, t.last_theirs, 'WhatsApp', { to }); } for (const m of t.msgs || []) { const w = str(m.t).trim(); if (m.side === 'ours') putOut(s, m.at, 'WhatsApp', m.by); else if (m.side === 'theirs') putIn(s, m.at, 'WhatsApp', { text: w, v: w ? undefined : 'no', to }); } }
     /* Box Byte wrote to them from one of our LinkedIn accounts: that is a message from our side (bb_track; Dec 24, 2026, 93
        of the 111 "introduced, never contacted" were people Box Byte had introduced and written to) */
     if ((inp.bb || []).length) {
       const bySlug = new Map(); for (const c of inp.contacts || []) if (c && c.li_slug) bySlug.set(str(c.li_slug).toLowerCase(), str(c.id));
-      for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, Date.parse(r.lo || r.fo), 'LinkedIn', 'Box Byte'); }
+      for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, r.lo || r.fo, 'LinkedIn', 'Box Byte'); }
     }
-    for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.t, m.channel || 'Marked sent', m.by); }
+    for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.exact === false && m.day ? m.day : m.t, m.channel || 'Marked sent', m.by, { mark: true }); }
     for (const m of inp.zmeet || []) { const s = zOnly(m.Who_Id_id); if (!s) continue; const t = Date.parse(m.Start_DateTime); putHeld(s, t); putNext(s, t); }
     for (const m of inp.mtg || []) { const s = zOnly(m.id); if (!s) continue; if (m.last) putHeld(s, Date.parse(m.last + 'T18:00:00Z')); if (m.next) putNext(s, Date.parse(m.next)); }
 
@@ -114,6 +115,8 @@
       p.flags.push(f);
     };
     const dayOf = (t) => ctDay(t);
+    /* the newest of these; a message known only by its day may be from any hour of it */
+    const lastOf = (list) => list.reduce((t, e) => Math.max(t, e.day ? Date.parse(e.day + 'T23:59:00Z') + 6 * 36e5 : e.t), 0);
     const said = (t) => nice(ctDay(t), now);
     const norm = (t) => str(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     for (const s of S.values()) {
@@ -127,17 +130,17 @@
       const camps = z ? z.camps || [] : [];
       const b2b = camps.includes('rp');
       const onReplyList = Boolean(z) && (b2b || camps.includes('fn')); /* Today's queue covers every B2B partner, at any Priority */
-      const outT = s.out ? s.out.t : 0; const inT = s.in ? s.in.t : 0;
+      const outT = lastOf(s.ours);
       /* a meeting settles their message when it was arranged after it, or when nobody knows when it was arranged */
-      const wroteLast = inT && inT > outT && !(s.held > inT) && !(s.next && !(s.inv && s.inv < inT));
-      const putOff = s.in && (s.in.v ? s.in.v === 'later' : LATER_RE.test(s.in.text));
-      const courtesy = s.in && (s.in.v ? s.in.v === 'no' : isAck(s.in.text));
+      const w = F.waitingOn({ theirs: s.theirs, ours: s.ours, settled: s.held ? [{ t: s.held }] : [], booked: { next: s.next || NaN, invited: s.inv || Infinity }, closed: (z && inp.closed && inp.closed.get(s.zid)) || [] }, now);
+      const m = w.msg; const inT = m ? m.t : 0; const on = m ? (m.ch === 'Chat' ? 'Conversation note' : m.ch) : ''; const day = m ? m.day || dayOf(inT) : '';
+      const wrote = m ? `${on}, ${nice(day, now)}${str(m.text).trim() ? ': “' + cut(m.text, 150) + '”' : str(m.note).trim() ? ': ' + cut(m.note, 150) : ''}` : '';
       const worth = !rd || rd.relevant;
       /* "reach out in January" is not a reply owed today: it waits a week, then reads as asked us to come back */
-      if (wroteLast && putOff) {
-        if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${dayOf(inT)}`, kind: 'later', t: inT, text: `${s.in.ch}, ${said(inT)}: “${cut(s.in.text, 150)}”` });
-      } else if (wroteLast && worth && !onReplyList && now - inT <= SET.replyDays * DAY && !courtesy) {
-        add(s, { key: `reply:${s.key}:${dayOf(inT)}`, kind: 'reply', t: inT, ch: s.in.ch, said: cut(s.in.text, 220), about: cut(s.in.about, 220), to: s.in.to, text: `${s.in.ch}, ${said(inT)}${s.in.text ? ': “' + cut(s.in.text, 150) + '”' : s.in.about ? ': ' + cut(s.in.about, 150) : ''}` });
+      if (w.state === 'later' || w.why === 'they said later') {
+        if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${day}`, kind: 'later', t: inT, text: wrote });
+      } else if (w.state === 'owed' && worth && !onReplyList && now - inT <= SET.replyDays * DAY) {
+        add(s, { key: `reply:${s.key}:${day}`, kind: 'reply', t: inT, ch: on, said: cut(m.text, 220), about: str(m.text).trim() ? '' : cut(m.note, 220), to: m.to || [], text: wrote });
       }
       const age = s.held ? (now - s.held) / DAY : -1;
       if (s.held && age >= SET.metMin && age <= SET.metMax && !(outT > s.held) && !s.next) {
@@ -160,7 +163,7 @@
         const kind = o.who === 'them' ? 'ask' : 'said';
         /* the same message is already flagged as a reply with no answer */
         const pp = people.get(s.key);
-        if (kind === 'ask' && pp && pp.flags.some((f) => f.kind === 'reply') && s.in && o.quote && norm(s.in.text).includes(norm(o.quote))) continue;
+        if (kind === 'ask' && pp && pp.flags.some((f) => f.kind === 'reply') && m && o.quote && norm(m.text).includes(norm(o.quote))) continue;
         /* or a teammate has said that message needs no answer, here or in Today's queue */
         if (kind === 'ask' && o.date && skipped(`reply:${s.key}:${str(o.date)}`)) continue;
         const t = Date.parse(str(o.date) + 'T18:00:00Z');
@@ -175,7 +178,7 @@
       const zid = str(r.id); const z = byZ.get(zid);
       if (!z || z.dnc || ['9', '11', '33'].includes(str(z.priority)) || OWN_CO.test(str(z.account))) continue;
       const s = S.get('z:' + zid);
-      if (s && (s.out || s.held || s.next)) continue;
+      if (s && (s.ours.length || s.held || s.next)) continue;
       const who = str(r.Introduced_By_Contact);
       add(s || get('z:' + zid), { key: `intro:z:${zid}`, kind: 'intro', t: Date.parse(r.Created_Time) || 0, text: `${who ? 'Introduced by ' + who : 'Introduced to us'}. No message from our side and no meeting is on record.` });
     }
@@ -187,7 +190,7 @@
         const a = clients.get(str(c.account_id || '')); if (!a) continue;
         const s = S.get('z:' + str(c.id));
         if (!a.contact) a.contact = str(c.id);
-        if (s) { a.any = true; a.last = Math.max(a.last, s.out ? s.out.t : 0, s.in ? s.in.t : 0, s.held); if (s.next) a.next = true; }
+        if (s) { a.any = true; a.last = Math.max(a.last, lastOf(s.ours), lastOf(s.theirs), s.held); if (s.next) a.next = true; }
       }
       for (const a of clients.values()) {
         if (!a.any || a.next || !a.last || now - a.last <= SET.quietDays * DAY || !byZ.has(a.contact)) continue;
@@ -202,7 +205,7 @@
     out.sort((a, b) => a.top - b.top || b.when - a.when || a.name.localeCompare(b.name));
     return out;
   }
-  return { SET, RANK, LABEL, flagsOf, isAck, LATER_RE };
+  return { SET, RANK, LABEL, flagsOf };
 }));
 
 (() => {
@@ -243,7 +246,7 @@
     const metLast = new Map(shared.map((r) => [String(r.id), r.last]));
     const touchOk = touch.map((r) => (shared.length && r.zid ? Object.assign({}, r, { held: null, call: metLast.get(String(r.zid)) ? r.call : null }) : r)).map((r) => (r.zid && r.held && gone(r.zid, r.held, { zoho: false, fireflies: false }) ? Object.assign({}, r, { held: null }) : r));
     const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, zmeet: shared.length ? [] : zmeet, mtg: shared.length ? shared : rowsOf('mtg_people'), bb: rowsOf('bb_track'),
-      intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k) });
+      intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k), closed: window.CC_FOLLOW ? window.CC_FOLLOW.closedIndex(marks) : null });
     memo = { sig, people };
     return people;
   };

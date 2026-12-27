@@ -88,6 +88,9 @@
   }
   /* a source's day is Central time, or the plain date of an export, which is UTC */
   const onDay = (t, day) => ctDay(t) === day || new Date(t).toISOString().slice(0, 10) === day;
+  /* How far a review of a LinkedIn conversation reaches: the message it read last, give or take the clocks, and never past
+     the export it was read from. */
+  const reviewedTo = (last, asOf) => { const a = ms(/^\d{4}-\d\d-\d\d$/.test(str(asOf)) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(ms(last) + SET.sameHours * H, Number.isFinite(a) ? a : Infinity); };
   const sameCh = (a, b) => a.ch === b.ch || a.ch === 'Chat' || b.ch === 'Chat';
   const bare = (t) => str(t).toLowerCase().replace(/\[(?:link|email|number)\]|https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
   const sameWords = (a, b) => { const x = bare(a); const y = bare(b); return x.length >= 40 && y.length >= 40 ? x.slice(0, 40) === y.slice(0, 40) : x.length >= 8 && x === y; };
@@ -265,12 +268,15 @@
      I run a staffing firm in Dallas.") is a message to answer. */
   /* "Reaching in 20 mins", "running a little late": said for that hour, and nobody answers it days later. */
   const ON_MY_WAY_RE = /^(?:(?:i(?:['’]m| am)|we(?:['’]re| are)) )?(?:reaching|on (?:my|our|the) way|almost (?:there|here)|running (?:[\w ]{1,16} )?late|parking|just parked|joining(?: now| in)?|be there in)\b/i;
+  /* a file sent with no words shows as its name (Possibly missed read it this way from Dec 10, 2026; every list does now) */
+  const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
   function isAck(text) {
     const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
     if (!t) return true;
     if (/\?/.test(t)) return false;
     if (!/[\p{L}\p{N}]/u.test(t)) return true;
     if (REQUEST_RE.test(t)) return false;
+    if (FILE_RE.test(t) && t.split(/\s+/).length <= 14) return true;
     if (ON_MY_WAY_RE.test(t) && t.split(/\s+/).length <= 8) return true;
     let kind = 0;
     for (const p of piecesOf(saidOf(t))) {
@@ -486,7 +492,7 @@
     return mate(by) || greeted(said) || named(step) || (told.length ? (told.includes(own) ? own : told[0]) : own);
   }
 
-  const api = { TEAM, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { TEAM, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

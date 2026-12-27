@@ -99,10 +99,6 @@
     arr.push(Object.assign({ t, ch, label }, isDay(at) ? { day: str(at) } : {}, more));
   };
   const boxName = (v) => { const b = str(v); return !b ? '' : /^info$/i.test(b) ? 'info@' : b[0].toUpperCase() + b.slice(1); };
-  const near36 = 36 * 36e5;
-  /* How far a review of a LinkedIn conversation reaches: the message it read last, give or take the clocks, and never past
-     the export it was read from. */
-  const reach = (last, asOf) => { const a = F.ms(isDay(asOf) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(F.ms(last) + near36, Number.isFinite(a) ? a : Infinity); };
   /* One of ours with only a day on it is left out when a source with a clock saw the same teammate on that channel that
      day: "somewhere on the 20th" would otherwise hide their answer from later on the 20th. A screenshot that does not name
      its app may be any channel's. One a note shows coming after theirs, or a teammate marked sent, always stands. */
@@ -153,7 +149,7 @@
       send(ml.last_out, 'Email', boxName(ml.last_out_by)); get(ml.last_in, 'Email');
       const md = mailDay.get(id); if (md) send(md.day, 'Email', str(md.by));
 
-      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: reach(last, asOf), note } : { note });
+      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: F.reviewedTo(last, asOf), note } : { note });
       send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', { ...read(l.status, l.reply_needed, l.last_in, l.as_of, l.note), to: ['Mack'] });
       if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', { ...read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note), to: ['Shruti'] }); }
       for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn', str(r.who)[0] ? { to: [boxName(r.who)] } : undefined); }
