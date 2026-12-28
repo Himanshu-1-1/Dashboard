@@ -144,6 +144,6 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 - Fixed words, fixed rules: no call to Claude and no credit. The request names days, the channel and the time of a meeting, never anything somebody wrote.
 - The line under the button says what the request is about.
 
-*Checked*: 7 unit tests; the page checks of the button, with a meeting booked, a reply owed and a signed partner; read for 700 people on the live data, looking only: every kind above came up but the promise, with no gap in any sentence.
+*Checked*: 7 unit tests; the page checks of the button, with a meeting booked, a reply owed and a signed partner; worked out for all 5,095 people of the campaigns on the live data of Dec 28, looking only: no gap in any sentence, and every kind above came up but the promise. Nine in ten are the first message or the first call, because that is how many we have never met.
 
 **Undo**: `need` out of `agent-copy.js`, and the first question back in `text`.
