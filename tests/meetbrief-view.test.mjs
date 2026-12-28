@@ -72,3 +72,12 @@ test('a Founder Network person’s brief says Mack may know more, whether or not
   assert.equal(R.fnNoteOf({ camps: [] }), null);
   assert.equal(R.fnNoteOf(null), null, 'someone not in the build gets no note');
 });
+
+test('a brief from when parts were cut by length shows whole sentences; a later one is left as it is', () => {
+  const old = { at: '2026-12-18T17:50:00Z', stage: 'Agreement sent and unsigned. A pilot was discussed. Partn', who: 'Runs a bakery with Dr. Sol', open: 'How is the second shop going?', why: { kind: 'stated', text: 'She wants to start in spring', ask: '' }, detail: { person: 'Bakes. Sails on week', questions: ['Which day'] } };
+  const m = R.mend(old);
+  assert.equal(m.stage, 'Agreement sent and unsigned. A pilot was discussed.'); assert.equal(m.who, 'Runs a bakery with Dr…', 'a title is not the end of a sentence'); assert.equal(m.open, old.open);
+  assert.equal(m.why.text, 'She wants to start in…'); assert.equal(m.why.ask, ''); assert.equal(m.detail.person, 'Bakes.'); assert.deepEqual(m.detail.questions, ['Which day']); assert.equal(old.stage.slice(-5), 'Partn', 'the row itself is not changed');
+  const now = { at: '2026-12-23T17:50:00Z', stage: 'Waiting on the menu', used: [{ day: '2026-12-18', at: '2026-12-18T11:50:00Z', stage: 'New to us. First cal' }] };
+  assert.equal(R.mend(now).stage, 'Waiting on the menu'); assert.equal(R.mend(now).used[0].stage, 'New to us.', 'the brief used for an earlier meeting may be an older one'); assert.equal(R.mend(null), null);
+});

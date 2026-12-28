@@ -1,15 +1,16 @@
 # Ask Claude, and the backend
 
-Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
+Files: `artifact/ask.js`, `artifact/ask.css`, `artifact/ask-data.js`, `artifact/agent-copy.js`, `backend/worker.js`, `backend/lookups.js`, `backend/wrangler.toml`, `backend/schema.sql`, `backend/derive.mjs`
 
-Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`
+Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/agent-copy.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 28, 2026)
 
 - A question starts from what the screen holds, and Claude can then look things up. The page runs the lookups (`ask-data.js`), only on data that login has already opened, and shows what was read.
 - Limits: 100 asks a person a day, $50 a month across everyone, both checked before Claude is called. Claude Sonnet 5.5 answers (`backend/wrangler.toml`).
 - Addresses, phone numbers, meeting links and passcodes are taken out before anything is sent. Records are given to Claude as data, never as instructions.
 - The backend keeps counts and edited messages, never the records or the questions.
+- On a person's page the same record can be copied for an AI agent of one's own. It goes to the clipboard and nowhere else, and needs no API credit.
 - When a holiday or their birthday is near, a person's page also offers to write the wish, from what was last said with them and for the day it is. Which one and when is in [wishes.md](wishes.md).
 
 **Also changed by**
@@ -114,3 +115,19 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 ## My day as Claude reads it
 
 **My day as Claude reads it** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). What Ask Claude is given of My day follows the page: what each reply said, what has been open for more than a month apart from the rest, and people who have gone quiet named as such, not as owed (`artifact/ask.js`). Nothing more is sent than the page shows.
+
+## Copy for your own AI agent
+
+**Copy for your own AI agent** (Hemang, Dec 28, 2026, 8:23 PM IST, with a picture of Ask Claude on a person's page: "Add a button here that says copy for your own AI agent"; branch `brief-fold-agent-copy`; `artifact/agent-copy.js`, placed by `briefBox` in `artifact/ask.js`).
+
+- The button stands beside "Ask Claude about ...". One press copies a text that stands on its own: who is asking and from which firm, what they want, the rules, and the record between `<records>` tags. A line under the button says what was copied.
+- What they want is the question typed in the box, word for word. With an empty box it is a first question: where we stand, what each side owes, what to say next and where.
+- The record is Ask Claude's own (`record` in `ask-data.js`, up to 120,000 characters), so everything taken out for Claude is taken out here: email addresses, phone numbers, meeting links and passcodes, pay, what the bot marked personal, the titles of private calendar entries. Asked for with `own`, it also leaves out the ids and the word of the lookups, which an outside agent does not have.
+- It holds what we said among ourselves about the person, marked internal, as it does for Claude. The rules in the text say that none of it goes into a message to someone outside.
+- **Nothing is sent.** The text goes to the clipboard, and where it is pasted is up to the person who pressed. It reads only what that login has already opened. The activity log gets "A record copied for an AI agent", with no name and nothing of what was typed.
+- It needs no backend and no API credit, so it works while Ask Claude is out of credit.
+- No button on a Do Not Contact record, which has no Ask Claude either, and none in a prospect's demo (`LEFT_OUT`).
+
+*Checked*: 5 unit tests; 14 page checks on made-up data (the text on the clipboard, with and without a question, no address, id or lookup in it, no call to the backend, a browser without the clipboard interface, a phone, a look-only login).
+
+**Undo**: drop `agent-copy.js` from `refresh.yml`, `.gitignore`, `site/index.html` and `LEFT_OUT`; `ask.js` then draws no button.

@@ -4,12 +4,13 @@ Files: `artifact/upcoming.js`, `artifact/upcoming.css`, `artifact/meetbrief.js`,
 
 Tests: `tests/meeting-briefs.test.mjs`, `tests/meeting-briefs-job.test.mjs`, `tests/meetbrief-view.test.mjs`, `tests/feed-derive.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 28, 2026)
 
 - A meeting is held when Zoho says Completed, a team-calendar entry nobody cancelled has passed, or a recorded call ran 5 minutes or more: once per person per Central-time day, and never on a day the team marked, or a recording or a note shows, as not having taken place.
 - Every tab reads that from one calc, `met_days` (`window.CC_MET(id)`, `CC_METBY()`). Do not use Zoho's own meeting counter.
 - Briefs are written three times a day by Claude Opus 5.6, with no word limit on any part (version b3), for everyone with a meeting from 2 days back to 7 days ahead, people not in Zoho included.
 - Which meeting, who leads it, every date and source, and what may read as Stated are decided in code, never by the model.
+- On a person's page the brief folds to one line. It is open the first time, then the way that browser last left it.
 
 **Also changed by**
 
@@ -138,3 +139,16 @@ Overview, ICP, Founder Network (both engines), Sales process, the 90-day card, t
 `CC_RULES.period` (Aug 17, 2026 to Jan 31, 2027; `fn-engine.js` keeps its own copy) and `CC_RULES.daysOff` / `workdays` (Thanksgiving week, Dec 25, Jan 1, Jan 18) decide every pace and every "working days left"; a meeting on a day off still counts toward its week.
 Signed partners are calc `signed_partners` (a signed agreement in Zoho Sign or a partnership deal at Closed, one row a partner).
 The Closed Won card names who signed and has no deal at Closed.
+
+## The brief on a person's page can be put away
+
+**The brief on a person's page can be put away** (Hemang, Dec 28, 2026, 8:22 PM IST, with a picture of a person's page and a frame around the whole brief: "Can you make this collapsible"; branch `brief-fold-agent-copy`; `artifact/meetbrief.js`, `meetbrief.css`).
+
+- The card's title is now a line that opens and closes it, as Send a New Year wish above it does. It works as [Who to contact, in order can be hidden](b2b-tab.md#who-to-contact-in-order-can-be-hidden) has since Dec 24: open the first time, then the way that browser last left it, for whoever is opened next (`cc-brief-meeting-shut-v1`, a flag and no name).
+- Put away, the line still says which meeting the brief is for, with the day and time, or the day it was written when no meeting is booked, and how many action items are overdue.
+- Only there. Under a row of Meetings today and coming up and on My day the brief already opens and closes with its row.
+- **A word cut in half**, seen in the same picture: until Dec 23 every part of a brief was cut at a number of characters, and those of people we met before then are not written again. `mend` shows the whole sentences of such a part (or the whole words, with an ellipsis, when it holds no whole sentence). A brief written since is never touched. What Ask Claude reads of it is mended too.
+
+*Checked*: a unit test for `mend`; 12 page checks on made-up data (the mouse, the keyboard, the next person, new data, a reload, another browser, the folds inside), light and dark.
+
+**Undo**: `opts.fold` and what it draws in `node`, and `mend` where the rows are read, in `artifact/meetbrief.js`.

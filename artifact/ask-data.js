@@ -338,9 +338,9 @@
       return out.filter((e) => Number.isFinite(e.t)).sort((a, b) => b.t - a.t);
     }
     const whoWords = (p, e, by = nameSaid(e.by)) => (e.side === 'us' ? `from our side${by && !/^our side$/i.test(by) ? ` (${by})` : ''}` : e.side === 'them' ? `from ${p ? 'them' : by || 'them'}` : e.side === 'note' ? 'written up by our bot' : e.side === 'call' ? (e.with && e.with.length ? `with ${e.with.slice(0, 6).join(', ')}` : '') : `from ${by || 'someone else'}`);
-    const entryLine = (p, e, n) => {
+    const entryLine = (p, e, n, own) => {
       const text = tidy(e.text) || (e.ch === 'Email' && !e.notice ? '(no words kept: an attachment, an image or an answer to an invite)' : ''); const short = cut(text, e.notice ? 160 : n);
-      const more = e.more > 0 ? ` (whole transcript, ${intF(e.more)} characters: read_item ${e.id})` : text.length > n && e.id ? ` (${intF(text.length)} characters in full: read_item ${e.id})` : '';
+      const more = own ? (e.more > 0 ? ` (part of a transcript of ${intF(e.more)} characters)` : text.length > n ? ` (cut here, ${intF(text.length)} characters in full)` : '') : e.more > 0 ? ` (whole transcript, ${intF(e.more)} characters: read_item ${e.id})` : text.length > n && e.id ? ` (${intF(text.length)} characters in full: read_item ${e.id})` : '';
       return `[${e.exact ? stamp(e.t) : dayOf(e.t)}] ${e.ch}${e.notice ? ' (a booking or calendar notice, sent automatically)' : ''}${e.chat ? ` in “${e.chat}”` : ''}${whoWords(p, e) ? ', ' + whoWords(p, e) : ''}${e.title ? ` | ${e.title}` : ''}${short ? ': ' + short : ''}${e.notice ? '' : more}${e.next ? ` Next step noted then: ${line(e.next, 400)}` : ''}`;
     };
 
@@ -784,19 +784,19 @@
       return out.sort((a, b) => str(b.at).localeCompare(str(a.at)));
     }
     /* One person's record: what is known, then the conversations, the newest in full and older ones shorter, as many as
-       fit in `max`. */
-    function recordOf(s, p, max) {
+       fit in `max`. `own`: it is copied for an agent that has no lookups, so no ids and no word of them. */
+    function recordOf(s, p, max, own) {
       const big = max > 60000;
       const sizes = big ? [[15, 6000], [50, 2000], [1e9, 700]] : [[8, 3000], [30, 900], [1e9, 350]];
-      const facts = factLines(s, p); let head = ['PERSON', ...facts].join('\n');
+      const facts = factLines(s, p); if (own) facts[0] = facts[0].replace(/ \[[^\]|]*\]/g, ''); let head = ['PERSON', ...facts].join('\n');
       const roomFor = Math.round(max * 0.5);
       if (head.length > roomFor) head = cut(head, roomFor) + '\n(the rest of what the systems hold is cut here for length)';
       const said = mentions(s, p); const tl = timeline(s, p);
       const team = said.length ? ['', `NAMED IN OUR TEAM’S OWN TELEGRAM (${plural(said.length, 'time')}, newest first; internal, never for anyone outside)`, ...said.slice(0, big ? 15 : 6).map((it) => `- [${stamp(time(it.at))}] ${nameOf(s, senderOf(it)) || 'a teammate'}: ${line(it.text, big ? 500 : 260)}`)].join('\n') : '';
       const lines = []; let room = max - head.length - team.length - 400;
-      for (let i = 0; i < tl.length; i += 1) { const l = entryLine(p, tl[i], sizes.find(([k]) => i < k)[1]); if (l.length + 1 > room) break; lines.push(l); room -= l.length + 1; }
+      for (let i = 0; i < tl.length; i += 1) { const l = entryLine(p, tl[i], sizes.find(([k]) => i < k)[1], own); if (l.length + 1 > room) break; lines.push(l); room -= l.length + 1; }
       const left = tl.length - lines.length;
-      const text = [head, partial(s), '', tl.length ? `CONVERSATIONS, newest first (${plural(tl.length, 'item')} on record${left ? `; the ${intF(left)} oldest are not shown: search_history with this person reaches them` : ''})` : 'CONVERSATIONS: none on record on any channel.', ...lines].filter((x, i) => x || i === 2).join('\n') + team;
+      const text = [head, partial(s), '', tl.length ? `CONVERSATIONS, newest first (${plural(tl.length, 'item')} on record${left ? `; the ${intF(left)} oldest are ${own ? 'left out for length' : 'not shown: search_history with this person reaches them'}` : ''})` : 'CONVERSATIONS: none on record on any channel.', ...lines].filter((x, i) => x || i === 2).join('\n') + team;
       const msgs = tl.filter((e) => e.side === 'them' || e.side === 'us' || e.side === 'other').length; const calls = tl.filter((e) => e.side === 'call').length;
       return { text, count: tl.length ? [msgs && plural(msgs, 'message'), calls && plural(calls, 'call or meeting', 'calls and meetings'), tl.length - msgs - calls > 0 && plural(tl.length - msgs - calls, 'note')].filter(Boolean).join(', ') : 'no conversation on record', items: tl.length, shown: lines.length };
     }
@@ -955,9 +955,9 @@
       try { const r = await f(q); return { ...r, text: seal(cut(r.text, SET.result + 1500)) }; } catch (err) { return { text: `That lookup failed on the page (${str(err && err.message).slice(0, 160)}). Try another way, or answer from what you have and say what you could not check.`, error: true, what: 'A lookup that failed' }; }
     }
     /* The record a question about one person starts from. */
-    async function record(id, max) {
+    async function record(id, max, own) {
       const s = await state(); const p = s.reg.byId.get(str(id)); if (!p) return null;
-      const r = recordOf(s, p, max || SET.pack);
+      const r = recordOf(s, p, max || SET.pack, own);
       return { name: p.name, first: first((p.z && p.z.first) || p.name), text: seal(r.text), count: r.count, items: r.items, shown: r.shown };
     }
     /* What a message written on the spot needs beside the record (ask.js, backend/write.js): what our side last said to
