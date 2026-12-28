@@ -85,6 +85,21 @@ test('somebody who declined goes to 9, unless something newer came', () => {
   assert.equal(judge({ priority: '9', theirs: [no] }), null, 'at 9 a no is where it belongs');
 });
 
+test('at 9 because they said no: the goodbye does not bring them back, a new talk later does', () => {
+  const no = { t: at('2026-11-12', 12), day: '2026-11-12', ch: 'LinkedIn', status: 'declined', need: false, note: 'Passed on the partnership' };
+  const kind = msg('2026-11-13', 'Thank you for your kind note. I enjoyed meeting you as well and would certainly welcome staying in touch.');
+  assert.equal(judge({ priority: '9', theirs: [no, kind], ours: [sent('2026-11-13')] }), null);
+  assert.equal(pick(judge({ priority: '9', theirs: [no, kind, msg('2026-12-09', 'We have a client who needs this. Can we talk?')], ours: [sent('2026-11-13')] })), '1 both 2026-12-09');
+  assert.equal(pick(judge({ priority: '9', theirs: [no, kind], met: ['2026-12-01'] })), '1 met 2026-12-01');
+  assert.equal(pick(judge({ priority: '9', theirs: [{ ...no, t: at('2026-09-01'), day: '2026-09-01' }, kind] })), '3 wrote 2026-11-13', 'an old no is over');
+});
+
+test('a day with no hour may be the evening before in Dallas, so it counts from the second day', () => {
+  const day = (d, more) => ({ t: at(d, 12), day: d, ch: 'LinkedIn', text: 'Can we talk next week?', ...more });
+  assert.equal(judge({ priority: '9', theirs: [day('2026-11-13')] }), null); assert.equal(pick(judge({ priority: '9', theirs: [day('2026-11-14')] })), '3 wrote 2026-11-14');
+  assert.equal(judge({ priority: '5', ours: [{ t: at('2026-11-13', 12), day: '2026-11-13', ch: 'LinkedIn', by: 'Mack' }] }), null);
+});
+
 test('one message on record twice is read once, by the copy that has its words', () => {
   const thanks = msg('2026-12-07', 'I’m happy to connect');
   const j = (theirs) => judge({ priority: '3', ours: [sent('2026-12-07')], theirs });
@@ -94,6 +109,8 @@ test('one message on record twice is read once, by the copy that has its words',
   assert.equal(pick(alone), '1 unread 2026-12-12');
   assert.match(P.whyOf(alone, (d) => d), /read them first/);
   assert.equal(j([{ t: at('2026-12-12'), ch: 'Email' }]), null, 'an email with no words kept is an acceptance or a notice');
+  assert.equal(j([{ t: at('2026-12-12', 12), day: '2026-12-12', ch: 'Chat', label: 'Chat (note)', note: '' }]), null, 'a note that names no sender');
+  assert.equal(j([{ t: at('2026-12-12', 12), day: '2026-12-12', ch: 'LinkedIn' }, { t: at('2026-12-12', 5), ch: 'LinkedIn', status: 'pleasantries', need: false, note: 'Thanked us for connecting' }]).only, true, 'the review of that message knows what it was');
   assert.equal(j([{ t: at('2026-12-12'), ch: 'Email', v: 'no' }]).only, true);
   assert.equal(pick(j([{ t: at('2026-12-12', 12), day: '2026-12-12', ch: 'Chat', note: 'Dana replied that Tuesday suits her and asked for the agenda.' }])), '1 answered 2026-12-12', 'a note that tells what they wrote');
   assert.equal(j([{ t: at('2026-12-12', 12), day: '2026-12-12', ch: 'Chat', note: 'Dana sent a Thanksgiving note.' }]).only, true);
@@ -145,7 +162,7 @@ test('every reason reads as a sentence', () => {
   assert.equal(w({ kind: 'met' }), 'Met on Dec 9');
   assert.equal(w({ kind: 'both' }), 'Both sides have written since. Their last message came on LinkedIn on Dec 9');
   assert.equal(w({ kind: 'answered', ch: 'Email' }), 'Answered by email on Dec 9');
-  assert.equal(w({ kind: 'wrote', waits: true, ch: 'Chat' }), 'Wrote in a chat on Dec 9, and nobody has written back');
+  assert.equal(w({ kind: 'wrote', waits: true, ch: 'Chat' }), 'Wrote in a chat noted on Dec 9, and nobody has written back');
   assert.equal(w({ kind: 'accepted', ch: '', by: 'Shruti' }), 'Accepted Shruti’s LinkedIn request on Dec 9');
   assert.equal(w({ kind: 'started', by: 'Mack' }), 'Mack wrote to them on LinkedIn on Dec 9');
   assert.equal(w({ kind: 'started', by: 'info@' }), 'We wrote to them on LinkedIn on Dec 9');

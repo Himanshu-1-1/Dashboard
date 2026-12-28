@@ -42,15 +42,18 @@
     return base && str(base.priority) === str(priority) && base.at ? { day: ctDay(base.at), sure: false } : null;
   }
 
-  /* One message can be on record several times: with its words in the bot's history, and as a bare day in an export. The one
-     with words, or whose words the build has read (`v`), speaks for its channel and day. An email kept without words is an
-     acceptance or a system's notice, and no message at all. */
-  const known = (e) => Boolean(one(e.text) || e.v);
+  const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+  /* One message can be on record several times: with its words in the bot's history, as a line about it in a review or a
+     note, and as a bare day in an export. The copy that knows most speaks for its channel and day. With nothing but a day,
+     only a LinkedIn export's row is a message: an email kept without words is an acceptance or a system's notice, and a note
+     that names no sender may as well be ours. That somebody declined is never talked over. */
+  const knows = (e) => (one(e.text) || e.v ? 2 : e.status || one(e.note) ? 1 : 0);
   const sameDay = (w, e, F) => (e.day ? (w.day ? w.day === e.day : F.onDay(w.t, e.day)) : w.day ? F.onDay(e.t, w.day) : F.ctDay(w.t) === F.ctDay(e.t));
   function tidy(list, F) {
     const all = (list || []).map((e) => Object.assign({}, e, { on: e.day || F.ctDay(e.t) })).filter((e) => e.on);
-    const worded = all.filter(known);
-    return all.filter((e) => known(e) || ((e.ch !== 'Email' || one(e.note) || e.status) && !worded.some((w) => (w.ch === e.ch || w.ch === 'Chat' || e.ch === 'Chat') && sameDay(w, e, F))));
+    const better = (e) => all.some((w) => knows(w) > knows(e) && (w.ch === e.ch || w.ch === 'Chat' || e.ch === 'Chat') && sameDay(w, e, F));
+    return all.filter((e) => e.status === 'declined' || ((knows(e) || (e.ch === 'LinkedIn' && !/note/.test(str(e.label)))) && !better(e)));
   }
   /* What a message of theirs amounts to: 'real', 'greeting', 'declined', or 'unread' when its words are nowhere here. A
      reviewed LinkedIn conversation carries its own verdict; a note that tells what they wrote is read for what it tells. */
@@ -66,6 +69,9 @@
     return !note ? 'unread' : NOTE_GREETS.test(note) && !NOTE_SAYS.test(note) ? 'greeting' : 'real';
   }
 
+  /* How long the goodbyes after a no may run: "Thank you for your kind note" the next day does not take the no back. */
+  const NO_DAYS = 7;
+
   /* p: { priority, li, since: { day } or null, theirs, ours (follow.js talk), met: [days], accepted: { on, who } or null,
      wished: Set of the days we sent them a wish }. Returns null when the Priority still fits, else { to, kind, on, … }:
      `on` is the day of what does not fit; `only`: a greeting and no more, which stays where it is. */
@@ -75,9 +81,14 @@
     if (from === '1' && !(p.theirs || []).length && !met.length) return { to: '3', kind: 'silent', on: s };
     if (!s) return null;
     const after = (d) => Boolean(d && d > s);
+    /* a message with a day and no hour may have been the evening before in Dallas, so it counts from the second day */
+    const next = addDays(s, 1); const came = (e) => (e.day ? e.on > next : after(e.on));
     const byDay = (a, b) => b.on.localeCompare(a.on) || (b.t || 0) - (a.t || 0);
-    const theirs = tidy(p.theirs, F).filter((e) => after(e.on)).map((e) => Object.assign(e, { read: readOf(e, F) })).sort(byDay);
-    const ours = (p.ours || []).map((e) => Object.assign({}, e, { on: e.day || F.ctDay(e.t) })).filter((e) => after(e.on) && !(p.wished && p.wished.has(e.on))).sort(byDay);
+    const heard = tidy(p.theirs, F);
+    /* at 9 because they said no: what they wrote around that day is part of it */
+    const noDay = from === '9' ? heard.filter((e) => e.status === 'declined' && e.on <= next).map((e) => e.on).sort().pop() : null; const past = noDay ? addDays(noDay, NO_DAYS) : '';
+    const theirs = heard.filter((e) => came(e) && e.on > past).map((e) => Object.assign(e, { read: readOf(e, F) })).sort(byDay);
+    const ours = (p.ours || []).map((e) => Object.assign({}, e, { on: e.day || F.ctDay(e.t) })).filter((e) => came(e) && !(p.wished && p.wished.has(e.on))).sort(byDay);
     const find = (k) => theirs.find((e) => e.read === k) || null;
     const metOn = met.filter(after).pop() || null;
     const real = find('real'); const no = find('declined'); const any = theirs.find((e) => e.read !== 'declined') || null;
@@ -124,7 +135,7 @@
   const movesOf = (rows) => MOVES.map(([from, to]) => ({ from, to, n: rows.filter((r) => r.from === from && r.to === to).length })).filter((m) => m.n);
 
   /* The reason in plain words. `dayF` writes a day. */
-  const VIA = { Email: 'by email', Text: 'by text', Chat: 'in a chat' };
+  const VIA = { Email: 'by email', Text: 'by text', Chat: 'in a chat noted' };
   const via = (ch) => VIA[ch] || (ch ? `on ${ch}` : '');
   function whyOf(r, dayF) {
     const on = r.on ? dayF(r.on) : ''; const how = via(r.ch); const at = [how, `on ${on}`].filter(Boolean).join(' ');
