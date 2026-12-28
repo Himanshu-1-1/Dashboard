@@ -4,7 +4,7 @@ Files: `artifact/wishes.js`, `artifact/wishes-tab.js`, `artifact/wishes.css`, `s
 
 Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.test.mjs`, the wish tests in `tests/marks.test.mjs`
 
-**How it stands** (Dec 27, 2026)
+**How it stands** (Dec 28, 2026)
 
 - **Wishes**, a tab under People: one occasion at a time (Christmas, New Year, birthdays, Eid al-Fitr, Holi, Easter, the Fourth of July, Diwali, Thanksgiving), the people to wish for it in order, and a message ready for each.
 - **Send a Christmas wish** (or whichever is near) stands at the top of every contact card and of every suggested message in the lists. It opens one menu of all the messages there are for that person, their suggested message included on a card.
@@ -15,6 +15,8 @@ Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.te
 - **All messages** opens a message large, with every other one for that person beside it.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
 - Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
+- A New Year wish reads right on January 1, and none rests on an application, on something written years ago, or on work with us ("Read on January 1" below). `CHECKS` says which checks a wish has been through; raise it with every new check, and older wishes are read by it once.
+- Somebody whose second Zoho contact holds nothing but a name is on the list once.
 - A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
 
 **Also changed by**
@@ -207,3 +209,28 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 *Checked*: the page tests for the tab on made-up data, before and after an occasion.
 
 **Undo**: the ten (`tenOf`, `tenSection`) and `slimActs` in `artifact/wishes-tab.js`.
+
+## Read on January 1
+
+**Read on January 1** (Dec 28, 2026; branch `checked-day`). Hemang said "Sure go ahead" to writing the 490 New Year wishes that were still waiting in one go. The run wrote all of them in nine minutes with 625 answers of the Claude plan (540 were expected; 117 went back once). All 777 New Year wishes were then read in full, the 288 of the days before included, and the doubtful facts compared with the record.
+
+*What was wrong*, in 48 of 777:
+
+- 30 spoke of the old year as if it would never end: "Enjoy the last days of this one", "Thank you for the introductions this year". Written on Dec 28, right on Dec 31, wrong on January 1.
+- Three congratulated applicants on an interview round of a year ago, and two more wished them well in the town a role would have taken them to. None of them had been given the role.
+- One congratulated a partner on working with us, from the head of the firm he partners with. Five wished "everyone at" a firm that is only that person's name. Two thanked somebody for an errand or for a click on a post.
+- One named a child from a message of 2019. One wished joy on a trip that is over by New Year. The rest were odd in ways no rule names.
+- Two people were on the list twice, one of them at Priority 1. An inbox import makes a second contact with nothing on it but a name; ten people have one, nearly all made on Dec 25 and 26.
+
+*The rule now*:
+
+- `wrongWith` (sent back, and dropped the second time): the old year in a New Year wish, an interview unless they are thanked for their part in it, congratulations on working with us, and "everyone at" their own name. `clumsy` (sent back once): an errand or a click.
+- `unfit`: a detail about the person or their work is looked up in the line of the record it stands in. A line about an application, or one more than two years old, sends the wish back. Something between us may be old.
+- The instructions say the same in words, and to mind when a trip or a wedding was.
+- **`CHECKS`**: a wish written before a check was added is read by it once, while its day is ahead: found wanting, it is taken off the page and written again. Before this, a check reached only wishes that were not written yet.
+- **`again`**: a run started by hand takes contact ids whose wish is to be written again, for what a person sees and no rule does.
+- **`copies`** (`artifact/wishes.js`, used by the job and the tab): a contact with nothing but a name stands for the one other contact of that name. What was said on it counts for them, and it is not on the list.
+
+*Checked*: the text checks run over the 777 on the live page find 39 and nothing that was fine; six new tests, and the page tests for the tab.
+
+**Undo**: the checks in `scripts/wishes.mjs`, `copies` in `artifact/wishes.js` and its three lines in `artifact/wishes-tab.js`. What is written stays.
