@@ -3143,7 +3143,7 @@
     const twFV = window.CC_FOLLOW_VIEW;
     const twSides = twFV && typeof twFV.sides === 'function' ? twFV.sides() : null;
     /* Their newest message on a channel the sources below do not read, or newer than all of them: a WhatsApp chat, a text, a
-       LinkedIn message since the last export (Dec 28, 2026: a reply of Dec 26 stood under "older" as one of March). */
+       LinkedIn message since the last export (Dec 28, 2026: a reply of Dec 26 stood under "older" as one of 2019). */
     const newestOfTheirs = (id) => { const sd = twSides && twSides.get(String(id)); const day = sd && sd.heard ? ctDay(sd.heard) : null; return day ? { day, ch: sd.heardOn } : null; };
     const proofOf = (p) => {
       const out = []; const days = [];
