@@ -225,6 +225,6 @@ It does not reach a mark that changes a count (whether a meeting took place, a p
 
 *Not changed*: typing a password still waits for its answer.
 
-*Checked*: 18 page checks on a real browser with the request held (a usual check, a hang, a hang with an ended session, no key for this build, no connection, an ended session told in time), and the logins, roles, demo, menu and My day suites as before.
+*Checked*: 18 page checks on a real browser with the request held (a usual check, a hang, a hang with an ended session, no key for this build, no connection, an ended session told in time), and the logins, roles, demo, menu and My day suites as before; and once on the live data, looking only, with the first check held for 25 seconds: open after 5.3 with everybody there and the marks loaded, the second check sent at 6, and nothing changed when the first one answered.
 
 **Undo**: `sessionFor` in place of `sessionSoon` in `gateOrLoad`, and the line with `r.late` out.
