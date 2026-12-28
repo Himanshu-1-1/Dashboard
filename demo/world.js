@@ -343,6 +343,7 @@
   /* ---------------------------------------------------------------- conversation notes: who we wrote to each work day */
   const notes = [];
   const replies = [];
+  const wroteLog = []; /* who wrote to whom on which day, for the week's count on My day */
   const OURS = [
     (p, t) => `Hi ${p.first}, following up on our chat about referral partnerships. Would a 20-minute call next week work to compare the kinds of clients we each serve?`,
     (p, t) => `Hi ${p.first}, thanks for connecting. We help mid-size firms with ${t}. Who in your network is wrestling with systems that don't talk to each other?`,
@@ -387,7 +388,7 @@
         body = `${longDay(d)}: ${me} sent ${p.first} a follow-up message on LinkedIn about ${pick(['the referral partnership', 'a client intro', 'the partner overview', topic])}.${r ? ` ${p.first} replied the same day: ${r[0].replace(/^Thanks[^,]*, /, '')}` : ''} Next: ${r ? r[1] : `Waiting on ${p.first} to reply.`}`;
       }
       notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + p.full, Note_Content: body, Parent_Id: { name: p.full, id: p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(atCT(d, 19, 30 + (i % 25))) });
-      lastNoteDay.set(p.id, d);
+      lastNoteDay.set(p.id, d); wroteLog.push({ id: p.id, d, me, back: Boolean(r) });
       if (r) replies.push({ p, d, text: r[0], next: r[1], me, at: atCT(d, Math.min(h + 2, 18), (m + 23) % 60) });
     });
   });
@@ -647,6 +648,12 @@
   });
   /* possible deals found in calls and messages */
   S.deal_signals = [{ kind: 'run', at: iso(NOW - 18 * 36e5), records: 412, people: 131, feed: true }].concat(shuffle(fn.concat(metPartners)).slice(0, 9).map((p, i) => ({ kind: 'need', zid: p.id, covered: i > 6, last: iso(daysAgo(int(2, 30), 11)), need: pick(['Inventory tracking for a second warehouse', 'A customer portal for order status', 'Cleaning up a CRM after an acquisition', 'Moving off spreadsheets for scheduling', 'Power BI reporting for the board', 'An integration between their ERP and e-commerce store']), implied: i % 3 === 2, conf: 'high', ev: [{ quote: pick(['we are drowning in spreadsheets for scheduling', 'the board keeps asking for numbers we cannot pull', 'our ERP and the store do not talk to each other', 'we need customers to see order status without calling us']), src: pick(['Call', 'Email', 'Conversation note']), at: iso(daysAgo(int(2, 30), 11)), speaker: p.first }], quotes: [] })));
+  /* how many people each of us wrote to in this week and the last, and how many of them wrote back (weekTally in the live build) */
+  const mondayOf = (d) => addDays(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
+  S.week_done = [mondayOf(TODAY), addDays(mondayOf(TODAY), -7)].flatMap((week) => ['', 'Mack', 'Shruti'].map((by) => {
+    const rowsW = wroteLog.filter((x) => mondayOf(x.d) === week && (!by || x.me === by));
+    return { week, by, wrote: new Set(rowsW.map((x) => x.id)).size, back: new Set(rowsW.filter((x) => x.back).map((x) => x.id)).size };
+  }));
   S.missed_read = [{ kind_row: 'run', at: iso(NOW - 6 * 36e5), read: 12, pending: 0 }];
 
   /* meetings for everyone on the team calendars, and the last contact with each person (worked out from the feed in
@@ -656,7 +663,11 @@
   /* a weekly internal call with one outside guest, and a guest who is not in the CRM yet */
   const guestDay = isWork(TODAY) ? TODAY : futureDays[0];
   S.cal_all.push({ k: 'mx1', at: iso(atCT(guestDay, 15, 30)), end: iso(atCT(guestDay, 16, 0)), cals: ['mack', 'hemang'], internal: true, series: true, mode: null, title: 'Weekly delivery check-in', n: 1, people: [{ zid: null, by: null, pid: 'pguest1', name: 'Rosalie Fairbanks', org: 'Lanternfield Software', rel: 'partner', lead: false }] });
-  S.touch_all = replies.filter((r) => r.owed).map((r) => ({ key: 'z:' + r.p.id, zid: r.p.id, by: 'bot', pid: null, name: r.p.full, org: r.p.acct ? r.p.acct.name : '', rel: 'partner', lead: false, in: { at: iso(r.at), ch: 'LinkedIn', text: r.text }, out: { at: iso(r.at - 2 * 864e5), ch: 'LinkedIn', by: r.me }, call: null, held: null, next: null, promises: [] }));
+  /* what they wrote last, with the words: every reply still open, and the newest one of a Founder Network person nobody has
+     written to since */
+  const lastReply = new Map(); replies.forEach((r) => { if (!lastReply.has(r.p.id) || lastReply.get(r.p.id).at < r.at) lastReply.set(r.p.id, r); });
+  const openWords = replies.filter((r) => r.owed || (isFN(r.p) && !r.p.b2b && lastReply.get(r.p.id) === r && lastNoteDay.get(r.p.id) === r.d && r.at > NOW - 30 * 864e5));
+  S.touch_all = openWords.map((r) => ({ key: 'z:' + r.p.id, zid: r.p.id, by: 'bot', pid: null, name: r.p.full, org: r.p.acct ? r.p.acct.name : '', rel: 'partner', lead: false, in: { at: iso(r.at), ch: 'LinkedIn', text: r.text, to: [r.me] }, out: { at: iso(r.at - (r.owed ? 2 * 864e5 : 2 * 36e5)), ch: 'LinkedIn', by: r.me }, call: null, held: null, next: null, promises: [] }));
   people.filter((p) => !p.b2b && !isFN(p) && p.meetings && p.rel.includes('Client')).slice(0, 3).forEach((p) => S.touch_all.push({ key: 'z:' + p.id, zid: p.id, by: 'bot', pid: null, name: p.full, org: p.acct.name, rel: 'client', lead: false, in: null, out: { at: iso(daysAgo(35, 10)), ch: 'Email', by: 'Mack' }, call: null, held: iso(daysAgo(int(8, 20), 11)), next: null, promises: [{ id: 'demo-p-' + p.id.slice(-4), at: iso(daysAgo(9, 12)), text: `Send ${p.first} the change request estimate`, by: 'Hemang' }] }));
   S.touch_all.push({ key: 'p:pnew1', zid: null, by: null, pid: 'pnew1', name: 'Thalia Brightman', org: 'Ashgrove Freight', rel: 'prospect', lead: false, in: { at: iso(daysAgo(2, 16)), ch: 'Email', text: 'Do you build dispatch apps for small courier fleets? We need something before spring.' }, out: null, call: null, held: null, next: null, promises: [] });
   S.missed_read.push({ kind_row: 'read', key: 'p:pnew1', at: iso(NOW - 6 * 36e5), relevant: true, label: 'prospect', why: 'Asked whether we build dispatch apps for courier fleets.', open: [{ who: 'them', what: 'Asked for a rough timeline and price range', quote: 'We need something before spring', date: addDays(TODAY, -2), k: 'demo-q-new1' }] });

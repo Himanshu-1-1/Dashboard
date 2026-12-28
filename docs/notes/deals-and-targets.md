@@ -1,12 +1,13 @@
 # Deals, targets and possible deals
 
-Files: `artifact/campaign90.js`, `artifact/campaign90.css`, `artifact/target.js`, `artifact/target.css`, `artifact/deal-edit.js`, `artifact/deal-edit.css`, `scripts/deal_signals.mjs`
+Files: `artifact/campaign90.js`, `artifact/campaign90.css`, `artifact/target.js`, `artifact/target.css`, `artifact/deal-edit.js`, `artifact/deal-edit.css`, `scripts/deal_signals.mjs`, `artifact/week-step.js`
 
-Tests: `tests/target.test.mjs`, `tests/deal-edit.test.mjs`, `tests/zoho-changes.test.mjs`
+Tests: `tests/target.test.mjs`, `tests/deal-edit.test.mjs`, `tests/zoho-changes.test.mjs`, `tests/week-step.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - The campaign is Nov 1, 2026 to Jan 31, 2027, $82,500: $60,000 from Referral Business and $22,500 from the Founder Network. A client deal counts for one of the two by who referred it, or for neither when it came direct.
+- Beside a big target stands a step for the week: one better than our own average over the last four full weeks (`artifact/week-step.js`). The targets themselves do not move.
 - Path to target has three lines that never run together: deals being worked on, deals on Hold, and needs with no deal yet.
 - The day a deal was won is its Closing Date when Zoho has one, else the day in Zoho's Stage History, never the day it was last changed.
 - An amount nobody entered reads Enter amount in CRM, never $0, and every total with one missing says it is a floor.
@@ -99,3 +100,25 @@ Tests: `tests/fn-today.test.mjs` (2 added, 142 pass) and `/tmp/ds/t.mjs`, 13 ass
 **Money.** `artifact/deal-edit.js`, `deal-edit.css`: a deal's Amount and Next Step from any list, the board, the brief and Path to target, in one dialog that is itself the confirmation; change kinds `deal_amount` and `deal_next` in `backend/zoho.js`, logged and undoable (**Next Step holds 100 characters in Zoho**).
 Path to target (`target.js`) now has three lines that never run together: deals being worked on, deals on Hold (no longer money that can close, there and on the 90-day card) and needs with no deal, each opening its records; needs from a client whose signed work we are delivering stand apart.
 In the daily deal review a signed deal at Closed covers what the client says about that work (`DELIVERING`, `MERGE_V` m2: one check call a person once).
+
+## A step for the week
+
+**A step for the week** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). He was asked whether the step is worked out or typed by him for each target; it is worked out until he says otherwise.
+
+*Why*: "1 of 300 meetings" said the same thing every day. A line that never moves is one people learn not to read.
+
+*The rule* (`stepOf` in `artifact/week-step.js`): one better than our average over the last four full weeks (Monday to Sunday, Central time). Doing it moves the average, so the step rises with us. It goes by working days (`CC_RULES.daysOff`): a week with a holiday in it asks for its share, and a week with no working day is passed over. It never asks for more than the whole goal for a week where there is one. With fewer than two full weeks to go by, or where the page holds no dates for something, it says nothing.
+
+*Where it stands*:
+
+- under a ring that is behind an even pace, in place of "Behind today's pace": meetings held (ICP, Founder Network), open client deals (ICP, Founder Network, Medical Courier), agreements sent or signed, client deals referred. Green once the step is reached. Executives connected on LinkedIn has no dates in Zoho, so it still says it is behind;
+- in the line under Targets at a glance, which now starts with what is past its target;
+- on the B2B meetings card, for the week it is about;
+- on Path to target, counted in new client deals, with the open deals that have no next step;
+- on the Founder Network scorecard, in meetings.
+
+*Path to target on My day* shows the money, the days left and the step. What can close the gap and each campaign's number are behind Show what can close it; on the Deals tab all of it stands open. "Not in reach yet" is no longer red.
+
+*Checked*: 6 unit tests; the page on made-up data; the steps for the Founder Network, the referral agreements, the referred deals and the B2B meetings on the live data against a separate count of the same weeks.
+
+**Undo**: drop `week-step.js` from `refresh.yml`, `.gitignore` and `site/index.html`. Every place that asks for it works without.

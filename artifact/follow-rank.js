@@ -45,6 +45,8 @@
     const s = str(v);
     return Date.parse(/^\d{4}-\d\d-\d\d$/.test(s) ? s + 'T12:00:00Z' : s);
   };
+  /* a line of somebody's words for a list: cut at a word, and said to be cut */
+  const lineOf = (t, n) => { const x = str(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/[\s,;:.]*(?:\s\S*)?$/, '') + '…' : x; };
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
 
   const agoF = (n) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago');
@@ -88,6 +90,9 @@
   }
   /* a source's day is Central time, or the plain date of an export, which is UTC */
   const onDay = (t, day) => ctDay(t) === day || new Date(t).toISOString().slice(0, 10) === day;
+  /* How far a review of a LinkedIn conversation reaches: the message it read last, give or take the clocks, and never past
+     the export it was read from. */
+  const reviewedTo = (last, asOf) => { const a = ms(/^\d{4}-\d\d-\d\d$/.test(str(asOf)) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(ms(last) + SET.sameHours * H, Number.isFinite(a) ? a : Infinity); };
   const sameCh = (a, b) => a.ch === b.ch || a.ch === 'Chat' || b.ch === 'Chat';
   const bare = (t) => str(t).toLowerCase().replace(/\[(?:link|email|number)\]|https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
   const sameWords = (a, b) => { const x = bare(a); const y = bare(b); return x.length >= 40 && y.length >= 40 ? x.slice(0, 40) === y.slice(0, 40) : x.length >= 8 && x === y; };
@@ -119,7 +124,9 @@
     const beside = (e) => e !== m && sameCh(e, m) && (e.day || m.day ? dayOf(e) === dayOf(m) : Math.abs(e.t - m.t) <= H / 6);
     const asked = m.need === true || all.some((r) => r.e.need === true && beside(r.e));
     const words = str(m.text).trim() ? null : all.find((r) => str(r.e.text).trim() && r.v !== 'no' && beside(r.e));
-    if (words || (asked && m.need !== true)) m = Object.assign({}, m, words ? { text: words.e.text } : {}, asked ? { need: true } : {});
+    /* and which of us it was written to, from whichever source says */
+    const whom = (m.to || []).length ? null : all.find((r) => (r.e.to || []).length && beside(r.e));
+    if (words || whom || (asked && m.need !== true)) m = Object.assign({}, m, words ? { text: words.e.text } : {}, whom ? { to: whom.e.to } : {}, asked ? { need: true } : {});
     const none = (why) => ({ state: 'none', msg: m, why });
     /* A review that read the whole conversation says an answer is wanted: one of ours known only by that same day came
        before their message, not after it, unless a note shows the order or a teammate marked it sent. */
@@ -249,7 +256,7 @@
   /* A closing message asks nothing back: thanks, wishes, ok, a thumbs-up, a file or photo with no words (Dec 8, 2026: on
      the live notes most WhatsApp threads where they wrote last end on "Thank you" after Mack's Thanksgiving note). It is
      contact, never a reply owed. Anything with a question mark is never a closer. */
-  const COURTESY_RE = /^(?:(?:and|but|so|yes|yeah|hey|hi|hello)[,!]? )?(?:thanks?|thank you|thx|ty|ok(?:ay)?|sure|got it|great|noted|done|perfect|cool|sounds (?:good|great)|will do|you(?:['’]re| are) welcome|welcome|same|likewise|you too|(?:(?:i|we) )?(?:(?:do|really|truly|greatly|also|so|just) )*(?:wish|hope|appreciate|look(?:ing)? forward|enjoyed)|wish(?:ing)?|happy (?:holidays?|new year|diwali|thanksgiving|friday|birthday|to help|to connect|to be connected)|merry|congrat|much appreciated|awesome|nice|lovely|good (?:job|luck|one|to (?:connect|meet|hear|see|be connected))|well done|best|(?:kind|warm|warmest) regards|regards|sincerely|cheers|take care|have (?:a|an) (?:great|good|nice|wonderful|amazing|blessed|lovely)|(?:it(?:['’]s| is| was) )?(?:(?:always|so|very|really|been) )*(?:great|nice|good|lovely|wonderful|a pleasure) (?:to|meeting|connecting|talking|speaking)|(?:my )?pleasure|enjoy|season['’]?s greetings|alright|haha|lol|bye|see you|talk (?:soon|to you)|god bless|i(?:['’]m| am) (?:(?:so|truly|very|really) )?(?:excited|glad|happy|honou?red|delighted))\b/i;
+  const COURTESY_RE = /^(?:(?:and|but|so|yes|yeah|hey|hi|hello)[,!]? )?(?:thanks?|thank you|thx|ty|ok(?:ay)?|sure|got it|gotcha|understood|copy that|great|noted|done|perfect|cool|sounds (?:good|great)|will do|you(?:['’]re| are) welcome|welcome|same|likewise|you too|(?:(?:i|we) )?(?:(?:do|really|truly|greatly|also|so|just) )*(?:wish|hope|appreciate|look(?:ing)? forward|enjoyed)|wish(?:ing)?|happy (?:holidays?|christmas|xmas|hanukkah|holi|easter|eid|new year|diwali|thanksgiving|friday|birthday|to help|to connect|to be connected)|merry|here(?:['’]s| is) to (?:an?|the|you|your|us|all|many|another|good|more)|may (?:god|you|your|this|the (?:new|coming|year|season))|eid mubarak|congrat|much appreciated|awesome|nice|lovely|good (?:job|luck|one|to (?:connect|meet|hear|see|be connected))|well done|best|(?:kind|warm|warmest) regards|regards|sincerely|cheers|take care|have (?:a|an) (?:great|good|nice|wonderful|amazing|blessed|lovely)|(?:it(?:['’]s| is| was| has been) )?(?:(?:always|so|very|really|been|such|a|an|my) )*(?:great|nice|good|lovely|wonderful|pleasure) (?:to|meeting|connecting|talking|speaking|chatting)|(?:my )?pleasure|enjoy|season['’]?s greetings|alright|haha|lol|bye|see you|talk (?:soon|to you)|god bless|i(?:['’]m| am) (?:(?:so|truly|very|really) )?(?:excited|glad|happy|honou?red|delighted))\b/i;
   /* The name a message opens on is not what it says: "Hi Dana, nice job on the video" is a compliment, "Mack - thanks
      for the connection" is a thank-you. */
   const HELLO_RE = /^\s*(?:hi|hello|hey|hiya|dear|good\s+(?:morning|afternoon|evening|day))\b[^\n,!.:;–—-]{0,40}[,!.:;–—-]+\s*/i;
@@ -263,12 +270,18 @@
      I run a staffing firm in Dallas.") is a message to answer. */
   /* "Reaching in 20 mins", "running a little late": said for that hour, and nobody answers it days later. */
   const ON_MY_WAY_RE = /^(?:(?:i(?:['’]m| am)|we(?:['’]re| are)) )?(?:reaching|on (?:my|our|the) way|almost (?:there|here)|running (?:[\w ]{1,16} )?late|parking|just parked|joining(?: now| in)?|be there in)\b/i;
+  /* a file sent with no words shows as its name (Possibly missed read it this way from Dec 10, 2026; every list does now) */
+  const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
+  /* "Please ignore this email": they took it back */
+  const IGNORE_RE = /^(?:(?:please|pls|kindly|just) )?(?:ignore|disregard) (?:this|that|it|my|the|above|previous|last|earlier)\b[^.!?\n]{0,60}[.!]?$/i;
   function isAck(text) {
     const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
     if (!t) return true;
     if (/\?/.test(t)) return false;
     if (!/[\p{L}\p{N}]/u.test(t)) return true;
+    if (IGNORE_RE.test(saidOf(t))) return true;
     if (REQUEST_RE.test(t)) return false;
+    if (FILE_RE.test(t) && t.split(/\s+/).length <= 14) return true;
     if (ON_MY_WAY_RE.test(t) && t.split(/\s+/).length <= 8) return true;
     let kind = 0;
     for (const p of piecesOf(saidOf(t))) {
@@ -286,6 +299,8 @@
   /* The next move is theirs, with no day named: "I'll have to let you know", "let me check with my partner and get back to
      you", "I will be checking your portal". Short, and asking for nothing of ours. */
   const PROMISE_RE = /(?:\b(?:i|we)(?:['’]ll| will| shall)|(?:^|[.!,;\n]\s*)will) (?:(?:have|need) to )?(?:let you know|(?:get|come|circle) back (?:to|with) you|get back (?:soon|shortly|once)|be in touch|revert|follow up with you|reach (?:back )?out to you|keep you posted|(?:update|ping|call|text|message|email|inform) you|(?:send|share|forward) (?:you|it|this|that|the|them|over)|(?:be )?(?:check|review|go|look)(?:ing)? (?:it|this|that|these|them|the|your|at|into|over|through|out|with|and)|(?:take|have|give it) a look)|\blet me (?:check|review|think|confirm|discuss (?:it|this|with)|talk to|speak (?:to|with)|look (?:at|into|over|through)|get back|run (?:it|this) by|see (?:if|what|when|how))\b|^\s*not yet\b/i;
+  /* "I will try again tomorrow and keep you posted" */
+  const AND_TELL_RE = /\b(?:i|we)(?:['’]ll| will| shall) [^.!?\n]{2,70}? (?:and|then) (?:let you know|keep you (?:posted|updated|informed)|(?:get|come|circle) back (?:to|with) you|update you|revert)\b/i;
   /* a question typed without its mark: "Can they email it, I will take a look" */
   const ASKS_RE = /(?:^|[.!\n]\s*)(?:can|could|would|will|do|does|did|is|are|when|what|where|how|who|which|why)\s+(?:you|they|we|i|he|she|it|there|the|your|this|that)\b/i;
   const WANTS_RE = /\b(?:(?:i|we) (?:need|want|require|(?:would|['’]d) (?:like|love|want)|are waiting|am waiting)|waiting (?:for|on) you|asap|urgent(?:ly)?|by (?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|eod|end of day))\b/i;
@@ -297,7 +312,7 @@
     const t = str(text).trim();
     if (!t || /\?/.test(t) || OFFER_RE.test(t)) return false;
     const n = t.split(/\s+/).length;
-    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && NOT_NOW_RE.test(t) && !REQUEST_RE.test(t) && !WANTS_RE.test(t)) || (n <= 45 && PROMISE_RE.test(t) && !WANTS_RE.test(t) && !REQUEST_RE.test(t) && !ASKS_RE.test(t));
+    return (n <= 120 && (PUT_OFF_RE.test(t) || DEFER_RE.test(t))) || (n <= 45 && NOT_NOW_RE.test(t) && !REQUEST_RE.test(t) && !WANTS_RE.test(t)) || (n <= 45 && (PROMISE_RE.test(t) || AND_TELL_RE.test(t)) && !WANTS_RE.test(t) && !REQUEST_RE.test(t) && !ASKS_RE.test(t));
   }
   /* "Thanks Mack, I appreciate the introduction. Deepak, great to connect. Would a call in January work for you?" goes to
      the person we introduced them to, in a conversation we are on: nothing in it is ours to answer. It opens on a thank-you
@@ -353,7 +368,7 @@
   const ON = { Email: 'by email', LinkedIn: 'on LinkedIn', WhatsApp: 'on WhatsApp', Telegram: 'on Telegram', Text: 'by text', Call: 'by phone', 'In person': 'in person' };
   const onCh = (ch) => ON[ch] || 'in a chat';
   const THEIRS = { Email: 'email', LinkedIn: 'LinkedIn message', WhatsApp: 'WhatsApp message', Telegram: 'Telegram message', Text: 'text' };
-  const cutTo = (t, n) => { const x = str(t).replace(/\[(?:link|email|number)\]/g, '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).trimEnd() + '…' : x; };
+  const cutTo = (t, n) => lineOf(str(t).replace(/\[(?:link|email|number)\]/g, ''), n);
   const full = (t) => { const x = str(t).trim(); return !x || /[.!?…”]$/.test(x) ? x : x + '.'; };
   /* What a waiting message says, for a line on any card: “the words”, or the note on the conversation where the words are
      not on record. */
@@ -415,7 +430,7 @@
       const words = saidIn(m); const said = words ? ': ' + words : '';
       const row = { key: 'Msg|' + w.id, order: 1, type: 'Reply', sop: 3, msg: true, ch: m.ch || 'Chat', id: str(w.id), name: w.name, account: w.account, in_at: new Date(m.t).toISOString(),
         action: `Answer their ${THEIRS[m.ch] || 'message'}, or close the loop`, why: w.biz && w.biz.signed ? 'Signed partner' : w.meetings ? `Met ${w.meetings === 1 ? 'once' : w.meetings + ' times'}` : w.priority ? `P${w.priority}` : 'Campaign contact',
-        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, late: Math.max(0, Math.floor((now - m.t) / D)), skip: closedRef(w.id, shut ? { day: r.shut.day } : m),
+        why_now: `${full(`They wrote ${niceDay(m, now)} ${onCh(m.ch)}${said}`)} ${lastLine(w, now, m)}`, words: str(m.text), about: str(m.note), to: m.to || [], late: Math.max(0, Math.floor((now - m.t) / D)), skip: closedRef(w.id, shut ? { day: r.shut.day } : m),
         done: 'Your reply is sent, or you said it needs none', record: 'The bot logs the reply. Sent where nothing reads it? Mark it with I sent it.' };
       if (waits) { rest.push(Object.assign(row, { why_now: `${w.reach.why}${said}` })); continue; }
       /* someone who declined is answered only when their message asks for something */
@@ -457,7 +472,32 @@
     return box === first[0] || (rest.length > 0 && (box === words.map((w) => w[0]).join('') || box === first[0] + rest[rest.length - 1][0]));
   }
 
-  const api = { SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  /* ---------- whose move it is, among us ----------
+     Hemang, Dec 27, 2026, from the review of the dashboard: 26 promises he had made stood on Mack's page, because every row
+     went by who owns the contact in Zoho, and his own page said nobody was owed anything. The one who has to act is, in this
+     order: whoever made the promise; the teammate their message greets by name; the teammate our note names as the one to
+     act; whoever of us the message was written to (the CRM owner when they are among them); and only then the CRM owner.
+     Only teammates with a login of their own are named: a row on the page of someone who cannot open it is a row nobody
+     sees. A new login needs its first name here. */
+  const TEAM = ['Mack', 'Shruti', 'Hemang', 'Himanshu', 'Devjet'];
+  const SPELLED = { devjit: 'Devjet' };
+  const first = (v) => str(v).trim().split(/\s+/)[0] || '';
+  const mate = (v) => { const k = first(v).toLowerCase().replace(/[^a-z]/g, ''); return SPELLED[k] || TEAM.find((n) => n.toLowerCase() === k) || ''; };
+  const HELLO = /^\W*(?:hi|hey|hello|dear|good (?:morning|afternoon|evening|day)|thanks|thank you|thx)\b[\s,.!-]*(?:there\b[\s,.!-]*)?([a-z]+)/i;
+  const CALLED = /^\W*([A-Z][a-z]+)\s*[,!:\u2013\u2014-]/;
+  const greeted = (t) => { const s = str(t).slice(0, 120); const h = HELLO.exec(s); const c = CALLED.exec(s); return (h && mate(h[1])) || (c && mate(c[1])) || ''; };
+  const WAITS = /^\W*(?:(?:we(?:['\u2019]re| are) )?waiting (?:on|for)|ask|have|get|remind)\s+([a-z]+)\b/i;
+  const TODO = /^\W*([a-z]+)(?:\s*(?:,|&|\/|\band\b|\bor\b)\s*[a-z]+)?\s+(?:to|will|needs?|should|must|has to|is to|owes?)\b/i;
+  const TAGGED = /^\W*([a-z]+)\s*:/i;
+  const named = (t) => { const s = str(t).slice(0, 160); for (const re of [WAITS, TODO, TAGGED]) { const m = re.exec(s); const who = m && mate(m[1]); if (who) return who; } return ''; };
+  /* `said` their words, `step` ours, `by` who promised, `to` who it was written to, `owner` the CRM owner */
+  function doerOf({ said, step, by, to, owner } = {}) {
+    const own = mate(owner) || first(owner);
+    const told = (to || []).map(mate).filter(Boolean);
+    return mate(by) || greeted(said) || named(step) || (told.length ? (told.includes(own) ? own : told[0]) : own);
+  }
+
+  const api = { TEAM, lineOf, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

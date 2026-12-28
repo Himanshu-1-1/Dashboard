@@ -64,7 +64,10 @@
   };
 
   /* ---------- the marks ---------- */
-  const state = { loaded: false, can: false, at: 0, loading: null, sig: '', wish: '' };
+  /* `can`: this login may mark at all; `kinds`: which kinds, or null for every one (a login with "Marks things done" may
+     tick a message or a wish off, and not say that a meeting did not take place) */
+  const state = { loaded: false, can: false, kinds: null, at: 0, loading: null, sig: '', wish: '' };
+  const may = (kind) => state.can && (!kind || !state.kinds || state.kinds.includes(kind));
   const marks = new Map();
   /* which sent marks carry the words that were sent (zid|day): the page is told that words are held and how long
      they are, never what they say */
@@ -72,15 +75,16 @@
   const key = (kind, ref) => kind + '\n' + ref;
   const get = (kind, ref) => marks.get(key(kind, str(ref))) || null;
   const listOf = (kind) => [...marks.values()].filter((m) => m.kind === kind);
-  const settle = (can) => {
+  const settle = (can, kinds) => {
     /* a wish that was sent changes no count on any tab, so it never works the whole page out again (wishes-tab.js listens) */
     const all = [...marks.keys()].sort(); const wish = all.filter((k) => k.startsWith('wish_')).join('|');
     const sig = all.filter((k) => !k.startsWith('wish_')).join('|');
     const wished = wish !== state.wish; state.wish = wish;
     if (wished) setTimeout(() => document.dispatchEvent(new Event('cc-wishes')), 0);
     const changed = sig !== state.sig;
-    const canChanged = can !== state.can;
-    state.sig = sig; state.can = can;
+    const only = Array.isArray(kinds) ? kinds.map(str) : kinds === undefined ? state.kinds : null;
+    const canChanged = can !== state.can || str(only) !== str(state.kinds);
+    state.sig = sig; state.can = can; state.kinds = only;
     if (changed && typeof dash.recalc === 'function') dash.recalc();
     else if (canChanged) { queue(); document.dispatchEvent(new Event('cc-marks')); }
     /* the "I sent it" controls already on the page follow the marks without waiting for a redraw */
@@ -103,7 +107,7 @@
         if (Number(j.sent_back) > 0) sentMeta.back = Number(j.sent_back);
         rev += 1;
         state.loaded = true; state.at = Date.now();
-        settle(Boolean(j.can_mark) && id.user !== 'Team');
+        settle(Boolean(j.can_mark) && id.user !== 'Team', j.mark_kinds || null);
       });
     }).catch(() => { state.at = Date.now(); /* the page works without the team's marks */ }).finally(() => { state.loading = null; });
     return state.loading;
@@ -182,7 +186,7 @@
       : why.why === 'unconfirmed' ? 'in Zoho only: no calendar entry or recording confirms it'
         : 'that day’s notes show it was missed or moved');
   const meetingButtons = (id, day, why) => {
-    if (!state.can || !id || !day) return null;
+    if (!may('meeting_void') || !id || !day) return null;
     const ref = str(id) + '|' + str(day);
     if (!why) return actBtn('Did not take place', 'Take this meeting out of every count. Everyone sees it, and it can be put back.', () => set('meeting_void', ref));
     return actBtn('It did take place', 'Count this meeting again.', () => (why.why === 'mark' ? clear('meeting_void', ref) : set('meeting_held', ref)));
@@ -196,7 +200,7 @@
     const sec = document.getElementById('b2-na');
     const list = document.getElementById('b2-na-list');
     if (!sec || !list) return;
-    if (state.can && NA_LISTS.includes(list.getAttribute('aria-label') || '')) {
+    if (may('noacct_dismiss') && NA_LISTS.includes(list.getAttribute('aria-label') || '')) {
       list.querySelectorAll('table.cc-na-tbl > tbody > tr:not([data-mk])').forEach((tr) => {
         tr.dataset.mk = '1';
         const a = tr.querySelector('a[href*="/tab/Contacts/"]');
@@ -213,7 +217,7 @@
     const by = people();
     const gone = listOf('noacct_dismiss').map((m) => ({ m, p: by.get(m.ref) })).filter((x) => x.p && !x.p.account_id)
       .sort((a, b) => str(a.p.name).localeCompare(str(b.p.name)));
-    const sig = gone.map((x) => x.m.ref + x.m.at).join('|') + '#' + state.can;
+    const sig = gone.map((x) => x.m.ref + x.m.at).join('|') + '#' + may('noacct_dismiss');
     let fold = document.getElementById('cc-mk-na');
     if (!gone.length) { if (fold) fold.remove(); return; }
     if (fold && fold.dataset.sig === sig && sec.contains(fold)) return;
@@ -231,7 +235,7 @@
       const a = el('a', 'cc-zlink', p.name || 'Contact');
       a.href = ZOHO + 'Contacts/' + m.ref; a.target = '_blank'; a.rel = 'noopener';
       li.append(a, el('span', 'cc-mk-who', ` dismissed by ${m.by}${dayF(m.at) ? ', ' + dayF(m.at) : ''}`));
-      if (state.can) li.append(' ', actBtn('Restore', 'Put this person back on the no-Account list.', () => clear('noacct_dismiss', m.ref)));
+      if (may('noacct_dismiss')) li.append(' ', actBtn('Restore', 'Put this person back on the no-Account list.', () => clear('noacct_dismiss', m.ref)));
       ul.append(li);
     });
     fold.append(ul);
@@ -329,18 +333,18 @@
     if (recent) {
       const wkey = zid + '|' + recent.day;
       box.append(el('span', 'cc-sent-done', `Marked sent ${dayWords(recent.day)} · ${recent.channel} · by ${recent.by}`));
-      if (state.can) box.append(' ', actBtn('Undo', 'Take this mark away for everyone.', () => clear('sent', wkey)));
+      if (may('sent')) box.append(' ', actBtn('Undo', 'Take this mark away for everyone.', () => clear('sent', wkey)));
       const held = words.get(wkey);
       if (held) {
         box.append(el('span', 'cc-sent-was', ` The words are kept for the drafts to learn from (${held.len} characters${held.by && held.by !== recent.by ? ', pasted by ' + held.by : ''}).`));
-        if (state.can) box.append(' ', actBtn('Remove the words', 'Take the pasted words away. The mark stays.', () => dropWords(zid, recent.day).then(refresh)));
-      } else if (state.can && wpick.key !== wkey) {
+        if (may('sent')) box.append(' ', actBtn('Remove the words', 'Take the pasted words away. The mark stays.', () => dropWords(zid, recent.day).then(refresh)));
+      } else if (may('sent') && wpick.key !== wkey) {
         const b = el('button', 'cc-mk-btn cc-sent-addwords', 'Add what you sent');
         b.type = 'button';
         b.title = WORDS_HELP;
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); wpick.key = wkey; wpick.text = ''; wpick.err = ''; refresh(); });
         box.append(' ', b);
-      } else if (state.can) {
+      } else if (may('sent')) {
         const form = el('span', 'cc-sent-wform');
         const ta = wordsArea(zid, wpick.text, (v) => { wpick.text = v; });
         ta.placeholder = WORDS_PH_LATER;
@@ -362,7 +366,7 @@
       }
       return;
     }
-    if (!state.can) return;
+    if (!may('sent')) return;
     if (pick.zid !== zid) {
       const b = el('button', 'cc-mk-btn cc-sent-open', 'I sent it');
       b.type = 'button';
@@ -423,8 +427,8 @@
     box.replaceChildren();
     if (m) {
       box.append(el('span', 'cc-sent-done', `No answer needed${m.by ? ' · by ' + m.by : ''}`));
-      if (state.can) box.append(' ', actBtn('Undo', 'Put this message back on the lists, for everyone.', () => clear('missed_skip', ref)));
-    } else if (state.can) box.append(actBtn('No answer needed', 'Take this message off every list, for everyone. The next thing they write shows again.', () => set('missed_skip', ref)));
+      if (may('missed_skip')) box.append(' ', actBtn('Undo', 'Put this message back on the lists, for everyone.', () => clear('missed_skip', ref)));
+    } else if (may('missed_skip')) box.append(actBtn('No answer needed', 'Take this message off every list, for everyone. The next thing they write shows again.', () => set('missed_skip', ref)));
   }
   /* Under every suggested message (Founder Network Today, the B2B follow-up list) and wherever a file leaves a slot
      for it (`data-sent-zid`: the contact brief, My day). */
@@ -451,7 +455,7 @@
     });
   };
   window.CC_SENT = {
-    of: sentOf, on: sentOn, all: () => sentIdx().all, rev: () => rev, can: () => state.can,
+    of: sentOf, on: sentOn, all: () => sentIdx().all, rev: () => rev, can: () => may('sent'),
     channels: () => sentMeta.channels.slice(), back: () => sentMeta.back,
     set: (zid, day, channel) => set('sent', str(zid) + '|' + str(day), channel), clear: (zid, day) => clear('sent', str(zid) + '|' + str(day)),
     control: sentControl, hasWords: (zid, day) => words.has(str(zid) + '|' + str(day)),
@@ -464,7 +468,7 @@
   let sentQueued = false;
   const scanSent = () => { sentQueued = false; try { mountSent(); } catch (err) { /* a suggested message still works without the button */ } };
   const queueSent = () => { if (!sentQueued) { sentQueued = true; (window.requestAnimationFrame || setTimeout)(scanSent); } };
-  window.CC_MARKS = { can: () => state.can, loaded: () => state.loaded, rev: () => rev, get, list: listOf, set, clear, reload: () => load(true), voidText, meetingButtons };
+  window.CC_MARKS = { can: may, loaded: () => state.loaded, rev: () => rev, get, list: listOf, set, clear, reload: () => load(true), voidText, meetingButtons };
   const start = () => {
     /* On a remembered device the data can arrive before this file has loaded, and the meeting counts are then already
        worked out without the notes rule: work them out again, once, when that rule has something to say. */

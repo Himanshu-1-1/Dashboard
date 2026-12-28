@@ -24,8 +24,9 @@
    (that message's day, that meeting's day, that question), never the person alone, so a new message, meeting or
    question from the same person is a new flag.
 
-   Shown in three places (Hemang): My day (the chosen owner's people), B2B Today (B2B partners) and Founder Network
-   Today (Founder Network people). Rules are pure (`flagsOf`; tests/missed.test.mjs). Read-only apart from the mark. */
+   Shown in three places (Hemang): My day (what the chosen person has to do: whoever made a promise, or whoever the message
+   was written to, and only then the contact's CRM owner; follow-rank.js `doerOf`, Dec 27, 2026), B2B Today (B2B partners)
+   and Founder Network Today (Founder Network people). Rules are pure (`flagsOf`; tests/missed.test.mjs). Read-only apart from the mark. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -35,11 +36,11 @@
   const DAY = 864e5;
   const str = (v) => (v == null ? '' : String(v));
   const OWN_CO = /tech\s*transpire|true\s*lean|akhani/i;
-  const ACK_RE = /^[\s\W]*(thanks?|thank you|thank u|ty|ok(ay)?|great|perfect|sounds good|got it|noted|sure|will do|you too|same to you|welcome|happy|merry|congrat|\u{1F44D}|\u{1F64F})/iu;
-  /* a file sent with no words (a WhatsApp attachment shows as its file name) asks nothing either */
-  const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
-  const isAck = (text) => Boolean(text) && !/\?/.test(text) && ((text.length < 70 && ACK_RE.test(text)) || FILE_RE.test(str(text).trim()));
-  const LATER_RE = /\b(after the (holidays?|new year|break)|in the new year|in (january|february|march|q1)|next (week|month|quarter|year)|early (january|next year|next month)|circle back|touch base (in|after|next|again)|(reach|check) (back )?(out|in)( to me| with me)? (in|after|next|again)|follow up (with me )?(in|after|next)|let'?s (re)?connect (in|after|next)|ping me (in|after|next)|when i('| a)?m back)\b/i;
+  /* Whether a message of theirs waits on us is one decision, the follow-up order's (follow-rank.js `waitingOn`), read over
+     every source at once. This card had its own until Dec 27, 2026: a thank-you hid behind an older question and came back
+     from the WhatsApp notes unread, with the usual length of that person's messages where its words should be, so the
+     day's list asked for an answer to "19". */
+  const FR = () => (typeof window !== 'undefined' && window.CC_FOLLOW) || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./follow-rank.js') : null);
   const RANK = { reply: 0, ask: 1, said: 2, promise: 2, met: 3, later: 4, intro: 5, quiet: 6 };
   const LABEL = { reply: 'They wrote, no answer', ask: 'Their question is open', said: 'We said we would', promise: 'We promised', met: 'Met, nothing since', later: 'Asked us to come back', intro: 'Introduced, never contacted', quiet: 'Client gone quiet' };
   const BOT_OK = new Set(['partner', 'prospect', 'client', 'advisor']);
@@ -49,49 +50,50 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* Dec 9, with the year only when it is not this one */
   const nice = (day, now) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(day)); if (!m) return str(day); const y = ctDay(now).slice(0, 4); return `${MON[Number(m[2]) - 1]} ${Number(m[3])}${m[1] === y ? '' : ', ' + m[1]}`; };
-  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  const cut = (t, n) => { const s = str(t).replace(/\[(link|email|number)\]/g, '').replace(/<(?:mailto:)?\s*>/gi, '').replace(/\s+/g, ' ').trim(); return FR().lineOf(s, n); };
 
   function flagsOf(inp) {
-    const now = inp.now; const skipped = inp.skipped || (() => false);
+    const now = inp.now; const skipped = inp.skipped || (() => false); const F = FR();
     const byZ = new Map((inp.contacts || []).map((c) => [str(c.id), c]));
     const S = new Map();
     const get = (key, seed) => {
       let s = S.get(key);
       if (!s) {
-        s = Object.assign({ key, zid: null, pid: null, name: '', company: '', bot: '', lead: false, in: null, out: null, held: 0, next: 0, promises: [] }, seed || {});
+        s = Object.assign({ key, zid: null, pid: null, name: '', company: '', bot: '', lead: false, theirs: [], ours: [], held: 0, next: 0, inv: 0, promises: [] }, seed || {});
         if (key.startsWith('z:')) { s.zid = key.slice(2); s.z = byZ.get(s.zid) || null; if (s.z) { s.name = s.z.name || s.name; s.company = s.z.account || s.company; } }
         S.set(key, s);
       }
       return s;
     };
-    /* `v` is the build's reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later' */
-    const putIn = (s, t, ch, text, v) => { if (Number.isFinite(t) && (!s.in || t > s.in.t)) s.in = { t, ch, text: str(text), v: v || '' }; };
-    const putOut = (s, t, ch, by) => { if (Number.isFinite(t) && (!s.out || t > s.out.t)) s.out = { t, ch, by: str(by) }; };
+    /* One message, either way, as `waitingOn` takes it: a source that gives only a day keeps the day. `v` is the build's
+       reading of the whole message (feed_derive.mjs): 'yes' it asks for something, 'no', or 'later'. */
+    const put = (arr, at, ch, more) => { const t = F.ms(at); if (Number.isFinite(t)) arr.push(Object.assign({ t, ch }, /^\d{4}-\d\d-\d\d$/.test(str(at)) ? { day: str(at) } : {}, more)); };
+    const putIn = (s, at, ch, more) => put(s.theirs, at, ch, more);
+    const putOut = (s, at, ch, by, more) => put(s.ours, at, ch, Object.assign({ by: str(by) }, more));
     const putHeld = (s, t) => { if (Number.isFinite(t) && t <= now && t > s.held) s.held = t; };
     const putNext = (s, t) => { if (Number.isFinite(t) && t > now && (!s.next || t < s.next)) s.next = t; };
 
     for (const r of inp.touch || []) {
       if (!r || !r.key) continue;
       const s = get(r.key, { pid: r.pid || null, name: r.name || '', company: r.org || '', bot: r.rel || '', lead: Boolean(r.lead) });
-      /* a thank-you after their question does not answer it: the question is the message that counts */
-      const asks = r.in && r.in.v === 'no' && r.ask ? r.ask : r.in;
-      if (asks) putIn(s, Date.parse(asks.at), asks.ch, asks.text, asks.v);
+      [r.in, r.ask].forEach((e) => { if (e) putIn(s, e.at, e.ch, { text: str(e.text), v: e.v || undefined, to: e.to || [] }); });
+      Object.entries(r.quiet || {}).forEach(([ch, at]) => putIn(s, at, ch, { v: 'no' }));
       s.inv = Date.parse(r.inv) || 0;
-      if (r.out) putOut(s, Date.parse(r.out.at), r.out.ch, r.out.by);
+      if (r.out) putOut(s, r.out.at, r.out.ch, r.out.by);
       putHeld(s, Date.parse(r.held)); putHeld(s, Date.parse(r.call)); putNext(s, Date.parse(r.next));
       (r.promises || []).forEach((p) => s.promises.push(p));
     }
     const zOnly = (zid) => (byZ.has(str(zid)) ? get('z:' + str(zid)) : null);
-    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, Date.parse(e.ours + 'T23:59:00Z') + 6 * 36e5, 'Conversation note', ''); if (e.theirs) putIn(s, Date.parse(e.theirs + 'T18:00:00Z'), 'Conversation note', ''); });
-    for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, Date.parse(r.last_out), 'LinkedIn', 'Mack'); putIn(s, Date.parse(r.last_in), 'LinkedIn', ''); }
-    for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; putOut(s, Date.parse(t.last_ours), 'WhatsApp', t.last_ours_by); putIn(s, Date.parse(t.last_theirs), 'WhatsApp', t.their_words); }
+    if (inp.sides) inp.sides.forEach((e, id) => { const s = zOnly(id); if (!s) return; if (e.ours) putOut(s, e.ours, 'Chat', ''); if (e.theirs) { const w = e.last || {}; putIn(s, e.theirs, w.app || 'Chat', { text: str(w.said), note: str(w.about) }); } });
+    for (const r of inp.li || []) { const s = zOnly(r.contact_id); if (!s) continue; putOut(s, r.last_out, 'LinkedIn', 'Mack'); putIn(s, r.last_in, 'LinkedIn', Object.assign({ to: ['Mack'], note: str(r.note) }, r.status && r.status !== 'none' ? { need: Boolean(r.reply_needed), upto: F.reviewedTo(r.last_in, r.as_of) } : {})); }
+    for (const t of inp.wa || []) { if (!t || t.internal || !t.one || t.group || (t.mod && t.mod !== 'Contacts')) continue; const s = zOnly(t.zid); if (!s) continue; const to = t.last_ours_by ? [str(t.last_ours_by).split(' ')[0]] : []; if (!(t.msgs || []).length) { putOut(s, t.last_ours, 'WhatsApp', t.last_ours_by); putIn(s, t.last_theirs, 'WhatsApp', { to }); } for (const m of t.msgs || []) { const w = str(m.t).trim(); if (m.side === 'ours') putOut(s, m.at, 'WhatsApp', m.by); else if (m.side === 'theirs') putIn(s, m.at, 'WhatsApp', { text: w, v: w ? undefined : 'no', to }); } }
     /* Box Byte wrote to them from one of our LinkedIn accounts: that is a message from our side (bb_track; Dec 24, 2026, 93
        of the 111 "introduced, never contacted" were people Box Byte had introduced and written to) */
     if ((inp.bb || []).length) {
       const bySlug = new Map(); for (const c of inp.contacts || []) if (c && c.li_slug) bySlug.set(str(c.li_slug).toLowerCase(), str(c.id));
-      for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, Date.parse(r.lo || r.fo), 'LinkedIn', 'Box Byte'); }
+      for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, r.lo || r.fo, 'LinkedIn', 'Box Byte'); }
     }
-    for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.t, m.channel || 'Marked sent', m.by); }
+    for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.exact === false && m.day ? m.day : m.t, m.channel || 'Marked sent', m.by, { mark: true }); }
     for (const m of inp.zmeet || []) { const s = zOnly(m.Who_Id_id); if (!s) continue; const t = Date.parse(m.Start_DateTime); putHeld(s, t); putNext(s, t); }
     for (const m of inp.mtg || []) { const s = zOnly(m.id); if (!s) continue; if (m.last) putHeld(s, Date.parse(m.last + 'T18:00:00Z')); if (m.next) putNext(s, Date.parse(m.next)); }
 
@@ -113,6 +115,8 @@
       p.flags.push(f);
     };
     const dayOf = (t) => ctDay(t);
+    /* the newest of these; a message known only by its day may be from any hour of it */
+    const lastOf = (list) => list.reduce((t, e) => Math.max(t, e.day ? Date.parse(e.day + 'T23:59:00Z') + 6 * 36e5 : e.t), 0);
     const said = (t) => nice(ctDay(t), now);
     const norm = (t) => str(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     for (const s of S.values()) {
@@ -126,17 +130,17 @@
       const camps = z ? z.camps || [] : [];
       const b2b = camps.includes('rp');
       const onReplyList = Boolean(z) && (b2b || camps.includes('fn')); /* Today's queue covers every B2B partner, at any Priority */
-      const outT = s.out ? s.out.t : 0; const inT = s.in ? s.in.t : 0;
+      const outT = lastOf(s.ours);
       /* a meeting settles their message when it was arranged after it, or when nobody knows when it was arranged */
-      const wroteLast = inT && inT > outT && !(s.held > inT) && !(s.next && !(s.inv && s.inv < inT));
-      const putOff = s.in && (s.in.v ? s.in.v === 'later' : LATER_RE.test(s.in.text));
-      const courtesy = s.in && (s.in.v ? s.in.v === 'no' : isAck(s.in.text));
+      const w = F.waitingOn({ theirs: s.theirs, ours: s.ours, settled: s.held ? [{ t: s.held }] : [], booked: { next: s.next || NaN, invited: s.inv || Infinity }, closed: (z && inp.closed && inp.closed.get(s.zid)) || [] }, now);
+      const m = w.msg; const inT = m ? m.t : 0; const on = m ? (m.ch === 'Chat' ? 'Conversation note' : m.ch) : ''; const day = m ? m.day || dayOf(inT) : '';
+      const wrote = m ? `${on}, ${nice(day, now)}${str(m.text).trim() ? ': “' + cut(m.text, 150) + '”' : str(m.note).trim() ? ': ' + cut(m.note, 150) : ''}` : '';
       const worth = !rd || rd.relevant;
       /* "reach out in January" is not a reply owed today: it waits a week, then reads as asked us to come back */
-      if (wroteLast && putOff) {
-        if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${dayOf(inT)}`, kind: 'later', t: inT, text: `${s.in.ch}, ${said(inT)}: “${cut(s.in.text, 150)}”` });
-      } else if (wroteLast && worth && !onReplyList && now - inT <= SET.replyDays * DAY && !courtesy) {
-        add(s, { key: `reply:${s.key}:${dayOf(inT)}`, kind: 'reply', t: inT, text: `${s.in.ch}, ${said(inT)}${s.in.text ? ': “' + cut(s.in.text, 150) + '”' : ''}` });
+      if (w.state === 'later' || w.why === 'they said later') {
+        if (worth && now - inT > SET.laterMin * DAY && now - inT <= SET.laterMax * DAY) add(s, { key: `later:${s.key}:${day}`, kind: 'later', t: inT, text: wrote });
+      } else if (w.state === 'owed' && worth && !onReplyList && now - inT <= SET.replyDays * DAY) {
+        add(s, { key: `reply:${s.key}:${day}`, kind: 'reply', t: inT, ch: on, said: cut(m.text, 220), about: str(m.text).trim() ? '' : cut(m.note, 220), to: m.to || [], text: wrote });
       }
       const age = s.held ? (now - s.held) / DAY : -1;
       if (s.held && age >= SET.metMin && age <= SET.metMax && !(outT > s.held) && !s.next) {
@@ -150,7 +154,7 @@
         if (skipped(`promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`)) continue;
         if (shownP >= SET.promiseShow) { moreP += 1; continue; }
         shownP += 1;
-        add(s, { key: `promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`, kind: 'promise', t, text: `${p.by ? p.by + ', ' : ''}${said(t)}: ${cut(p.text, 170)}` });
+        add(s, { key: `promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`, kind: 'promise', t, by: str(p.by), step: cut(p.text, 220), text: `${p.by ? p.by + ', ' : ''}${said(t)}: ${cut(p.text, 170)}` });
       }
       if (rd && rd.relevant) for (const o of rd.open) {
         if (!o || !o.k) continue;
@@ -159,11 +163,11 @@
         const kind = o.who === 'them' ? 'ask' : 'said';
         /* the same message is already flagged as a reply with no answer */
         const pp = people.get(s.key);
-        if (kind === 'ask' && pp && pp.flags.some((f) => f.kind === 'reply') && s.in && o.quote && norm(s.in.text).includes(norm(o.quote))) continue;
+        if (kind === 'ask' && pp && pp.flags.some((f) => f.kind === 'reply') && m && o.quote && norm(m.text).includes(norm(o.quote))) continue;
         /* or a teammate has said that message needs no answer, here or in Today's queue */
         if (kind === 'ask' && o.date && skipped(`reply:${s.key}:${str(o.date)}`)) continue;
         const t = Date.parse(str(o.date) + 'T18:00:00Z');
-        add(s, { key: `${kind}:${s.key}:${o.k}`, kind, t: Number.isFinite(t) ? t : rd.at, text: `${cut(o.what, 150)}${o.quote ? ' “' + cut(o.quote, 170) + '”' : ''}${o.date ? ' (' + nice(o.date, now) + ')' : ''}`, claude: true });
+        add(s, { key: `${kind}:${s.key}:${o.k}`, kind, t: Number.isFinite(t) ? t : rd.at, step: cut(o.what, 220), said: cut(o.quote, 220), text: `${cut(o.what, 150)}${o.quote ? ' “' + cut(o.quote, 170) + '”' : ''}${o.date ? ' (' + nice(o.date, now) + ')' : ''}`, claude: true });
       }
       const p = people.get(s.key);
       if (p && rd && rd.why) p.why = rd.why;
@@ -174,7 +178,7 @@
       const zid = str(r.id); const z = byZ.get(zid);
       if (!z || z.dnc || ['9', '11', '33'].includes(str(z.priority)) || OWN_CO.test(str(z.account))) continue;
       const s = S.get('z:' + zid);
-      if (s && (s.out || s.held || s.next)) continue;
+      if (s && (s.ours.length || s.held || s.next)) continue;
       const who = str(r.Introduced_By_Contact);
       add(s || get('z:' + zid), { key: `intro:z:${zid}`, kind: 'intro', t: Date.parse(r.Created_Time) || 0, text: `${who ? 'Introduced by ' + who : 'Introduced to us'}. No message from our side and no meeting is on record.` });
     }
@@ -186,7 +190,7 @@
         const a = clients.get(str(c.account_id || '')); if (!a) continue;
         const s = S.get('z:' + str(c.id));
         if (!a.contact) a.contact = str(c.id);
-        if (s) { a.any = true; a.last = Math.max(a.last, s.out ? s.out.t : 0, s.in ? s.in.t : 0, s.held); if (s.next) a.next = true; }
+        if (s) { a.any = true; a.last = Math.max(a.last, lastOf(s.ours), lastOf(s.theirs), s.held); if (s.next) a.next = true; }
       }
       for (const a of clients.values()) {
         if (!a.any || a.next || !a.last || now - a.last <= SET.quietDays * DAY || !byZ.has(a.contact)) continue;
@@ -201,7 +205,7 @@
     out.sort((a, b) => a.top - b.top || b.when - a.when || a.name.localeCompare(b.name));
     return out;
   }
-  return { SET, RANK, LABEL, flagsOf, isAck, LATER_RE };
+  return { SET, RANK, LABEL, flagsOf };
 }));
 
 (() => {
@@ -242,7 +246,7 @@
     const metLast = new Map(shared.map((r) => [String(r.id), r.last]));
     const touchOk = touch.map((r) => (shared.length && r.zid ? Object.assign({}, r, { held: null, call: metLast.get(String(r.zid)) ? r.call : null }) : r)).map((r) => (r.zid && r.held && gone(r.zid, r.held, { zoho: false, fireflies: false }) ? Object.assign({}, r, { held: null }) : r));
     const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, zmeet: shared.length ? [] : zmeet, mtg: shared.length ? shared : rowsOf('mtg_people'), bb: rowsOf('bb_track'),
-      intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k) });
+      intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k), closed: window.CC_FOLLOW ? window.CC_FOLLOW.closedIndex(marks) : null });
     memo = { sig, people };
     return people;
   };
@@ -250,7 +254,7 @@
   /* `what` says in one plain line what the card is (Dec 16, 2026 Sales Engine call: nobody in the room could say what
      "Possibly missed with B2B partners" meant, and the answer given was wrong). It always shows, open or closed. */
   const SCOPES = {
-    myday: { title: 'Possibly missed', open: !PHONE, /* on a phone it opens as one line with its count */ what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
+    myday: { title: 'Possibly missed', open: false, /* one line with its count: the day's list above takes the newest of these (day-list.js) */ what: 'People we may owe something that no other list on this page shows: a message with no answer, a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
     b2b: { title: 'Possibly missed with B2B partners', open: false, what: 'B2B partners we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it. These are people already tagged B2B, not people still to add.' },
     fn: { title: 'Possibly missed in the Founder Network', open: false, what: 'Founder Network people we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
   };
@@ -291,14 +295,16 @@
     if (scope === 'fn') return people.filter((p) => p.camp === 'fn');
     const md = window.CC_MYDAY_STATE || { owner: '', owed: new Set() };
     const owner = md.owner || '';
-    const mine = (p) => (!owner ? true : owner === '-' ? !p.owner : p.owner === owner);
-    return people.filter(mine).map((p) => {
-      /* a reply this page already lists under We owe is not repeated */
-      if (!p.zid || !md.owed || !md.owed.has(p.zid)) return p;
-      const flags = p.flags.filter((f) => f.kind !== 'reply');
-      return flags.length ? Object.assign({}, p, { flags }) : null;
+    return people.map((p) => {
+      const flags = p.flags.filter((f) => isFor(owner, p, f)
+        /* a reply this page already lists is not repeated, and neither is anything in the day's list above */
+        && !(f.kind === 'reply' && p.zid && md.owed && md.owed.has(p.zid)) && !(md.flags && md.flags.has(f.key)));
+      return flags.length === p.flags.length ? p : flags.length ? Object.assign({}, p, { flags }) : null;
     }).filter(Boolean);
   };
+  /* who has to act on one flag, by the page's one rule; the CRM owner until that rule has loaded */
+  const doerOf = (p, f) => { const F = window.CC_FOLLOW; return F && F.doerOf ? F.doerOf({ by: f.by, said: f.kind === 'reply' ? f.said : '', step: f.kind === 'said' ? f.step : '', to: f.to, owner: p.owner }) : p.owner; };
+  const isFor = (owner, p, f) => { if (!owner) return true; const d = doerOf(p, f); return owner === '-' ? !d : d.toLowerCase() === owner.toLowerCase(); };
 
   const nameCell = (p, known) => {
     const td = el('td', 'cc-ms-who');
@@ -319,19 +325,20 @@
     const st = k.st;
     const have = rowsOf('touch_all').length > 0;
     const all = forScope(scope, compute());
-    const flags = all.flatMap((p) => p.flags);
-    const count = (kind) => flags.filter((f) => f.kind === kind).length;
+    /* people, in the sentence and on the buttons alike: 54 promises beside "22 people" read as two different lists */
+    const count = (kind) => all.filter((p) => p.flags.some((f) => f.kind === kind)).length;
     const read = rowsOf('fn_drafts').some((d) => Array.isArray(d.open)) || rowsOf('missed_read').some((r) => r.kind_row === 'run');
     if (!have && !all.length) {
       k.sub.textContent = 'The last-contact list is not in this build yet, so there is nothing to check against.';
       k.toggle.hidden = true; k.more.hidden = true;
       return;
     }
-    const parts = [['reply', 'wrote with no answer', 'wrote with no answer'], ['ask', 'open question', 'open questions'], ['said', 'thing we said we would do', 'things we said we would do'], ['promise', 'open promise', 'open promises'], ['met', 'met with nothing since', 'met with nothing since'], ['later', 'asked us to come back', 'asked us to come back'], ['intro', 'introduced and never contacted', 'introduced and never contacted'], ['quiet', 'quiet client', 'quiet clients']]
-      .map(([kd, one, many]) => [count(kd), count(kd) === 1 ? one : many]).filter((x) => x[0]);
+    const parts = [['reply', 'wrote and got no answer'], ['ask', 'asked something still open'], ['said', 'were told we would do something'], ['promise', 'were promised something'], ['met', 'met us with nothing since'], ['later', 'asked us to come back'], ['intro', 'were introduced and never contacted'], ['quiet', 'at a client gone quiet']]
+      .map(([kd, words]) => [count(kd), count(kd) === 1 ? words.replace(/^were /, 'was ') : words]).filter((x) => x[0]);
     k.sub.textContent = all.length
-      ? `${intF(all.length)} ${all.length === 1 ? 'person' : 'people'} the other lists do not show: ${parts.map(([n, w]) => `${intF(n)} ${w}`).join(', ')}.${read ? '' : ' Claude’s read of open questions has not run yet.'}`
+      ? `${intF(all.length)} ${all.length === 1 ? 'person' : 'people'} the other lists do not show${parts.reduce((t, [n]) => t + n, 0) > all.length ? ' (some in more than one way)' : ''}: ${parts.map(([n, w]) => `${intF(n)} ${w}`).join(', ')}.${read ? '' : ' Claude’s read of open questions has not run yet.'}`
       : `Nothing found that the other lists do not already show.${read ? '' : ' Claude’s read of open questions has not run yet.'}`;
+    if (scope === 'myday') k.c.hidden = !all.length; /* nothing to say is said by not being there */
     k.toggle.hidden = !all.length;
     k.toggle.textContent = st.open ? 'Hide' : `Show the ${intF(all.length)} ${all.length === 1 ? 'person' : 'people'}`;
     k.toggle.setAttribute('aria-expanded', String(st.open));
@@ -343,7 +350,7 @@
     const shown = st.kind ? all.filter((p) => p.flags.some((f) => f.kind === st.kind)) : all;
     const list = st.all ? shown : shown.slice(0, SHOW);
     const known = new Set(rowsOf('qa_contact_rows').map((r) => String(r.id)));
-    const can = Boolean(window.CC_MARKS && window.CC_MARKS.can && window.CC_MARKS.can());
+    const can = Boolean(window.CC_MARKS && window.CC_MARKS.can && window.CC_MARKS.can('missed_skip'));
     const wrap = el('div', 'cc-b2-wrap cc-ms-wrap');
     const t = el('table', 'cc-tbl cc-ms-tbl');
     t.dataset.nosort = '1';
@@ -398,6 +405,9 @@
   const draw = (scope) => { if (place(scope)) render(scope); };
   window.CC_MISSED = {
     people: () => compute(),
+    ready: () => rowsOf('touch_all').length > 0,
+    /* one line per flag for the day's list, each with who has to act */
+    flags: (owner) => compute().flatMap((p) => p.flags.filter((f) => isFor(owner || '', p, f)).map((f) => ({ p, f, doer: doerOf(p, f) }))),
     /* Founder Network Today appends this node in its own draw (fn-today.js) */
     card: (scope) => { const k = cardOf(scope); setTimeout(() => render(scope), 0); return k.c; },
     redraw: () => { memo.sig = null; Object.keys(cards).forEach(draw); },

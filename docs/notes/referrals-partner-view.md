@@ -2,11 +2,12 @@
 
 Files: `artifact/partner-view.js`, `artifact/partner-view.css`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - The partner view is for a screen share by the team. It is not access control and is never sent to a partner.
 - Someone gets a page when they signed a referral agreement or introduced somebody to us; our own team never does.
 - It shows no loss reasons and no notes.
+- The rings on the Referrals tab count every client deal ever referred. The 90-day campaign and Sales process count the ones created since Nov 1, 2026. A line under the rings gives both.
 
 **Also changed by**
 
@@ -44,3 +45,16 @@ Its own URL (Hemang, Nov 1, 2026): `#partner` opens the view and `#partner=<slug
 On the locked site the view waits until the passcode gate is gone (`isLocked`, `whenUnlocked`), so the gate is never covered.
 The URL still goes through the team passcode and loads every dataset, so it is for the team only, never for sending to a partner.
 On the GitHub Pages copy the launcher has a Copy link button.
+
+## Two counts of referred deals, said on both tabs
+
+**Two counts of referred deals, said on both tabs** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+Referrals said 26 of 20 client deals, ahead of today's pace; Sales process said referred deals hold B2B back, 1 against 8.9. Both were right. The first counts every deal ever referred, by anyone; the second only those a B2B partner referred since the 90-day campaign began.
+
+- Under the rings a line now says so, with the campaign's own two counts (`drawRefScope` in `site/index.html`, from the tracks of `c90`).
+- A ring that has reached its target reads Target reached, not Ahead of today's pace.
+- Sales process says since when it counts, and how many there have been in all, beside the figure ([Since when it counts](sales-process.md#since-when-it-counts)).
+- The words beside Open partner view said the link asks for the team passcode, which was retired on Dec 24. It opens only for someone signed in.
+
+**Undo**: `drawRefScope` and `#ref-scope`.

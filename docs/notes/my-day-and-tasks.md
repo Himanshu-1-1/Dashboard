@@ -1,12 +1,14 @@
 # My day, each person's tasks, and I sent it
 
-Files: `artifact/myday.js`, `artifact/myday.css`, `artifact/marks.js`, `artifact/marks.css`, `artifact/ops.js`, `artifact/ops.css`, `artifact/phone.js`, `artifact/phone.css`, `backend/marks.js`, `backend/work.js`, `scripts/ops_scan.mjs`, `scripts/ops_rules.mjs`, `scripts/ops_team.json`
+Files: `artifact/myday.js`, `artifact/myday.css`, `artifact/day-list.js`, `artifact/day-list.css`, `artifact/marks.js`, `artifact/marks.css`, `artifact/ops.js`, `artifact/ops.css`, `artifact/phone.js`, `artifact/phone.css`, `backend/marks.js`, `backend/work.js`, `scripts/ops_scan.mjs`, `scripts/ops_rules.mjs`, `scripts/ops_team.json`
 
-Tests: `tests/myday.test.mjs`, `tests/marks.test.mjs`, `tests/ops-rules.test.mjs`, `tests/ops-view.test.mjs`, `tests/round2-backend.test.mjs`, `tests/phone.test.mjs`
+Tests: `tests/myday.test.mjs`, `tests/day-list.test.mjs`, `tests/marks.test.mjs`, `tests/ops-rules.test.mjs`, `tests/ops-view.test.mjs`, `tests/round2-backend.test.mjs`, `tests/phone.test.mjs`
 
-**How it stands** (Dec 26, 2026)
+**How it stands** (Dec 27, 2026)
 
-- My day has no rule of its own: it reads the lists the other tabs work out, for one person. Meetings come first, then who we owe, then the person's own tasks.
+- My day has no rule of its own for who is owed what: it reads the lists the other tabs work out, for one person. In order: what got done this week, the day's meetings, about seven things for today, and everything else folded under them.
+- The seven are picked once a day on that device and stay the same until the next, so there is an end to reach. Something that is no longer open on any list counts as done.
+- A row stands on the page of whoever has to act (`doerOf` in `follow-rank.js`), not on the CRM owner's. Messages to send next and records to fix still go by the CRM owner.
 - A mark (`backend/marks.js`) is a decision Zoho has no field for: I sent it, did or did not take place, not needed, dismissed. Shared by everyone, logged, never written to Zoho. On a device that is signed in they are asked for early, and the first drawing waits up to 0.4 seconds for them ([The session is checked while the page loads](logins-and-roles.md#the-session-is-checked-while-the-page-loads)).
 - Tasks come from the hourly scan (`ops_scan.mjs`), and each person is handed only their own. Who gets which list is in `scripts/ops_team.json`, which holds the ids of their chats and Jira accounts only as hashes.
 - Jira is not connected: its secrets are not set.
@@ -156,3 +158,44 @@ All 4 automatic reviews so far came from completed or signed e-signature notices
 
 **My day and the phone.** Today's meetings, then who we owe, then the person's own tasks (today's five, the rest a button away; Keep them on top is remembered on the device).
 `artifact/phone.js`, `phone.css`: at 720 px and under every table restacks, one block a row, the person first, the buttons last; `data-nostack` opts a table out.
+
+## My day is a list one person can finish
+
+**My day is a list one person can finish** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Why*: the page opened with 82 people owed, 556 to message and 263 records to fix. A list nobody can finish is one nobody starts, and it says nothing about what to do first.
+
+*The seven* (`day-list.js`; pure rules in `CC_DAY_RULES`):
+
+- First up to three replies, two of the person's own tasks, one thing we said we would do and one new message, so a day is never all of one kind. Then whatever is left: replies, tasks, steps and promises, questions left open, older ones of those, messages. Newest first in each, nothing older than 14 days before something newer.
+- One line per person. What else is open with them is said under it ("Also open").
+- The picks are kept on the device by id for that Central-time day (`cc-md-today-v1`: ids and dates, never a name or a word). They are made only once every list has loaded, 12 seconds at most, and until then the folded lists show no count: on the live data one climbed from 2 to 13 while the page was read.
+- With nothing open for somebody it says so and offers everyone's.
+- Gone from the lists is done, whoever did it and however: a message the bot read, I sent it, No answer needed, a tick. Someone who writes after the list was made is added at the top, marked New. Not today takes a line off until tomorrow. With everything done it offers five more.
+
+*The rest of the page*, in this order:
+
+- One line on what got done: how many people were written to, how many we heard from and how many had a meeting with us, this week, or last week on a Monday and a Tuesday. People, not messages (`week_done`, [Whose message it was, and the week in two numbers](chief-of-staff-feed.md#whose-message-it-was-and-the-week-in-two-numbers)). For Mack and Everyone, the Founder Network's weekly goals that are met.
+- Meetings today, the ones that are over folded.
+- The seven.
+- Folded, each with its count: more replies and steps, the person's own tasks (what is due today stays in sight for Legal and Accounting), Possibly missed (only what this person has to do about, and gone when there is nothing), message next, gone quiet, more than a month old. What is open stays open on that device (`cc-md-folds-v1`).
+- Path to target, with the detail behind a button, and the line on where the sale is held back.
+- Fix in Zoho, folded.
+- How the page is put together, and the tab the dashboard opens on, at the foot.
+
+*Other rules that changed*:
+
+- The names on top no longer carry a count, and the signed-in person's reads Mine. A number beside a colleague's name is a score.
+- Someone who stopped answering in the B2B campaign and could use a word from Mack (Step in) is under Gone quiet, not under what we owe. It is their turn, not ours. How long they have been quiet counts from the last word either way, so it no longer reads 3,099 days for somebody who never wrote back.
+- Anything owed for more than 30 days (`OLD_DAYS`) moves to its own list, with Not needed for what no longer stands.
+- A next move that is a change to a record (open an agreement deal, set a role, confirm an advisor: `DESK`) is under Fix in Zoho, not among the people to message.
+- A task says Late or Due today. The urgency the scan reads into a task shows only on the legal list. The button under the tasks opens as many as it says.
+- The message box opens the chat with the words copied, then asks whether it went out, as on Wishes.
+
+*Replaces*: "Keep my tasks at the top" (the folded tasks stay open once opened), the counts on the names, the chips that jumped to each list, and the line that put We owe before the person's tasks.
+
+*Checked*: 12 unit tests for the list and 11 for My day; the page on made-up data as Hemang, Shruti and Devjet, light, dark and on a phone; the branch on the live data, looking only, for each person on it.
+
+*Not known*: whether seven is the right number (`SET.n`).
+
+**Undo**: drop `day-list.js` and `day-list.css` from `refresh.yml`, `.gitignore` and `site/index.html`, and My day shows its lists without the card. To go back whole, revert the merge.

@@ -99,10 +99,6 @@
     arr.push(Object.assign({ t, ch, label }, isDay(at) ? { day: str(at) } : {}, more));
   };
   const boxName = (v) => { const b = str(v); return !b ? '' : /^info$/i.test(b) ? 'info@' : b[0].toUpperCase() + b.slice(1); };
-  const near36 = 36 * 36e5;
-  /* How far a review of a LinkedIn conversation reaches: the message it read last, give or take the clocks, and never past
-     the export it was read from. */
-  const reach = (last, asOf) => { const a = F.ms(isDay(asOf) ? str(asOf) + 'T23:59:59Z' : asOf); return Math.min(F.ms(last) + near36, Number.isFinite(a) ? a : Infinity); };
   /* One of ours with only a day on it is left out when a source with a clock saw the same teammate on that channel that
      day: "somewhere on the 20th" would otherwise hide their answer from later on the 20th. A screenshot that does not name
      its app may be any channel's. One a note shows coming after theirs, or a teammate marked sent, always stands. */
@@ -153,10 +149,10 @@
       send(ml.last_out, 'Email', boxName(ml.last_out_by)); get(ml.last_in, 'Email');
       const md = mailDay.get(id); if (md) send(md.day, 'Email', str(md.by));
 
-      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: reach(last, asOf), note } : { note });
-      send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', read(l.status, l.reply_needed, l.last_in, l.as_of, l.note));
-      if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note)); }
-      for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn'); }
+      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: F.reviewedTo(last, asOf), note } : { note });
+      send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', { ...read(l.status, l.reply_needed, l.last_in, l.as_of, l.note), to: ['Mack'] });
+      if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', { ...read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note), to: ['Shruti'] }); }
+      for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn', str(r.who)[0] ? { to: [boxName(r.who)] } : undefined); }
 
       for (const n of notes.get(id) || []) {
         const ch = n.app === 'Text message' ? 'Text' : n.app || 'Chat';
@@ -180,11 +176,12 @@
         }
       }
       (wa.ours.get(id) || []).slice(0, 3).forEach((x) => send(x.raw, 'WhatsApp', x.by));
-      (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined }));
+      const waWho = str(((wa.ours.get(id) || [])[0] || {}).by).split(' ')[0]; /* a chat is with whoever of us writes in it */
+      (wa.theirs.get(id) || []).slice(0, 12).forEach((x) => get(x.raw, 'WhatsApp', { text: x.text, v: x.ack ? 'no' : undefined, to: waWho ? [waWho] : undefined }));
       (SENT ? SENT.of(id) : []).forEach((x) => send(x.exact ? x.t : x.day, x.channel, x.by, { label: `${x.channel} (${x.by}, marked sent)`, mark: true }));
 
       if (tc) {
-        [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v }); });
+        [tc.in, tc.ask].forEach((e) => { if (e) get(e.at, e.ch, { text: e.text, v: e.v, to: e.to }); });
         Object.entries(tc.quiet || {}).forEach(([ch, at]) => get(at, ch, { v: 'no' }));
         if (tc.out) send(tc.out.at, tc.out.ch, tc.out.by);
         [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(id, F.ctDay(t), how))) settled.push({ t }); });
@@ -290,7 +287,7 @@
       const ask = r.reach.owed ? r.reply.msg : null;
       const them = last(ask ? ask.t : r.lastTheirs, ask ? ask.label : r.theirsLabel);
       const words = ask ? str(ask.text || ask.note).replace(/\s+/g, ' ').trim() : '';
-      if (words) them.append(el('small', 'cc-fu-quote', ask.text ? `“${words.slice(0, 120)}${words.length > 120 ? '…' : ''}”` : words.slice(0, 120)));
+      if (words) them.append(el('small', 'cc-fu-quote', ask.text ? `“${F.lineOf(words, 120)}”` : F.lineOf(words, 120)));
       const days = el('td', null, r.reach.daysSince == null ? 'Never' : String(r.reach.daysSince)); days.append(why);
       tr.append(el('td', null, String(i + 1)), who, el('td', null, r.priority === '99' ? 'P99' : 'P' + r.priority), el('td', null, MET[r.met]), days,
         last(r.lastOurs, r.oursLabel), them, re, biz, el('td', null, String(r.score)), msg);

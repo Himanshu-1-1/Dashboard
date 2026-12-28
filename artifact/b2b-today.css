@@ -774,7 +774,7 @@ tr.cc-days-row > td { padding: 0 12px 12px; background: color-mix(in oklab, var(
 
 /* Partner meetings: 3 a weekday (#b2-mt3): verdict, this week, what to do, history (collapsed). */
 .cc-mt3 { gap: var(--cds-gap-md); --mt3-ok: var(--color-ok); --mt3-bad: var(--color-bad); --mt3-warn: var(--color-warn); --mt3-off: var(--color-fg-muted); --t: var(--mt3-off); box-shadow: inset 4px 0 0 var(--t); }
-.cc-mt3.cc-mt3-t-met, .cc-mt3.cc-mt3-t-ok { --t: var(--mt3-ok); } .cc-mt3.cc-mt3-t-bad { --t: var(--mt3-bad); }
+.cc-mt3.cc-mt3-t-met, .cc-mt3.cc-mt3-t-ok { --t: var(--mt3-ok); } .cc-mt3.cc-mt3-t-bad { --t: var(--mt3-bad); } .cc-mt3.cc-mt3-t-ahead { --t: var(--color-fg); }
 .cc-mt3 .cc-b2-scorehead h2 { margin: 0; }
 .cc-mt3 .cc-b2-scorehead .cc-b2-insight { margin: 2px 0 0; }
 .cc-mt3-body { display: grid; gap: var(--cds-gap-md); min-width: 0; }
@@ -861,9 +861,11 @@ tr.cc-days-row > td { padding: 0 12px 12px; background: color-mix(in oklab, var(
   color: var(--color-warn);
 }
 
-/* Training playbook link at the top of B2B Today (Hemang, Dec 6, 2026). */
-.cc-b2-train { display: flex; align-items: center; gap: 10px; }
-.cc-b2-traintxt { color: var(--color-fg); font-size: 14px; font-weight: var(--cds-font-weight-medium); text-decoration: none; }
+/* Training playbook link at the top of B2B Today (Hemang, Dec 6, 2026), one slim line since Dec 27. */
+.cc-b2-train { display: flex; align-items: center; gap: 8px; margin-block: -4px -6px; }
+.cc-b2-train .cc-sop-btn { width: 26px; height: 26px; border-radius: 7px; }
+.cc-b2-train .cc-sop-btn svg { width: 20px; height: 20px; }
+.cc-b2-traintxt { color: var(--color-fg); font-size: 13px; font-weight: var(--cds-font-weight-medium); text-decoration: none; }
 .cc-b2-traintxt:hover { text-decoration: underline; }
 .cc-b2-train:hover .cc-sop-btn { background: color-mix(in oklab, var(--sop-accent) 14%, var(--color-panel)); border-color: var(--sop-accent); }
 .cc-b2-train:hover .cc-sop-page { transform: rotate(-9deg) translateY(-2px); }

@@ -133,6 +133,12 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   for (const t of ['Not right now. Please send the pricing first', 'Maybe we can talk about the Q1 rollout', 'Probably best to email me the deck', 'We may need two engineers in January']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['Hold on to this till I am back from vacation', 'Let’s reconnect after the holidays', 'I will circle back next month']) assert.equal(F.saysLater(t), true, t);
   /* the next move is theirs though no day is named */
+  for (const t of ['It was pleasure connecting with you Dana.', 'It was such a pleasure meeting you both', 'gotcha.', 'Understood', 'Hello Sam, Ignore this email.', 'Please disregard my previous message']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Yes', 'It was a pleasure meeting you. Our team needs two engineers in March.', 'Please ignore the last file. Please use this one and send it back']) assert.equal(F.isAck(t), false, t);
+  for (const t of ['Brief - Discussion 12.09.26.docx', 'PITCH DECK_24DEC2026.pdf']) assert.equal(F.isAck(t), true, `${t}: a file with no words`);
+  for (const t of ['Please review the attached contract.pdf', 'Can you open pricing.xlsx?', 'The new contract.pdf has a clause we cannot sign as it stands today, so I would like to change it before we send it on.docx']) assert.equal(F.isAck(t), false, t);
+  for (const t of ['I checked with a few people and nobody is ready to start. I will try again tomorrow and keep you posted as I hear more', 'We will review it this week and get back to you']) assert.equal(F.saysLater(t), true, t);
+  for (const t of ['I will send the list today and let you know. Can you confirm the rate?', 'I will review it and keep you posted. Please send the deck']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['Hi! I’ll have to let you know. I told Dana I’d be traveling', 'Thanks for setting up the group. I will be checking your portal', 'Let me check with my partner and get back to you', 'Got it, we will review the draft and get back to you', 'I’ll take a look', 'We haven’t had a chance, our designer was out. Will update you soon', 'Not yet. I plan to do it over the holidays', 'I will send you the lease tomorrow']) assert.equal(F.saysLater(t), true, t);
   for (const t of ['We need the invoice today. I will get back to you on the rest', 'I will let you know. Please send the deck again', 'I will check with my partner. Are you around on Friday?', 'I look at your posts every week', 'We will be at the show in Dallas', 'Can they email it I will take a look at the lease', 'Will you be at the event', 'The agency will send the lease to our office']) assert.equal(F.saysLater(t), false, t);
   for (const t of ['I wanted to circle back on the proposal', 'We launched in January 2020', 'Can we connect next week?', 'I am free after the holidays, let me know a time']) assert.equal(F.saysLater(t), false, t);
@@ -373,6 +379,9 @@ test('days since contact reads the newest of ours, theirs and a meeting', () => 
 
 test('closers: thanks, emoji, a bare file and ok are acknowledgments; a question never is', () => {
   for (const t of ['Thank you Mack!', '👍', '[media not included in the export]', 'Okay', 'Got it.', 'sure thank you', '', 'Great, let me know of any further information needed.']) assert.equal(F.isAck(t), true, t);
+  /* what comes back to a holiday wish */
+  for (const t of ['Thanks!! Merry Christmas to you and yours also. And here’s to a healthy and prosperous 2027!!', 'Hi Mack thank you for your warm wishes ..... happy christmas to you .may God bless your family with good health', 'Happy New Year! May this year bring you joy.']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Happy Holidays, and sorry for the delay. If there is something I can do to help, please let me know when to call.', 'Merry Christmas! Can we talk on Monday?', 'May I send you the file?', 'Here is to-do list for the site']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Reaching in 20 mins', 'I’m on my way', 'Running a little late', 'Joining now']) assert.equal(F.isAck(t), true, t);
   for (const t of ['Running late, can we start at 3?', 'Reaching out to see whether you handle payroll systems for clinics', 'Running late on the invoice, please send it again']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Can you please review when you get a chance?', 'Tuesday works, what time?', 'We are mid-rollout and it is messy, happy to talk next week']) assert.equal(F.isAck(t), false, t);
@@ -441,4 +450,26 @@ test('what kind of partner someone is reads in words, never as a code, and the w
   assert.deepEqual(of('ERP_CRM'), ['ERP or CRM consultant']);
   for (const k of ['EMPLOYEE', 'INVESTOR', 'ENTERPRISE_EXEC', 'STUDENT', 'SALES_BD']) assert.deepEqual(of(k), [], k);
   for (const k of ['COACH', 'SALES_BD', 'MGMT_CONSULT', 'ADVISOR_FIN', 'FRACTIONAL', 'STAFFING', 'IT_SERVICES', 'ERP_CRM', 'AGENCY', 'VENDOR_ALLIANCE', 'INVESTOR', 'ENTERPRISE_EXEC', 'EMPLOYEE']) assert.doesNotMatch(F.kindName(k), /_|^[A-Z ]+$/, k);
+});
+
+test('whose move it is: the promise, the greeting, the note, who it was written to, and only then the CRM owner (Dec 27, 2026)', () => {
+  const is = (x, who, why) => assert.equal(F.doerOf(x), who, why);
+  is({ by: 'Hemang', said: 'Hi Mack', owner: 'Mack Stone' }, 'Hemang', 'whoever promised');
+  is({ said: 'Hi Shruti, could you send it?', to: ['Mack'], owner: 'Mack Akhani' }, 'Shruti', 'greeted by name');
+  is({ said: 'Mack, are we still on?', to: ['Shruti'], owner: 'Shruti Rao' }, 'Mack', 'called by name');
+  is({ said: 'Mackenzie, are we still on?', to: ['Shruti'], owner: 'Mack Akhani' }, 'Shruti', 'part of another name is not his');
+  is({ said: 'I spoke with Mack about it', to: ['Shruti'], owner: 'Mack Akhani' }, 'Shruti', 'being spoken of is not being asked');
+  is({ step: 'Shruti to send the deck', owner: 'Mack Akhani' }, 'Shruti');
+  is({ step: 'Waiting on Devjit for the invoice', owner: 'Mack Akhani' }, 'Devjet', 'either spelling');
+  is({ step: 'We owe them a call with Shruti', owner: 'Mack Akhani' }, 'Mack', 'a name further on is not the one who acts');
+  is({ said: 'Sounds good', to: ['Mack', 'Shruti'], owner: 'Shruti Rao' }, 'Shruti', 'the owner when they are among its readers');
+  is({ said: 'Sounds good', to: ['info@'], owner: 'Mack Akhani' }, 'Mack', 'a shared mailbox is nobody');
+  is({ by: 'Someone Else', owner: 'Mack Akhani' }, 'Mack', 'somebody with no login here has no page to see it on');
+  is({ owner: 'Pat Smith' }, 'Pat'); is({}, ''); is(undefined, '');
+});
+
+test('which of us a message was written to comes along with it, from whichever source says so', () => {
+  const now = Date.parse('2026-12-10T18:00:00Z'); const t = now - 5 * 36e5;
+  const r = F.waitingOn({ theirs: [{ t, ch: 'Email', text: 'Could you share the plan?', v: 'yes' }, { t: t + 1000, ch: 'Email', to: ['Shruti'] }] }, now);
+  assert.equal(r.state, 'owed'); assert.deepEqual(r.msg.to, ['Shruti']); assert.equal(r.msg.text, 'Could you share the plan?');
 });

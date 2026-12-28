@@ -6,9 +6,10 @@
 //                so his meeting showed nowhere.)
 //   calAll       every meeting on a team calendar with someone from outside, one row per meeting however many mailboxes
 //                hold a copy, with who is on it, whether it is an internal or a recurring call, and no join link.
-//   touchAll     per person: the last worded message from them and the last that asks something back, the last from our
-//                side, the last call or meeting held, the next one booked and when it was arranged, and what our side
-//                promised them that the bot still shows open.
+//   touchAll     per person: the last worded message from them and the last that asks something back (each with which of
+//                us it was written to), the last from our side, the last call or meeting held, the next one booked and
+//                when it was arranged, and what our side promised them that the bot still shows open.
+//   weekTally    per week: how many people each of us wrote to and heard from, and the whole team. Counts only.
 //   mailSides    per Zoho Contact: real emails each way and the last of each. An answer to an invitation, an automatic
 //                reply and a notice a system sent are none of them.
 //   callSolo     person-days whose only recording is short and has one voice on it that is not the guest's: nobody
@@ -27,7 +28,7 @@ import { stripSignature } from './mail_words.mjs';
 import { noContacts } from './scrub_rules.mjs';
 
 /* whether a message asks anything back is one rule, the page's own (artifact/follow-rank.js) */
-const { isAck, mailboxReads, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
+const { isAck, lineOf, mailboxReads, saysLater, toOther } = createRequire(import.meta.url)('../artifact/follow-rank.js');
 
 export const OUR_REL = new Set(['internal', 'self']);
 const DAY = 864e5;
@@ -228,6 +229,50 @@ const CALLED_OFF = /^\s*(?:declined|cancell?ed(?: event)?|appointment cancell?ed
    themselves, 'no' nothing (a thank-you, a wish, a file with no words). */
 const askOf = (words, team) => (toOther(words, team) ? 'no' : saysLater(words) ? 'later' : isAck(words) ? 'no' : 'yes');
 
+/* Which of us a message was written to (Hemang, Dec 27, 2026: a promise he made and a note that began with Shruti's name
+   both stood on Mack's page, because rows went by who owns the contact in Zoho). An email or a LinkedIn message names its
+   reader. A chat does not, so there it is whoever of us wrote in that chat last. Nobody when neither says. */
+const readTo = (feed, ours, first) => {
+  const chats = new Map();
+  for (const it of (feed && feed.items) || []) {
+    if (!it.ck || it.crowd) continue;
+    const s = ((it.p || []).find((x) => x[1] === 'sender') || [])[0] || it.from; if (!s || !ours(s)) continue;
+    const was = chats.get(it.ck); if (!was || str(it.at) > was.at) chats.set(it.ck, { at: str(it.at), name: first(s) });
+  }
+  return (it) => {
+    const named = [...new Set((it.p || []).filter(([pid, role]) => role === 'to' && ours(pid)).map(([pid]) => first(pid)).filter(Boolean))];
+    const c = named.length ? null : chats.get(it.ck); return named.length ? named.slice(0, 3) : c && c.name ? [c.name] : [];
+  };
+};
+
+/* What got done, a week at a time (the same day: My day said what was left and never what was done): how many people each
+   of us wrote to and heard from, and the team as a whole (`by` ''). People and not messages, counts and first names only.
+   A week runs Monday to Sunday, Central time. */
+export function weekTally(feed, match, nowMs, opts = {}) {
+  const weeks = opts.weeks ?? 2;
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const ours = (pid) => { const p = person.get(pid); return Boolean(p && OUR_REL.has(p.rel)); };
+  const first = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return pid === NOBODY || isEmail(n) ? '' : n.split(' ')[0]; };
+  const toOf = readTo(feed, ours, first); const meetTitles = meetTitleSet(feed);
+  const monday = (day) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  const from = new Date(Date.parse(monday(ctDay(nowMs)) + 'T12:00:00Z') - (weeks - 1) * 7 * DAY).toISOString().slice(0, 10);
+  const out = new Map();
+  const add = (week, by, what, pids) => {
+    const k = week + '|' + by; if (!out.has(k)) out.set(k, { week, by, wrote: new Set(), back: new Set() });
+    pids.forEach((pid) => { const m = match.get(pid); out.get(k)[what].add(m ? 'z:' + m.zid : pid); });
+  };
+  for (const it of (feed && feed.items) || []) {
+    const t = Date.parse(it.at); if (!CH[it.src] || it.crowd || it.auto || !Number.isFinite(t) || t > nowMs || nowMs - t > (weeks * 7 + 1) * DAY) continue;
+    const day = ctDay(t); if (day < from) continue;
+    const parts = Array.isArray(it.p) ? it.p : []; const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null; if (!sender) continue;
+    const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))]; if (!outside.length || outside.length > 3) continue;
+    const text = str(it.text).trim(); const mail = it.src === 'm365_mail'; const week = monday(day);
+    if (mail && (CALLED_OFF.test(str(it.title)) || ARRANGED.test(str(it.title)) || isNoticeMail(it.title, text, meetTitles))) continue; /* a calendar or a system wrote it */
+    if (ours(sender)) { add(week, '', 'wrote', outside); const by = first(sender); if (by) add(week, by, 'wrote', outside); } else if (text) { add(week, '', 'back', [sender]); toOf(it).forEach((by) => { if (!by.endsWith('@')) add(week, by, 'back', [sender]); }); }
+  }
+  return [...out.values()].map((r) => ({ week: r.week, by: r.by, wrote: r.wrote.size, back: r.back.size })).sort((a, b) => a.week.localeCompare(b.week) || a.by.localeCompare(b.by));
+}
+
 export function touchAll(feed, match, nowMs, opts = {}) {
   const keep = (opts.days ?? 120) * DAY; const fresh = (opts.freshDays ?? 45) * DAY;
   const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
@@ -237,6 +282,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
   const first = (pid) => { const n = str((person.get(pid) || {}).name).trim(); return pid === NOBODY ? '' : isEmail(n) ? n.split('@')[0] + '@' : n.split(' ')[0]; };
   const meetTitles = meetTitleSet(feed);
   const team = [...person.values()].filter((p) => OUR_REL.has(p.rel)).map((p) => str(p.name));
+  const toOf = readTo(feed, ours, first);
   const S = new Map();
   const get = (pid) => {
     const p = person.get(pid); if (!p || OUR_REL.has(p.rel)) return null;
@@ -271,7 +317,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
       const s = get(sender); if (!s) continue;
       const words = mail ? stripSignature(text) : text;
       const v = askOf(words, team);
-      const e = { at: it.at, ch, text: scrub(words).slice(0, 240), v };
+      const e = { at: it.at, ch, text: lineOf(scrub(words), 240), v }; const to = toOf(it); if (to.length) e.to = to;
       if (!s.in || e.at > s.in.at) s.in = e;
       if (v === 'no') { if (!s.quiet[ch] || e.at > s.quiet[ch]) s.quiet[ch] = e.at; } else if (!s.ask || e.at > s.ask.at) s.ask = e;
     } else {
@@ -295,7 +341,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
     const it = itemById.get(c.iid);
     const to = it ? [...new Set((it.p || []).map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))] : [];
     if (!to.length || to.length > 3) continue; /* a promise in a team chat is a task, not a follow-up owed to someone */
-    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: scrub(c.text).slice(0, 200), by: first(c.owner) }); }
+    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: lineOf(scrub(c.text), 200), by: first(c.owner) }); }
   }
   const rows = [];
   for (const s of S.values()) {
@@ -603,5 +649,5 @@ export const feedTies = (match) => [...match].filter(([, m]) => m.by !== 'bot').
 export function deriveAll(feed, contacts, nowMs) {
   const match = matchPeople(feed, contacts);
   return { match, feed_ties: feedTies(match), cal_all: calAll(feed, match, nowMs), touch_all: touchAll(feed, match, nowMs),
-    call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), meet_days: meetDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
+    call_solo: callSolo(feed, match), call_days: callDays(feed, match, nowMs), meet_days: meetDays(feed, match, nowMs), cal_inperson: calInPerson(feed, match), mail_days: mailDays(feed, match, nowMs), week_done: weekTally(feed, match, nowMs), matched: [...match.values()].reduce((o, m) => { o[m.by] = (o[m.by] || 0) + 1; return o; }, {}) };
 }

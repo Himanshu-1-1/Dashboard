@@ -444,7 +444,7 @@
   };
 
   /* ---------- one row of the task list ---------- */
-  const st = { kind: 'all', whole: false, all: new Set(), open: new Set(), why: new Map(), focusWhy: '' };
+  const st = { kind: 'all', all: new Set(), open: new Set(), why: new Map(), focusWhy: '' };
   const doneLine = (x) => {
     if (x.doneHow === 'ticked') return `Done${x.doneBy ? ', ticked by ' + x.doneBy : ''}${x.doneAt ? ' on ' + atF(x.doneAt) : ''}.`;
     if (x.doneHow === 'signed') return `Signed on ${dayF(x.doneAt)}${x.signedVia ? ` in ${x.signedVia === 'E-signature' ? 'the e-signature service' : x.signedVia}` : ''}, so nothing is left to chase.${x.signedDoc ? ` The document: ${x.signedDoc}.` : ''}`;
@@ -453,10 +453,16 @@
     if (x.doneHow === 'source') return `Done, by the notes it came from${x.doneAt ? ' (' + atF(x.doneAt) + ')' : ''}.`;
     return 'Done.';
   };
-  const prioPill = (x) => {
-    if (!(x.prio in PRIO_RANK) || x.done) return null;
-    const p = el('span', 'cc-pill cc-op-prio cc-op-prio-' + x.prio, x.prio === 'urgent' ? 'Urgent' : x.prio === 'soon' ? 'Soon' : 'Later');
-    p.title = x.area === 'legal' ? 'How soon this needs doing, as the scan read it' : '';
+  /* Late is red and due today is bold. How soon the scan read it as wanted is said in plain ink, and only on the legal list,
+     where it decides the order: on Dec 27, 2026 all four of one person's tasks said Urgent in red, which told nobody
+     where to start. The group a task stands in already says the same. */
+  const prioPill = (x, today) => {
+    if (x.done) return null;
+    const left = today ? leftOf(x, today) : null;
+    if (left != null && left <= 0) return el('span', 'cc-pill cc-op-prio ' + (left < 0 ? 'cc-op-prio-late' : 'cc-op-prio-today'), left < 0 ? 'Late' : 'Due today');
+    if (!(x.prio in PRIO_RANK) || x.area !== 'legal') return null;
+    const p = el('span', 'cc-pill cc-op-prio', x.prio === 'urgent' ? 'Urgent' : x.prio === 'soon' ? 'Soon' : 'Later');
+    p.title = 'How soon this needs doing, as the scan read it';
     return p;
   };
   /* the word in front of an item's own date when it has no due date */
@@ -645,7 +651,7 @@
     const chip = el('span', 'cc-op-src cc-op-src-' + x.kind, x.label);
     const what = el('div', 'cc-op-what');
     const head = el('p', 'cc-op-head');
-    const pp = prioPill(x);
+    const pp = prioPill(x, today);
     if (pp) head.append(pp, ' ');
     head.append(el('b', 'cc-op-title', x.title));
     what.append(head);
@@ -655,6 +661,16 @@
     if ((x.kind === 'bill' || x.kind === 'tax') && (x.fin.action || x.fin.summary)) what.append(el('p', 'cc-op-why-line', x.fin.action || x.fin.summary));
     if (x.quote && !x.done) { const q = el('q', 'cc-op-quote', x.quote); what.append(q); if (x.area === 'legal' && x.where) what.append(el('p', 'cc-op-meta', x.src === 'email' ? `From the mail “${x.where.replace(/\.+$/, '')}.”` : `In ${x.where.replace(/\.+$/, '')}.`)); }
     if (x.done) { what.append(el('p', 'cc-op-meta', doneLine(x))); if (x.doneQuote) what.append(el('q', 'cc-op-quote', x.doneQuote)); }
+    row.append(chip, what, actsOf(x));
+    li.append(row);
+    if (x.kind === 'finished') li.append(flagDetail(x.flag, 'task'));
+    if (x.kind === 'contract' && st.open.has(x.key)) li.append(contractTable(x.rows));
+    if (x.kind === 'lapsed' && x.rows && st.open.has(x.key)) li.append(lapsedTable(x.rows));
+    if (flash.key === x.key && flash.msg) li.append(el('p', 'cc-rd-note cc-op-err', flash.msg));
+    return li;
+  };
+  /* what can be done with one item: tick it off, undo that, or open where it lives */
+  const actsOf = (x) => {
     const acts = el('div', 'cc-op-acts');
     if (x.kind === 'jira') {
       if (x.url) acts.append(link(x.url, 'Open in Jira', 'Mark it done in Jira; it leaves this list at the next scan.'));
@@ -674,13 +690,7 @@
       b.setAttribute('aria-expanded', String(open));
       acts.append(b);
     }
-    row.append(chip, what, acts);
-    li.append(row);
-    if (x.kind === 'finished') li.append(flagDetail(x.flag, 'task'));
-    if (x.kind === 'contract' && st.open.has(x.key)) li.append(contractTable(x.rows));
-    if (x.kind === 'lapsed' && x.rows && st.open.has(x.key)) li.append(lapsedTable(x.rows));
-    if (flash.key === x.key && flash.msg) li.append(el('p', 'cc-rd-note cc-op-err', flash.msg));
-    return li;
+    return acts;
   };
 
   /* ---------- what the task list holds for this login ---------- */
@@ -741,18 +751,21 @@
   };
 
   /* ---------- the card on My day ---------- */
+  /* the open ones in three numbers, and the old ones apart: the button beside this line opens the first three */
+  const countLine = (c) => `${plural(c.today, 'thing', 'things')} for today, ${intF(c.week)} this week and ${intF(c.backlog)} in the backlog.${c.older ? ` ${plural(c.older, 'older one has', 'older ones have')} had nothing since.` : ''}`;
   let lastModel = null;
   let mdSlot = null;
   let mdOpts = null;
   const kindLabel = (k) => ({ jira: 'Jira', whatsapp: 'WhatsApp', call: 'Calls', telegram: 'Telegram', email: 'Email', note: 'Notes', legal: 'Legal items', review: 'Reviews', signature: 'Signatures', lapsed: 'Expired', contract: 'Contracts', bill: 'Bills', tax: 'Tax notices', finished: 'Finished?', month: 'Month-end' }[k] || k);
-  /* `opts` ({ compact, first, setFirst }) on a sales day (Hemang, Dec 24, 2026: today's meetings first, then the replies
-     we owe, then the tasks, folded): the list shows what is for today, five at most, with the rest one button away.
-     `setFirst` moves the card to the top of My day and back, on this device. */
+  /* `opts` ({ compact, open, setOpen }) on a sales day: the sentence and a button, because the person's own tasks for today
+     stand in the day's list (day-list.js, Dec 27, 2026). The whole list is one button away. Legal and accounting lines for
+     today are not in that list, so they show here, five at most. Until then this card showed five of everything, and
+     before Dec 24 all of it, and could be kept at the top of the page. */
   const TODAY_MAX = 5;
   const drawTasks = (slot, roles, opts) => {
     mdSlot = slot;
     mdOpts = opts || null;
-    const mini = Boolean(mdOpts && mdOpts.compact) && !st.whole;
+    const mini = Boolean(mdOpts && mdOpts.compact) && !mdOpts.open;
     const m = model(roles);
     lastModel = m;
     if (!m) { slot.replaceChildren(); slot.hidden = true; return false; }
@@ -768,7 +781,8 @@
     const sub = el('p', 'cc-md-sub');
     const from = [m.held ? 'Jira, your WhatsApp chats and calls' : '', m.legal ? 'the legal mail and chats, Zoho Sign' : '', m.acct ? 'the finance mail, the month-end' : ''].filter(Boolean);
     const cnt = countsOf(m.groups);
-    sub.textContent = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog.${from.length && !mini ? ` From ${from.join('; ')}.` : ''}${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
+    const openN = cnt.today + cnt.week + cnt.backlog; /* what the button opens is what the sentence adds up to */
+    sub.textContent = `${countLine(cnt)}${from.length && !mini ? ` From ${from.join('; ')}.` : ''}${m.run && m.run.at ? ` Gathered at ${timeF(m.run.at)} on ${atF(m.run.at)}; the scan runs every hour.` : ''}`;
     c.append(h, sub);
     const kinds = [...new Set(m.items.filter((x) => !x.done).map((x) => x.kind))];
     if (st.kind !== 'all' && !kinds.includes(st.kind)) st.kind = 'all';
@@ -779,7 +793,7 @@
       chips.append(chip('all', 'All', m.items.filter((x) => !x.done).length), ...kinds.map((k) => chip(k, kindLabel(k), m.items.filter((x) => !x.done && x.kind === k).length)));
       c.append(chips);
     }
-    const pick = (list) => (st.kind === 'all' || mini ? list : list.filter((x) => x.kind === st.kind));
+    const pick = (list) => (mini ? list.filter((x) => x.area !== 'task') : st.kind === 'all' ? list : list.filter((x) => x.kind === st.kind));
     let shown = 0;
     (mini ? ['today'] : ['today', 'week', 'backlog']).forEach((g) => {
       const list = pick(m.groups[g]);
@@ -796,12 +810,10 @@
       if (list.length > SHOW && !mini) sec.append(btn('cc-md-go', all ? `Show the first ${SHOW}` : `Show all ${intF(list.length)}`, () => { if (all) st.all.delete(g); else st.all.add(g); redraw(); }));
       c.append(sec);
     });
-    if (!shown) c.append(el('p', 'cc-op-empty', mini && m.items.some((x) => !x.done) ? 'Nothing for today.' : m.items.length ? 'Nothing open here.' : m.held || m.legal || m.acct ? 'Nothing to do on the list right now.' : ''));
+    if (!shown && !mini) c.append(el('p', 'cc-op-empty', m.items.length ? 'Nothing open here.' : m.held || m.legal || m.acct ? 'Nothing to do on the list right now.' : ''));
     if (mdOpts && mdOpts.compact) {
-      const total = m.items.length;
       const row = el('p', 'cc-md-links');
-      if (total) { const b = btn('cc-chip', mini ? `Show the whole list (${intF(total)})` : 'Show only what is for today', () => { st.whole = mini; redraw(); root.setTimeout(() => { const n = document.getElementById('md-tasks-more'); if (n) n.focus({ preventScroll: true }); }, 30); }); b.id = 'md-tasks-more'; b.setAttribute('aria-expanded', String(!mini)); row.append(b); }
-      if (typeof mdOpts.setFirst === 'function') row.append(btn('cc-md-go', mdOpts.first ? 'Put my tasks back under We owe' : 'Keep my tasks at the top', () => mdOpts.setFirst(!mdOpts.first)));
+      if (m.items.length) { const b = btn('cc-chip', mini ? (openN ? `Show the ${intF(openN)} open` : 'Show what is done') : 'Fold the list', () => { if (typeof mdOpts.setOpen === 'function') mdOpts.setOpen(mini); root.setTimeout(() => { const n = document.getElementById('md-tasks-more'); if (n) n.focus({ preventScroll: true }); }, 30); }); b.id = 'md-tasks-more'; b.setAttribute('aria-expanded', String(!mini)); row.append(b); }
       if (row.children.length) c.append(row);
     }
     (mini ? [] : ['older', 'done']).forEach((g) => {
@@ -851,7 +863,7 @@
     const m = lastModel || model(roles);
     if (!m) return '';
     const cnt = countsOf(m.groups);
-    let line = `${plural(cnt.today, 'thing', 'things')} for today, ${intF(cnt.week)} this week and ${intF(cnt.backlog)} in the backlog.`;
+    let line = countLine(cnt);
     if (!m.items.length) line = m.notes[0] || 'Nothing on your list right now.';
     return line;
   };
@@ -1044,9 +1056,17 @@
     }, 0);
   }
 
-  /* how many are for today, for My day's opening line */
-  const todayCount = () => (lastModel ? countsOf(lastModel.groups).today : 0);
-  root.CC_OPS = { rules, drawTasks, drawManager, verdict, today: todayCount, redraw, reload: () => { Object.values(R).forEach((r) => { r.at = 0; }); redraw(); } };
+  /* The person's own tasks for My day's list (day-list.js): what is for today, what is ticked off, and the pieces to draw
+     one with. Only their own work: the legal and accounting lines keep their own list. `ready` once the ticks are in, or
+     when there is nothing to wait for. */
+  const day = (roles) => {
+    const m = model(roles);
+    if (!m || !m.held) return { ready: Boolean(rowsOf('my_tasks').length || root.CC_TASKS) || !m, today: [], done: [] };
+    load(R.task, false);
+    const own = (list) => list.filter((x) => x.area === 'task');
+    return { ready: Boolean(R.task.at), day: m.today, today: own(m.groups.today), done: own(m.groups.done) };
+  };
+  root.CC_OPS = { rules, drawTasks, drawManager, verdict, day, metaOf, actsOf, prioPill, redraw, reload: () => { Object.values(R).forEach((r) => { r.at = 0; }); redraw(); } };
   const begin = () => {
     dash.onData(() => drawAcctTab(), 'acct');
     document.addEventListener('cc-signin', () => { Object.values(R).forEach((r) => { r.at = 0; r.ok = false; r.data = null; }); });

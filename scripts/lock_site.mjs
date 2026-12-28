@@ -212,6 +212,8 @@ if (sealedFiles.length) {
       sealed.meet_days = d.meet_days;
       sealed.cal_inperson = d.cal_inperson;
       sealed.mail_days = d.mail_days;
+      /* Dec 27, 2026: how many people each of us wrote to and heard from, this week and last, for the top of My day */
+      sealed.week_done = d.week_done;
       /* Dec 23, 2026: who the bot's untied records are, so Ask Claude reads someone's whole history and not one copy's */
       sealed.feed_ties = d.feed_ties;
       /* Dec 24, 2026: who has wished whom and when, for the Wishes tab (days only, never the words) */

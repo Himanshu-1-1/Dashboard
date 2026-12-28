@@ -621,6 +621,12 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
   };
   window.CC_SIGNIN = { user: () => (current ? { ...current } : null), recheck: recheckOnce };
   /* The owner a CRM owner filter opens on: the signed-in person's first name when it is one of `names`, else null. */
+  /* a section named by its id, with the view that holds it on screen: B2B and the Founder Network have views of their own */
+  window.CC_REVEAL = (what) => {
+    const n = typeof what === 'string' ? document.getElementById(what) : what;
+    [window.CC_B2_VIEW, window.CC_FN_VIEW].forEach((V) => { if (n && V && typeof V.reveal === 'function') V.reveal(n); });
+    return n || null;
+  };
   window.CC_OWNER_DEFAULT = (names) => {
     const me = window.CC_ME ? window.CC_ME.toLowerCase() : null;
     if (!me) return null;
@@ -854,7 +860,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { wish_days: [], wish_people: [], wish_drafts: [], coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
+  const DS_DEFAULTS = { week_done: [], wish_days: [], wish_people: [], wish_drafts: [], coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
@@ -1168,11 +1174,10 @@ text.cc-clickable { cursor: pointer; }
 .cc-bl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-sm); grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
 .cc-bl-item { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: 2px var(--cds-gap-sm); align-items: baseline; padding: var(--cds-pad-sm) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-left: 3px solid var(--cds-chart-grid); border-radius: var(--cds-radius); background: var(--color-panel); }
 .cc-bl-item.cc-tone-bad { border-left-color: var(--color-bad); }
-.cc-bl-item.cc-tone-warn { border-left-color: var(--color-warn); }
+.cc-bl-item.cc-tone-pool { border-left-color: var(--color-fg-muted); }
 .cc-bl-item.cc-tone-clear { border-left-color: var(--color-ok); opacity: .72; }
 .cc-bl-n { grid-row: span 2; font-family: var(--font-anthropic-serif); font-size: 26px; line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
 .cc-tone-bad .cc-bl-n { color: var(--color-bad); }
-.cc-tone-warn .cc-bl-n { color: var(--color-warn); }
 .cc-tone-clear .cc-bl-n { color: var(--color-ok); font-size: 15px; font-family: var(--font-anthropic-sans); font-weight: var(--cds-font-weight-medium); }
 .cc-bl-label { font-weight: var(--cds-font-weight-medium); line-height: 1.3; }
 .cc-bl-hint { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.35; }
@@ -1253,6 +1258,7 @@ text.cc-clickable { cursor: pointer; }
 .cc-ic-ok { color: var(--color-ok); }
 .cc-ic-warn { color: var(--color-warn); }
 .cc-ic-bad { color: var(--color-bad); }
+.cc-ic-far { color: var(--color-fg); } /* a target far off is not something late: red is kept for that */
 .cc-ic-mgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 4px var(--cds-gap-md); }
 .cc-ic-mgrid div { display: grid; gap: 1px; }
 .cc-ic-mgrid b { font-variant-numeric: tabular-nums; font-size: 18px; font-weight: var(--cds-font-weight-medium); }
@@ -1288,7 +1294,7 @@ text.cc-clickable { cursor: pointer; }
 .cc-ic-fitrow b { font-variant-numeric: tabular-nums; font-weight: var(--cds-font-weight-medium); }
 .cc-ic-fitrow small { color: var(--color-fg-muted); }
 .cc-ic-flag { display: inline-block; font-size: 11px; border-radius: 999px; padding: 1px 7px; margin: 1px 3px 1px 0; border: 1px solid var(--color-border-line); white-space: nowrap; }
-.cc-ic-flag.cc-ic-ok, .cc-ic-flag.cc-ic-warn, .cc-ic-flag.cc-ic-bad { border-color: currentColor; }
+.cc-ic-flag.cc-ic-ok, .cc-ic-flag.cc-ic-warn, .cc-ic-flag.cc-ic-bad, .cc-ic-flag.cc-ic-far { border-color: currentColor; }
 @media (max-width: 760px) { .cc-ic-ask { grid-template-columns: 1.75rem minmax(0, 1fr); } .cc-ic-msg { grid-column: 2; } .cc-ic-srow { grid-template-columns: 6rem minmax(0, 1fr) 5.5rem; } }
 .cc-wi-head { display: grid; gap: var(--cds-gap-sm); }
 .cc-wi-title { display: grid; gap: 6px; padding: var(--cds-pad-xs) 0 var(--cds-pad-sm) var(--cds-pad-md); border-left: 4px solid var(--color-fg); }
@@ -1373,6 +1379,16 @@ button.cc-wi-kpi:hover, button.cc-wi-kpi[aria-pressed="true"] { border-color: va
 .cc-go, .cc-chip { appearance: none; font: inherit; font-size: var(--cds-font-size-caption); border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); border-radius: 999px; padding: var(--cds-pad-xs) var(--cds-pad-sm); cursor: pointer; white-space: nowrap; }
 .cc-go:hover, .cc-chip:hover { border-color: var(--color-fg-muted); }
 .cc-chip[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); border-color: var(--color-fg); }
+/* What to press (Dec 27, 2026: the button that settles a row stood out less than the one that waves it away). `cc-do` is the
+   one that does the thing, `cc-do-first` the one to start with, `cc-soft` everything that can wait. One of each in a row. */
+.cc-do, .cc-do:hover { font-weight: 600; border-color: var(--color-fg); padding-inline: 14px; }
+.cc-do-first, .cc-do-first:hover { background: var(--color-fg); color: var(--color-bg); }
+.cc-soft { border-color: transparent; background: none; color: var(--color-fg-muted); padding-inline: 6px; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-soft:hover { border-color: transparent; color: var(--color-fg); text-decoration-color: currentColor; }
+/* how much of a short list is done */
+.cc-done-bar { display: block; height: 6px; border-radius: 3px; background: var(--cds-chart-grid); overflow: hidden; }
+.cc-done-bar > i { display: block; height: 100%; background: var(--color-ok); border-radius: 3px; transition: width var(--cds-dur-slow) var(--cds-ease-out); }
+@media (prefers-reduced-motion: reduce) { .cc-done-bar > i { transition: none; } }
 .cc-camp-foot { display: flex; justify-content: flex-end; }
 .cc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); }
 .cc-rowkey span::before, .cc-tbl tr.cc-row-bad td:first-child::before, .cc-tbl tr.cc-row-warn td:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
@@ -1398,6 +1414,7 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 .cc-tbl td.cc-msg { white-space: pre-line; min-width: min(26rem, 70vw); line-height: 1.45; }
 .cc-tbl td.cc-subj { min-width: 10rem; }
 /* Overview: campaign rings, monthly sparks, campaign river */
+.cc-grid-3 > .cc-card:has(.cc-camp-body) { container-type: inline-size; }
 .cc-camp-body { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--cds-gap-lg); align-items: center; }
 .cc-ringwrap { display: grid; justify-items: center; gap: 6px; padding: 6px; margin: -6px; border-radius: var(--cds-radius); }
 .cc-ring { position: relative; width: 100%; max-width: 8.5rem; aspect-ratio: 1; }
@@ -1407,7 +1424,8 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 .cc-ring-of { font-size: 11px; color: var(--color-fg-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .cc-ring-cap { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; line-height: 1.35; }
 .cc-pacenote { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); }
-.cc-pacenote.cc-low { color: var(--color-bad); }
+.cc-pacenote.cc-low { color: var(--color-fg-muted); }
+.cc-pacenote { text-align: center; }
 .cc-pacenote.cc-ok { color: var(--color-ok); }
 .cc-campstats { margin: 0; display: grid; gap: 10px; }
 .cc-campstats > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--cds-gap-sm); padding-bottom: 8px; border-bottom: 1px solid var(--color-border-line); }
@@ -1451,6 +1469,8 @@ th[aria-sort="descending"] .cc-sort::after { content: "↓"; }
 @keyframes cc-flow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .cc-river .cc-enter { animation: cc-flow 1.2s var(--cds-ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .cc-river .cc-enter { animation: none; } }
+/* four campaigns side by side on a laptop leave each about 280 px: the figures go under their names before they are cut off */
+@container (max-width: 19rem) { .cc-camp-body { grid-template-columns: 7rem minmax(0, 1fr); gap: var(--cds-gap-md); } .cc-ring-pct { font-size: 24px; } .cc-campstats > div { flex-wrap: wrap; gap: 0 8px; } .cc-campstats dd { font-size: 20px; } }
 @media (max-width: 34rem) { .cc-camp-body { grid-template-columns: 7rem minmax(0, 1fr); gap: var(--cds-gap-md); } .cc-ring-pct { font-size: 24px; } }
 [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
 @media (max-width: 34rem) {
@@ -1482,6 +1502,21 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 .cc-lockbtn:hover { color: var(--color-fg); }
 .cc-lockbtn:disabled { opacity: .6; cursor: progress; }
 @media (max-width: 640px) { .cc-lockbtn { position: static; justify-self: start; } }
+/* On a wide screen the name, the search and the sign-out stand on one line and the menu under it, so a tab begins at
+   about 150 px and not at 250 (Hemang, Dec 27, 2026: the first thing to do has to be on the first screen). A phone keeps
+   its own bar (nav.css). */
+@media (min-width: 761px) {
+  .cc-shell { padding-block: 16px 56px; }
+  .cc { grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 20px; }
+  .cc > * { grid-column: 1 / -1; }
+  .cc > .cc-head { display: contents; }
+  .cc-head > h1 { grid-area: 1 / 1; align-self: center; max-width: 20rem; font-size: 22px; }
+  .cc > .cc-find { grid-area: 1 / 2; align-self: center; min-width: 0; }
+  .cc-head > .cc-lockbtn { grid-area: 1 / 3; align-self: center; position: static; }
+  .cc-head > .cc-meta { grid-area: 2 / 1 / auto / -1; justify-self: end; align-self: start; max-width: calc(100% - 31rem); padding-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cc-meta-more { display: none; }
+  .cc > .cc-tabs { grid-row: 2; }
+}
 </style>
 
 <div class="cc" id="top">
@@ -1489,7 +1524,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     <h1>Campaign Command Center</h1>
     <button type="button" class="cc-lockbtn" id="cc-lock" hidden title="Sign out of this device">Sign out</button>
     <button type="button" class="cc-menubtn" id="cc-menubtn" aria-expanded="false" aria-controls="cc-tabs"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg><span>Menu</span></button>
-    <p class="cc-meta"><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span> Dates are Central time. Campaign targets run through Jan 31, 2027.</p>
+    <p class="cc-meta" title="Dates are Central time. Campaign targets run through Jan 31, 2027."><span id="cc-refreshed">Loading today’s data from Zoho CRM…</span><span class="cc-meta-more"> Dates are Central time. Campaign targets run through Jan 31, 2027.</span></p>
   </header>
 
   <link rel="stylesheet" href="nav.css">
@@ -1552,7 +1587,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
     </div>
   </nav>
 
-  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><link rel="stylesheet" href="ops.css"><div class="cc-md-root" id="md-root"></div></section>
+  <section class="cc-page" id="myday" role="tabpanel" aria-labelledby="tab-myday" hidden><link rel="stylesheet" href="target.css"><link rel="stylesheet" href="day-list.css"><link rel="stylesheet" href="myday.css"><link rel="stylesheet" href="roleday.css"><link rel="stylesheet" href="ops.css"><div class="cc-md-root" id="md-root"></div></section>
 
   <!-- Sales process (Hemang, Dec 16, 2026): each campaign as one line from first touch to a closed deal, the stage
        holding it back, what to do about it, the work sitting, and recorded calls against the rubric (gaps.js). -->
@@ -1566,7 +1601,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
 
   <section class="cc-page" id="overview" role="tabpanel" aria-labelledby="tab-overview">
     <article class="cc-card cc-backlog cc-blboard" id="attention">
-      <div class="cc-card-head"><h2>Backlog across campaigns</h2><p>What is lapsed, overdue or waiting on us, live from Zoho. Red means lapsed or overdue, amber means waiting on us. Select any item to list the records (names open the record in Zoho CRM), or open the campaign for its full backlog. Medical Courier's backlog is on its own tab.</p></div>
+      <div class="cc-card-head"><h2>Backlog across campaigns</h2><p>What is lapsed, overdue or waiting on us, live from Zoho. Red is late: a task past its day or an agreement that ran out. The rest are pools to work through, and nobody is late with them. Select any item to list the records (names open the record in Zoho CRM), or open the campaign for its full backlog. Medical Courier's backlog is on its own tab.</p></div>
       <div class="cc-blall dash-skeleton" id="backlog-all" data-source="backlog"></div>
     </article>
 
@@ -1722,7 +1757,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       <div class="cc-hero-body">
           <div class="cc-ringwrap" data-ring="rp" data-step="referred" data-drill="hero-ref">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="rp" data-step="referred"></div>
-            <span class="cc-ring-cap">Client deals referred to us</span>
+            <span class="cc-ring-cap">Client deals referred to us, since we began</span>
             <span class="cc-pacenote" data-pace="rp"></span>
           </div><div class="cc-ringwrap" data-ring="rp" data-step="referred_won" data-drill="hero-ref">
             <div class="cc-ring dash-skeleton" data-source="funnel" data-campaign="rp" data-step="referred_won"></div>
@@ -1739,6 +1774,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
             <div><dt>Referrals with no partner recorded</dt><dd><span class="dash-skeleton" data-source="referral_summary" data-field="value" data-where="measure=unrecorded" data-fmt="int">—</span></dd></div>
           </dl>
       </div>
+      <p class="cc-insight" id="ref-scope" hidden></p>
     </article>
     <article class="cc-card" id="ref-flow-card">
       <div class="cc-card-head"><h3>Who referred whom</h3><p>Each line runs from a referral partner to a client deal they sent us, colored by where the deal stands.</p></div>
@@ -1801,7 +1837,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       </div>
     </article>
     <article class="cc-card cc-backlog" id="backlog-icp">
-      <div class="cc-card-head"><h3>Backlog</h3><p>Where ICP Prospecting is behind, counted live from Zoho. Red means lapsed or overdue, amber means waiting on us. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
+      <div class="cc-card-head"><h3>Backlog</h3><p>Where ICP Prospecting is behind, counted live from Zoho. Red is late: a task past its day or an agreement that ran out. The rest are pools to work through, and nobody is late with them. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
       <ul class="cc-bl dash-skeleton" data-source="backlog" data-campaign="icp"></ul>
     </article>
     <div class="cc-grid cc-ic-pair">
@@ -1902,7 +1938,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       </div>
     </article>
     <article class="cc-card cc-backlog" id="backlog-fn">
-      <div class="cc-card-head"><h3>Backlog</h3><p>Where the Founder Network is behind, counted live from Zoho. Red means lapsed or overdue, amber means waiting on us. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
+      <div class="cc-card-head"><h3>Backlog</h3><p>Where the Founder Network is behind, counted live from Zoho. Red is late: a task past its day or an agreement that ran out. The rest are pools to work through, and nobody is late with them. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
       <ul class="cc-bl dash-skeleton" data-source="backlog" data-campaign="fn"></ul>
     </article>
     <div class="cc-grid">
@@ -1990,7 +2026,7 @@ body.cc-limited #cc-find .cc-fd-form, body.cc-limited #cc-find .cc-fd-pop { disp
       </div>
     </article>
     <article class="cc-card cc-backlog" id="backlog-mc">
-      <div class="cc-card-head"><h3>Backlog</h3><p>Where Medical Courier is behind, counted live from Zoho. Red means lapsed or overdue, amber means waiting on us. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
+      <div class="cc-card-head"><h3>Backlog</h3><p>Where Medical Courier is behind, counted live from Zoho. Red is late: a task past its day or an agreement that ran out. The rest are pools to work through, and nobody is late with them. Select any item to list the records behind it; names open the record in Zoho CRM.</p></div>
       <ul class="cc-bl dash-skeleton" data-source="backlog" data-campaign="mc"></ul>
     </article>
     <div class="cc-grid">
@@ -3734,36 +3770,38 @@ dash.calc('backlog', {
     const signedContacts = new Set(ref.filter((a) => a.state === 'Signed' && a.contact_id).map((a) => a.contact_id));
     const signedAccounts = new Set(ref.filter((a) => a.state === 'Signed' && a.account_id).map((a) => a.account_id));
     const signedDealOpen = deals_tagged.filter((d) => d.kind === 'Partnership' && CC_RULES.isOpen(d) && (signedContacts.has(d.contact_id) || signedAccounts.has(d.account_id)));
+    /* red is for what is late (a task past its day, an agreement that ran out); everything else is a pool to work through, in
+       plain ink: with all 18 lines red or amber none of them said where to start (Hemang, Dec 27, 2026) */
     const row = (campaign, item, value, tone) => ({ key: campaign + '|' + item, campaign, item, value, tone: value ? tone : 'clear' });
     return [
       row('rp', 'agreements_expired', ref.filter((a) => a.state === 'Expired, not re-sent').length, 'bad'),
       row('rp', 'tasks_overdue', overdue('rp'), 'bad'),
-      row('rp', 'agreements_out', ref.filter((a) => a.state === 'Out for signature').length, 'warn'),
-      row('rp', 'signed_deal_open', signedDealOpen.length, 'warn'),
-      row('rp', 'stale_deals', deals_tagged.filter((d) => d.kind === 'Partnership' && stale(d)).length, 'warn'),
-      row('rp', 'connected_unmet', unmet('rp'), 'warn'),
-      row('rp', 'connected_no_priority', n(campaign_people, (r) => r.campaign === 'rp' && r.li_status === 'Connected' && r.priority === 'Not set'), 'warn'),
-      ...(synced ? [row('rp', 'li_unrecorded', li_fixes_rp.length, 'warn')] : []),
+      row('rp', 'agreements_out', ref.filter((a) => a.state === 'Out for signature').length, 'pool'),
+      row('rp', 'signed_deal_open', signedDealOpen.length, 'pool'),
+      row('rp', 'stale_deals', deals_tagged.filter((d) => d.kind === 'Partnership' && stale(d)).length, 'pool'),
+      row('rp', 'connected_unmet', unmet('rp'), 'pool'),
+      row('rp', 'connected_no_priority', n(campaign_people, (r) => r.campaign === 'rp' && r.li_status === 'Connected' && r.priority === 'Not set'), 'pool'),
+      ...(synced ? [row('rp', 'li_unrecorded', li_fixes_rp.length, 'pool')] : []),
       row('icp', 'tasks_overdue', overdue('icp'), 'bad'),
-      row('icp', 'connected_unmet', unmet('icp'), 'warn'),
-      ...(synced ? [row('icp', 'li_unrecorded', li_fixes_icp.length, 'warn')] : []),
-      row('icp', 'p13_no_request', n(icp_backlog_people, (r) => ['1', '3'].includes(r.Priority) && !r.LI_Connect && !icpFixed.has(String(r.id))), 'warn'),
-      row('icp', 'requests_pending', n(icp_backlog_people, (r) => r.LI_Connect === 'Requested' && !icpFixed.has(String(r.id))), 'warn'),
-      row('icp', 'thin_accounts', icp_account_list.filter((a) => (a.Count_of_associated_Contacts || 0) < 5).length, 'warn'),
-      row('icp', 'stale_deals', client('ICP Prospecting').filter(stale).length, 'warn'),
-      row('fn', 'p1_no_step', fn_next.filter((p) => p.priority === '1' && p.open_tasks === 0).length, 'bad'),
+      row('icp', 'connected_unmet', unmet('icp'), 'pool'),
+      ...(synced ? [row('icp', 'li_unrecorded', li_fixes_icp.length, 'pool')] : []),
+      row('icp', 'p13_no_request', n(icp_backlog_people, (r) => ['1', '3'].includes(r.Priority) && !r.LI_Connect && !icpFixed.has(String(r.id))), 'pool'),
+      row('icp', 'requests_pending', n(icp_backlog_people, (r) => r.LI_Connect === 'Requested' && !icpFixed.has(String(r.id))), 'pool'),
+      row('icp', 'thin_accounts', icp_account_list.filter((a) => (a.Count_of_associated_Contacts || 0) < 5).length, 'pool'),
+      row('icp', 'stale_deals', client('ICP Prospecting').filter(stale).length, 'pool'),
+      row('fn', 'p1_no_step', fn_next.filter((p) => p.priority === '1' && p.open_tasks === 0).length, 'pool'),
       row('fn', 'tasks_overdue', overdue('fn'), 'bad'),
-      row('fn', 'opps_on_hold', client('Founder Network').filter((d) => d.stage === 'Hold').length, 'warn'),
-      row('fn', 'stale_deals', client('Founder Network').filter(stale).length, 'warn'),
-      row('fn', 'connected_unmet', unmet('fn'), 'warn'),
-      ...(synced ? [row('fn', 'li_unrecorded', li_fixes_fn.length, 'warn')] : []),
-      row('mc', 'not_emailed', courier_sends.filter((s) => s.emailed !== true).length, 'warn'),
-      row('mc', 'emailed_once', courier_sends.filter((s) => s.emailed === true && s.followed_up !== true && s.replied !== true).length, 'bad'),
-      row('mc', 'accounts_no_contact', n(mc_account_list, (a) => !(a.Count_of_associated_Contacts > 0)), 'warn'),
+      row('fn', 'opps_on_hold', client('Founder Network').filter((d) => d.stage === 'Hold').length, 'pool'),
+      row('fn', 'stale_deals', client('Founder Network').filter(stale).length, 'pool'),
+      row('fn', 'connected_unmet', unmet('fn'), 'pool'),
+      ...(synced ? [row('fn', 'li_unrecorded', li_fixes_fn.length, 'pool')] : []),
+      row('mc', 'not_emailed', courier_sends.filter((s) => s.emailed !== true).length, 'pool'),
+      row('mc', 'emailed_once', courier_sends.filter((s) => s.emailed === true && s.followed_up !== true && s.replied !== true).length, 'pool'),
+      row('mc', 'accounts_no_contact', n(mc_account_list, (a) => !(a.Count_of_associated_Contacts > 0)), 'pool'),
       row('mc', 'tasks_overdue', overdue('mc'), 'bad'),
-      row('mc', 'stale_deals', client('Medical Courier').filter(stale).length, 'warn'),
-      row('all', 'mnda_out', agreements.filter((a) => a.kind === 'MNDA' && a.state === 'Out for signature').length, 'warn'),
-      row('all', 'tasks_unlinked', tasks_tagged.filter((x) => !x.campaign_key && x.overdue).length, 'warn'),
+      row('mc', 'stale_deals', client('Medical Courier').filter(stale).length, 'pool'),
+      row('all', 'mnda_out', agreements.filter((a) => a.kind === 'MNDA' && a.state === 'Out for signature').length, 'pool'),
+      row('all', 'tasks_unlinked', tasks_tagged.filter((x) => !x.campaign_key && x.overdue).length, 'bad'),
     ];
   },
 });
@@ -4530,13 +4568,17 @@ dash.calc('attention', {
       const ins = c === 'all' ? root.querySelector('#ins-targets') : root.querySelector('.cc-insight[data-insight="targets"][data-campaign="' + c + '"]');
       if (ins && worst) {
         const met = withTarget.filter((r) => r.progress >= 1);
-        const parts = ['Furthest behind: ', (c === 'all' ? META[worst.campaign].name + ' · ' : ''), lowerFirst(stepLabel(worst.campaign, worst.step)), ' at ',
-          b('funnel', 'progress', { campaign: worst.campaign, step: worst.step }, worst.progress, 'pct'), ' of target.'];
+        /* what is reached first, then what is furthest off, then what this week can do about it (week-step.js) */
+        const parts = [];
         if (met.length) {
           const best = d3.greatest(met, (r) => r.progress);
-          parts.push(' Already past target: ', (c === 'all' ? META[best.campaign].name + ' · ' : ''), lowerFirst(stepLabel(best.campaign, best.step)), ' at ',
-            b('funnel', 'progress', { campaign: best.campaign, step: best.step }, best.progress, 'pct'), '.');
+          parts.push('Already past target: ', (c === 'all' ? META[best.campaign].name + ', ' : ''), lowerFirst(stepLabel(best.campaign, best.step)), ' at ',
+            b('funnel', 'progress', { campaign: best.campaign, step: best.step }, best.progress, 'pct'), '. ');
         }
+        parts.push('Furthest from target: ', (c === 'all' ? META[worst.campaign].name + ', ' : ''), lowerFirst(stepLabel(worst.campaign, worst.step)), ' at ',
+          b('funnel', 'progress', { campaign: worst.campaign, step: worst.step }, worst.progress, 'pct'), '.');
+        const steps = (rowsOf('week_steps') || []).filter((w) => withTarget.some((r) => r.campaign === w.campaign && r.step === w.step && r.progress < 1));
+        if (steps.length) parts.push(' Steps for this week: ' + steps.map((w) => `${c === 'all' ? META[w.campaign].name + ' ' : ''}${lowerFirst(stepLabel(w.campaign, w.step))} ${intF(w.now)} of ${intF(w.goal)}`).join('; ') + '.');
         said(ins, parts);
       }
     });
@@ -4824,6 +4866,16 @@ dash.calc('attention', {
   const phaseColor = (p) => (p === 'Lost' ? 'var(--cds-chart-muted)' : ramp(HUE.rp, { Open: 0.65, 'On hold': 0.35, Won: 1 }[p]));
   const clip = (s, n) => { const t = String(s || '—'); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + '…' : t; };
 
+  /* The rings count every deal ever referred; the 90-day campaign and Sales process count the ones created since Nov 1. Both
+     are said here, because "26 of 20, ahead of pace" and "1 against 8.9" on two tabs read as one of them being wrong
+     (Hemang, Dec 27, 2026). */
+  const drawRefScope = () => {
+    const p = root.querySelector('#ref-scope'); const c = (rowsOf('c90') || [])[0]; if (!p) return;
+    const of = (k) => (c && (c.tracks || []).find((t) => t.key === k)) || null; const ref = of('ref'); const fn = of('fn');
+    p.hidden = !(ref && fn); if (p.hidden) return;
+    const n = (t) => `${intF(t.logged)}${t.target && t.target.logged ? ` of ${intF(t.target.logged)}` : ''}`;
+    p.textContent = `The rings count every client deal anyone has referred since we began. Since ${new Date(c.from + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })}, in the 90-day campaign: ${n(ref)} from B2B partners and ${n(fn)} from the Founder Network. Sales process goes by those.`;
+  };
   const drawRefFlow = () => {
     const box = root.querySelector('#chart-ref-flow');
     legendInto(root.querySelector('#leg-ref-flow'), PHASES.map((p) => [phaseColor(p), p]));
@@ -5301,8 +5353,11 @@ dash.calc('attention', {
       box.replaceChildren(svg.node(), mid);
       const note = wrap.querySelector('.cc-pacenote');
       const ahead = (r.progress || 0) >= pace;
-      note.textContent = ahead ? 'Ahead of today’s pace' : 'Behind today’s pace';
-      note.className = 'cc-pacenote ' + (ahead ? 'cc-ok' : 'cc-low');
+      /* behind an even pace, what this week can do about it says more than that it is behind (week-step.js) */
+      const WS = window.CC_WEEK_STEP; const ws = ahead ? null : (rowsOf('week_steps') || []).find((x) => x.campaign === c && x.step === step);
+      note.textContent = (r.progress || 0) >= 1 ? 'Target reached' : ahead ? 'Ahead of today’s pace' : ws ? `${intF(ws.now)} of ${intF(ws.goal)} this week` : 'Behind today’s pace';
+      note.title = ws && WS ? WS.why({ step: ws.goal, avg: ws.avg, work: ws.work }) : '';
+      note.className = 'cc-pacenote ' + (ahead || (ws && ws.now >= ws.goal) ? 'cc-ok' : 'cc-low');
       const key = wrap.dataset.drill || 'ov-' + c;
       if (!wrap.dataset.bound) { clickable(wrap, key, step, 'Show details for ' + stepLabel(c, step)); wrap.dataset.bound = '1'; }
       else { wrap.classList.toggle('cc-picked', picked[key] === step); wrap.setAttribute('aria-pressed', String(picked[key] === step)); }
@@ -5932,6 +5987,7 @@ dash.calc('attention', {
     drawRiver();
     drawSparks();
     drawMeetings();
+    drawRefScope();
     drawRefFlow();
     drawStageChart('#chart-rp-stages', {
       source: 'stage_mix', filter: (r) => r.kind === 'Partnership' && CC_RULES.notLost(r), hue: HUE.rp, drill: 'rp-stages',
@@ -6107,7 +6163,7 @@ dash.calc('attention', {
   const namedPage = named ? named.closest('.cc-page') : null;
   show(namedPage ? namedPage.id : 'overview', false);
   /* a section of the B2B tab sits in one of its three views (b2b-work.js), which is up once every file has run */
-  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => { if (window.CC_B2_VIEW) window.CC_B2_VIEW.reveal(named); named.scrollIntoView({ block: 'start' }); });
+  if (named && namedPage && named !== namedPage) requestAnimationFrame(() => { window.CC_REVEAL(named); named.scrollIntoView({ block: 'start' }); });
 
   root.querySelectorAll('.cc-goal').forEach((g) => {
     const f = g.querySelector('.cc-fill');
@@ -6662,7 +6718,7 @@ dash.calc('attention', {
     const meetT = d.f('meetings').target || 0;
     const dealsT = d.f('deals').target || 0;
     const meetNow = d.f('meetings').value || 0;
-    const reach = m.atPace >= m.target ? ['On track', 'cc-ic-ok'] : m.wholeList >= m.target ? ['Behind pace', 'cc-ic-warn'] : ['Out of reach at today’s rate', 'cc-ic-bad'];
+    const reach = m.atPace >= m.target ? ['On track', 'cc-ic-ok'] : m.wholeList >= m.target ? ['Behind pace', 'cc-ic-warn'] : ['Out of reach at today’s rate', 'cc-ic-far'];
     const row = (title, chip, cells) => {
       const r = el('div', 'cc-ic-mrow');
       const top = el('div', 'cc-ic-mtop');
@@ -6682,7 +6738,7 @@ dash.calc('attention', {
         [m.needRate == null ? '—' : m.needRate > 1 ? 'Not possible' : icPct(m.needRate), 'acceptance needed from the remaining ' + intF(m.left) + ' executives'],
         m.rate ? (() => { const need = Math.ceil(Math.max(0, m.target - d.connected) / m.rate); return ['≈ ' + intF(need), 'more requests needed at today’s rate (' + intF(Math.ceil(m.needReqPerDay || 0)) + ' a day); ' + (need > d.never ? 'only ' + intF(d.never) + ' executives have never been asked' : intF(d.never) + ' executives have never been asked')]; })() : ['—', 'requests needed (no acceptances yet)'],
       ]),
-      row('Meetings · target ' + intF(meetT), meetNow ? null : ['None held yet', 'cc-ic-bad'], [
+      row('Meetings · target ' + intF(meetT), meetNow ? null : ['None held yet', 'cc-ic-far'], [
         [intF(meetNow), 'meetings held with ICP executives'],
         [icPct(meetRate), 'of connections would have to meet us to hit the target'],
         ['≈ ' + intF(Math.round(m.wholeList * 0.25)), 'meetings if 1 in 4 of a realistic ' + intF(m.wholeList) + ' connections meets'],
@@ -7701,6 +7757,8 @@ dash.calc('attention', {
 <script src="target.js"></script>
 <script src="roleday.js"></script>
 <script src="ops.js"></script>
+<script src="week-step.js"></script>
+<script src="day-list.js"></script>
 <script src="myday.js"></script>
 <script src="missed.js"></script>
 <script src="b2b-work.js"></script>

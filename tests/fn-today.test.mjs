@@ -509,6 +509,18 @@ test('a thank-you by email is contact and no reply owed; the question before it 
   assert.ok(!(between.owed && between.owed.who === 'ours'), 'asked at 1 PM, answered at 2, thanked at 3');
 });
 
+test('what they wrote is shown even where the build read no words for them, and a chat with no words is nothing to answer', () => {
+  const wa = (id, at, text) => ({ id, src: 'whatsapp', at, text, p: [['pat', 'sender'], ['us', 'to']] });
+  const r = T.readFounder(founder(), feedX([wa('1', '2026-12-04T18:00:00Z', 'Thank you'), wa('2', '2026-12-04T19:00:00Z', 'Call me on 214-555-0100 when the draft is ready'), wa('3', '2026-12-04T20:00:00Z', '')]), E, TODAY);
+  assert.equal(r.owed.ch, 'WhatsApp');
+  assert.equal(r.owed.said, 'Call me on [number] when the draft is ready', 'the message that asks, with the number taken out');
+  assert.equal(T.readFounder(founder(), feedX([wa('1', '2026-12-04T18:00:00Z', ''), wa('2', '2026-12-04T19:00:00Z', 'Happy holidays to you too!')]), E, TODAY).owed, null);
+  /* the build's reading, where there is one, is the one used */
+  const ask = { at: '2026-12-04T19:00:00Z', ch: 'WhatsApp', text: 'As the build reads it', v: 'yes', to: ['Shruti'] };
+  const b = T.readFounder(founder(), feedX([wa('2', ask.at, 'The message as it came')], heard({ in: ask })), E, TODAY);
+  assert.deepEqual([b.owed.said, b.owed.to], ['As the build reads it', ['Shruti']]);
+});
+
 test('an export holds the UTC day of a message the bot read the evening before; one courtesy, not a message to answer', () => {
   const at = '2026-12-05T02:30:00Z'; /* 8:30 PM Central on the 4th */
   const x = (over) => X(Object.assign({ twoway: new Map([['pat-doe', [{ slug: 'pat-doe', last_in: '2026-12-05', last_out: '2026-12-01' }]]]) }, over));
@@ -570,4 +582,27 @@ test('a step a conversation note says we owe, at urgent or soon, is a commitment
   }
   const back = T.actionsOf(T.readFounder(founder(), X({ noteItems: item('backlog') }), E, TODAY), E, TODAY);
   assert.ok(!back.some((a) => a.type === 'We owe a step'), 'an old backlog step is not chased as a commitment');
+});
+
+test('a reply says what they wrote and which of us it was written to, or that the words are not on record (Dec 27, 2026)', () => {
+  const dg = new Map([['1', { last: { m365_mail: { at: '2026-12-03T15:00:00Z', dir: 'inbound' } } }]]);
+  const touch = new Map([['1', { in: { at: '2026-12-03T15:00:00Z', ch: 'Email', text: 'Could you send the outline?', v: 'yes', to: ['Mack'] } }]]);
+  const reply = (over, f) => T.actionsOf(T.readFounder(founder(f), X({ digest: dg, ...over }), E, TODAY), E, TODAY)[0];
+  const a = reply({ touch });
+  assert.deepEqual([a.type, a.said, a.by], ['Reply owed', 'Could you send the outline?', ['Mack']]);
+  assert.match(a.why, /“Could you send the outline\?”/);
+  const none = reply({ touch: new Map() });
+  assert.deepEqual([none.said, none.by], ['', []]);
+  assert.match(none.why, /What they wrote is not on record here/);
+  /* the words of another day or another channel are never put in their mouth */
+  assert.equal(reply({ touch: new Map([['1', { in: { at: '2026-12-01T15:00:00Z', ch: 'Email', text: 'An older one', to: ['Mack'] } }]]) }).said, '');
+  assert.equal(reply({ touch: new Map([['1', { in: { at: '2026-12-03T15:00:00Z', ch: 'LinkedIn', text: 'Elsewhere', to: ['Mack'] } }]]) }).said, '');
+});
+
+test('replies are newest first, and stepping back in comes after everything we owe', () => {
+  const r = { name: 'x', dormant: false };
+  const c = (type, age, key) => ({ group: 'commit', type, age, r, key });
+  const q = T.queueOf([c('Reply owed', 97, 'old'), c('Step in', 20, 'quiet'), c('We owe a step', 3, 's3'), c('Reply owed', 1, 'new'), c('We owe a step', 9, 's9')]);
+  assert.deepEqual(q.commits.map((a) => a.key), ['new', 'old', 's9', 's3', 'quiet']);
+  assert.deepEqual(q.owed.map((a) => a.key), ['new', 'old', 's9', 's3'], 'their turn is not something we owe');
 });

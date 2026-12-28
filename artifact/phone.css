@@ -44,6 +44,8 @@
   .cc-page input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; }
   /* a name, a number in a sentence or a text link keeps its line and takes a taller touch */
   .cc-md-name, .cc-ms-name, .cc-fu-name, .cc-ft-name, .cc-spk-name, .cc-ft-num, .cc-bw-count, .cc-md-jump, .cc-md-go, .cc-tg-go, .cc-ft-ibtn, .cc-dl-link { padding-block: 10px; margin-block: -10px; }
+  /* these underline with a border, which the room above pushes into the line below: on a phone they underline their words */
+  .cc-ft-name, .cc-ft-num { border-bottom: 0; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
   .cc-md-links, .cc-bw-index { row-gap: 14px; }
   .cc-page details > summary { padding-block: 9px; }
   .cc-page .cc-rl-ico { padding: 9px 7px; margin: -9px -3px -9px 0; box-sizing: content-box; }

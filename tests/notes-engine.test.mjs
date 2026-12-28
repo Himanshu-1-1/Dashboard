@@ -599,8 +599,16 @@ test('the newest day each side wrote, per contact', () => {
     xrow('l3', 'Oct 3, 2026: Mack sent Kim a follow-up message on LinkedIn. Next: Waiting on Kim.', '2026-10-03T10:00:00-05:00', '10'),
   ].map((r) => N.parseNote(r));
   const m = N.lastSides(notes);
-  assert.deepEqual(m.get('9'), { ours: '2026-10-01', theirs: '2026-09-20' }, 'an Unknown sender moves neither side');
-  assert.deepEqual(m.get('10'), { ours: '2026-10-03', theirs: null });
+  assert.deepEqual(m.get('9'), { ours: '2026-10-01', theirs: '2026-09-20', last: { said: 'Talk soon.', about: '', app: null } }, 'an Unknown sender moves neither side');
+  assert.deepEqual(m.get('10'), { ours: '2026-10-03', theirs: null, last: null });
+  /* what they wrote comes with the day, from the newest note that has it (Dec 27, 2026) */
+  const w = N.lastSides([
+    xrow('l4', 'Oct 5, 2026: Exact messages:\nLee Example (Oct 5): "Can we talk?"\nLee Example (Oct 5): "Friday works."\nLogged from a shared WhatsApp screenshot.', '2026-10-05T10:00:00-05:00', '11'),
+    xrow('l5', 'Oct 4, 2026: Lee replied on LinkedIn that Friday may work. Next: We owe Lee a reply.', '2026-10-04T10:00:00-05:00', '11'),
+    xrow('l6', 'Oct 6, 2026: Jo replied on LinkedIn and asked for a call. Next: We owe Jo a reply.', '2026-10-06T10:00:00-05:00', '12'),
+  ].map((r) => N.parseNote(r)));
+  assert.deepEqual(w.get('11').last, { said: 'Friday works.', about: '', app: 'WhatsApp' }, 'the newest message, whatever order the notes come in');
+  assert.deepEqual([w.get('12').last.said, w.get('12').last.about], ['', 'Jo replied on LinkedIn and asked for a call.'], 'a note that tells of it gives its own words, not a quote');
 });
 
 /* ---------- settled since (Dec 24, 2026) ---------- */

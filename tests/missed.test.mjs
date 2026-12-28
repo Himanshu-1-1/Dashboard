@@ -169,8 +169,6 @@ test('introduced and never contacted; a client company gone quiet; order and own
   assert.deepEqual(kinds(people, 'z:7'), ['intro']);
   assert.deepEqual(kinds(people, 'z:6'), ['quiet']);
   assert.equal(people.find((p) => p.key === 'z:7').owner, '');
-  assert.equal(M.isAck('Thanks, got it'), true);
-  assert.equal(M.isAck('Opportunity_Brief - Discussion 12.09.26.docx'), true);
   /* many open promises: the newest three show and the rest are counted */
   const many = run({ touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
   assert.deepEqual(many[0].flags.map((f) => f.key), ['promise:c-1', 'promise:c-2', 'promise:c-3']);
@@ -178,5 +176,60 @@ test('introduced and never contacted; a client company gone quiet; order and own
   const after = run({ skipped: (k) => k === 'promise:c-1', touch: [touch('z:1', { promises: [1, 2, 3, 4, 5].map((i) => ({ id: 'c-' + i, at: dAgo(i), text: 'Promise ' + i, by: 'Mack' })) })] });
   assert.deepEqual(after[0].flags.map((f) => f.key), ['promise:c-2', 'promise:c-3', 'promise:c-4']);
   assert.equal(after[0].morePromises, 1);
-  assert.equal(M.isAck('Thanks, can you send the deck?'), false);
+});
+
+test('each flag says what was asked and of whom, for the day’s list (Dec 27, 2026)', () => {
+  const people = run({ touch: [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send the pricing for the pilot?', to: ['Shruti'] }, promises: [{ id: 'c-1', by: 'Hemang', text: 'Send the case study', at: dAgo(4) }] })],
+    reads: [{ key: 'z:1', at: dAgo(1), relevant: true, open: [{ k: 'k1', who: 'us', what: 'We said we would book a room', quote: 'I will book the room', date: '2026-12-08' }] }] });
+  const f = Object.fromEntries(people[0].flags.map((x) => [x.kind, x]));
+  assert.deepEqual([f.reply.said, f.reply.to, f.reply.ch], ['Could you send the pricing for the pilot?', ['Shruti'], 'Email']);
+  assert.deepEqual([f.promise.by, f.promise.step], ['Hemang', 'Send the case study']);
+  assert.deepEqual([f.said.step, f.said.said], ['We said we would book a room', 'I will book the room']);
+});
+
+test('a WhatsApp note gives their words and is read like any other message; a thank-you never comes back from it', () => {
+  const at = (d) => dAgo(d).slice(0, 16) + ':00Z';
+  const chat = (msgs, o) => Object.assign({ zid: '1', mod: 'Contacts', one: true, group: false, internal: false, last_ours_by: 'Shruti', last_ours: null, last_theirs: null, their_words: 19, msgs }, o);
+  const one = (wa, extra) => { const p = run(Object.assign({ wa: [wa] }, extra)).find((x) => x.key === 'z:1'); return p ? p.flags[0] : null; };
+  const f = one(chat([{ at: at(5), side: 'ours', by: 'Shruti', t: 'Sharing the file' }, { at: at(3), side: 'theirs', t: 'Which day suits you for the visit?' }]));
+  assert.deepEqual([f.kind, f.ch, f.said, f.to], ['reply', 'WhatsApp', 'Which day suits you for the visit?', ['Shruti']], 'never the usual length of their messages, which is what `their_words` holds');
+  assert.equal(one(chat([{ at: at(3), side: 'theirs', t: 'Thanks, happy holidays to you too!' }])), null);
+  assert.equal(one(chat([{ at: at(3), side: 'theirs', t: null }])), null, 'a picture with no words');
+  assert.equal(one(chat([{ at: at(3), side: 'theirs', t: 'Scope_draft_v2.pdf' }])), null, 'a file with no words');
+  /* the build read their wish as a courtesy and their older question as answered: the note’s copy of the wish changes nothing */
+  const row = touch('z:1', { in: { at: dAgo(2), ch: 'WhatsApp', text: 'Same to you!', v: 'no' }, ask: { at: dAgo(12), ch: 'WhatsApp', text: 'Can we use the other form?', v: 'yes' }, out: { at: dAgo(11), ch: 'WhatsApp', by: 'Mack' } });
+  const both = chat([{ at: at(12), side: 'theirs', t: 'Can we use the other form?' }, { at: at(11), side: 'ours', by: 'Mack', t: 'Yes, go ahead' }, { at: at(2), side: 'theirs', t: 'Same to you!' }]);
+  assert.equal(one(both, { touch: [row] }), null);
+  /* and the question still stands when nobody answered it */
+  assert.equal(one(chat([{ at: at(12), side: 'theirs', t: 'Can we use the other form?' }, { at: at(2), side: 'theirs', t: 'Same to you!' }]), { touch: [Object.assign({}, row, { out: null })] }).said, 'Can we use the other form?');
+});
+
+test('a reviewed LinkedIn conversation that needs no answer is not flagged by its date; one that does says what it was about', () => {
+  const li = (o) => run({ li: [Object.assign({ contact_id: '1', last_in: dAgo(4), last_out: dAgo(9), status: 'open', as_of: dAgo(1).slice(0, 10), note: 'Asked who handles onboarding' }, o)] });
+  assert.equal(li({ reply_needed: false }).length, 0);
+  const f = li({ reply_needed: true })[0].flags[0];
+  assert.deepEqual([f.kind, f.ch, f.said, f.about], ['reply', 'LinkedIn', '', 'Asked who handles onboarding']);
+});
+
+test('No answer needed covers that message and what came before it, from any source', () => {
+  const F = require('../artifact/follow-rank.js');
+  const day = dAgo(3).slice(0, 10);
+  const t = [touch('z:1', { in: { at: dAgo(3), ch: 'Email', text: 'Could you send the pricing?' } })];
+  const wa = [{ zid: '1', mod: 'Contacts', one: true, msgs: [{ at: dAgo(8), side: 'theirs', t: 'Is Friday fine?' }] }];
+  assert.equal(run({ touch: t, wa }).length, 1);
+  assert.equal(run({ touch: t, wa, closed: F.closedIndex([{ ref: `reply:z:100001:${day}`, at: dAgo(1), by: 'Mack' }].map((m) => ({ ...m }))) }).length, 1, 'somebody else’s mark');
+  const closed = new Map([['1', [{ day, t: Date.parse(dAgo(1)), by: 'Mack' }]]]);
+  assert.equal(run({ touch: t, wa, closed }).length, 0);
+});
+
+test('a message known from a conversation note comes with its words, or with what the note tells of it', () => {
+  const day = (n) => dAgo(n).slice(0, 10);
+  const sides = new Map([
+    ['1', { ours: null, theirs: day(3), last: { said: 'Can you resend the form?', about: '', app: 'LinkedIn' } }],
+    ['7', { ours: null, theirs: day(2), last: { said: '', about: 'Gus replied and asked for a call next week.', app: null } }],
+  ]);
+  const by = Object.fromEntries(run({ sides }).map((p) => [p.key, p.flags.find((f) => f.kind === 'reply')]));
+  assert.deepEqual([by['z:1'].ch, by['z:1'].said, by['z:1'].about], ['LinkedIn', 'Can you resend the form?', '']);
+  assert.deepEqual([by['z:7'].ch, by['z:7'].said, by['z:7'].about], ['Conversation note', '', 'Gus replied and asked for a call next week.']);
+  assert.match(by['z:7'].text, /: Gus replied and asked for a call next week\.$/);
 });

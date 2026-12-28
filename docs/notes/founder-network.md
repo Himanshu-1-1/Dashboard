@@ -4,9 +4,9 @@ Files: `artifact/fn-today.js`, `artifact/fn-today.css`, `artifact/fn-engine.js`,
 
 Tests: `tests/fn-today.test.mjs`, `tests/fn-engine.test.mjs`
 
-**How it stands** (Dec 26, 2026)
+**How it stands** (Dec 27, 2026)
 
-- The tab opens on Founder Network Today (`fn-today.js`). The older views (`fn.js`) are behind its Show the classic views button and are drawn only when it is pressed (Dec 26, 2026, [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)); both run on `fn-engine.js`.
+- The tab opens on Founder Network Today (`fn-today.js`), which has the B2B tab's three views: Work, Meetings and Numbers. A new card needs its id in `PLACE` there; a test holds that. The older views (`fn.js`) are behind its Show the classic views button and are drawn only when it is pressed (Dec 26, 2026, [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)); both run on `fn-engine.js`.
 - Someone is in the Founder Network when their Relationship Type in Zoho holds Founder Network: people the core team vouches for, so the page says people, not founders.
 - The overview card (a ring and bars) is the filter. There is no CRM owner filter.
 - Anyone who also carries the B2B tag is worked on the B2B tab and left off the lists here by default, but the scorecard counts them in both campaigns.
@@ -309,3 +309,26 @@ Tests: `tests/fn-today.test.mjs` rewritten for the levels (512 pass); outside th
 
 **Merged to `main` on Dec 18, 2026 at 00:55 UTC (`71c76e3`; Hemang: "Yes")**; the site build and the leak guard passed.
 On the live page (Chrome, signed in as Himanshu, nothing changed) the list went from 259 to 113 before the drafts job has read anyone for business talk: 17 suggested 1, 10 suggested 3, 86 suggested 5; every row carries its button and Other, and the head offers Set all 113.
+
+## Founder Network in three views
+
+**Founder Network in three views** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Why*: the first person to write to stood seven screens down, under the ring, the bars and the week's tiles, and the good news (all four weekly goals met) was further down still.
+
+*The rule* (`VIEWS`, `PLACE`, `arrange` in `artifact/fn-today.js`; the bar is the B2B tab's own, `.cc-bw-bar`):
+
+- **Work**: Do this next, Today's queue, Follow-ups we missed, Possibly missed, possible deals, Mack's review, who is with Shruti, suggested people, Telegram names.
+- **Meetings**: this week against its goals, who we followed up with, the scorecard.
+- **Numbers**: who is in the network, clients to win, who introduced whom, roles, stages, activation, introductions, data health.
+- The last view is remembered on the device (`cc-fn-view-v1`). A link to a card opens the view it is in (`CC_FN_VIEW.reveal`, through `CC_REVEAL`).
+- The head is two lines: which people, then what we owe and the week's goals, what is met first and else what is still to go. While a role filter is on, a line says so and turns it off.
+- People who stopped answering are counted apart from what we owe, with a link to them.
+- A reply we owe shows what they wrote ([Whose move it is, and their words](follow-up-lists.md#whose-move-it-is-and-their-words)).
+- Red is only on a Zoho task past its day. What we owe has a black mark, and the tiles of a week that is still running are plain until the goal is met.
+
+*Left as it was*: every card and every rule behind it; the classic views, still behind their button.
+
+*Checked*: unit tests; the page on made-up data at laptop, tablet and phone width, light and dark; the branch on the live data, looking only.
+
+**Undo**: `arrange()` and the block of styles headed "the three views" in `artifact/fn-today.css`; every card then shows in one column again.

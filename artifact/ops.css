@@ -19,9 +19,8 @@
 .cc-op-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .cc-op-acts a { font-size: var(--cds-font-size-caption, 12px); color: var(--color-fg); text-underline-offset: 3px; }
 .cc-op-prio { font-size: var(--cds-font-size-caption, 12px); padding: 0 8px; vertical-align: 1px; }
-.cc-pill.cc-op-prio-urgent { color: var(--color-bad); border-color: var(--color-bad); }
-.cc-pill.cc-op-prio-soon { color: var(--color-warn); border-color: var(--color-warn); }
-.cc-pill.cc-op-prio-later { color: var(--color-fg-muted); }
+.cc-pill.cc-op-prio-late { color: var(--color-bad); border-color: var(--color-bad); }
+.cc-pill.cc-op-prio-today { color: var(--color-fg); border-color: var(--color-fg); font-weight: 600; }
 .cc-op-done .cc-op-title { color: var(--color-fg-muted); text-decoration: line-through; text-decoration-color: var(--color-border-line); }
 .cc-op-empty { margin: 4px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
 .cc-op-fold > summary { cursor: pointer; }

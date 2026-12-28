@@ -27,7 +27,7 @@ import { SENDERS, WAYS, asWritten, askAgain, better, faultsOf, readTarget, readW
 
 import { ChangeRefused, makeChange, undoChange, listChanges, changeOptions, canChange, zohoReady, maybeRebuild } from './zoho.js';
 import { ActivityRefused, recordActivity, readActivity, canViewActivity } from './activity.js';
-import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK } from './marks.js';
+import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK, LIGHT } from './marks.js';
 import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { brandRoute, ownBrand } from './brand.js';
@@ -43,6 +43,8 @@ import { LearnRefused, saveWords, dropWords, forgetWords, listWords, listSwitche
 
 const TZ = 'America/Chicago';
 const ZID_RE = /^[0-9]{6,24}$/;
+/* What a login may mark: anything (whoever changes Zoho), the kinds that tick something off a list, or nothing. */
+const mayMark = (env, who) => canChange(env, who) || (Boolean(who && !who.team && !who.deploy && who.perms instanceof Set && who.perms.has('marks') && isFull(who)) ? LIGHT : false);
 const MAX = { body: 700000, context: 180000, ask: 8000, text: 8000, turns: 6, turn: 10000, screen: 120 };
 /* What each kind of ask may spend. `max` covers Claude's thinking and its answer together, so each has room for both;
    the effort level is what bounds the thinking. They are ceilings, not targets: an answer costs what it uses. When an
@@ -509,27 +511,29 @@ async function route(req, env, now, ctx, headers) {
     if (ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
     return out;
   }
-  /* Decisions Zoho has no field for (backend/marks.js): everyone signed in reads them, a named login allowed to
-     change Zoho sets and clears them. They need no Zoho connection. */
+  /* Decisions Zoho has no field for (backend/marks.js): everyone signed in reads them; a named login allowed to change
+     Zoho sets and clears any, one with "Marks things done" the kinds that tick something off a list. They need no Zoho
+     connection. */
   if (path === '/marks') {
     if (req.method === 'GET') {
       /* which sent marks carry the words that were sent (never the words: backend/learn.js) */
       const [words, marks] = await Promise.all([listWords(env).catch(() => []), listMarks(env)]);
-      return { ok: true, marks, can_mark: canChange(env, who), channels: CHANNELS, sent_back: SENT_BACK, words, now: now.toISOString() };
+      const may = mayMark(env, who);
+      return { ok: true, marks, can_mark: Boolean(may), mark_kinds: Array.isArray(may) ? may : null, channels: CHANNELS, sent_back: SENT_BACK, words, now: now.toISOString() };
     }
-    if (req.method === 'POST') return setMark(env, now, who, canChange(env, who), await readBody(req));
+    if (req.method === 'POST') return setMark(env, now, who, mayMark(env, who), await readBody(req));
   }
   if (req.method === 'POST' && path === '/marks/clear') {
     const body = await readBody(req);
-    const out = await clearMark(env, now, who, canChange(env, who), body);
+    const out = await clearMark(env, now, who, mayMark(env, who), body);
     if (str(body && body.kind) === 'sent') await forgetWords(env, str(body.ref)); /* the words go with their mark */
     return out;
   }
   /* What the suggested messages learn from (backend/learn.js): the words of a message marked sent, kept encrypted and
      given back to no login, and the switches on what was learned. */
   if (path === '/sent/words') {
-    if (req.method === 'POST') return saveWords(env, now, who, canChange(env, who), await readBody(req));
-    if (req.method === 'DELETE') return dropWords(env, now, who, canChange(env, who), { zid: url.searchParams.get('zid'), day: url.searchParams.get('day') });
+    if (req.method === 'POST') return saveWords(env, now, who, Boolean(mayMark(env, who)), await readBody(req));
+    if (req.method === 'DELETE') return dropWords(env, now, who, Boolean(mayMark(env, who)), { zid: url.searchParams.get('zid'), day: url.searchParams.get('day') });
   }
   if (req.method === 'GET' && path === '/learn/switches') return { ok: true, switches: await listSwitches(env), can_switch: canChange(env, who), can_switch_all: who.perms.has('manage'), now: now.toISOString() };
   if (req.method === 'POST' && path === '/learn/switch') return setSwitch(env, now, who, canChange(env, who), await readBody(req));

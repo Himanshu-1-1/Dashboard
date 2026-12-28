@@ -110,3 +110,7 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 *Checked*: 5 unit tests, and 9 checks on a made-up page.
 
 *To undo*: take `wishes.js` out of `refresh.yml` and `site/index.html`.
+
+## My day as Claude reads it
+
+**My day as Claude reads it** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). What Ask Claude is given of My day follows the page: what each reply said, what has been open for more than a month apart from the rest, and people who have gone quiet named as such, not as owed (`artifact/ask.js`). Nothing more is sent than the page shows.

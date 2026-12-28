@@ -164,3 +164,7 @@ The first real grabs, against the firm's own two public sites: one gave six cand
 
 **How far the CRM search reaches on the live data**: of 1,522 companies, 221 have a website on record and 264 more resolve through a work email's domain, so 1,037 need the site typed or the logo uploaded.
 No demo login has a brand yet, and no demo login has been signed in with on live, so a prospect's page carrying a brand is still untested there.
+
+## The demo after the review of Dec 27, 2026
+
+**The demo after the review of Dec 27, 2026** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). A prospect sees the same My day, Founder Network views and header. Two things were added to the made-up firm for it (`demo/world.js`): the words of the last message of every Founder Network person nobody has answered, and the week's count of people written to and heard from (`week_done`). Both come from conversations the world already made up, so no name, figure or date changed. `day-list.js` and `week-step.js` are in the demo.

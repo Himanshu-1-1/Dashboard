@@ -1,0 +1,37 @@
+/* The day's list at the top of My day (day-list.js). The page's own tokens only. */
+.cc-dy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.cc-dy-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.cc-dy-head > h2 { margin: 0; }
+.cc-dy-head > .cc-done-bar { flex: 0 1 12rem; align-self: center; }
+.cc-dy-count { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-dy-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.cc-dy-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) minmax(0, 17rem); gap: 6px 20px; padding: 13px 0; border-top: 1px solid var(--color-border-line); }
+.cc-dy-who { display: grid; gap: 1px; align-content: start; justify-items: start; min-width: 0; }
+.cc-dy-who small { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.4; overflow-wrap: anywhere; }
+.cc-dy-kind { font-weight: 600; }
+.cc-dy-what { min-width: 0; }
+.cc-dy-top { margin: 0; line-height: 1.45; }
+.cc-dy-top > b { font-weight: 600; }
+.cc-dy-when { margin-left: 10px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); white-space: nowrap; }
+.cc-dy-new { color: var(--color-ok); border-color: currentColor; font-weight: 600; }
+.cc-dy-step, .cc-dy-said, .cc-dy-note { display: block; margin: 3px 0 0; max-width: 72ch; line-height: 1.5; overflow-wrap: anywhere; }
+.cc-dy-note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+/* the one thing to press stands first; the rest of the ways to settle a line are quiet and under it */
+.cc-dy-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; align-content: start; gap: 4px 6px; }
+.cc-dy-acts > .cc-do { flex: none; }
+.cc-dy-now > .cc-dy-acts > .cc-do { background: var(--color-fg); color: var(--color-bg); }
+.cc-dy-acts:has(.cc-sent-pick) { justify-content: flex-start; }
+.cc-dy-draft { grid-column: 1 / -1; padding: 4px 0 2px; }
+.cc-dy-done { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 9px 0; color: var(--color-fg-muted); }
+.cc-dy-tick { color: var(--color-ok); font-weight: 700; }
+.cc-dy-dname { overflow-wrap: anywhere; }
+.cc-dy-dnote { font-size: var(--cds-font-size-caption, 12px); }
+.cc-dy-dnote::before { content: '('; } .cc-dy-dnote::after { content: ')'; }
+.cc-dy-wait { display: block; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
+.cc-dy-ghost { height: 11rem; margin-top: 8px; border-radius: 8px; background: var(--color-panel); }
+.cc-dy-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 10px; border-top: 1px solid var(--color-border-line); }
+.cc-dy-end { margin: 0; }
+@media (max-width: 900px) {
+  .cc-dy-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .cc-dy-acts { justify-content: flex-start; }
+}

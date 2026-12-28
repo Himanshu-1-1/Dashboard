@@ -3560,20 +3560,30 @@
     const wTarget = mt3Target(wDays);
     const wH = held(wList); const wS = sched(wList);
     const wGap = Math.max(0, wTarget - wH - wS);
-    const tone = !wTarget ? 'off' : wH >= wTarget ? 'met' : wGap ? 'bad' : 'ok';
     const thisWeek = wFrom <= today;
+    /* Behind is for a day that has gone by short, not for a week that has not begun or is still open (Hemang, Dec 27, 2026:
+       on a Sunday this read "Behind, 0 of 12" for the week ahead). Until then the week says what is booked and its step. */
+    const wDue = wDays.filter((d) => d < today && mt3Wk(d) && d >= MT3_START).length * MT3_TARGET;
+    const tone = !wTarget ? 'off' : wH >= wTarget ? 'met' : !wGap ? 'ok' : thisWeek && wH < wDue ? 'bad' : 'ahead';
+    const WS = window.CC_WEEK_STEP; const wStep = WS && wTarget ? WS.stepOf(live.filter((m) => m.status === 'held').map((m) => m.day), { today, from: wFrom, goal: wTarget, off: CC_RULES.daysOff }) : null;
+    const stepLeft = wStep ? Math.max(0, wStep.step - wH - wS) : 0;
     const fri = mt3WeekF(mt3Last(wFrom, wTo));
     const weekName = thisWeek ? 'this week' : `the week of ${dayF(wFrom)}`;
-    mt3.classList.remove('cc-mt3-t-met', 'cc-mt3-t-ok', 'cc-mt3-t-bad', 'cc-mt3-t-off');
+    mt3.classList.remove('cc-mt3-t-met', 'cc-mt3-t-ok', 'cc-mt3-t-bad', 'cc-mt3-t-off', 'cc-mt3-t-ahead');
     mt3.classList.add('cc-mt3-t-' + tone);
     /* Verdict: one line that says where the week stands and what turns it green. */
     const verdict = openBtn(el('button', 'cc-mt3-verdict'), 'week', `Meetings ${weekName}, ${mt3WeekF(wFrom)} to ${fri}`,
       all.filter((m) => m.day >= wFrom && m.day <= wTo).sort((a, b) => a.at.localeCompare(b.at)));
-    const vPill = el('span', 'cc-mt3-vpill', { met: 'Target met', ok: 'On course', bad: 'Behind', off: 'No target' }[tone]);
+    const vPill = el('span', 'cc-mt3-vpill', { met: 'Target met', ok: 'On course', bad: 'Behind', off: 'No target', ahead: thisWeek ? 'Under way' : 'Next week' }[tone]);
     const vText = el('span', 'cc-mt3-vtext');
     if (tone === 'met') vText.textContent = `${intF(wH)} of ${intF(wTarget)} held ${weekName}. Weekly target met.`;
     else if (tone === 'ok') vText.textContent = `${intF(wH)} held and ${intF(wS)} booked ${weekName}: enough for ${intF(wTarget)} if every meeting happens.`;
-    else if (tone === 'bad') vText.textContent = `${intF(wH)} of ${intF(wTarget)} held ${weekName}, ${intF(wS)} booked. Book ${intF(wGap)} more by ${fri} to turn this green.`;
+    else if (tone === 'bad' || tone === 'ahead') {
+      const now = thisWeek ? `${intF(wH)} of ${intF(wTarget)} held ${weekName}, ${intF(wS)} booked.` : `${intF(wS)} of ${intF(wTarget)} booked for ${weekName}.`;
+      const next = !wStep || wStep.step >= wTarget ? `${intF(wGap)} more to book by ${fri}.` : stepLeft ? `The step for the week is ${intF(wStep.step)}, so ${intF(stepLeft)} more to book.` : `That covers the step for the week, ${intF(wStep.step)}; ${intF(wGap)} more would fill it.`;
+      vText.textContent = `${now} ${next}`;
+      if (wStep) vText.title = WS.why(wStep);
+    }
     else vText.textContent = 'No weekday target this week.';
     verdict.append(vPill, vText);
     /* This week, one cell a weekday. */
@@ -3599,7 +3609,7 @@
     around.append(el('b', null, `${mt3Add(today, -1) === yd ? 'Yesterday' : 'Last weekday'}: `), document.createTextNode(ydL.length ? names(ydL) : 'no meetings held'), document.createTextNode('. '),
       el('b', null, `${mt3Add(today, 1) === td ? 'Tomorrow' : 'Next weekday'}: `), document.createTextNode(tdL.length ? names(tdL) : 'nothing booked'), document.createTextNode('.'));
     /* What to do: who to book, and meetings to confirm. Aimed at next week once this week is covered. */
-    const aFrom = tone === 'bad' || !thisWeek ? wFrom : mt3Add(wFrom, 7);
+    const aFrom = tone === 'bad' || tone === 'ahead' || !thisWeek ? wFrom : mt3Add(wFrom, 7);
     const aTo = mt3Add(aFrom, 4);
     const aList = inRange(aFrom, aTo);
     const aGap = Math.max(0, mt3Target(mt3Days(aFrom, aTo)) - held(aList) - sched(aList));
@@ -3612,7 +3622,8 @@
       const makeUp = Math.max(0, aGap - openN);
       const slots = open.map((x) => `${x.d === today ? 'today' : mt3WeekF(x.d).replace(/,.*/, '')} ${x.n}`).join(', ');
       const li1 = el('li');
-      li1.append(el('b', null, `Book ${intF(aGap)} ${aGap === 1 ? 'meeting' : 'meetings'} by ${mt3WeekF(mt3Last(aFrom, aTo))}`),
+      const first = aFrom === wFrom && wStep && stepLeft && stepLeft < aGap ? stepLeft : 0;
+      li1.append(el('b', null, first ? `Book ${intF(first)} ${first === 1 ? 'meeting' : 'meetings'} for this week’s step, ${intF(aGap)} to fill the week by ${mt3WeekF(mt3Last(aFrom, aTo))}` : `Book ${intF(aGap)} ${aGap === 1 ? 'meeting' : 'meetings'} by ${mt3WeekF(mt3Last(aFrom, aTo))}`),
         document.createTextNode(`${aFrom === wFrom ? '' : ' (this week is covered; this is next week)'}: ${slots}${makeUp ? `${slots ? ', plus ' : ''}${makeUp} to make up for days already missed` : ''}.`));
       steps.append(li1);
     } else {

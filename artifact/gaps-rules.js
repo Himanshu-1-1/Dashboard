@@ -556,7 +556,7 @@
     const openDeals = rb.filter((x) => x.status === 'open');
     const c90 = d.c90 || null;
     const tr = c90 && (c90.tracks || []).find((t) => t.key === 'ref');
-    const win = c90 ? { share: c90.share, weeks: (c90.weekdaysTotal || 65) / 5, period: `the 90-day campaign (${dayText(c90.from)} to ${dayText(c90.to)})` } : { share: null, weeks: null, period: '' };
+    const win = c90 ? { share: c90.share, weeks: (c90.weekdaysTotal || 65) / 5, period: `the 90-day campaign (${dayText(c90.from)} to ${dayText(c90.to)})`, since: dayText(c90.from).replace(/, \d{4}$/, '') } : { share: null, weeks: null, period: '', since: '' };
     /* who is waiting in front of each stage */
     const from28 = addDays(today, -28);
     const wrote = new Set(followed.filter((e) => e.day >= from28 && e.id).map((e) => e.id));
@@ -581,8 +581,8 @@
       flowStage({ key: 'met', label: 'Meetings held', unit: 'meetings', sym: 'meeting.volume', sym2: 'meeting.noshow', bench: 'meeting.show', how: 'Meetings held with partners at Priority 1 or 99, one per person per day, from every source the dashboard reads.', goalText: '3 a weekday', aheadWhat: 'Priority 1 partners with no meeting booked' }, held, today, { goal: sp ? (w) => 3 * tracked(w) : 15, since: d.meetingsFrom || null, ahead: toAsk.length }),
       flowStage({ key: 'sent', label: 'Agreements sent', unit: 'agreements', sym: 'meeting.next', how: 'Referral agreements sent for signature, by the day each was sent.', aheadWhat: 'partners met with no agreement on record' }, sent, today, { ahead: metNoAgreement.length }),
       flowStage({ key: 'signed', label: 'Partners signed', unit: 'partners', sym: 'partner.sign', from: 'sent', fromLabel: 'agreements sent in the same weeks', how: 'Referral agreements signed, by the day each was completed.', aheadWhat: 'agreements out for signature' }, signed, today, { ahead: out.length }),
-      paceStage({ key: 'deals', label: 'Referred deals', unit: 'deals', sym: 'partner.activate', sym2: 'intro.ask', bench: 'partner.active', how: 'Client deals a partner referred, created in the 90-day campaign. A deal referred by someone in the Founder Network counts on that chain, as on the 90-day card.', aheadWhat: 'signed partners', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '' }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: signedAll.length }),
-      paceStage({ key: 'won', label: 'Deals closed', unit: 'deals', sym: 'close.rate', sym2: 'proposal.stall', bench: 'close.win', how: 'Referred client deals that entered Closed in the 90-day campaign.', aheadWhat: 'open referred deals', goalText: tr && tr.target.closed ? `${tr.target.closed} in the campaign` : '' }, tr ? tr.closed : won.length, tr ? tr.target.closed : null, win.share, today, { events: won, weeks: win.weeks, period: win.period, ahead: openDeals.length }),
+      paceStage({ key: 'deals', label: 'Referred deals', unit: 'deals', sym: 'partner.activate', sym2: 'intro.ask', bench: 'partner.active', how: 'Client deals a partner referred, created in the 90-day campaign. A deal referred by someone in the Founder Network counts on that chain, as on the 90-day card.', aheadWhat: 'signed partners', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '', since: win.since, ever: deals.length }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: signedAll.length }),
+      paceStage({ key: 'won', label: 'Deals closed', unit: 'deals', sym: 'close.rate', sym2: 'proposal.stall', bench: 'close.win', how: 'Referred client deals that entered Closed in the 90-day campaign.', aheadWhat: 'open referred deals', goalText: tr && tr.target.closed ? `${tr.target.closed} in the campaign` : '', since: win.since, ever: won.length }, tr ? tr.closed : won.length, tr ? tr.target.closed : null, win.share, today, { events: won, weeks: win.weeks, period: win.period, ahead: openDeals.length }),
     ];
     const by = new Map(stages.map((s) => [s.key, s]));
     const heldN = held.filter((e) => e.day >= addDays(today, -56)).length; const missN = notHeld.filter((m) => m.day >= addDays(today, -56)).length;
@@ -624,7 +624,7 @@
     const openDeals = rb.filter((x) => x.status === 'open');
     const c90 = d.c90 || null;
     const tr = c90 && (c90.tracks || []).find((t) => t.key === 'fn');
-    const win = c90 ? { share: c90.share, weeks: (c90.weekdaysTotal || 65) / 5, period: `the 90-day campaign (${dayText(c90.from)} to ${dayText(c90.to)})` } : { share: null, weeks: null, period: '' };
+    const win = c90 ? { share: c90.share, weeks: (c90.weekdaysTotal || 65) / 5, period: `the 90-day campaign (${dayText(c90.from)} to ${dayText(c90.to)})`, since: dayText(c90.from).replace(/, \d{4}$/, '') } : { share: null, weeks: null, period: '', since: '' };
     const from28 = addDays(today, -28);
     const waiting = rows.filter((r) => { const o = (r.touches || []).filter((x) => x.dir !== 'in' && x.day >= from28).map((x) => x.day).sort().pop(); return o && !(r.touches || []).some((x) => x.dir !== 'out' && x.day >= o); });
     const st = fn.stages || {};
@@ -634,8 +634,8 @@
       flowStage({ key: 'twoway', label: 'Two-way', unit: 'people', sym: 'reply.rate', sym2: 'reply.speed', from: 'touched', fromLabel: 'people written to in the same weeks', bench: 'reply.rate', how: 'People who wrote to us or spoke with us that week, each counted once a week.', aheadWhat: 'people written to in the last 28 days with no answer yet', goalText: g.twoWay ? `${g.twoWay} a week` : '' }, twoWay, today, { goal: g.twoWay || null, ahead: waiting.length }),
       flowStage({ key: 'met', label: 'Meetings held', unit: 'meetings', sym: 'meeting.volume', how: 'Days a meeting or a recorded call was held with someone in the Founder Network.', aheadWhat: 'people in a two-way conversation who have not met us', goalText: g.meetings ? `${g.meetings} a week` : '' }, met, today, { goal: g.meetings || null, ahead: st['Two-way'] == null ? null : st['Two-way'] }),
       flowStage({ key: 'intros', label: 'Introductions', unit: 'introductions', sym: 'intro.ask', how: 'People a Founder Network contact introduced us to, by the day the CRM first held them.', aheadWhat: 'people who have met us', goalText: g.intros ? `${g.intros} a week` : '' }, intros, today, { goal: g.intros || null, ahead: st.Met == null ? null : st.Met }),
-      paceStage({ key: 'deals', label: 'Client deals', unit: 'deals', sym: 'qualify', how: 'Client deals referred by someone in the Founder Network, created in the 90-day campaign.', aheadWhat: 'people who have met us or voiced a need', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '' }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: (L.needs || []).length + (st.Met || 0) }),
-      paceStage({ key: 'won', label: 'Deals closed', unit: 'deals', sym: 'close.rate', sym2: 'proposal.stall', bench: 'close.win', how: 'Founder Network client deals that entered Closed in the 90-day campaign.', aheadWhat: 'open Founder Network deals', goalText: tr && tr.target.closed ? `${tr.target.closed} in the campaign` : '' }, tr ? tr.closed : won.length, tr ? tr.target.closed : null, win.share, today, { events: won, weeks: win.weeks, period: win.period, ahead: openDeals.length }),
+      paceStage({ key: 'deals', label: 'Client deals', unit: 'deals', sym: 'qualify', how: 'Client deals referred by someone in the Founder Network, created in the 90-day campaign.', aheadWhat: 'people who have met us or voiced a need', goalText: tr && tr.target.logged ? `${tr.target.logged} in the campaign` : '', since: win.since, ever: deals.length }, tr ? tr.logged : deals.length, tr ? tr.target.logged : null, win.share, today, { events: deals, weeks: win.weeks, period: win.period, ahead: (L.needs || []).length + (st.Met || 0) }),
+      paceStage({ key: 'won', label: 'Deals closed', unit: 'deals', sym: 'close.rate', sym2: 'proposal.stall', bench: 'close.win', how: 'Founder Network client deals that entered Closed in the 90-day campaign.', aheadWhat: 'open Founder Network deals', goalText: tr && tr.target.closed ? `${tr.target.closed} in the campaign` : '', since: win.since, ever: won.length }, tr ? tr.closed : won.length, tr ? tr.target.closed : null, win.share, today, { events: won, weeks: win.weeks, period: win.period, ahead: openDeals.length }),
     ];
     const leaks = [
       leak('owe', 'reply.speed', 'Replies and steps we owe', L.owe, 'What Founder Network Today lists under We owe.'),
@@ -690,7 +690,7 @@
   const num = (x) => (x == null ? '' : (Math.abs(x) >= 20 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('en-US'));
   function stageLine(s) {
     if (s.type === 'pace') {
-      const head = s.target ? `${num(s.value)} of ${num(s.target)}` : num(s.value);
+      const head = (s.target ? `${num(s.value)} of ${num(s.target)}` : num(s.value)) + (s.since ? ` since ${s.since}` : '');
       const pace = s.target && s.expected != null ? `; ${num(s.expected)} expected by today` : '';
       return `${s.label}: ${head}${pace}. ${STATE[s.state] || ''}.`;
     }
@@ -706,7 +706,7 @@
       return judged.length ? 'No stage is short of its own target or falling against our own earlier weeks.' : 'Too little is on record to name a constraint.';
     }
     const s = chain.stages.find((x) => x.key === c.key);
-    const figure = s.type === 'pace' ? `${num(s.value)} against ${num(s.expected)} expected by today` : s.goalWeek ? `${num(s.avg)} a week against ${num(s.goalWeek)}` : `${num(s.recent)} a week, down from ${num(s.base)}`;
+    const figure = s.type === 'pace' ? `${num(s.value)}${s.since ? ` since ${s.since}` : ''} against ${num(s.expected)} expected by today${s.ever > s.value ? ` (${num(s.ever)} since we began)` : ''}` : s.goalWeek ? `${num(s.avg)} a week against ${num(s.goalWeek)}` : `${num(s.recent)} a week, down from ${num(s.base)}`;
     if (c.why === 'fed') return `Held back at ${s.label}: ${figure}${c.ahead != null ? `, with ${num(c.ahead)} waiting in front of it${s.aheadWhat ? ` (${s.aheadWhat})` : ''}` : ''}.`;
     if (c.why === 'upstream') return `Short from the start: ${s.label} is at ${figure}, and every stage after it is short of what it needs to work on.`;
     return `Nothing is short of a target, but ${s.label} is falling: ${figure}.`;

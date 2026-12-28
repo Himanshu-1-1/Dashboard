@@ -86,3 +86,7 @@ Tests: 3 added to `tests/legal.test.mjs` (315 pass in all); outside the repo, `/
 
 **Merged to `main` on Dec 11, 2026 (`7df6029`; Hemang: "Sure merge it")**; the site build and the backend deploy both passed, and the live page was checked in Chrome on the remembered device signed in as Himanshu, read-only: the switch shows Sent to us on by default, Our own document relabels the fields Going to and Their company (optional), Their company offered 8 Zoho accounts for four typed letters, and `/me` said `can_legal`.
 No review was run.
+
+## A word before the document is pasted
+
+**A word before the document is pasted** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). While the account the reviews are paid from is out of credit, the card says so above its button, as Ask Claude does in its dialog (`unpaid` in `artifact/ask.js`, from the hourly scan). Before, a document was pasted and read, and only then refused.

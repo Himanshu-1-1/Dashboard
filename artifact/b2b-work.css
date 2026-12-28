@@ -29,7 +29,10 @@
 .cc-bw-count { appearance: none; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-fg); background: none; border: 0; padding: 0 1px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
 .cc-bw-count:hover { text-decoration-color: currentColor; }
 .cc-bw-count:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; border-radius: 2px; }
-.cc-bw-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.cc-bw-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+/* what each one is stands in the choice itself ("Everything to do", "Name or company"); the ones behind More filters keep their label */
+.cc-bw-tools > .cc-fu-pick:first-child > .cc-fu-picklab, .cc-bw-findbox > .cc-fu-picklab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cc-bw-tools > .cc-fu-pick:not(:first-child):not(.cc-bw-findbox) { display: inline-flex; align-items: center; gap: 6px; }
 .cc-bw-tools[hidden] { display: none; }
 .cc-bw-find { font: inherit; font-size: 13px; color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 5px 8px; width: 15em; max-width: 100%; box-sizing: border-box; }
 .cc-bw-find:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }

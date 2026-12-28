@@ -4,9 +4,10 @@ Files: `artifact/follow-rank.js`, `artifact/follow.js`, `artifact/follow.css`, `
 
 Tests: `tests/follow-rank.test.mjs`, `tests/missed.test.mjs`, `tests/feed-derive.test.mjs`, `tests/b2b-work.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 27, 2026)
 
 - Whether a reply is owed is decided in one place, `waitingOn` in `follow-rank.js`, from every message, meeting and call on every channel. Every list reads that answer; never compare two last dates anywhere else.
+- Whose move it is, is decided in one place too: `doerOf` in the same file. Never go by the CRM owner for that.
 - Its settings: a message waits on us for 30 days (120 when the review of a LinkedIn conversation says an answer is wanted), one that puts us off rests for 7, a person rests 24 hours after we write, and the usual touch is every 20 days.
 - On the B2B tab these lists are read together as Who to contact, in order (`b2b-work.js`), which has no rule of its own.
 - No answer needed and Not needed set the same shared mark (`missed_skip` in `backend/marks.js`). It covers one message or one flag, never the person, and is never written to Zoho.
@@ -26,7 +27,7 @@ Oldest first below; where two entries disagree, the newer one stands.
 
 **Follow up in this order, WhatsApp and reactions** (Hemang, Dec 8, 2026, after the Sushil & Tech Transpire call; his answers: both B2B Today and Founder Network Today from one ranking, a 1-day pause after we write, Claude reads the reaction, the business proxies below, raise the drafts cap, review the WhatsApp notes already filed).
 
-**Dataset `wa_threads`**: `fetch_zoho.py` reads the Chief of Staff bot's WhatsApp notes in Zoho (`Note_Title like 'WhatsApp:%'`; Hemang's and Mack's WhatsApp), merges a thread's parts, and publishes one row per thread per person: `{zid, mod, thread, chat, first, last, group, one, internal, cat, filed, n, ours_n, theirs_n, other_n, last_ours, last_ours_by, last_theirs, their_words, msgs}` with the last `WA_KEEP` = 40 messages (`at` UTC or a day for phone time, `exact`, `side` ours/theirs/other, `by`, text capped at 400 and scrubbed of links, addresses and numbers).
+**Dataset `wa_threads`**: `fetch_zoho.py` reads the Chief of Staff bot's WhatsApp notes in Zoho (`Note_Title like 'WhatsApp:%'`; Hemang's and Mack's WhatsApp), merges a thread's parts, and publishes one row per thread per person: `{zid, mod, thread, chat, first, last, group, one, internal, cat, filed, n, ours_n, theirs_n, other_n, last_ours, last_ours_by, last_theirs, their_words, msgs}` (`their_words` is how long their messages usually are, a number, never what they said) with the last `WA_KEEP` = 40 messages (`at` UTC or a day for phone time, `exact`, `side` ours/theirs/other, `by`, text capped at 400 and scrubbed of links, addresses and numbers).
 The bot's overview text is never published (it names personal matters).
 Our side is a team first name, a techtranspire.com address or a team phone held only as a SHA-256 prefix (`WA_TEAM_PHONES`); theirs is the contact's first and last name, their phone, or anyone in a one-to-one chat; a third party in a group is neither.
 A thread whose Relationship line says internal or our own team is `internal` and never counts.
@@ -182,3 +183,34 @@ A document whose own notice says it was completed came in signed: it is not revi
 Partnership deals in motion says what the meetings and the agreement call for, not what the stage suggests (`rp_motion`).
 A message Box Byte sent from one of our LinkedIn accounts counts as ours in Possibly missed.
 Founder Network Today waits for the bot's history before it counts what we owe.
+
+## Whose move it is, and their words
+
+**Whose move it is, and their words** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*Whose move* (`doerOf({said, step, by, to, owner})` in `artifact/follow-rank.js`), the first of these that names a teammate with a login (`TEAM`: Mack, Shruti, Hemang, Himanshu, Devjet, each known by the spellings in use):
+
+1. whoever made the promise;
+2. the teammate their message greets by name;
+3. the teammate our conversation note names;
+4. whoever of us the message was written to: the reader an email or a LinkedIn message names, or in a WhatsApp chat whoever of us wrote there last. The CRM owner, when among them;
+5. the CRM owner.
+
+Before, every row went by the CRM owner, so promises Hemang had made stood on Mack's page while his own said nobody was owed anything.
+
+*Their words*: a reply we owe now shows what they wrote, or what the note says about it, on My day, on Founder Network Today and in its queue. With neither on record it says so and points to the chat. "Nothing has gone back" could be a thank-you or a question, and nobody could tell which without opening each one.
+
+*Nothing to answer* (`isAck` in `follow-rank.js`, read by every list): a wish that comes back to ours ("Thanks, and here is to a healthy 2027") joins the thank-yous. In a chat, a picture or a sticker with no words does too, on Founder Network Today as everywhere else: two of the first three replies on Mack's day were of that kind. Anything that also asks for something is still a reply owed.
+So does a file sent with no words (it shows as its name), "It was a pleasure meeting you", "gotcha" and "ignore this email". "I will try again tomorrow and keep you posted" is theirs to come back to (`saysLater`).
+
+*Possibly missed takes the shared answer* (`waitingOn`, like every other list). It had kept a reading of its own, and on the live data that put a thank-you for a wish at the top of Mack's day with the words "19": the thank-you had been set aside for an older question, came back from the WhatsApp notes unread, and where its words should have been stood the usual length of that person's messages. The words now come from the messages themselves, and the review of a LinkedIn conversation, a file with no words and No answer needed count there as they do everywhere. Against the live site on the same data its replies went from 37 to 30 and none was added. The seven that left: four thank-yous or wishes, a picture and a file with no words, and one who said he would come back to us, now under Asked us to come back.
+
+*Where their words come from*, in order: the build's reading of their newest messages, the WhatsApp note, the review of the LinkedIn conversation, the chat itself (for somebody the bot counts as one of us, whom the build does not read), and the conversation note, as a quote or as what the note tells of it (`lastSides` in `notes-engine.js`). A note or a screenshot is where we read a message, not a place to answer: such a row says Reply to their message. A long message is cut at a word and shown as cut (`lineOf` in `follow-rank.js`).
+
+*Possibly missed*: its first line counts people, not flags ("27 people the other lists do not show"). On My day it shows only what that person has to do about, leaves out what the day's list already holds, starts folded, and is gone when there is nothing.
+
+*Checked*: unit tests for `doerOf`, `readTo`, the courtesies and both lists, and the replies on Possibly missed before and after, each one that left looked up in its conversation. On the live data, looking only, over 45 days of one-to-one messages: email mostly names info@ or Mack, LinkedIn names Mack or Shruti, and WhatsApp names only the sender, which is why a chat goes to whoever of us wrote in it last.
+
+*Not known*: a message to info@ names nobody, so it falls to the CRM owner. Vansh, Divya and Bilal have no login, so nothing is put on a page of theirs.
+
+**Undo**: `doerOf` returning `owner` alone brings the old rule back everywhere.

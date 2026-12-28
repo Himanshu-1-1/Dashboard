@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetDays, meetTitleSet, rowsOf, showName, speakersOf, touchAll } from '../scripts/feed_derive.mjs';
+import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetDays, meetTitleSet, rowsOf, showName, speakersOf, touchAll, weekTally } from '../scripts/feed_derive.mjs';
 import { tidyFeed } from '../scripts/feed_tidy.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -430,4 +430,32 @@ test('mailDays: a worded email from our side to at most three outside people, by
   const shared = [...people, { id: 'box', name: 'info@ourfirm.example', rel: 'internal' }];
   const one = mailDays({ people: shared, items: [mail('s1', 8, '15:00', 'box', ['a1'], 'A note from the shared mailbox.')] }, matchPeople({ people: shared }, contacts), NOW);
   assert.deepEqual(one, [{ zid: '100', day: '2026-12-08', n: 1, by: 'info@' }]);
+});
+
+/* Dec 27, 2026: whose move a message is, and what got done in a week */
+const mail = (id, d, from, to, text, o = {}) => ({ id, src: 'm365_mail', at: at(d), from, p: [[from, 'sender'], ...to.map((x) => [x, 'to']), ...(o.cc || []).map((x) => [x, 'cc'])], title: o.title || 'Plans', text, ...o });
+const chat = (id, d, h, from, ck, text) => ({ id, src: 'whatsapp', at: at(d, h), from, ck, p: [[from, 'sender']], text });
+test('touchAll: a message names which of us it was written to', () => {
+  const feed = { people, items: [
+    mail('m1', 8, 'a1', ['me', 'tm'], 'Could you both look at this?', { cc: ['tm'] }), mail('m2', 8, 'e1', ['b1'], 'Any news on the draft?', { cc: ['me'] }),
+    chat('w0', 7, '10:00', 'tm', 'k1', 'Sharing the outline now'), chat('w1', 8, '11:00', 'b1', 'k1', 'When can we talk about it?'),
+  ] };
+  const by = Object.fromEntries(touchAll(feed, matchPeople(feed, contacts), NOW).map((x) => [x.key, x.in && x.in.to]));
+  assert.deepEqual(by['z:100'], ['Mack', 'Shruti'], 'an email names its readers');
+  assert.equal(by['z:104'], undefined, 'being on copy is not being asked');
+  assert.deepEqual(by['z:101'], ['Shruti'], 'a chat is with whoever of us wrote in it last');
+});
+
+test('weekTally: people and not messages, for each of us and the team, a week at a time', () => {
+  const feed = { people, items: [
+    mail('m1', 7, 'me', ['a1'], 'Here is the plan'), mail('m2', 8, 'me', ['a1'], 'And the figures'), mail('m3', 8, 'me', ['e1'], 'Hello again'), mail('m4', 9, 'tm', ['a1'], 'One more thing'),
+    mail('m5', 9, 'a1', ['me'], 'Thank you both'), mail('m6', 2, 'me', ['e1'], 'The week before'),
+    mail('n1', 9, 'me', ['b1'], 'Invitation', { title: 'Accepted: Plans' }), { ...mail('g1', 9, 'me', ['b1'], 'To everyone'), crowd: 1 }, mail('g2', 9, 'me', people.filter((p) => /^g/.test(p.id)).map((p) => p.id), 'To a list'),
+  ] };
+  const rows = weekTally(feed, matchPeople(feed, contacts), NOW);
+  const of = (week, by) => { const r = rows.find((x) => x.week === week && x.by === by); return r ? [r.wrote, r.back] : null; };
+  assert.deepEqual(of('2026-12-07', ''), [2, 1]); assert.deepEqual(of('2026-12-07', 'Mack'), [2, 1]); assert.deepEqual(of('2026-12-07', 'Shruti'), [1, 0]);
+  assert.deepEqual(of('2026-11-30', 'Mack'), [1, 0]);
+  assert.ok(rows.every((r) => Object.keys(r).sort().join() === 'back,by,week,wrote'), 'counts and first names, nothing else');
+  assert.deepEqual(weekTally({ people, items: [] }, new Map(), NOW), []);
 });

@@ -24,8 +24,10 @@
      wish_on         ref "<Zoho contact id>|<occasion>": a teammate says this person keeps that occasion, so they are on its
                      list every year; wish_off, same ref: leave them out of it. One or the other, never both.
 
-   Rules: only a named login allowed to change Zoho may set or clear a mark (never the shared login, a look-only login
-   or the deploy check); everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
+   Rules: a named login allowed to change Zoho may set or clear any mark. A login with "Marks things done" (Hemang, Dec 27,
+   2026: whoever works the messages could not tick one off) may set and clear the kinds that take
+   something off a list (`light` below) and no other: never one that changes a count of meetings or an Account list. The
+   shared login, a look-only login and the deploy check set none; everyone signed in reads them. A mark is one row, so setting it twice changes nothing; every
    set and clear is logged with who and when. Nothing here touches Zoho, and nothing is deleted from the log. Stored:
    record ids, days and names of teammates; the optional note is cut to 160 characters with addresses and phone
    numbers removed. */
@@ -38,13 +40,15 @@ const KINDS = {
   meeting_void: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_held' },
   meeting_held: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, other: 'meeting_void' },
   noacct_dismiss: { re: new RegExp(`^(${ZID})$`) },
-  sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true },
-  missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/ },
+  sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true, light: true },
+  missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/, light: true },
   nz_dismiss: { re: /^[0-9a-f]{16}$/ },
-  wish_sent: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})-20\\d{2}$`), channel: 'maybe', wish: true },
-  wish_on: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_off', wish: true },
-  wish_off: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_on', wish: true },
+  wish_sent: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})-20\\d{2}$`), channel: 'maybe', wish: true, light: true },
+  wish_on: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_off', wish: true, light: true },
+  wish_off: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_on', wish: true, light: true },
 };
+/* The kinds a login with "Marks things done" may set and clear. */
+export const LIGHT = Object.keys(KINDS).filter((k) => KINDS[k].light);
 export const CHANNELS = ['LinkedIn', 'Email', 'WhatsApp', 'Call', 'Text', 'In person', 'Other'];
 export const SENT_BACK = KINDS.sent.back;
 /* Sent marks are read for this many days; the meeting and no-Account marks are read for as long as they stand. */
@@ -82,7 +86,11 @@ const channelOf = (v) => {
   if (!hit) throw new MarkRefused(400, 'bad', 'Say how it was sent: ' + CHANNELS.join(', ') + '.');
   return hit;
 };
-const allowed = (may) => { if (!may) throw new MarkRefused(403, 'forbidden', 'This login can look, and cannot mark anything.'); };
+/* `may`: true for any kind, or the list of kinds this login may mark */
+const allowed = (may, kind) => {
+  if (may === true || (Array.isArray(may) && may.includes(kind))) return;
+  throw new MarkRefused(403, 'forbidden', Array.isArray(may) && may.length ? 'This login can mark messages and wishes as sent, and not this. Ask someone who can change Zoho.' : 'This login can look, and cannot mark anything.');
+};
 
 export async function listMarks(env) {
   const from = ctDay(new Date(Date.now() - SENT_KEEP_DAYS * 86400000));
@@ -94,7 +102,7 @@ export async function listMarks(env) {
 }
 
 export async function setMark(env, now, who, may, body) {
-  allowed(may);
+  allowed(may, str(body && body.kind));
   const { kind, ref, spec } = check(body, now);
   const note = spec.channel === 'maybe' ? (str(body.note).trim() ? channelOf(body.note) : null) : spec.channel ? channelOf(body.note) : cleanNote(body.note);
   const at = now.toISOString();
@@ -120,7 +128,7 @@ export async function setMark(env, now, who, may, body) {
 }
 
 export async function clearMark(env, now, who, may, body) {
-  allowed(may);
+  allowed(may, str(body && body.kind));
   const { kind, ref } = check(body, now);
   const had = await env.DB.prepare('SELECT 1 AS one FROM marks WHERE kind = ?1 AND ref = ?2').bind(kind, ref).first();
   if (!had) return { ok: true, repeated: true, kind, ref };

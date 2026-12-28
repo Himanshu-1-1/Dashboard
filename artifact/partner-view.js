@@ -705,7 +705,7 @@
     const box = el('div', 'cc-pv-launch');
     box.id = 'cc-pv-launch';
     const txt = el('div', 'cc-pv-launch-txt');
-    txt.append(el('strong', null, 'Partner view'), el('span', null, 'Shows one partner’s referred deals and introductions and hides the rest of the dashboard, for a screen share. Pick the partner before you start sharing: the list shows everyone who has signed a referral agreement or introduced someone to us. Its own link is this page’s address with #partner at the end (add =their-name, as the address shows once you pick, to open one partner straight away). The link still asks for the team passcode, so it’s for us, not for partners.'));
+    txt.append(el('strong', null, 'Partner view'), el('span', null, 'Shows one partner’s referred deals and introductions and hides the rest of the dashboard, for a screen share. Pick the partner before you start sharing. The link opens only for someone signed in to the dashboard, so it is for us, not for partners.'));
     const btn = el('button', 'cc-pv-open', 'Open partner view');
     btn.id = 'cc-pv-open';
     btn.type = 'button';

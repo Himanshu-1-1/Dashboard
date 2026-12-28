@@ -118,6 +118,8 @@
     const fi = a[0]; const la = b[b.length - 1];
     return fi && la && fi.length >= 2 && la.length >= 2 && fi !== la ? fi + ' ' + la : null;
   };
+  /* a line of a message for a list: no links, addresses or numbers */
+  const plain = (v) => str(v).replace(/https?:\/\/\S+|\S*linkedin\.com\S*/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim();
   const EMPTY_FEED = { touches: new Map(), mentions: new Map(), commitments: new Map(), newest: null, team: { zids: new Set(), keys: new Set() }, loaded: false };
   const feedCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
   /* founders: [{ zid, keys: ['pat doe', ...] }] — a key shared by two founders is dropped, never guessed between */
@@ -164,7 +166,10 @@
           else if (role === 'sender') {
             /* an accepted invitation, an automatic reply or a file with no words is contact, nothing to answer */
             const quiet = it.auto || (it.src === 'm365_mail' && !String(it.text || '').trim());
-            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ch[1], src: 'Chief of Staff' });
+            /* in a chat, a thank-you, a wish or a picture with no words is contact and nothing to answer (an email's words
+               are read by the build, without its signature) */
+            const ack = !quiet && it.src !== 'm365_mail' && Boolean(FR() && FR().isAck(it.text));
+            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : ch[1], src: 'Chief of Staff', said: quiet || ack || ch[1] !== 'msg' ? '' : it.text });
           }
           else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
         }
@@ -179,7 +184,7 @@
         }
         /* a message naming four or more founders is a list (a roster, an attendee dump), not a conversation about one */
         if (seen.size && seen.size < 4) {
-          const text = str(it.text).replace(/https?:\/\/\S+|\S*linkedin\.com\S*/gi, '[link]').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\+?\d[\d\s().-]{7,}\d/g, '[number]').replace(/\s+/g, ' ').trim().slice(0, 160);
+          const text = plain(it.text).slice(0, 160);
           for (const z of seen) push(mentions, z, { day, src: ch[0], text });
         }
       }
@@ -270,7 +275,7 @@
     const t = [];
     /* a meeting or a call the page's one rule leaves out (a no-show, a booking nothing confirms) is not contact either */
     const metOn = f.met ? new Set(f.met.days) : null;
-    const add = (day, ch, dir, kind, src, at) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null }); };
+    const add = (day, ch, dir, kind, src, at, said) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null, ...(said ? { said } : {}) }); };
     for (const a of f.activities || []) {
       if (a.type === 'Meeting' && a.held) add(a.day, a.source === 'Fireflies' ? 'Call' : 'Meeting', 'both', a.source === 'Fireflies' ? 'call' : 'meeting', a.source);
       else if (a.type === 'Recorded call') add(a.day, 'Call', 'both', 'call', 'Fireflies');
@@ -289,7 +294,7 @@
         }
       }
       for (const r of X.ff.get(zid) || []) add(ctDay(r.at), 'Call', 'both', 'call', 'Fireflies');
-      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src, x.at);
+      for (const x of ((X.feed || EMPTY_FEED).touches.get(zid) || [])) add(x.day, x.ch, x.dir, x.kind, x.src, x.at, x.said);
       for (const e of X.meetings.get(zid) || []) {
         const day = ctDay(e.Start_DateTime);
         if (str(e.Meeting_Status) === 'Completed') add(day, 'Meeting', 'both', 'meeting', 'Zoho');
@@ -324,7 +329,7 @@
       /* a thank-you the same day neither hides what they asked nor moves its hour */
       if (!was || (was.kind === 'ack' && x.kind !== 'ack')) byKey.set(k, x);
       else if (x.kind === 'ack' && was.kind !== 'ack') continue;
-      else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }));
+      else if (!(tms(was) >= tms(x)) && Number.isFinite(tms(x))) byKey.set(k, Object.assign({}, was, { at: x.at }, x.said ? { said: x.said } : {}));
     }
     /* A thank-you, a wish or "I will come back to you" is contact and nothing to answer, on any channel (Dec 23, 2026):
        the build read the words of their newest messages (touch_all). An export's row holds the plain UTC date of the same
@@ -439,6 +444,7 @@
   }
   const rolesLine = (roles) => roles.filter((r) => r.key !== 'personal' || roles.length === 1).map((r) => r.label + (r.state === 'pursued' ? ` (${(ROLES[r.key] && ROLES[r.key].todo) || 'not yet agreed'})` : '')).join(' + ');
 
+  const clip = (t, n) => (FR() && FR().lineOf ? FR().lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
   const fmtDayE = (d) => { if (!d) return ''; const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
   /* ---------- one founder, read ---------- */
   function readFounder(f, X, E, today) {
@@ -498,8 +504,27 @@
        holds the plain UTC date, which can be the day after the one the mark names. */
     const shut = (zid && X.closed && X.closed.get(zid)) || [];
     const noAnswer = (day, at) => { const clock = /T/.test(str(at)); return shut.some((c) => (clock ? c.day > day || (c.day === day && !(Date.parse(at) > c.t)) : daysBetween(c.day, day) <= 1 && !(Number.isFinite(c.t) && day > ctDay(new Date(c.t))))); };
+    /* What that message said and which of us it was written to (Hemang, Dec 27, 2026: "They wrote yesterday and nothing has
+       gone back" could be a thank-you or a question). From the build's reading of their newest messages, else the WhatsApp
+       note, else what the review of the conversation or the note says about it. */
+    const wordsOf = (m) => {
+      const on = (at) => [ctDay(at), str(at).slice(0, 10)].includes(m.day);
+      const tc = zid && X.touch ? X.touch.get(zid) : null;
+      const e = tc ? [tc.in, tc.ask].filter((x) => x && x.ch === m.ch && on(x.at)).sort((a, b) => (a.v === 'yes' ? 0 : 1) - (b.v === 'yes' ? 0 : 1))[0] : null;
+      const to = (e && e.to) || [];
+      if (e && str(e.text).trim()) return { said: str(e.text), to };
+      for (const th of m.ch === 'WhatsApp' && X.wa ? X.wa.get(zid) || [] : []) { const x = (th.msgs || []).filter((y) => y.side === 'theirs' && on(y.at) && str(y.t).trim()).pop(); if (x) return { said: str(x.t), to: to.length ? to : [str(th.last_ours_by).split(' ')[0]].filter(Boolean) }; }
+      const lid = m.ch === 'LinkedIn' ? [[f.liDm, 'Mack'], [f.linkedinConn && f.linkedinConn.dm, (f.linkedinConn && f.linkedinConn.net) || 'Shruti']].find(([x]) => x && on(x.last_in || x.last)) : null;
+      if (lid) return { said: '', about: str(lid[0].note), to: to.length ? to : [lid[1]] };
+      /* the message itself, where the build read none for them (somebody the bot counts as one of us), else what a
+         conversation note of that day tells of it */
+      if (str(m.said).trim()) return { said: clip(plain(m.said), 240), to };
+      const nt = zid && m.src === 'Conversation note' ? X.notesFor(zid).find((n) => n.on === m.day && n.kind === 'theirs') : null;
+      if (nt) { const said = nt.exact ? (nt.messages || []).filter((y) => !y.ours && !y.unknown).pop() : null; return { said: said ? clip(plain(said.text), 240) : '', about: said ? '' : str(nt.story).replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, ''), to }; }
+      return { said: '', to };
+    };
     let owed = null;
-    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !noAnswer(newestMsg.day, newestMsg.at) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src };
+    if (!waiting && newestMsg && newestMsg.dir === 'in' && !reviewedNo(newestMsg) && !noAnswer(newestMsg.day, newestMsg.at) && !repliedSince(newestMsg.day) && daysBetween(newestMsg.day, today) <= SET.replyDays) owed = { who: 'ours', why: `They wrote on ${newestMsg.ch} ${newestMsg.day}`, ch: newestMsg.ch, day: newestMsg.day, src: newestMsg.src, at: newestMsg.at || null, ...wordsOf(newestMsg) };
     const noteItem = zid ? (X.noteItems.get(zid) || [])[0] || null : null;
     if (!owed && noteItem) owed = { who: noteItem.direction === 'ours' ? 'ours' : 'theirs', why: 'Conversation note: ' + str(noteItem.next), note: noteItem, day: noteItem.on };
     const liOwed = (f.actions || []).find((a) => a.kind === 'reply' && a.status !== 'Done' && !(a.due && noAnswer(str(a.due), null))) || null;
@@ -595,20 +620,20 @@
     /* commitments: something we owe, oldest first */
     if (r.owed && r.owed.who === 'ours' && !r.owed.note) {
       const n = daysBetween(r.owed.day, today);
-      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)}) and nothing has gone back`, age: n, reasons: [r.owed.ch, r.owed.src], skip: r.zid ? `reply:z:${r.zid}:${r.owed.day}` : null });
+      add({ group: 'commit', type: 'Reply owed', key: 'reply:' + r.zid + ':' + r.owed.day, text: r.owed.ch === 'Chat screenshot' ? 'Reply to their message (from a chat screenshot)' : `Reply on ${r.owed.ch}`, why: `They wrote ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'} (${fmtDay(r.owed.day)})${r.owed.said ? `: “${clip(r.owed.said, 140)}”` : r.owed.about ? `. ${clip(r.owed.about, 160)}` : ' and nothing has gone back. What they wrote is not on record here'}`, said: r.owed.said || '', by: r.owed.to || [], at: r.owed.at || null, day: r.owed.day, age: n, reasons: [r.owed.ch, r.owed.src], skip: r.zid ? `reply:z:${r.zid}:${r.owed.day}` : null });
     } else if (r.liOwed) {
-      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'], skip: r.zid && r.liOwed.due ? `reply:z:${r.zid}:${r.liOwed.due}` : null });
+      add({ group: 'commit', type: 'Reply owed', key: 'lireply:' + r.zid, text: 'Reply on LinkedIn from ' + (r.liOwed.owner || 'Mack') + '’s account', why: r.liOwed.text + (((f.liDm && r.liOwed.owner === 'Mack' && f.liDm.note) || '') ? '. ' + clip(f.liDm.note, 160) : ''), by: [r.liOwed.owner || 'Mack'], day: r.liOwed.due || null, next: r.liOwed.next, age: r.liOwed.overdueDays || 0, reasons: ['LinkedIn export, reviewed'], skip: r.zid && r.liOwed.due ? `reply:z:${r.zid}:${r.liOwed.due}` : null });
     }
     /* The notes engine names its priorities in lower case (urgent, soon). This test compared them capitalized until
        Dec 10, 2026, so a step a note says we owe never reached the queue. */
     const notePri = r.noteItem ? str(r.noteItem.priority).toLowerCase() : '';
     if (r.noteItem && r.noteItem.direction === 'ours' && ['urgent', 'soon'].includes(notePri)) {
-      add({ group: 'commit', type: 'We owe a step', key: 'note:' + r.noteItem.id, text: str(r.noteItem.next), why: `From the conversation note of ${fmtDay(r.noteItem.on)}`, age: r.noteItem.age || daysBetween(r.noteItem.on, today) || 0, reasons: [notePri === 'urgent' ? 'Urgent' : 'Soon', 'Chief of Staff note'] });
+      add({ group: 'commit', type: 'We owe a step', key: 'note:' + r.noteItem.id, text: str(r.noteItem.next), why: `From the conversation note of ${fmtDay(r.noteItem.on)}`, age: r.noteItem.age || daysBetween(r.noteItem.on, today) || 0, day: r.noteItem.on, skip: r.zid ? `said:z:${r.zid}:n${r.noteItem.on}` : null, reasons: [notePri === 'urgent' ? 'Urgent' : 'Soon', 'Chief of Staff note'] });
     }
     for (const a of f.actions || []) {
       if (a.status === 'Done') continue;
       if (a.category === 'Prepare for a meeting' && a.status === 'Due soon') add({ group: 'commit', type: 'Prepare', key: a.key, text: a.text, why: 'Read their brief: last touches, open asks and the call summary', age: 0, reasons: ['Meeting ' + fmtDay(a.due)] });
-      else if (a.category === 'Zoho task' && a.status === 'Overdue' && !a.stale) add({ group: 'commit', type: 'Zoho task', key: a.key, text: a.text, why: `Overdue ${a.overdueDays} days in Zoho`, age: a.overdueDays || 0, reasons: [a.owner ? 'Named: ' + a.owner : 'Zoho task'] });
+      else if (a.category === 'Zoho task' && a.status === 'Overdue' && !a.stale) add({ group: 'commit', type: 'Zoho task', key: a.key, text: a.text, why: `Overdue ${a.overdueDays} days in Zoho`, by: [a.owner].filter(Boolean), age: a.overdueDays || 0, reasons: [a.owner ? 'Named: ' + a.owner : 'Zoho task'] });
       else if (['Record a meeting outcome', 'Log a meeting in Zoho'].includes(a.category) && !(a.overdueDays > 30)) add({ group: 'fix', type: 'Fix in Zoho', key: a.key, text: a.text, why: a.next, age: a.overdueDays || 0, reasons: [a.category] });
       else if (a.category === 'Fix in Zoho') add({ group: 'fix', type: 'Fix in Zoho', key: a.key, text: a.text, why: a.next, age: 0, reasons: ['Data quality'] });
     }
@@ -619,7 +644,7 @@
       const n = c.day ? daysBetween(c.day, today) : 0;
       /* an open promise more than a month old is usually done and never closed in the bot: ask, don't chase */
       if (n > SET.staleCommitDays) { add({ group: 'fix', type: 'Close in Chief of Staff', key: 'cos:' + c.id, text: c.text, why: `Still open in the Chief of Staff since ${fmtDay(c.day)} (${n} days). If it is done, close it in the bot; if not, it is overdue`, age: n, reasons: ['Chief of Staff commitment'] }); continue; }
-      add({ group: 'commit', type: 'We promised', key: 'cos:' + c.id, text: c.text, why: `${c.owner ? c.owner + ' promised' : 'Promised'} ${c.day ? fmtDay(c.day) + (n > 1 ? `, ${n} days ago` : '') : ''}${c.quote ? `: “${c.quote.slice(0, 140)}”` : ''}`, age: n || 0, reasons: ['Chief of Staff commitment, open'] });
+      add({ group: 'commit', type: 'We promised', key: 'cos:' + c.id, text: c.text, why: `${c.owner ? c.owner + ' promised' : 'Promised'} ${c.day ? fmtDay(c.day) + (n > 1 ? `, ${n} days ago` : '') : ''}${c.quote ? `: “${c.quote.slice(0, 140)}”` : ''}`, age: n || 0, day: c.day || null, by: [c.owner].filter(Boolean), skip: `promise:${str(c.id).replace(/[^A-Za-z0-9_-]/g, '')}`, reasons: ['Chief of Staff commitment, open'] });
     }
     if (r.agreement && r.agreement.state === 'Out for signature') {
       const wd = weekdaysBetween(ctDay(r.agreement.sent), today);
@@ -786,9 +811,12 @@
 
   /* ---------- the queue: one engine, one order ---------- */
   function queueOf(actions) {
-    /* by kind first (a reply or a meeting about to happen outranks a stale task), then oldest first */
-    const RANK = { 'Reply owed': 0, 'Step in': 0.5, Prepare: 1, 'We owe a step': 2, 'We promised': 2.5, 'Follow up': 3, 'Chase signature': 4, 'Zoho task': 5 };
-    const commits = actions.filter((a) => a.group === 'commit').sort((a, b) => (RANK[a.type] ?? 9) - (RANK[b.type] ?? 9) || (b.age || 0) - (a.age || 0));
+    /* by kind first (a reply or a meeting about to happen outranks a stale task). Replies are newest first, as on My day and
+       the B2B tab (Hemang, Dec 27, 2026: oldest first put a message of 97 days ago at the top of this tab); the rest are
+       oldest first. Someone who has gone quiet owes us an answer, not we them, so stepping back in comes after what is owed. */
+    const RANK = { 'Reply owed': 0, Prepare: 1, 'We owe a step': 2, 'We promised': 2.5, 'Follow up': 3, 'Chase signature': 4, 'Zoho task': 5, 'Step in': 8 };
+    const commits = actions.filter((a) => a.group === 'commit').sort((a, b) => (RANK[a.type] ?? 9) - (RANK[b.type] ?? 9) || (a.type === 'Reply owed' ? (a.age || 0) - (b.age || 0) : (b.age || 0) - (a.age || 0)));
+    const owed = commits.filter((a) => a.type !== 'Step in');
     /* Mack, Dec 7, 2026: "founder with client is the best one to approach, then founder with partner". Clients are
        harder to reach than partners, so they lead; inside each tier the score decides. */
     const tier = (a) => { const ks = new Set(((a.r && a.r.roles) || []).map((x) => x.key)); return ks.has('client') ? 0 : ks.has('b2b') ? 1 : 2; };
@@ -799,13 +827,13 @@
        own: reconnecting a dormant strong tie is among the best-supported moves in the research. */
     /* At least `minMoves` places always go to next moves, so a long list of replies never hides the founders worth
        reaching out to; the commitments are all still listed. */
-    const room = Math.max(SET.minMoves, SET.queueCap - commits.length);
+    const room = Math.max(SET.minMoves, SET.queueCap - owed.length);
     let shown = moves.slice(0, room);
     const dormant = moves.filter((a) => a.r.dormant && !shown.includes(a)).slice(0, Math.max(0, SET.keepDormant - shown.filter((a) => a.r.dormant).length));
     if (dormant.length && room >= SET.keepDormant) shown = [...shown.slice(0, room - dormant.length), ...dormant];
-    const top = [...commits, ...shown];
+    const top = [...owed, ...shown];
     const rest = moves.filter((a) => !shown.includes(a));
-    return { commits, moves, shown, top, rest, fixes };
+    return { commits, owed, moves, shown, top, rest, fixes };
   }
 
   /* ---------- weeks: the lead measures ---------- */
@@ -916,11 +944,15 @@
     const showHandoff = sc === 'fn' && (owner === '' || owner == null || owner === 'Mack') && (!role || role === 'b2b');
     const handoff = showHandoff ? handoffAll : [];
     for (const r of handoffAll) { const last = r.lastTouch ? daysBetween(r.lastTouch.day, today) : null; r.handoffDormant = !r.stepIn.length && (last == null || last > SET.stepIn.window); }
-    const actions = rows.flatMap((r) => actionsOf(r, E, today));
+    /* a step or a promise a teammate said is not needed any more is left out, here and on My day (marks.js `missed_skip`) */
+    const shut = new Set((d.closed_marks || []).map((m) => str(m && m.ref)));
+    const actsOf = (r) => actionsOf(r, E, today).filter((a) => !a.skip || a.type === 'Reply owed' || !shut.has(a.skip));
+    const actions = rows.flatMap(actsOf);
     for (const r of handoff) {
       if (!r.stepIn.length) continue;
-      const age = Math.max(r.lastOut ? daysBetween(r.lastOut.day, today) : 0, r.lastIn ? daysBetween(r.lastIn.day, today) : 0);
-      actions.push({ r, owner: r.owner, group: 'commit', type: 'Step in', key: 'stepin:' + r.zid + ':' + str(r.lastOut && r.lastOut.day) + ':' + str(r.lastIn && r.lastIn.day), text: 'Step back in: they have gone quiet with Shruti', why: r.stepIn.join('; '), age, reasons: ['With Shruti (B2B)', ...(r.roles || []).length ? [rolesLine(r.roles)] : []] });
+      /* since the last word either way: the older of the two dates put "3,099 days" beside a message of two weeks ago */
+      const said = [r.lastOut, r.lastIn].filter(Boolean).map((x) => x.day).sort().pop() || null; const age = said ? daysBetween(said, today) : 0;
+      actions.push({ r, owner: r.owner, group: 'commit', type: 'Step in', key: 'stepin:' + r.zid + ':' + str(r.lastOut && r.lastOut.day) + ':' + str(r.lastIn && r.lastIn.day), text: 'Step back in: they have gone quiet with Shruti', why: r.stepIn.join('; '), age, day: said, reasons: ['With Shruti (B2B)', ...(r.roles || []).length ? [rolesLine(r.roles)] : []] });
     }
     /* roles across the owner's people, before the role filter, so every count stays put while a role is picked */
     /* the B2B partner row also counts the Founder Network people in the B2B campaign (worked on B2B Today), so it never
@@ -967,7 +999,7 @@
       for (const a of list) { if (a.group === 'fix') continue; const cur = out.get(a.r); if (!cur || (a.group === 'commit' && cur.group !== 'commit') || ((a.group === 'commit') === (cur.group === 'commit') && (a.score || 0) > (cur.score || 0))) out.set(a.r, a); }
       return out;
     };
-    const clientMove = bestMoves(scoped.flatMap((r) => actionsOf(r, E, today)));
+    const clientMove = bestMoves(scoped.flatMap(actsOf));
     /* everyone the chips select (Mack, Dec 7, 2026: "pick a filter and see the data"), each with their best next step */
     const rowMove = bestMoves(actions);
     const listed = rows.map((r) => ({ r, move: rowMove.get(r) || null }))
@@ -1340,6 +1372,10 @@
     return w;
   };
   const pill = (text, tone) => el('span', 'cc-ft-pill cc-ft-' + (tone || 'muted'), text);
+  const cut = (t, n) => (window.CC_FOLLOW && window.CC_FOLLOW.lineOf ? window.CC_FOLLOW.lineOf(t, n) : str(t).replace(/\s+/g, ' ').trim().slice(0, n));
+  /* red is kept for a day that has passed (Dec 27, 2026): a Zoho task past its due date. A reply or a promise we owe is not
+     late by a date anyone set, and a list where every row is red has no red row. */
+  const isLate = (a) => a.type === 'Zoho task';
   const warmPill = (w) => pill(`${w.band} ${w.score}`, w.band === 'Warm' ? 'ok' : w.band === 'Cooling' ? 'warn' : 'muted');
   /* ---------- charts: plain HTML boxes on the page's own tokens, so light and dark both follow ---------- */
   /* Columns with an optional dashed goal line. A column at or over the goal is green, under it neutral; a period still
@@ -1437,6 +1473,47 @@
   rootEl.append(bar, body);
   let classic = false;
   window.CC_FN_CLASSIC = () => classic; /* fn.js draws the classic views only while they are asked for */
+  /* Three views, as on the B2B tab (Hemang, Dec 27, 2026, from the review: the first person to act on was seven screens
+     down, under who is in the network, who introduced whom and the scorecard). Work is who to write to, Meetings the week
+     and its pace, Numbers who is in the network and how they stand. Every card is still here, under its own name; one that
+     is not named in PLACE shows in every view. The view is kept on the device. */
+  const VIEW_KEY = 'cc-fn-view-v1';
+  const VIEWS = [['work', 'Work'], ['meetings', 'Meetings'], ['numbers', 'Numbers']];
+  const PLACE = {
+    work: ['ft-next', 'ft-queue', 'ft-missed', 'cc-ms-fn', 'ft-deals', 'ft-review', 'ft-handoff', 'ft-suggest', 'ft-tg'],
+    meetings: ['ft-week', 'ft-log', 'ft-pace'],
+    numbers: ['ft-ov', 'ft-clients', 'ft-web', 'ft-roles', 'ft-stages', 'ft-activation', 'ft-intros', 'ft-health'],
+  };
+  const viewOf = new Map(VIEWS.flatMap(([v]) => PLACE[v].map((id) => [id, v])));
+  let view = (() => { try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.some(([k]) => k === v) ? v : 'work'; } catch (e) { return 'work'; } })();
+  const views = el('div', 'cc-bw-bar cc-ft-views'); views.setAttribute('role', 'tablist'); views.setAttribute('aria-label', 'What to show on the Founder Network tab');
+  const vb = {};
+  VIEWS.forEach(([v, label]) => { const b = btn('cc-bw-view', '', () => setView(v)); b.setAttribute('role', 'tab'); const t = el('span', 'cc-bw-vstate'); b.append(el('span', 'cc-bw-vname', label), t); vb[v] = { b, t }; views.append(b); });
+  views.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const at = VIEWS.findIndex(([v]) => v === view); const to = VIEWS[(at + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length][0];
+    setView(to); vb[to].b.focus();
+  });
+  const paintView = () => { rootEl.dataset.view = view; VIEWS.forEach(([v]) => { vb[v].b.setAttribute('aria-selected', String(v === view)); vb[v].b.tabIndex = v === view ? 0 : -1; }); };
+  function setView(v, quiet) { /* quiet: a link that lands here does not change the choice */
+    if (!vb[v] || v === view) { paintView(); return; }
+    view = v; drill.hidden = true; paintView();
+    if (!quiet) { try { if (v === 'work') localStorage.removeItem(VIEW_KEY); else localStorage.setItem(VIEW_KEY, v); } catch (e) { /* private mode: it lasts the visit */ } if (views.getBoundingClientRect().top < 0) views.scrollIntoView({ block: 'start' }); }
+    window.dispatchEvent(new Event('resize')); /* what was drawn while its view was away takes its width now */
+  }
+  /* each card under its view, in the order of PLACE */
+  const arrange = () => {
+    const all = [...body.children]; all.forEach((n) => { const v = viewOf.get(n.id); if (v) n.dataset.v = v; });
+    const foot = body.querySelector(':scope > .cc-ft-foot');
+    VIEWS.forEach(([v]) => PLACE[v].forEach((id) => { const n = all.find((x) => x.id === id); if (n) body.insertBefore(n, foot); }));
+    paintView();
+  };
+  window.CC_FN_VIEW = { get: () => view, set: (v) => setView(v), reveal: (what) => {
+    const n = typeof what === 'string' ? document.getElementById(what) : what; if (!n || !body.contains(n)) return n || null;
+    let c = n; while (c.parentElement && c.parentElement !== body) c = c.parentElement;
+    if (c.dataset.v && c.dataset.v !== view) setView(c.dataset.v, true);
+    return n;
+  } };
   const place = () => {
     const r = fx(); if (!r) return false;
     if (rootEl.parentNode !== r) r.prepend(rootEl);
@@ -1627,7 +1704,7 @@
   };
   const GROUP_LABEL = { commit: 'We owe', advance: 'Move forward', warm: 'Keep warm', fix: 'Fix in Zoho' };
   const actionRow = (a, today, i) => {
-    const li = el('li', 'cc-ft-item cc-ft-g-' + a.group);
+    const li = el('li', 'cc-ft-item cc-ft-g-' + a.group + (isLate(a) ? ' is-late' : ''));
     /* a row that says what to fix in Zoho: zoho-change.js adds the button that makes that fix */
     if (a.r && a.r.zid && (a.group === 'fix' || a.type === 'Set their role')) li.dataset.zfix = (a.type === 'Set their role' ? 'roles:' : 'any:') + a.r.zid;
     const key = a.key;
@@ -1638,8 +1715,11 @@
     cb.addEventListener('change', () => { if (cb.checked) ticks[key] = today; else delete ticks[key]; writeTicks(ticks); draw(); });
     const n = el('span', 'cc-ft-idx', String(i + 1));
     const main = el('div', 'cc-ft-main');
-    const top = el('div', 'cc-ft-top'); top.append(pill(a.type, a.group === 'commit' ? 'bad' : a.group === 'advance' ? 'accent' : a.group === 'fix' ? 'warn' : 'muted'), person(a.r));
+    const top = el('div', 'cc-ft-top'); top.append(pill(a.type, isLate(a) ? 'bad' : a.group === 'commit' ? 'ink' : a.group === 'advance' ? 'accent' : a.group === 'fix' ? 'warn' : 'muted'), person(a.r));
     main.append(top, el('p', 'cc-ft-what', a.text));
+    /* what they wrote, so the reply can be weighed before anything is opened (Dec 27, 2026) */
+    if (a.said) main.append(el('q', 'cc-ft-said', cut(a.said, 180)));
+    else if (a.type === 'Reply owed' && a.r.owed && a.r.owed.about) main.append(el('p', 'cc-ft-said', cut(a.r.owed.about, 180)));
     /* the reasons, the how and the draft fold under the row, so the list reads as one line per founder */
     const more = el('div', 'cc-ft-more');
     more.id = 'ft-more-' + String(key).replace(/[^\w-]/g, '_');
@@ -1729,9 +1809,9 @@
     const base = getBase();
     bar.replaceChildren(); body.replaceChildren();
     if (!place()) return;
-    const tog = btn('cc-chip', classic ? 'Back to Founder Network Today' : 'Show the classic views', () => { classic = !classic; draw(); document.dispatchEvent(new CustomEvent('cc-fn-classic')); });
-    bar.append(tog);
-    if (classic) return;
+    const tog = btn(classic ? 'cc-chip' : 'cc-go cc-soft', classic ? 'Back to Founder Network Today' : 'Show the classic views', () => { classic = !classic; draw(); document.dispatchEvent(new CustomEvent('cc-fn-classic')); });
+    bar.hidden = !classic;
+    if (classic) { bar.append(tog); return; }
     if (!base) { body.append(el('p', 'cc-ft-sub', 'Loading the Founder Network from Zoho and the imported sources…')); return; }
     const today = E.ctDay(new Date());
     loadFeed();
@@ -1761,7 +1841,7 @@
 
     /* header: title, owner filter, freshness */
     const head = el('header', 'cc-ft-head');
-    head.append(el('h2', null, 'Founder Network Today'));
+    const headTop = el('div', 'cc-ft-headtop'); headTop.append(el('h2', null, 'Founder Network Today')); head.append(headTop);
     const li = m.liExports.map((x) => `${x.who === 'mack' ? 'Mack' : 'Shruti'} ${dayF(x.as_of)}`).join(', ');
     const allN = m.all.length; const fnN = m.all.filter((r) => r.f.inFN).length; const otherN = allN - fnN;
     const fresh = el('p', 'cc-ft-fresh', `${scope === 'b2b' ? 'Founder Network people also in the B2B campaign' : scope === 'all' ? 'Everyone in the Founder Network' : 'Founder Network people outside the B2B campaign'}: ${intF(fnN)} with Founder Network in Relationship Type${otherN ? ` and ${intF(otherN)} more in Zoho the team tagged Founder_Network or named on Telegram` : ''}; never Priority 9 or 11 or Do Not Contact. As of ${dayF(today)} CT. ${m.feed.loaded ? `Email, WhatsApp, Telegram and recorded calls read in full from the Chief of Staff history through ${dayF(m.feed.newest)}` : feedState === 'loading' ? 'Chief of Staff history loading; email and message counts read low until it arrives' : `Chief of Staff history not in this build, so only the newest message each way is read (${dayF(m.digestNewest)})`}; LinkedIn exports ${li || 'not in this build'}.`);
@@ -1785,11 +1865,11 @@
     const selKey = role.startsWith('main:') ? role.slice(5) : null;
     /* the slice to light: a slice picked on the ring, or the bar picked on the right that has a slice of its own */
     const ringKey = selKey || (groups.some((g) => g.k === role) ? role : null);
-    const ov = el('section', 'cc-ft-ov' + (role ? ' cc-ft-ov-on' : '')); ov.setAttribute('aria-label', 'Founder Network overview');
+    const ov = el('section', 'cc-ft-ov' + (role ? ' cc-ft-ov-on' : '')); ov.id = 'ft-ov'; ov.setAttribute('aria-label', 'Founder Network overview');
     const ovh = el('div', 'cc-ft-ovhead');
     const ovt = el('div'); ovt.append(el('h3', null, 'Who is in the Founder Network'), el('p', 'cc-ft-sub', 'Select a slice or a bar to filter the whole page. Select it again, or Reset view, to see everyone.'));
     const reset = btn('cc-ft-ovreset', 'Reset view', () => setRole(role)); reset.disabled = !role;
-    ovh.append(ovt, sp, reset);
+    ovh.append(ovt, reset);
     /* the ring */
     const R0 = 74; const C = 2 * Math.PI * R0; const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 200 200'); svg.setAttribute('class', 'cc-ft-ring'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'People by main role');
@@ -1841,26 +1921,37 @@
     c3.append(barRow('prio', 'No Priority set', m.priorityReview.length, { color: 'var(--ft-r-prio)', sub: 'Founder Network is Priority 1, 3 or 5: set one' }));
     const ovgrid = el('div', 'cc-ft-ovgrid'); ovgrid.append(c1, c2, c3);
     ov.append(ovh, ovgrid);
-    const hmeta = el('div', 'cc-ft-hmeta'); hmeta.append(ov, fresh);
-    body.append(head);
+    ov.append(fresh);
+    headTop.append(sp, tog); body.append(head, views, ov);
 
     /* verdict */
     const pace = T.paceOf(base.model.targets.map((t) => (t.id === 'meetings' && m.meetingsAll.length > (t.actual || 0)
       ? Object.assign({}, t, { actual: m.meetingsAll.length, classicActual: t.actual, status: E.metricStatus({ actual: m.meetingsAll.length, target: t.target, today }).status || t.status }) : t)), today, E.DEFAULTS.campaign.end);
-    const mt = pace.find((p) => p.id === 'meetings');
     const q = m.queue;
     const replies = q.commits.filter((a) => a.type === 'Reply owed').length;
     const reading = feedState === 'loading' || (feedState === 'idle' && typeof window.CC_LAZY === 'function');
     const v = el('p', 'cc-ft-verdict');
-    const vb = (t) => el('b', null, t);
+    const bold = (t) => el('b', null, t);
     const aRows = (list) => list.map((a) => ({ r: a.r, detail: a.text }));
     const repl = q.commits.filter((a) => a.type === 'Reply owed');
     /* What we owe is worked out from every email, chat and call; until that history is in, the counts are of what little the
        page holds without it (49 things, then 128 four seconds later), so they wait for it (Hemang, Dec 24, 2026). */
     if (reading) v.append(el('span', 'cc-ft-reading', 'Reading the email, chat and call history. What we owe and the best next moves show here once it is in, usually within seconds. '));
-    else v.append(clickable(vb(`${intF(q.commits.length)} things we owe`), () => openList(v, 'Things we owe', aRows(q.commits)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(vb(`${intF(q.moves.length)} people`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move, best first in the queue below. '));
-    if (mt && mt.actual != null) { v.append(document.createTextNode('Scorecard meetings '), clickable(el('span', null, intF(mt.actual)), () => openList(v, 'Meetings held in the scorecard period', m.meetingsAll.map((x) => ({ r: x.r, detail: dayF(x.day) }))), 'Meetings held'), document.createTextNode(` of ${intF(mt.target)}${mt.behind ? `, ${intF(mt.behind)} behind pace` : ''}; ${mt.left} working day${mt.left === 1 ? '' : 's'} left, to Jan 31.`)); }
-    head.append(v, hmeta);
+    else {
+      const one = q.owed.length === 1;
+      v.append(clickable(bold(`${intF(q.owed.length)} ${one ? 'thing' : 'things'} we owe`), () => openList(v, 'Things we owe', aRows(q.owed)), 'Things we owe'), document.createTextNode(' ('), clickable(el('span', null, `${replies} ${replies === 1 ? 'reply' : 'replies'}`), () => openList(v, 'Replies we owe', aRows(repl)), 'Replies we owe'), document.createTextNode('), then '), clickable(bold(`${intF(q.moves.length)} ${q.moves.length === 1 ? 'person' : 'people'}`), () => openList(v, 'People with a next move', aRows(q.moves)), 'People with a next move'), document.createTextNode(' with a next move. '));
+    }
+    /* the week against its goals: what is met is said first, then what is still to go. The period's pace is under Meetings. */
+    const WG = T.SET.weekGoals; const GO = [['touched', 'person to write to', 'people to write to'], ['twoWay', 'conversation both ways', 'conversations both ways'], ['meetings', 'meeting', 'meetings'], ['intros', 'introduction', 'introductions']];
+    const wkN = (k) => (m.week.thisWeek[k] || []).length; const toGo = GO.filter(([k]) => wkN(k) < WG[k]); const hit = GO.length - toGo.length;
+    const say = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+    if (!reading) v.append(document.createTextNode(!toGo.length ? `All four goals for this week are met: ${wkN('touched')} people written to, ${wkN('twoWay')} conversations both ways, ${wkN('meetings')} meetings and ${wkN('intros')} introductions.`
+      : `${hit ? `${hit} of the 4 goals for this week ${hit === 1 ? 'is' : 'are'} met. ` : ''}Still to go this week: ${say(toGo.map(([k, a, b]) => { const n = WG[k] - wkN(k); return `${n} ${n === 1 ? a : b}`; }))}.`));
+    head.append(v);
+    if (role) { const flt = el('p', 'cc-ft-filter'); flt.append(document.createTextNode(`Only ${RLABEL(selKey || role)}: ${intF(m.rows.length)} of ${intF(total)}. `), btn('cc-go', 'Show everyone', () => setRole(role))); head.append(flt); }
+    vb.work.t.textContent = reading ? 'Reading the history' : `${intF(q.owed.length)} owed, ${intF(q.moves.length)} next moves`;
+    vb.meetings.t.textContent = `${intF(wkN('meetings'))} held this week, ${intF(m.week.booked.length)} booked`;
+    vb.numbers.t.textContent = `${intF(total)} people, ${intF(m.clients.length)} clients to win`;
 
     /* ---------- Mack's view, in the order he asked for it on the Dec 6, 2026 call ---------- */
     const everyone = (owner === '' || owner == null) && !role;
@@ -2300,7 +2391,7 @@
     const DAYN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     const tile = (label, list, goal, lastList, daily, title, people, key) => {
       const c = el('article', 'cc-ft-tile');
-      const n = list.length; const tone = n >= goal ? 'ok' : 'bad';
+      const n = list.length; const tone = n >= goal ? 'ok' : 'neutral'; /* the week is still open: short of it is not late */
       c.classList.add('cc-ft-t-' + tone);
       const big = el('p', 'cc-ft-big');
       const nb = num(n, () => wk, title + ' this week', people(list));
@@ -2388,7 +2479,7 @@
     else if (first) {
       const r = first.r;
       const g = el('div', 'cc-ft-nextgrid');
-      const l = el('div'); l.append(pill(first.type, first.group === 'commit' ? 'bad' : 'accent'), el('p', 'cc-ft-nextname'));
+      const l = el('div'); l.append(pill(first.type, isLate(first) ? 'bad' : first.group === 'commit' ? 'ink' : 'accent'), el('p', 'cc-ft-nextname'));
       l.lastChild.append(nameBtn(r));
       l.append(el('small', null, [r.company, r.owner ? 'Owner ' + r.owner : 'No owner'].filter(Boolean).join(' · ')));
       const rr = el('dl', 'cc-ft-dl');
@@ -2406,7 +2497,7 @@
     body.append(next);
 
     /* today's queue */
-    const qc = card('ft-queue', 'Today’s queue', ['Everything we owe comes first, oldest first. Then the best next moves, one per person, scored on whose move it is, how far along they are, their fit, how overdue the contact is, anything timely and how many roles they hold.',
+    const qc = card('ft-queue', 'Today’s queue', ['Everything we owe comes first: replies, the newest first, then steps and promises, the oldest first. Then the best next moves, one per person, scored on whose move it is, how far along they are, their fit, how overdue the contact is, anything timely and how many roles they hold.',
       'Before a meeting the move builds the relationship (reconnect, nudge, ask for a meeting). After one it follows the role they are pursued for: send the referral agreement, move the Platform Provider Agreement deal, send the MNDA, or confirm an advisor; with no role set, the move is to set one. A need someone voiced with no open deal behind it is under Possible deals; a Referral Partner or Platform Provider with no deal of that type is a Fix in Zoho item. Ticks stay in this browser and last the day.']);
     if (reading) qc.append(el('p', 'cc-ft-sub cc-ft-reading', 'Reading the history: the list follows in a few seconds.'));
     const doneAll = reading ? [] : [...q.commits, ...q.moves].filter((a) => ticks[a.key] === today);
@@ -2414,7 +2505,7 @@
     const ol = el('ol', 'cc-ft-list');
     /* eight rows by default: what we owe first, but at least four places for next moves so replies never hide them */
     const SHOW = 8;
-    const openC = q.commits.filter((a) => ticks[a.key] !== today);
+    const openC = q.owed.filter((a) => ticks[a.key] !== today);
     const allM = st.showAll ? q.moves : q.top.filter((a) => a.group !== 'commit');
     const openM = allM.filter((a) => ticks[a.key] !== today);
     const mSlots = Math.min(SHOW >> 1, openM.length);
@@ -2438,6 +2529,8 @@
       more.setAttribute('aria-expanded', String(st.showAll));
       qc.append(more);
     }
+    const quiet = q.commits.length - q.owed.length;
+    if (!reading && quiet) { const p = el('p', 'cc-ft-sub'); p.append(document.createTextNode(`${intF(quiet)} more ${quiet === 1 ? 'has' : 'have'} gone quiet with Shruti in the B2B campaign: their turn, not ours. `), btn('cc-go cc-soft', 'See who, and where to step back in', () => { const n = document.getElementById('ft-handoff'); if (n) n.scrollIntoView({ block: 'start' }); })); qc.append(p); }
     if (q.fixes.length || m.needsRole.length) {
       const fd = el('details', 'cc-ft-fixes'); fd.append(el('summary', null, `Clean-up in Zoho and the Chief of Staff (${q.fixes.length + (m.needsRole.length ? 1 : 0)})`));
       if (m.needsRole.length) {
@@ -2631,6 +2724,8 @@
     const left = pace[0] ? pace[0].left : 0;
     const onT = pace.filter((p) => /On track|Completed/.test(p.status || '')).length;
     pc.append(el('p', 'cc-ft-sub', `${onT} of ${pace.length} on pace, ${left} working day${left === 1 ? '' : 's'} left. The period closes Jan 31, 2027, with the 90-day campaign.`));
+    const WS = window.CC_WEEK_STEP; const ws = WS ? WS.stepOf(m.meetingsAll.map((x) => x.day), { today, off: typeof CC_RULES === 'undefined' ? null : CC_RULES.daysOff }) : null;
+    if (ws) { const sp7 = el('p', 'cc-ft-step'); sp7.title = WS.why(ws); sp7.append(el('b', null, 'Step for this week: '), document.createTextNode(`${ws.step} meeting${ws.step === 1 ? '' : 's'} held with people in the network, ${ws.left ? `${ws.now} so far` : `reached with ${ws.now}`}. We have averaged ${ws.avg} a week over the last four.`)); pc.append(sp7); }
     pc.append(fold('Each target against an even pace', bl));
     body.append(pc);
 
@@ -2722,6 +2817,7 @@
     body.append(hc);
 
     body.append(el('p', 'cc-ft-foot', 'Read-only: every change is made in Zoho. The classic views (reconnect list, client or partner, Action Center, directory, Pipeline, Activity, Data quality, Sources, Targets and rules) are one click away at the top.'));
+    arrange();
   };
 
   dash.onData(draw, 'fn');

@@ -4,14 +4,15 @@ Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail
 
 Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mjs`
 
-**How it stands** (Dec 26, 2026)
+**How it stands** (Dec 27, 2026)
 
 - The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
 - On a window of 1200 px or more the open tab's sections are listed left of the page, always in sight (`rail.js`). It reads them from the page, so a new card shows by its own heading. A shorter name, or an empty one to leave a card out, goes in `NAMES`, and in `PLACE` (`b2b-work.js`) for the B2B tab.
 - Every number is a button that opens the records behind it, and every table with a header sorts itself (`CC_SORT`), except one marked `data-nosort`.
-- Colors are the custom properties in `:root` of `site/index.html`, with their own values for dark mode. Check a change in both.
+- Colors are the custom properties in `:root` of `site/index.html`, with their own values for dark mode. Check a change in both. Red (`--color-bad`) is for a day that has passed; see [One line of header, and red only for what is late](#one-line-of-header-and-red-only-for-what-is-late).
+- Buttons on a list: `.cc-do` for the main action of a row, `.cc-do-first` for the one to press first, `.cc-soft` for what settles a row or puts it away.
 - Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
-- Data health (top right) lists every source with its age. A new source needs its line there.
+- Data health (under the side list on a window of 1200 px or more, else top right) lists every source with its age. A new source needs its line there.
 - GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
 - `fast-dates.js` runs before every other script and keeps one date formatter per language and set of options. Without it every date on the page builds a new one, which was half of all the time the page stood still.
 - What is out of sight is not worked out: a tab that is closed, and the classic Founder Network views while Founder Network Today is on screen.
@@ -213,3 +214,29 @@ Measured again the same afternoon against the live page itself: B2B 2,293 and 35
 **A rule for new code**: never build a formatter inside a function that runs for every row. `fast-dates.js` forgives it, but a stopwatch does not.
 **A trap while measuring**: `dash.onData` without a tab runs for every arriving list, so a listener that forgets its tab shows up under every tab's time.
 Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from the `cp` line); each of the other changes stands alone in its file.
+
+## One line of header, and red only for what is late
+
+**One line of header, and red only for what is late** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)).
+
+*The header* (`site/index.html`): it took about 250 of the 800 pixels of a laptop screen on every tab. From 761 px up it is one line (the name, the search box, the buttons, who is signed in), with the menu under it and how fresh the data is at the right of the menu. The sentence that never changed is shown when the pointer rests on that line. A phone is as it was. The search box reads "Find a person or company", which fits at every width; it finds an email address as before.
+
+*The side list* (`artifact/rail.css`): from 1200 px up, Data current and Reload dashboard stand as quiet text under the list. In the corners of the window they covered buttons of the page.
+
+*Links to a section*: `CC_REVEAL(id)` opens the view a section is in, on B2B and Founder Network, before the page scrolls to it. Use it for any link to a section.
+
+*Red*: a page where everything is red has nothing red on it. It is kept for a day that has passed: a task past its day, an agreement that ran out. In plain ink instead:
+
+- the Overview's backlog, except those two kinds, with its sentence changed to say so;
+- what we owe in the Founder Network, the counts of Mack's review and of the follow-ups we missed;
+- Possibly missed;
+- a target that is far off (Path to target, the ICP targets, the rings);
+- a week that is still running.
+
+*Figures cut off* (Overview): at common laptop widths nine figures of the campaign cards did not fit beside their labels, and 1,967 read 1,96. Each card now measures itself (`container-type`), and a figure moves under its label where there is no room.
+
+*Left red on purpose* are the ones Hemang asked for in so many words; they are listed in the review.
+
+*Checked*: every tab on made-up data, light and dark, at 390, 1000 and 1440 px; the branch on the live data at 1280, 1366, 1440 and 1536 px, looking only: no error on any of the 20 tabs, nothing wider than the screen, no figure cut off.
+
+**Undo**: in the styles of `site/index.html`, the `min-width: 761px` block that starts "On a wide screen the name, the search and the sign-out stand on one line" for the header; in `backlog` of the same file, the last word of each row (`pool`, `warn`, `bad`) for the red.

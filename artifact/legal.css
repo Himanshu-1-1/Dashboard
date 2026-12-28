@@ -35,6 +35,7 @@
 .cc-lg-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px dashed var(--color-border-line); border-radius: 10px; }
 .cc-lg-drop.cc-lg-over { border-color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 5%, var(--color-panel)); }
 .cc-lg-filenote { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); line-height: 1.45; }
+.cc-lg-owed { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-warn); }
 .cc-lg-count { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
 .cc-lg-bad { color: var(--color-bad); }
 .cc-lg-warn { color: var(--color-warn); }

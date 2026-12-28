@@ -4,11 +4,12 @@ Files: `backend/logins.js`, `backend/scope.js`, `backend/activity.js`, `backend/
 
 Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs`, `tests/prefs.test.mjs`, `tests/lock-site.test.mjs`
 
-**How it stands** (Dec 26, 2026)
+**How it stands** (Dec 27, 2026)
 
 - People are added, changed and removed on the Logins screen, never in the database by hand. A password never leaves the browser it is typed in.
 - The shared passcode was retired on Dec 24, 2026. `DASH_PASSCODE` and `DASH_USERS` are no longer how anyone signs in.
 - What may be seen is decided in `backend/scope.js`: a login gets all the data, or only the parts its roles and tabs need, each with its own key. Hiding a tab from a login that holds all the data is a convenience, not a lock.
+- What a login may do is ticked on the Logins screen: Changes Zoho, Marks things done, Legal review, Activity log, Manages logins, Can change which tabs they see. Whoever changes Zoho may mark things done without a tick of its own.
 - Hemang, Mack and Himanshu (`LOGIN_OWNERS` in `backend/wrangler.toml`) may change any login. Anyone else who manages logins changes only other people's, and gives nothing they do not have.
 - Removing someone, signing them out everywhere, giving them a new password or taking data away from them moves the data key on, so the next build is locked with a new one.
 - A signed-in device asks whether its session still stands while the page's code is still arriving. The answer counts only when it is for the key epoch the data was locked with; anything else is asked again the ordinary way.
@@ -186,3 +187,21 @@ New tick **Can change which tabs they see** (`views`; the three have it without 
 - `checkSession` (`backend/logins.js`) and the marks (`backend/marks.js`) put their questions to the database together instead of one after another. A check took about 540 ms from India, 120 of them the way there and back; about 330 is expected once it is deployed.
 Tests: `tests/logins.test.mjs`, and the loading suite outside the repository (an early yes for another epoch, a session that has ended).
 Undo: take the call of `askEarly` out of `site/index.html`; the backend answers old and new pages alike.
+
+## The right to mark things done
+
+**The right to mark things done** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)), to the question whether the teammate who works the messages may mark them and the wishes as sent without being able to change Zoho.
+
+*The rule*: a new tick on the Logins screen, **Marks things done** (`marks` in `PERMS`, `backend/logins.js`). It lets a login with all the data set and clear the marks that take something off a list, for everyone (`light` in `backend/marks.js`):
+
+- a message as sent, with the words pasted if they like;
+- no answer needed, and not needed;
+- a wish as sent, and somebody on or off the list for an occasion.
+
+It does not reach a mark that changes a count (whether a meeting took place, a person dismissed from Not in Zoho or No Account), nor anything in Zoho. The backend checks the kind on every request (`mayMark` in `backend/worker.js`); the page asks `CC_MARKS.can(kind)` and shows no button it would refuse.
+
+*To do by hand after the merge*: tick it on Devjet's login.
+
+*Checked*: unit tests for the right, for who may hand it on, and for each kind; the page tests as a login that holds only this right.
+
+**Undo**: untick it on the login. In the code: `marks` in `PERMS` and `light` in `KINDS`.

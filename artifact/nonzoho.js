@@ -69,7 +69,7 @@
      list for everyone, with who and when, and Restore under the list. Their messages still count as follow-ups. */
   const MK = () => window.CC_MARKS;
   const dismissed = (r) => { const m = MK(); return Boolean(m && m.get('nz_dismiss', r.key)); };
-  const canDismiss = () => { const m = MK(); return Boolean(m && m.can()); };
+  const canDismiss = () => { const m = MK(); return Boolean(m && m.can('nz_dismiss')); };
   const dismiss = async (r, b) => { b.disabled = true; try { await MK().set('nz_dismiss', r.key); } catch (err) { b.disabled = false; b.textContent = 'Could not dismiss'; } };
   const st = { open: false, reason: 'all', cat: 'nohide', inbox: 'all', reply: false, added: new Map(), linked: new Map(), goneOpen: false };
 
