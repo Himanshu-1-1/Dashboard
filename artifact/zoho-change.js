@@ -846,7 +846,7 @@
          Sign is offered Priority 99; someone at Priority 99 with no signed agreement gets a Priority picker. */
       else if (colOf(heads, /^Signed$/) >= 0 && colOf(heads, /^Priority now$/) >= 0 && colOf(heads, /^Next step$/) >= 0) tag = 'p99';
       /* LinkedIn requests pending 45+ days, or no longer pending (p3check.js): Shruti moves them to Priority 9 from
-         the row (Dec 21, 2026 Sales Engine call). */
+         the row (Dec 21, 2026 Sales Engine call); someone who accepted is marked Connected instead. The row says why. */
       else if (colOf(heads, /^Request since$/) >= 0 && colOf(heads, /^Days$/) >= 0 && colOf(heads, /^Status$/) >= 0) tag = 'pend';
       else if (colOf(heads, /^What Zoho Sign holds$/) >= 0 && colOf(heads, /^Next step$/) >= 0) tag = 'p99no';
     }
@@ -896,9 +896,7 @@
       lead = { t: 'priority', to: '99', why: `Signed the referral agreement in Zoho Sign${on && on !== '—' && on !== 'Signed' ? ' on ' + on : ''}` };
       cell = tr.children[colOf(heads, /^Next step$/)];
     } else if (tag === 'pend') {
-      const days = one((tr.children[colOf(heads, /^Days$/)] || {}).textContent);
-      const st = one((tr.children[colOf(heads, /^Status$/)] || {}).textContent);
-      lead = { t: 'priority', to: '9', why: `${st || 'LinkedIn request'}, ${days} days` }; cell = tr.lastElementChild;
+      lead = tr.dataset.zli ? { t: 'li', to: tr.dataset.zli } : { t: 'priority', to: '9', why: one(tr.dataset.zwhy) }; cell = tr.lastElementChild;
     } else if (tag === 'p99no') { lead = { t: 'pick', field: 'priority' }; cell = tr.children[colOf(heads, /^Next step$/)]; } else if (tag.startsWith('qa:')) {
       lead = QA_LEAD[tag.slice(3)]; cell = tr.lastElementChild;
       /* Mack's review on Quality Assurance: the Detail cell reads "Priority 5 → 1: …", so the row offers that Priority */

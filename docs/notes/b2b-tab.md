@@ -4,13 +4,14 @@ Files: `artifact/b2b-today.js`, `artifact/b2b-today.css`, `artifact/b2b-work.js`
 
 Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.mjs`, `tests/period.test.mjs`
 
-**How it stands** (Dec 27, 2026)
+**How it stands** (Dec 28, 2026)
 
 - The tab's id is `today`. It has three views, Work, Meetings and Numbers. A new section needs its id and a short name in `PLACE` (`b2b-work.js`) or it shows in all three, and a link into the tab goes through `CC_B2_VIEW.reveal`.
 - Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it. Its first line names the three most pressing kinds and everyone else in one number; the filters used less often are under More filters.
 - The old B2B Campaign tab (`rp`) was folded in; its links land here. B2B Campaign is still the campaign's name.
 - Priority: 5 backlog, 3 building the relationship, 1 a two-way conversation, 99 a signed partner, 33 a partnership that ended, 9 and 11 out.
 - CRM owner filters open on Everyone, and the day filters on the last working day.
+- Requests pending 45+ days, or no longer pending (inside Priority 3), is as new as the last LinkedIn export: each status names the day it was seen, and someone who accepted comes first, to be marked Connected.
 - The private Claude Dashboard was retired on Dec 10, 2026. What the entries say about keeping its copy in step is history.
 
 **Also changed by**
@@ -218,15 +219,14 @@ Follows the owner tab.
 
 **Age is the day the request was sent, never Zoho's `Modified_Time`** (Hemang, Dec 3, 2026).
 The first build that morning read last-updated (his first answer, against the recommendation) and showed 0, while a check of all 246 found 98 still pending on LinkedIn for 60 to 220 days (oldest Apr 27, 2026; all assigned to Shruti) and 40 Zoho still called Requested that were on neither account's pending list — the Oct 21, 2026 09:13:29 CT bulk edit (110 records), the Nov 9 and Nov 19 rounds and the Dec 1 changes had reset last-updated on nearly every record.
-Sources, best first: dataset `li_invites` (sealed as `invites.sealed.json` on the orphan `invites-snapshot` branch, added to the workflow's sealed loop and its leftover check, and to `DS_DEFAULTS`): every pending outgoing invitation in Mack's and Shruti's LinkedIn exports (`Invitations.csv` lists only pending ones) matched to any Zoho contact by profile slug, `{kind: 'pending', contact_id, who, sent}`, plus `{kind: 'export', who, as_of}` per account; then Zoho's own tracking — the latest `li_events` change to Requested, else `p3_base` Requested at the Oct 28, 2026 baseline as a lower bound (shown “Before Oct 28, 2026”, days with a `+`).
+Sources, best first: dataset `li_invites` (sealed as `invites.sealed.json` on the orphan `invites-snapshot` branch, added to the workflow's sealed loop and its leftover check, and to `DS_DEFAULTS`): every pending outgoing invitation in Mack's and Shruti's LinkedIn exports (it was taken that `Invitations.csv` lists only pending ones; it does not, see [A status says the day it was seen](#a-status-says-the-day-it-was-seen)) matched to any Zoho contact by profile slug, `{kind: 'pending', contact_id, who, sent}`, plus `{kind: 'export', who, as_of}` per account; then Zoho's own tracking — the latest `li_events` change to Requested, else `p3_base` Requested at the Oct 28, 2026 baseline as a lower bound (shown “Before Oct 28, 2026”, days with a `+`).
 Listed: still pending on LinkedIn `INACTIVE_DAYS` = 45+ days, and **no longer pending** (Requested in Zoho since before the older export, on neither pending list: withdrawn, expired or declined) at any age, since that Zoho value is stale.
 Requested after the exports is counted as not checkable until the next export; no date anywhere is counted and left out.
 Without `li_invites` the card falls back to Zoho's tracking dates and says pending status can't be checked.
 First build of `li_invites` Dec 3, 2026 from the exports Hemang gave on Dec 2 (both as of Nov 30, 2026): Mack 1,496 pending invitations, 586 matched to Zoho contacts; Shruti 531, 495 matched; 1,083 rows.
 Rebuilt Dec 22, 2026 from the exports of Dec 21: Shruti 747 pending, 708 matched; Mack 1,401 pending, 437 matched; 1,147 rows, and `li_twoway` 2,784.
 
-**It goes stale with the exports**: refresh it whenever a new export arrives (match `Invitations.csv` OUTGOING rows to `contact_id` by slug, set each export's `as_of` to its newest message day, reseal, force-push the single-commit branch).
-Tests: `/home/claude/work/p3c/test.cjs`, 12 Playwright assertions on the shipped file (outside the repo).
+**It goes stale with the exports.** Since Dec 28, 2026 the LinkedIn refresh builds it, and `li_twoway` beside it, with everything else a new export brings; nothing is matched by hand any more.
 
 **Two-way conversations card reads two more sources** (Hemang, Dec 3, 2026: "check the contact if there is two way communication and check who is assigned to and then reflect this"; it showed 4 for Shruti).
 Dataset `li_twoway`, sealed beside `li_invites` in the same `invites.sealed.json` (reseal both together): from Mack's and Shruti's latest exports' `messages.csv`, one row per profile slug per account where they wrote at least once and our side at least once, in a one-to-one conversation or a group with exactly one person outside the team (Shruti often writes in a group with Mack and the prospect), `{kind: 'twoway', slug, who, n_in, n_out, last_in, last_out}` plus `{kind: 'export', who, as_of}`; mechanical, no review labels, so a pitch they sent us that we answered counts.
@@ -239,6 +239,27 @@ First build Dec 3, 2026 from the Nov 30 exports: Mack 2,596 two-way conversation
 A stricter rule (reply after our first message, and substantive) was built that morning and reverted at his call; it is kept as `work/litw/build.strict.py` in the scratch folder.
 The build script lives there with the exports (`build.py`).
 The owner filter is unchanged: Assigned decides whose card a person counts on.
+
+## A status says the day it was seen
+
+**A status says the day it was seen** (Hemang, Dec 28, 2026, 6:56 PM IST, with a picture of the card and an arrow at each of the two export dates: "Is this correct?"; branch `checked-day`).
+
+*The answer*: the dates were. Both files were made on Dec 21 and the newest entry in each is of that day. The card's own words were not: "Still pending on LinkedIn" is a claim about today, a week after anybody had looked, and "has been pending for 45 days or more" was true of none of the 40 people when LinkedIn was read (the oldest had waited 42 days). It also said that nothing on it changes Zoho, above a button on every row that does.
+
+*What was wrong underneath*: LinkedIn's `Invitations.csv` keeps a request after it was accepted. Of the requests in the exports of Dec 21, 472 of Mack's 1,401 and 257 of Shruti's 747 were to people that account was already connected with, and all of them were counted as pending. Nobody on the page was wrong because of it: the card lists only people Zoho still calls Requested, and none of the 1,035 contacts at Requested had accepted.
+
+*The rule now* (`artifact/p3check.js`; the rules are `check`, `statusOf`, `introOf`, apart from the drawing):
+
+- A status names the day it was seen: Pending on Dec 21, No longer pending on Dec 21, Accepted on Nov 12. Each account answers for its own export.
+- The first lines say when LinkedIn was last checked and how long ago, and that someone who accepted since is still listed.
+- Someone who accepted while Zoho still says Requested comes first, whatever the age, and the row's button sets LI Connect to Connected instead of Priority 9 (`data-zli` on the row, read in `artifact/zoho-change.js`).
+- `li_invites` carries `accepted` rows, with the day, beside the `pending` ones. It is built by the LinkedIn refresh: [Requests and two-way conversations come with the refresh](linkedin-and-networks.md#requests-and-two-way-conversations-come-with-the-refresh).
+
+*Checked*: each of the 40 against both exports by profile (sent on the day shown, not connected with either account), and the 71 younger ones; the card on the live data, looking only: 40 rows, no error; on the made-up firm in a browser, somebody who accepted (first in the list, offered Connected, confirmed, written) beside somebody who had not (offered Priority 9). Seven unit tests in `tests/p3check.test.mjs`.
+
+*Not known*: whether any of the 40 accepted after Dec 21. It is unlikely: of 257 people who accepted Shruti, 5 took more than 40 days. Nothing the team has reads LinkedIn's list of sent requests between two exports.
+
+**Undo**: `artifact/p3check.js` and `p3check.css` as they were, and the `pend` lines in `artifact/zoho-change.js`.
 
 ## Referral agreements are matched on "referral" in the Zoho Sign document name
 

@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alike, clumsy, recordOf, shapeFor, stands, wrongWith } from '../scripts/wishes.mjs';
+import { alike, clumsy, recordOf, shapeFor, stands, unfit, wrongWith } from '../scripts/wishes.mjs';
 
 const JOB = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'wishes.mjs');
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -114,6 +114,47 @@ test('a message never says which day it goes out, since that may be the next one
   for (const x of ['I hope your Christmas Eve is a calm one.', 'I hope today is a good one.', 'Enjoy tonight and the days after.', 'Your demo yesterday was a joy.', 'It was good to talk last week.']) assert.match(say(x), /which day it is/, x);
   for (const x of ['It was good to talk earlier this month.', 'I hope your day is a good one.', 'I hope the evening market did well.', 'I hope the weeks ahead are good to you.']) assert.equal(say(x), '', x);
   assert.match(wrongWith('Happy new year, Avery! Enjoy New Year’s Eve.', { key: 'new_year', days: 4, call: 'Avery', kind: 'short' }).join(), /which day it is/);
+});
+
+test('a New Year wish reads right on January 1: the old year is over, and is not this year', () => {
+  const at = { key: 'new_year', days: 4, call: 'Avery', kind: 'warm' }; const say = (x, o = at) => wrongWith(`Hi Avery, happy new year! ${x}`, o).join('; ');
+  for (const x of ['Enjoy the last days of this one.', 'I hope the last days of the year are good ones.', 'Enjoy these last few days of 2026.', 'I hope you get a rest as the year wraps up.', 'Thank you for all the introductions this year.', 'Enjoy the rest of the year.']) assert.match(say(x), /old year as if it were not over/, x);
+  for (const x of ['Enjoy the last days of the holidays.', 'Thank you for all the introductions this past year.', 'I enjoyed our talk this fall.', 'I wish you a wonderful year ahead.', 'I wish you all the best as the year turns.', 'I hope 2027 is a good one.']) assert.equal(say(x), '', x);
+  assert.equal(wrongWith('Hi Avery, merry Christmas and happy holidays! Thank you for all the introductions this year.', { ...at, key: 'christmas', days: 1 }).join(), '', 'at Christmas this year is still this one');
+});
+
+test('what a wish never brings up: an interview, working with us, or everyone at a firm that is only them', () => {
+  const at = { key: 'new_year', days: 4, call: 'Avery', kind: 'warm', own: 'Avery Quill' }; const say = (x) => wrongWith(`Hi Avery, happy new year! ${x}`, at).join('; ');
+  assert.match(say('Congratulations again on clearing the first round of interviews.'), /interview of theirs/); assert.match(say('I hope the interviews lead to something great.'), /interview of theirs/);
+  assert.equal(say('Thank you again for helping us find and interview candidates.'), '', 'thanks for their part in ours'); assert.equal(say('Thank you for the time you gave to the interviews with us.'), '');
+  assert.match(say('Congratulations on the True Lean Solutions partnership.'), /on working with us/); assert.equal(say('I am glad we became partners this fall.'), '');
+  assert.match(say('I wish you and everyone at Avery Quill a great year ahead.'), /only their own name/); assert.match(say('All the best to you and the Avery Quill Consulting team.'), /only their own name/);
+  for (const x of ['I wish you and everyone at Quill Partners a great year.', 'All the best to you and the Quill team.']) assert.equal(say(x), '', x);
+  for (const t of ['Thanks again for confirming that the parcel arrived.', 'Thank you for reacting to my posts.', 'Thank you for liking our post.']) assert.match(clumsy(t).join(), /errand or a click/, t);
+});
+
+test('a true detail that does not fit: written years ago, or from an application', () => {
+  const record = '[2026-12-01, LinkedIn, from them] We open the second clinic in Reno this spring.\n[2019-04-16, LinkedIn, from them] Doing good! Robin is growing up, still in school.\n[2026-01-21, Call, summary of a call with our Mack] The candidate is moving from Boise to Reno and his contract has ended.';
+  const say = (quote, about) => unfit({ quote, about, record, today: '2026-12-28' });
+  assert.equal(say('open the second clinic in Reno', 'work'), ''); assert.match(say('Robin is growing up', 'person'), /from 2019/); assert.equal(say('Robin is growing up', 'moment'), '', 'something between us may be old');
+  assert.match(say('moving from Boise to Reno', 'person'), /application, an interview or a move for a role/); assert.equal(say('', 'none'), '');
+});
+
+test('a wish written before a check was added is read by it once, while its day is ahead, and one can be asked for again by id', async () => {
+  const old = (zid, name, warm, o = {}) => ({ kind_row: 'wish', zid, k: 'new_year-2027', day: '2027-01-01', phase: 'on', at: '2026-12-27T01:00:00Z', v: 'w5', from: 'Mack', channel: zid === '4004' ? 'WhatsApp' : 'LinkedIn', warm: `Hi ${name}, happy new year! ${warm}`, short: `Happy new year, ${name}!`, about: 'work', basis: 'x', ...o });
+  const set = [old('4001', 'Avery', 'Enjoy the last days of this one.'), { ...old('4002', 'Blake', 'I hope the second shop is off to a great start.'), from: 'Shruti', channel: 'WhatsApp' }, old('4004', 'Devon', 'Enjoy the last days of this one.', { c: 2 }), old('4007', 'Gale', 'Enjoy the lake house.'), { ...old('4003', 'Casey', 'Thank you for everything this year.'), k: 'christmas-2026', day: '2026-12-25' }];
+  inputs([{ kind_row: 'run' }, ...set]); answer = fine; const env = { WISHES_NOW: '2026-12-28T11:00:00Z' };
+  let r = await run(env); const want = asked.map(nameOf); assert.ok(want.includes('Avery'), 'found wanting'); assert.ok(!asked.some((u) => /- new_year/.test(u) && ['Blake', 'Devon', 'Gale'].includes(nameOf(u))), 'the sound ones stand, and so does one that has been through these checks');
+  assert.match(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').warm, /What a year/); assert.equal(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').c, 2);
+  inputs(r.rows); r = await run(env); assert.equal(asked.length, 0, 'once');
+  inputs(r.rows); await run({ ...env, WISHES_AGAIN: '4007 4004' }); assert.deepEqual(asked.map(nameOf).sort(), ['Devon', 'Gale']);
+  inputs([{ kind_row: 'run' }, ...set]); r = await run({ ...env, WISHES_MAX_CALLS: '0' }); assert.equal(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').warm, null, 'taken off until it is written again'); assert.match(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').short, /Avery/);
+});
+
+test('a bare second contact of somebody gets no wish of its own, and what was said on it counts for them', async () => {
+  const bare = { ...Z(4090, 'Avery', 'Quill'), Email: null, Title: null, Account_Name: null, Priority: null }; all.push(bare); people.push({ id: 'p4090', name: 'Avery Quill', rel: 'partner', zoho_id: '4090' });
+  const chat = li('2026-12-21T15:00:00Z', 'p4090', 'u1', 'We are taking the whole family sledding in the Rockies.'); items.push(chat);
+  try { inputs(); answer = fine; const r = await run(); assert.equal(asked.filter((u) => nameOf(u) === 'Avery').length, 1); assert.match(asked.find((u) => nameOf(u) === 'Avery'), /sledding in the Rockies/); assert.ok(!r.rows.some((x) => x.zid === '4090')); } finally { all.pop(); people.pop(); items.pop(); inputs(); }
 });
 
 test('clumsy ways to say it are named: a job title told back, still thinking about it, a toast, a date or a count from our records', () => {

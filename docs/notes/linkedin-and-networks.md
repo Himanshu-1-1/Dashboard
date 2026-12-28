@@ -4,11 +4,13 @@ Files: `scripts/li_pack.py`, `scripts/li_refresh.mjs`, `scripts/li_refresh_rules
 
 Tests: `tests/li-refresh.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 28, 2026)
 
 - A new export is taken in with `li_pack.py`, a review in a scratch folder and the LinkedIn refresh workflow (see The LinkedIn refresh). `li_export.py` is the old way.
 - Read `Profile.csv` first: a zip named for one of them has held the other's export. Message text never leaves the scratch folder.
 - The lists on the page are from the exports of Dec 21, 2026.
+- One refresh brings all eight lists, the requests still waiting (`li_invites`) and who wrote both ways (`li_twoway`) included.
+- LinkedIn's `Invitations.csv` keeps a request after it was accepted. It is pending only while that account is not connected with the person.
 - What a person decided (grades, labels, research, notes) exists only inside the sealed files, so a list is always merged, never rebuilt from the export alone.
 - The chance of becoming a partner shows only while the model holds on people it had not seen (`AUC_MIN` = 0.6). On Dec 24, 2026 neither network's did.
 
@@ -110,7 +112,7 @@ What a person decided in them (grades, labels, research, notes) exists only insi
   *A conversation* keeps its label until they write again: when only we wrote since, a reply that was owed no longer is; someone who never answered needs no reading; anything unread says so (`status` null, `reviewed` false).
   *A Zoho contact* is matched by profile link when the names share a word (a link pasted on the wrong record is ignored), else by the same first and last name at the same employer, once each.
   1,394 contacts, nearly all of them ICP, carry a Sales Navigator member address, which no export holds, so those who accepted Mack are found by name and employer (73 that day).
-  *A request* that left the export (accepted, withdrawn or run out after about six months) is no longer pending, and the day it was sent is kept; monthly counts never shrink.
+  *A request* that left the export (withdrawn or run out after about six months) is no longer pending, and neither is one to somebody that account is now connected with; the day it was sent is kept, and monthly counts never shrink.
   `wi_mack` now follows the companies of today's B2B contacts and ICP and Medical Courier accounts.
 - **What this refresh carries**: 211 conversations read and labeled, 486 people graded (337 new connections, 149 who changed jobs or titles).
   Rehearsed on the live data by running the rules file inside the open page and redrawing every tab with the result, nothing saved: `mack_network` 7,341 to 7,623 (300 new, 59 with a changed address, 387 in a new job, 31 gone), `shruti_network` 992 to 1,102, `li_dm` 547 to 824, `res_people` 8,079 to 8,223, `wi_mack` 523 to 811, `li_sync` 604 to 1,131; no unread conversation, no page error.
@@ -121,3 +123,15 @@ What a person decided in them (grades, labels, research, notes) exists only insi
   **The first real run** (started by hand at 13:40 UTC, 37 seconds) gave the rehearsal's numbers on all seven lists, and the build it started put them on the live page: Data health went from 3 sources behind to 1 (the bot's own reading of Mack's LinkedIn), no conversation is unread, 27 replies are owed across every campaign, and all 19 tabs drew with no error.
   Today's queue on the B2B tab gained 5 LinkedIn replies we owe and 13 people who agreed to a call or a meeting with nothing booked since.
   317 of Mack's 7,623 rows (and 25 of Shruti's 1,127 in the export) carry no name: they are closed LinkedIn accounts and stand in the export that way.
+
+## Requests and two-way conversations come with the refresh
+
+**Requests and two-way conversations come with the refresh** (Dec 28, 2026; branch `checked-day`; from Hemang's question about the pending-requests card, [A status says the day it was seen](b2b-tab.md#a-status-says-the-day-it-was-seen)).
+`li_invites` and `li_twoway` were the two lists of the exports that were still built by hand in a scratch folder, and the script there took every sent request for a pending one.
+
+- `scripts/li_pack.py facts` writes one more list, `lix_twoway`: per account, everybody who wrote and was written to in a chat where they are the only one who is neither Mack nor Shruti, with counts and days. Whose account is whose comes from the exports, so no name of the team is needed.
+- `pendingInvites` and `twowayRows` in `scripts/li_refresh_rules.mjs` make the two lists; `li_refresh.mjs` reads and writes `invites.sealed.json` with the others, and the workflow pushes six branches.
+- A request to somebody that account is connected with is an `accepted` row with the day. A list of requests may shrink by any amount (a round is accepted or withdrawn in bulk), so the check on a tenth of the rows leaves it alone; an unknown account, a missing day or a bad contact id still stops the run.
+- A pack from before this has no `lix_twoway`; the two-way rows on file then stand.
+- *Checked* on the exports of Dec 21, in a scratch folder: `li_twoway` 2,784 rows as on file, 2,782 of them the same to the letter; `li_invites` the same 1,145 requests, 749 of them pending and 396 accepted where all were called pending. The job's own test runs it on sealed made-up files.
+- **Undo**: the two functions, their lines in `li_refresh.mjs` and `li_pack.py`, and `invites` in the workflow's lists.

@@ -1,6 +1,6 @@
 /* Rules of the LinkedIn refresh (scripts/li_refresh.mjs; Hemang, Dec 23, 2026: update everything from the two new exports).
 
-   One new pair of LinkedIn exports (Mack's and Shruti's) feeds six lists that were each built by hand in a scratch folder
+   One new pair of LinkedIn exports (Mack's and Shruti's) feeds eight lists that were each built by hand in a scratch folder
    until now, and what a person decided in them (grades, labels, research, notes) exists only inside the sealed files. So
    the refresh merges: what LinkedIn says is replaced, what a person decided stays, and only what changed carries a new
    decision, made while the pack was put together (scripts/li_pack.py).
@@ -220,6 +220,24 @@ export function buildDm({ contacts, conns, threads, invites, labels = [], old, m
   return { rows, stats: st, unread };
 }
 
+const NAME = { mack: 'Mack', shruti: 'Shruti' };
+/* li_invites: the connection requests each account has out, by Zoho contact, with the day each was sent. LinkedIn's file
+   keeps a request after it was accepted (a third of both accounts' on Dec 21, 2026), so it is pending only while that
+   account is not connected with them; the day they accepted goes with the others. */
+export function pendingInvites({ contacts, conns, invites, meta }) {
+  const said = new Map(conns.filter((c) => c.s).map((c) => [`${c.w}/${c.s}`, c.on])); const ids = new Map(); const st = { pending: 0, accepted: 0, in_zoho: 0 };
+  contacts.forEach((c) => { const s = slugOf(c.LinkedIn); if (s) ids.set(s, [...(ids.get(s) || []), str(c.id)]); });
+  const rows = [];
+  invites.forEach((i) => {
+    const on = said.get(`${i.w}/${i.s}`); st[on ? 'accepted' : 'pending'] += 1; if (ids.has(i.s)) st.in_zoho += 1;
+    (ids.get(i.s) || []).forEach((id) => rows.push({ kind: on ? 'accepted' : 'pending', contact_id: id, who: NAME[i.w], sent: i.at.slice(0, 10), ...(on ? { on } : {}) }));
+  });
+  return { rows: [...rows, ...meta.map((m) => ({ kind: 'export', who: NAME[m.w], as_of: m.day, connections: m.conns }))], stats: st };
+}
+/* li_twoway: who wrote to us and was written to, by profile address, for every list that asks whether a contact answered. */
+export const twowayRows = ({ twoway, meta }) => [...twoway.map((t) => ({ kind: 'twoway', slug: t.s, who: t.w, n_in: t.n_in, n_out: t.n_out, last_in: t.last_in, last_out: t.last_out })),
+  ...meta.map((m) => ({ kind: 'export', who: m.w, as_of: m.day }))];
+
 /* li_outreach: requests by month. An export forgets requests that were withdrawn or ran out, so an old month only shrinks:
    the larger count stands. The standard first message is counted from the messages, which are all there. */
 export function mergeMonths(old, now) {
@@ -307,18 +325,20 @@ export function mergePeople({ old, conns, aliases = new Map(), grades = [], meta
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/; const PHONE = /(?<![\w-])\+?\(?\d[\d\s().-]{8,}\d(?![\w-])/; const DAY = /^\d{4}-\d\d-\d\d(?:T[\d:.]+Z)?$/;
-const OPEN = new Set(['url', 'LinkedIn', 's', 'contact_id', 'Zoho_Id', 'Account_Name_id', 'zid', 'brief', 'outlook', 'ties', 'co_zoho', 'dm']);
-/* What stops a refresh before anything is pushed: a list that lost a tenth of its rows, or text that must never travel. */
+const OPEN = new Set(['url', 'LinkedIn', 's', 'slug', 'contact_id', 'Zoho_Id', 'Account_Name_id', 'zid', 'brief', 'outlook', 'ties', 'co_zoho', 'dm']);
+/* What stops a refresh before anything is pushed: a list that lost a tenth of its rows, or text that must never travel.
+   Pending requests come and go in bulk (a round is accepted or withdrawn), so for them a shorter list says nothing. */
 export function problems(before, after) {
   const out = [];
   Object.entries(after).forEach(([name, rows]) => {
     if (!Array.isArray(rows) || !rows.length) { out.push(`${name} is empty`); return; }
     const was = (before[name] || []).length;
-    if (rows.length < was * 0.9) out.push(`${name} went from ${was} rows to ${rows.length}`);
+    if (name !== 'li_invites' && rows.length < was * 0.9) out.push(`${name} went from ${was} rows to ${rows.length}`);
     let bad = 0;
     rows.forEach((r) => Object.entries(r).forEach(([k, v]) => { if (typeof v === 'string' && !OPEN.has(k) && !DAY.test(v) && (EMAIL.test(v) || PHONE.test(v))) bad += 1; }));
     if (bad) out.push(`${name} holds an email address or a phone number in ${bad} place${bad === 1 ? '' : 's'}`);
     if (name === 'li_dm' && rows.some((r) => !/^\d{6,25}$/.test(r.contact_id) || str(r.note).split(/\s+/).length > 15)) out.push('li_dm has a row with a bad contact id or a note over 15 words');
+    if (name === 'li_invites' && rows.some((r) => !NAME[str(r.who).toLowerCase()] || !DAY.test(r.kind === 'export' ? r.as_of : r.sent) || (r.kind !== 'export' && !/^\d{6,25}$/.test(r.contact_id)))) out.push('li_invites has a row with no account, no day or a bad contact id');
     if (/_network$/.test(name) && rows.some((r) => !['A', 'B', 'C', 'X'].includes(r.fit) || !r.type)) out.push(`${name} has a row with no grade`);
   });
   return out;

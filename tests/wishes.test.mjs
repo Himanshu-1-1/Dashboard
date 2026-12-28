@@ -167,3 +167,12 @@ test('who a wish is written from: on LinkedIn the one they are assigned to, else
   assert.equal(s({ channel: 'WhatsApp', owner: 'Mack', from: 'Hemang' }), 'Hemang', 'the chat is on his phone'); assert.equal(s({ channel: 'Email', owner: 'Shruti', from: null }), 'Shruti');
   assert.equal(s({ channel: 'LinkedIn', owner: '', from: 'Shruti' }), 'Shruti', 'assigned to nobody'); assert.equal(s({ channel: 'LinkedIn', owner: 'Someone', from: null }), 'Mack');
 });
+
+test('a bare second contact stands for the one other contact of that name, and for nobody else', () => {
+  const c = (id, name, bare = false) => ({ id, name, bare }); const of = (...rows) => [...W.copies(rows)];
+  assert.deepEqual(of(c('1', 'Avery Quill'), c('2', 'avery  quill', true)), [['2', '1']]);
+  assert.deepEqual(of(c('1', 'J. Avery Quill'), c('2', 'Avery Quill', true)), [['2', '1']], 'an initial in front');
+  assert.deepEqual(of(c('1', 'Avery Quill'), c('2', 'Avery Quill')), [], 'two that both say something may be two people');
+  assert.deepEqual(of(c('1', 'Avery Quill'), c('2', 'Avery Quill'), c('3', 'Avery Quill', true)), [], 'nobody is guessed between two');
+  assert.deepEqual(of(c('1', 'Avery Quill', true), c('2', 'Avery Quill', true)), []); assert.deepEqual(of(c('1', 'Avery'), c('2', 'Avery', true)), [], 'a first name is not a name');
+});

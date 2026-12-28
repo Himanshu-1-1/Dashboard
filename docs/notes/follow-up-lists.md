@@ -229,4 +229,6 @@ Three rows near the top of the day's lists asked for something nobody owed:
 
 *Not known*: a chat that only states something ("No idea about that one") still reads as a reply owed for 30 days, below the day's seven. No answer needed clears it.
 
+**On `main` since Dec 28, 2026, 6:25 PM IST** (Hemang: "Sure"). On the live page after it: none of the three rows on anybody's list, and no error on any of the twenty tabs.
+
 **Undo**: take `JOIN_RE` and `OH_RE` out of `isAck`, and have `notYet` return false.

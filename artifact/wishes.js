@@ -311,5 +311,17 @@
   /* the buttons for one person's box, in the shape artifact/ask.js draws; `list` is that person's own (dueFor) */
   const buttons = (first, now, list, bday) => (list || due(now)).map((w) => ({ label: w.label, tip: 'Written from what you last talked about, for today', ask: ask(w.key, first, now, bday), quick: RECORD })).filter((b) => b.ask);
 
-  return { OCCASIONS, GROUPS, FIRST, RECORD, get, dayOf, shift, between, nearest, next, tag, inSeason, due, dueFor, coming, known, fits, listed, said, groupOf, order, WAYS, placeOf, owners, ownerOf, senderOf, connection, from, landOf, phoneOf, firstName, ready, subject, ask, buttons };
+  /* One person under two Zoho contacts gets one wish. An inbox import makes a second contact with nothing on it but a name,
+     beside the one the team works with (Dec 28, 2026: a Priority 1 partner was on the New Year list twice). Such a bare
+     copy stands for the one other contact of that name; two bare ones, or two that both say something, are left alone.
+     `list`: { id, name, bare }. Returns Map(copy's id -> the id it stands for). */
+  function copies(list) {
+    const key = (v) => str(v).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L} ]+/gu, ' ').split(/\s+/).filter((w) => w.length > 1).join(' ');
+    const by = new Map(); const out = new Map();
+    (list || []).forEach((r) => { const k = key(r.name); if (!k.includes(' ')) return; if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
+    by.forEach((rows) => { const real = rows.filter((r) => !r.bare); if (rows.length > 1 && real.length === 1) rows.forEach((r) => { if (r.bare) out.set(str(r.id), str(real[0].id)); }); });
+    return out;
+  }
+
+  return { copies, OCCASIONS, GROUPS, FIRST, RECORD, get, dayOf, shift, between, nearest, next, tag, inSeason, due, dueFor, coming, known, fits, listed, said, groupOf, order, WAYS, placeOf, owners, ownerOf, senderOf, connection, from, landOf, phoneOf, firstName, ready, subject, ask, buttons };
 }));
