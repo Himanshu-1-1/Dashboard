@@ -74,7 +74,28 @@
      Dec 10, 2026), whether or not the person is also in the B2B campaign. `z` is their qa_contact_rows row. */
   const FN_NOTE = 'Mack may know more about them than we have on record, so check with him before the meeting.';
   const fnNoteOf = (z) => (z && Array.isArray(z.camps) && z.camps.includes('fn') ? { label: z.camps.includes('rp') ? 'Founder Network and B2B' : 'Founder Network', text: FN_NOTE } : null);
-  const rules = { groupActions, numberOf, attentionOf, mergeHeld, fnNoteOf, STALE_DAYS };
+  /* Until Dec 23, 2026 every part of a brief was cut at a number of characters, some in the middle of a word. One of those
+     shows its whole sentences. Later ones are never cut, so they are left as they are. */
+  const CUT_UNTIL = Date.parse('2026-12-23T11:33:00Z');
+  const whole = (v) => {
+    const t = str(v).trim();
+    if (!t || /[.!?…:][”"')\]]*$/.test(t)) return t;
+    /* a title, an initial or a short form with a full stop is not the end of a sentence */
+    const ends = [...t.matchAll(/(?<!\b(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof|vs|No|Inc|Co|Corp|Ltd|etc|e\.g|i\.e|[A-Z]))[.!?][”"')]?(?=\s+[“"'(]?[A-Z0-9])/g)]; const last = ends[ends.length - 1];
+    return last ? t.slice(0, last.index + last[0].length) : t.replace(/[\s,;]+\S*$/, '').replace(/[.,;:]+$/, '') + '…';
+  };
+  const PARTS = ['stage', 'who', 'last_told', 'open', 'lead', 'validate', 'ask', 'outcome', 'attention'];
+  const MORE = ['person', 'company', 'ecosystem', 'priority', 'fit', 'mutual', 'proof'];
+  const mend = (b) => {
+    if (!b) return b;
+    const used = Array.isArray(b.used) && b.used.length ? { used: b.used.map(mend) } : {};
+    if (!(Date.parse(b.at) < CUT_UNTIL)) return { ...b, ...used };
+    const out = { ...b, ...used }; PARTS.forEach((k) => { if (out[k]) out[k] = whole(out[k]); });
+    if (b.why) out.why = { ...b.why, text: whole(b.why.text), ask: whole(b.why.ask) };
+    if (b.detail) { out.detail = { ...b.detail }; MORE.forEach((k) => { if (out.detail[k]) out.detail[k] = whole(out.detail[k]); }); }
+    return out;
+  };
+  const rules = { groupActions, numberOf, attentionOf, mergeHeld, fnNoteOf, mend, STALE_DAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   if (!root || !root.document || !root.dash || root.CC_MEETBRIEF) return;
 
@@ -105,7 +126,7 @@
     if (list !== lastList) {
       lastList = list;
       byZid = new Map();
-      (list || []).forEach((r) => { if (r && r.kind_row === 'brief' && r.zid) byZid.set(str(r.zid), r); });
+      (list || []).forEach((r) => { if (r && r.kind_row === 'brief' && r.zid) byZid.set(str(r.zid), mend(r)); });
     }
     return byZid;
   };
@@ -278,34 +299,56 @@
     return det;
   };
 
+  /* The whole card folds to one line (Hemang, Dec 28, 2026: "Can you make this collapsible"), as Who to contact, in order
+     does: open the first time, then the way this browser last left it, for whoever is opened next. */
+  const SHUT = 'cc-brief-meeting-shut-v1';
+  let shut = null;
+  const isShut = () => { if (shut == null) { try { shut = root.localStorage.getItem(SHUT) === '1'; } catch (err) { shut = false; } } return shut; };
+  const setShut = (v) => { shut = v; try { if (v) root.localStorage.setItem(SHUT, '1'); else root.localStorage.removeItem(SHUT); } catch (err) { /* private mode: the choice lasts the visit */ } };
+
   const whereOf = (m) => (m.mode === 'online' ? 'Online' : m.mode === 'in_person' ? 'In person' + (m.place ? ', ' + m.place : '') : '');
 
-  /* One person's brief. opts.compact: the brief without the detail, for the row in Meetings today and coming up. */
+  /* One person's brief. opts.compact: the brief without the detail, for the row in Meetings today and coming up.
+     opts.fold: the card can be put away, for the top of a person's page. */
   const node = (zid, opts) => {
     const row = get(zid);
     if (!row) return null;
     const o = opts || {};
     const key = str(zid) + (o.compact ? ':c' : '');
     const today = todayCT();
-    const box = el('section', 'cc-mb' + (o.compact ? ' cc-mb-compact' : ''));
-    box.dataset.zid = str(zid);
-    box.dataset.norl = '1';
-    box.setAttribute('aria-label', 'Meeting brief');
+    const card = el('section', 'cc-mb' + (o.compact ? ' cc-mb-compact' : ''));
+    card.dataset.zid = str(zid);
+    card.dataset.norl = '1';
+    card.setAttribute('aria-label', 'Meeting brief');
+    const box = o.fold ? el('div', 'cc-mb-in') : card;
     const m = row.meeting;
     const facts = factsOf(zid);
     const held = mergeHeld(facts ? facts.days : [], row.held, (h) => (typeof root.CC_MEET_VOID === 'function' ? root.CC_MEET_VOID(str(zid), h.day, { zoho: Boolean(h.done), fireflies: Boolean(h.rec) }) : null));
     const num = facts || held.days.length ? numberOf(held.days, m ? m.day : null) : null;
     if (num) num.extra = held.extra.filter((d) => !m || d < m.day);
 
-    const head = el('header', 'cc-mb-head');
+    /* a meeting further off than the job looks, or booked since it ran: the page knows of it, the brief does not */
+    const coming = !m && facts && facts.next && new Date(facts.next).getTime() > Date.now() ? new Date(facts.next).toISOString() : null;
+    const soon = coming ? `${dayF(ctDay(coming), true)}, ${timeF(coming, CT)} CT` : '';
+    const g = groupActions(row.actions, today);
+    const head = el(o.fold ? 'summary' : 'header', o.fold ? 'cc-mb-sum' : 'cc-mb-head');
     const h = el(o.compact ? 'h4' : 'h3', 'cc-mb-title', m ? 'Meeting brief' : row.last_meeting ? `Meeting brief, after the ${dayF(row.last_meeting)} meeting` : 'Meeting brief');
     head.append(h);
     if (num && m && (!facts || facts.exact || !o.compact)) {
       const badge = el('span', 'cc-mb-badge', 'Interaction #' + num.upcoming);
       badge.title = num.held ? `${plural(num.held, 'meeting')} held before this one, the last on ${dayF(num.last)}.` : 'No meeting held before this one on record.';
-      head.append(badge);
+      head.append(' ', badge);
     }
-    box.append(head);
+    if (o.fold) {
+      /* put away, the line still says which meeting it is for, or how old it is, and what is late */
+      const late = g.overdue.length ? plural(g.overdue.length, 'action item') + ' overdue' : '';
+      head.append(' ', el('span', 'cc-mb-glance', [m ? `${dayF(m.day, true)}, ${timeF(m.at, CT)} CT` : coming ? `Next meeting ${soon}` : `Written ${dayF(ctDay(row.at))}`, late].filter(Boolean).join(' · ')));
+      const det = el('details', 'cc-mb-whole');
+      det.open = !isShut();
+      det.append(head, box);
+      det.addEventListener('toggle', () => { if (det.isConnected && det.open === isShut()) setShut(!det.open); });
+      card.append(det);
+    } else box.append(head);
     if (m) {
       const when = el('p', 'cc-mb-when');
       const t = el('strong', null, `${dayF(m.day, true)}, ${timeF(m.at, CT)} CT`);
@@ -313,7 +356,8 @@
       when.append(t);
       [whereOf(m), m.title ? '“' + m.title + '”' : '', row.by ? 'Led by ' + row.by : ''].filter(Boolean).forEach((x) => when.append(document.createTextNode(' · ' + x)));
       box.append(when);
-    } else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
+    } else if (coming) box.append(el('p', 'cc-mb-when', `Next meeting ${soon}. This brief is from ${dayF(ctDay(row.at))}; a new one is written in the week before the meeting.`));
+    else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
     if (row.stage) box.append(para(row.stage, 'cc-mb-stage'));
 
     const fnNote = row.nz ? null : fnNoteOf(personOf(zid));
@@ -328,7 +372,6 @@
 
     box.append(el(o.compact ? 'h5' : 'h4', 'cc-mb-sub', 'The brief'), execOf(row, row, today));
 
-    const g = groupActions(row.actions, today);
     if (o.compact) {
       const foot = el('p', 'cc-mb-foot');
       foot.append(document.createTextNode((row.actions || []).length ? `Action items: ${countsText(g)}. ` : 'No action items on record. '));
@@ -341,7 +384,7 @@
         foot.append(b);
       }
       box.append(foot);
-      return box;
+      return card;
     }
 
     box.append(fold(key, 'detail', 'Detailed brief', () => detailOf(row, row, today, num), false));
@@ -390,7 +433,7 @@
       foot.append(a);
     }
     box.append(foot);
-    return box;
+    return card;
   };
 
   /* ---------- the contact brief: first thing under the header ---------- */
@@ -404,7 +447,7 @@
     if (!m || !has(m[1])) { if (have) have.remove(); return; }
     if (have && have.dataset.zid === m[1]) return;
     if (have) have.remove();
-    const n = node(m[1]);
+    const n = node(m[1], { fold: true });
     if (!n) return;
     (pnl.querySelector(':scope > .cc-fd-reach') || head).after(n);
   };

@@ -58,6 +58,8 @@
 .cc-ask-brief { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); }
 .cc-ask-brief h3 { margin: 0; font-size: 15px; font-weight: var(--cds-font-weight-medium, 500); }
 .cc-ask-brief .cc-ask-log { max-height: 40vh; }
+.cc-ask-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.cc-agent-note:empty { display: none; }
 
 /* under a suggested message */
 .cc-ask-draft { display: grid; gap: 6px; margin: 6px 0; }

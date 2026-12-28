@@ -346,6 +346,9 @@ test('the record a question starts from, and the people a question names', async
   const small = await d.record(PAT, 3500);
   assert.ok(small.text.length <= 3500, String(small.text.length)); assert.match(small.text, /oldest (?:is|are) not shown/);
   assert.equal(await d.record('123'), null);
+  /* the same record for an agent of one's own: no ids and no word of the lookups, which it does not have */
+  const mine = (await d.record(PAT, 0, true)).text; assert.ok(/read_item|\[\d{5,}\]/.test(r.text) && !/read_item|search_history|get_person|\[\d{5,}\]/.test(mine));
+  const shorter = (await d.record(PAT, 3500, true)).text; assert.ok(!/search_history/.test(shorter)); assert.match(shorter, /oldest are left out for length/);
   const named = d.namedIn('What should Mack say to Patrice Lindqvist before the call with Dorothea Quillby?');
   assert.deepEqual(named.map((p) => p.name).sort(), ['Dorothea Quillby', 'Patrice Lindqvist']);
   assert.equal(d.namedIn('Where is Samuel Brackenridge?').length, 0, 'two people of one name: Claude asks which');

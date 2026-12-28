@@ -505,7 +505,10 @@
     if (!z || z.dnc) return;
     const first = str(z.first || z.name).split(/\s+/)[0];
     const box = el('section', 'cc-ask-brief');
-    box.append(el('h3', null, `Ask Claude about ${first}`));
+    const top = el('div', 'cc-ask-top'); top.append(el('h3', null, `Ask Claude about ${first}`)); box.append(top);
+    /* the same record for an agent of one's own (agent-copy.js) */
+    const own = window.CC_AGENT_COPY ? window.CC_AGENT_COPY.button({ zid, name: z.name, typed: () => (chats.get('person:' + zid) || {}).typed }) : null;
+    if (own) { top.append(own.button); box.append(own.note); }
     box.append(chat('person:' + zid, {
       kind: 'person', screen: 'the contact brief', zid, placeholder: `Ask about ${first}, or ask for a message to send…`,
       what: () => `everything on record with ${z.name}`,
