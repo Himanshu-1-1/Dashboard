@@ -363,27 +363,28 @@
     return w && w.state === 'owed' ? { ch: CH_WORD[w.msg.ch] || 'message', at: new Date(w.msg.t).toISOString(), skip: F.closedRef ? F.closedRef(b.id, w.msg) : null } : null;
   };
 
-  /* The one next step, first match wins — the same order the B2B Today plan uses, widened to contacts outside B2B. */
+  /* The one next step, first match wins — the same order the B2B Today plan uses, widened to contacts outside B2B. `key`
+     names the step for whatever else follows it: what Copy for your own AI agent asks for (agent-copy.js). */
   const stepFor = (b) => {
     const ask = b.brief && Array.isArray(b.brief.ask_next) && b.brief.ask_next.length ? clip(b.brief.ask_next[0], 110) : '';
     const overdue = b.tasks.find((t) => t.Due_Date && t.Due_Date < todayCT());
     const openDeal = b.deals.find((d) => !/^Closed/i.test(String(d.stage || '')));
-    if (b.z.dnc) return { text: 'Do not contact: this record is marked Do Not Contact in Zoho.', tone: 'bad' };
-    if (b.reply) return { text: `Reply to their ${b.reply.ch} of ${dayF(b.reply.at)}`, tone: 'now' };
-    if (b.ag && b.ag.state === 'Out for signature') return { text: `Chase the signature on the referral agreement${b.ag.sent ? ` sent ${dayF(b.ag.sent)}` : ''}`, tone: 'now' };
-    if (b.next) return { text: `Prepare for ${atF(b.next)}${hasMeetBrief(b.id) ? '; read the meeting brief above' : b.brief ? '; read their meeting brief below' : ''}`, tone: 'ok' };
-    if (b.ag && b.ag.state === 'Expired, not re-sent') return { text: 'Re-send the referral agreement; the last copy expired', tone: 'now' };
-    if (overdue) return { text: `Close or re-date the overdue task: ${clip(overdue.Subject, 90)}`, tone: 'now' };
+    if (b.z.dnc) return { key: 'dnc', text: 'Do not contact: this record is marked Do Not Contact in Zoho.', tone: 'bad' };
+    if (b.reply) return { key: 'reply', text: `Reply to their ${b.reply.ch} of ${dayF(b.reply.at)}`, tone: 'now' };
+    if (b.ag && b.ag.state === 'Out for signature') return { key: 'sign', text: `Chase the signature on the referral agreement${b.ag.sent ? ` sent ${dayF(b.ag.sent)}` : ''}`, tone: 'now' };
+    if (b.next) return { key: 'meet', text: `Prepare for ${atF(b.next)}${hasMeetBrief(b.id) ? '; read the meeting brief above' : b.brief ? '; read their meeting brief below' : ''}`, tone: 'ok' };
+    if (b.ag && b.ag.state === 'Expired, not re-sent') return { key: 'resend', text: 'Re-send the referral agreement; the last copy expired', tone: 'now' };
+    if (overdue) return { key: 'task', text: `Close or re-date the overdue task: ${clip(overdue.Subject, 90)}`, tone: 'now' };
     const loose = b.openCommits.find((c) => !b.tasks.some((t) => sameWork(t.Subject, c.text)));
-    if (loose) return { text: `Settle the open commitment: ${clip(loose.text, 110)}`, tone: 'now' };
+    if (loose) return { key: 'promise', text: `Settle the open commitment: ${clip(loose.text, 110)}`, tone: 'now' };
     /* The bot's own next action, where no CRM fact above it is more specific. It sits here rather than above the
        Zoho branches because a reply owed or an unsigned agreement is the harder commitment; both stay visible in the
        brief either way, which is what treating the note as intelligence means in practice. */
-    if (b.note && b.note.next && !b.note.settled) return { text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
-    if (!b.n) return { text: b.z.li === 'Requested' ? 'The LinkedIn request is still pending: follow it up, or try email' : 'Ask for a first meeting', tone: 'ok' };
-    if (openDeal && openDeal.next_step) return { text: `${clip(openDeal.next_step, 110)} (from the deal ${openDeal.deal})`, tone: 'ok' };
-    if (b.since != null && b.since >= QUIET_DAYS) return { text: `Suggest a follow-up call; last met ${dayF(b.last)}${ask ? `. Ask next: ${ask}` : ''}`, tone: 'ok' };
-    return { text: `Follow up on the meeting of ${dayF(b.last)}${ask ? `: ${ask}` : ''}`, tone: 'ok' };
+    if (b.note && b.note.next && !b.note.settled) return { key: 'note', text: clip(b.note.next, 130), tone: b.note.waiting ? 'ok' : 'now' };
+    if (!b.n) return { key: 'first', text: b.z.li === 'Requested' ? 'The LinkedIn request is still pending: follow it up, or try email' : 'Ask for a first meeting', tone: 'ok' };
+    if (openDeal && openDeal.next_step) return { key: 'deal', text: `${clip(openDeal.next_step, 110)} (from the deal ${openDeal.deal})`, tone: 'ok' };
+    if (b.since != null && b.since >= QUIET_DAYS) return { key: 'quiet', text: `Suggest a follow-up call; last met ${dayF(b.last)}${ask ? `. Ask next: ${ask}` : ''}`, tone: 'ok' };
+    return { key: 'follow', text: `Follow up on the meeting of ${dayF(b.last)}${ask ? `: ${ask}` : ''}`, tone: 'ok' };
   };
 
   /* A Zoho task and a commitment the bot found in a conversation are often the same promise written twice, so the
@@ -1157,13 +1158,16 @@
      `cos.js` loads before this file, so it calls through this global at click time rather than holding a reference. */
   window.CC_BRIEF = (id) => { if (id) open(String(id)); };
   /* The days a meeting was held with someone, counted the way this brief counts them (meetbrief.js numbers the upcoming
-     meeting from it, so the number can never disagree with the Meetings line here). */
+     meeting from it, so the number can never disagree with the Meetings line here). `need` is where things stand with them,
+     the page's own next step and the days it rests on, never anything somebody wrote (agent-copy.js). */
   window.CC_BRIEF_FACTS = (id) => {
     index();
     if (!byId || !byId.get(String(id))) return null;
     const b = gather(String(id));
     /* exact: nothing still to load can change the count (a B2B partner's days are already reconciled; anyone else's
        wait on the Chief of Staff history for calendar and recorded meetings) */
-    return { days: b.days.map((d) => d.day), next: b.next || null, exact: Boolean(b.mtg) || feedState === 'ok' || feedState === 'none' };
+    return { days: b.days.map((d) => d.day), next: b.next || null, exact: Boolean(b.mtg) || feedState === 'ok' || feedState === 'none',
+      need: { key: stepFor(b).key, signed: String(b.z.priority) === '99', ch: b.reply ? b.reply.ch : '', at: b.reply ? dayF(b.reply.at) : '', sent: b.ag && b.ag.sent ? dayF(b.ag.sent) : '', next: b.next ? atF(b.next) : '', last: b.last ? dayF(b.last) : '',
+        spoke: Boolean(b.n || b.lastIn || (b.mail && b.mail.n_in > 0) || (b.li && b.li.last_in)) } };
   };
 })();

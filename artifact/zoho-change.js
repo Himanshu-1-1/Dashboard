@@ -764,7 +764,7 @@
       if (lead.why) go.title = lead.why;
       const other = el('select', 'cc-zc-sel cc-zc-other');
       other.setAttribute('aria-label', `Pick another Priority for ${p.name}`);
-      other.append(new Option('Other…', ''), ...['1', '3', '5', '9', ...(p.priority === '99' ? ['33'] : [])].filter((v) => v !== to && v !== p.priority).map((v) => new Option(`Priority ${v}${v === '9' ? ' (out of the network)' : v === '33' ? ' (signed, partnership ended)' : ''}`, v)));
+      other.append(new Option('Other…', ''), ...['1', '3', '5', '9', ...(p.priority === '99' ? ['33'] : [])].filter((v) => v !== to && v !== p.priority).map((v) => new Option(`Priority ${v}${v === '9' ? (p.b2b ? ' (inactive)' : ' (out of the network)') : v === '33' ? ' (signed, partnership ended)' : ''}`, v)));
       other.addEventListener('click', (e) => e.stopPropagation());
       other.addEventListener('change', () => { const v = other.value; other.value = ''; if (v) setPriority(p, v); });
       out.push(go, other);
@@ -916,8 +916,9 @@
        with Other, or the role picker; the follow-up list carries the I sent it control from marks.js instead. */
     document.querySelectorAll('table[data-zrev] > tbody > tr[data-zid]:not([data-zc])').forEach((tr) => {
       tr.dataset.zc = '1';
-      const kind = tr.closest('table').dataset.zrev; const zid = tr.dataset.zid; const cell = tr.lastElementChild;
-      const lead = kind === 'prio' && /^(1|3|5)$/.test(tr.dataset.zwant || '') ? { t: 'prio2', to: tr.dataset.zwant, why: tr.dataset.zwhy || '' }
+      /* the last cell, or the place a row keeps for it (priocheck.js: beside what the Priority should be) */
+      const kind = tr.closest('table').dataset.zrev; const zid = tr.dataset.zid; const cell = tr.querySelector('[data-zslot]') || tr.lastElementChild;
+      const lead = kind === 'prio' && /^(1|3|5|9)$/.test(tr.dataset.zwant || '') ? { t: 'prio2', to: tr.dataset.zwant, why: tr.dataset.zwhy || '' }
         : kind === 'norole' ? { t: 'pick', field: 'roles' } : null;
       if (lead && cell && /^\d+$/.test(zid || '')) rowBox((box) => cell.append(box), zid, lead);
     });

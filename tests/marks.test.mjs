@@ -133,6 +133,17 @@ test('a Possibly missed flag can be marked not needed: one flag, for everyone, a
   assert.equal(team.status, 403);
 });
 
+test('a Priority can be marked right as it is, up to a day that has come, by a login that may change Zoho', async () => {
+  const { call, rows } = setup(); const ref = `${C1}|${shift(-3)}|9`;
+  const a = await call('POST', '/marks', { body: { kind: 'prio_ok', ref } }); assert.equal(a.status, 200); assert.equal(a.json.mark.by, 'Shruti');
+  assert.equal((await call('POST', '/marks', { user: 'Mack', body: { kind: 'prio_ok', ref } })).json.repeated, true);
+  for (const bad of [C1, `${C1}|9`, `${C1}|${shift(-3)}`, `${C1}|${shift(-3)}|11`, `${C1}|${shift(-3)}|99`, `${C1}|${shift(2)}|9`, `${C1}|2026-02-31|9`]) assert.equal((await call('POST', '/marks', { body: { kind: 'prio_ok', ref: bad } })).status, 400, bad);
+  assert.equal((await call('POST', '/marks', { user: 'Devjet', body: { kind: 'prio_ok', ref } })).status, 403);
+  assert.deepEqual((await call('GET', '/marks', { user: 'Devjet' })).json.marks.map((m) => [m.kind, m.ref]), [['prio_ok', ref]], 'everyone signed in sees it');
+  assert.equal((await call('POST', '/marks/clear', { user: 'Mack', body: { kind: 'prio_ok', ref } })).status, 200);
+  assert.equal(rows('marks').length, 0);
+});
+
 /* ---------- wishes (Dec 24, 2026) ---------- */
 test('a wish that was sent is ticked once for everyone, by person, occasion and year, with a channel only when one is known', async () => {
   const { call, rows } = setup(); const ref = `${C1}|christmas-2026`;
