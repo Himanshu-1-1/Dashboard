@@ -17,6 +17,11 @@
      nz_dismiss      ref "<the bot's 16-hex key>" (Hemang, Dec 22, 2026): leave this person off People we talk with
                      who are not in Zoho for everyone; their messages still count as follow-ups. Restorable.
 
+     prio_ok         ref "<Zoho contact id>|<Central-time day>|<Priority>" (Hemang, Dec 28, 2026): a teammate says this
+                     person's Priority is right as it is, knowing what had happened up to that day. It takes them off In the
+                     wrong Priority (artifact/priocheck.js) until something newer happens or their Priority changes. It never
+                     changes the Priority: that is Zoho's, and has its own confirmed button.
+
      wish_sent       ref "<Zoho contact id>|<occasion>-<year>" (Hemang, Dec 24, 2026): a teammate sent this person the wish
                      for that occasion (artifact/wishes.js names them), so nobody sends a second one. The mark holds who,
                      when and, when it is known, the channel; never the words. It is no follow-up and no answer: it moves
@@ -43,6 +48,7 @@ const KINDS = {
   sent: { re: new RegExp(`^(${ZID})\\|(${DAY})$`), day: true, back: 7, channel: true, light: true },
   missed_skip: { re: /^(reply|met|intro|promise|later|quiet|ask|said):[A-Za-z0-9:_-]{3,90}$/, light: true },
   nz_dismiss: { re: /^[0-9a-f]{16}$/ },
+  prio_ok: { re: new RegExp(`^(${ZID})\\|(${DAY})\\|(?:1|3|5|9)$`), day: true },
   wish_sent: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})-20\\d{2}$`), channel: 'maybe', wish: true, light: true },
   wish_on: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_off', wish: true, light: true },
   wish_off: { re: new RegExp(`^(${ZID})\\|([a-z][a-z0-9_]{2,19})$`), other: 'wish_on', wish: true, light: true },

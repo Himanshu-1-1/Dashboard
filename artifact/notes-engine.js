@@ -184,7 +184,7 @@
       let j = i;
       while (j < messages.length && messages[j].unknown) j += 1;
       const run = messages.slice(i, j);
-      const sig = SIGNOFF_RE.exec(run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''));
+      const said = run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''); const sig = SIGNOFF_RE.exec(said) || LONE_NAME_RE.exec(said);
       if (sig && team.has(sig[1].toLowerCase())) {
         run.forEach((m) => { delete m.unknown; m.ours = true; m.signed = sig[1]; });
         /* The log line shows the bubble whole, not its last line ("Shruti"). */
@@ -366,12 +366,16 @@
      Measured on the 200 newest notes on Dec 1, 2026 and checked by hand: 136 ours, 55 theirs, 8 other, 1 meeting,
      with about one in twenty misread, mostly a teammate asking a teammate inside a partner chat. */
   const OUR_SUBJ = /^(?:[^,.]{0,90},\s*)?(?:(?:on|in) [\w ]{1,25}? (?=(?:we|our side|our team|shruti|mack)\b))?(?:(?:then|later|earlier|also|afterward|afterwards|today|yesterday|since then|so)\s+)?(?:(?!(?:we|our|shruti|mack)\b)[A-Z][\w.' -]{1,30}? and )?(?:our side|our team|we|shruti(?: shrivastava)?|mack(?: akhani)?|hemang|himanshu)\b(?:\s+(?:from|of|on)\s+(?:our side|our team|tech ?transpire|techtranspire))?(?:\s*\([^)]*\)|,[^,]{1,60},)?\s*([\s\S]*)$/i;
-  const SENT_VERB = /\b(?:sent|messaged|emailed|wrote|asked|reminded|followed up|nudged|pinged|replied|responded|proposed|offered|shared|told|checked|apologi[sz]ed|reached out|set up|connected|invited|thanked|congratulated|introduced|confirmed|suggested|said|agreed|acknowledged|greeted|called|forwarded|requested|promised|welcomed|traded|tried|texted|answered|accepted|scheduled|booked)\b/i;
+  const SENT_VERB = /\b(?:sent|messaged|emailed|wrote|asked|reminded|followed up|nudged|pinged|replied|responded|proposed|offered|shared|told|checked|apologi[sz]ed|reached (?:back )?out|resurfaced|circled back|set up|connected|invited|thanked|congratulated|introduced|confirmed|suggested|said|agreed|acknowledged|greeted|called|forwarded|requested|promised|welcomed|traded|tried|texted|answered|accepted|scheduled|booked)\b/i;
   const NOT_SENT = /^(?:\w+\s+)?(?:(?:has|have|had|is|are|was|were|did|does|do)\s+not|hasn't|haven't|hadn't|didn't|doesn't|don't|never|(?:has|have) yet to|is yet to)\b/i;
   const OUR_MSG = /\b(?:our (?:message|reply|email|note|outreach)|a linkedin outreach message addressed to|message from (?:our side|shruti|mack))\b(?![^.]*\b(?:hidden|not clear|unclear|cut off)\b)/i;
   const NOT_CONV = /\b(?:this is (?:a|an) [^.]{0,40}?(?:screen|screenshot|card|queue|dashboard|event|list)|not a (?:chat|conversation)|is a crm|calendar (?:sidebar )?screenshot|prospect list|public (?:comment|post))\b|\b(?:mack|shruti|himanshu|hemang) asked (?:our side|us|the team|hemang|himanshu|shruti|mack|in the)\b|\bsomeone asked (?:hemang|himanshu|mack|shruti)\b|\ba (?:zoho )?(?:crm )?(?:report|flyer)\b[^.]{0,80}\b(?:was )?(?:shared|posted)\b|\ba screenshot of the zoho\b|\bzoho crm screen was shared\b/i;
   const MET = /\b(?:(?:we|our side|our team|mack|shruti|hemang) met|met (?:\w+ )?in person|on an? \d+-minute (?:call|meeting)|(?:was|were) on an? (?:[\w-]+ ){0,3}call with|we (?:had|held) (?:a|an|our) [\w -]{0,20}(?:call|meeting)|during the (?:call|meeting))\b/i;
-  const AGAIN = /\b(?:follow(?:ed|ing)?[- ]?up|remind(?:ed|er)?|nudg\w*|chas(?:e|ed)|check(?:ed)?[- ](?:in|whether|if|back)|again|another|ping(?:ed)?|circl(?:e|ed) back|after (?:his|her|their|the) (?:reply|meeting|call)|reconnect\w*|catch(?:ing)? up)\b/i;
+  const AGAIN = /\b(?:follow(?:ed|ing)?[- ]?up|remind(?:ed|er)?|nudg\w*|chas(?:e|ed)|check(?:ed)?[- ](?:in|whether|if|back)|again|another|ping(?:ed)?|circl(?:e|ed) back|after (?:his|her|their|the) (?:reply|meeting|call)|reconnect\w*|resurfac\w*|reached back out|catch(?:ing)? up)\b/i;
+  /* "No reply from Dana is visible yet." is how the bot closes a note on a message of ours, whatever word it used for the
+     writing ("reached back out", "resurfaced"). "No reply from our side is visible" says the opposite (Dec 28, 2026:
+     eleven such notes were read as the other person writing, and counted as a two-way conversation nobody had had). */
+  const UNANSWERED = /\bno (?:reply|response|answer) from (?!(?:our|us|the team|mack|shruti|hemang|himanshu)\b)[^.]{1,40}? (?:is|was|has been) (?:visible|shown|seen|on record)\b/i;
   const OPENER = /\b(?:opener|intro(?:duction)? note|connection (?:message|request|note)|first message|cold (?:message|outreach)|get-to-know-you|introduc(?:ed|ing) (?:ourselves|us|our))\b/i;
   const sentences = (story) => squash(decodeEnts(str(story)).replace(/<[^>]+>/g, ' '))
     .replace(/^\s*[A-Za-z]{3,9}\.? \d{1,2}, \d{4}:\s*/, '')
@@ -386,8 +390,8 @@
     const ss = sentences(story);
     if (NOT_CONV.test(ss.join(' '))) return 'other';
     const mine = ss.filter(isOurs);
-    if (mine.length) {
-      const t = mine.join(' ');
+    if (mine.length || UNANSWERED.test(ss.join(' '))) {
+      const t = (mine.length ? mine : ss).join(' ');
       return AGAIN.test(t) ? 'followup' : OPENER.test(t) ? 'first' : 'sent';
     }
     return MET.test(ss.join(' ')) ? 'meeting' : 'theirs';
@@ -404,6 +408,8 @@
      the bot and falls back to kindOf. Reply means their message (Hemang, Dec 1, 2026), so it is never counted as ours.
      The tag is cut from the text before anything else reads it, so it never shows on screen and the date still parses. */
   const SIGNOFF_RE = /(?:^|[\s.!,])(?:warm regards|kind regards|best regards|regards|thanks|thank you|best|cheers|sincerely|warmly)[\s,.!:-]*([A-Za-z]+)[.!]?$/i;
+  /* "... and get to know each other. Mack": a teammate's name on its own after the last sentence (Dec 28, 2026) */
+  const LONE_NAME_RE = /[.!?]["”]?\s+([A-Z][a-z]+)[.!]?$/;
   const TAG_RE = /^([A-Z][a-z]{2} \d{1,2}, \d{4}: )\[([^\]]+)\] /;
   const TAG_KIND = { 'Reach out': 'first', 'Follow-up': 'followup', 'Reply': 'theirs', 'Meeting': 'meeting' };
   const tagOf = (text) => {

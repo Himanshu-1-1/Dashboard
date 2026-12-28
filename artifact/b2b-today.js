@@ -3137,6 +3137,14 @@
        Priority 3 list can be split into recent and older. */
     const thisYear = todayCT().slice(0, 4);
     const dayYF = (d) => { const x = String(d || '').slice(0, 10); return !x ? '' : x.slice(0, 4) === thisYear ? dayF(x) : fullDayF(x); };
+    /* Our newest message to each person, on any channel, beside their last reply (Dec 17, 2026 Sales Engine call: the
+       Priority 3 lists showed a reply from months ago and nothing of the follow-up sent last week, so nobody could tell
+       who was already being worked). From the follow-up list (follow.js), so the two cannot disagree. */
+    const twFV = window.CC_FOLLOW_VIEW;
+    const twSides = twFV && typeof twFV.sides === 'function' ? twFV.sides() : null;
+    /* Their newest message on a channel the sources below do not read, or newer than all of them: a WhatsApp chat, a text, a
+       LinkedIn message since the last export (Dec 28, 2026: a reply of Dec 26 stood under "older" as one of 2019). */
+    const newestOfTheirs = (id) => { const sd = twSides && twSides.get(String(id)); const day = sd && sd.heard ? ctDay(sd.heard) : null; return day ? { day, ch: sd.heardOn } : null; };
     const proofOf = (p) => {
       const out = []; const days = [];
       const add = (text, day) => { out.push(text); if (day && /^\d{4}-\d{2}-\d{2}/.test(String(day))) days.push(String(day).slice(0, 10)); };
@@ -3146,6 +3154,7 @@
       const sn = snBy.get(p.id); if (sn && LI_TWO.has(sn.status)) add(`LinkedIn (Shruti): ${String(LI_STATUS[sn.status] || sn.status).toLowerCase()}${sn.last ? ', last ' + dayYF(ctDay(sn.last)) : ''}`, sn.last ? ctDay(sn.last) : null);
       const tw = twBy.get(p.id); if (tw && !out.some((x) => x.startsWith('LinkedIn'))) add(`LinkedIn messages both ways (${tw.who === 'shruti' ? 'Shruti' : 'Mack'}): ${intF(tw.n_in)} from them, last ${dayYF(tw.last_in)}`, tw.last_in);
       const nt = ntBy.get(String(p.id)); if (nt) add(`Conversation note: they wrote back ${dayYF(nt.on)}`, nt.on);
+      const nw = newestOfTheirs(p.id); if (nw && !days.some((d) => d >= nw.day)) add(`${nw.ch && nw.ch !== 'Chat' ? nw.ch : 'A chat'}: they wrote ${dayYF(nw.day)}`, nw.day);
       return { proof: out, replied: days.sort().pop() || null };
     };
     const P3_RECENT_DAYS = 30;
@@ -3178,11 +3187,6 @@
       liBy.size || twAsOf.mack ? `Mack’s export ${liAsOf ? 'as of ' + dayF(liAsOf) : 'date unknown'}` : null,
       snBy.size || twAsOf.shruti ? `Shruti’s ${snAsOf ? 'as of ' + dayF(snAsOf) : 'date unknown'}` : 'Shruti’s LinkedIn is not in this build',
     ].filter(Boolean).join('; ');
-    /* Our newest message to each person, on any channel, beside their last reply (Dec 17, 2026 Sales Engine call: the
-       Priority 3 lists showed a reply from months ago and nothing of the follow-up sent last week, so nobody could tell
-       who was already being worked). From the follow-up list (follow.js), so the two cannot disagree. */
-    const twFV = window.CC_FOLLOW_VIEW;
-    const twSides = twFV && typeof twFV.sides === 'function' ? twFV.sides() : null;
     const lastOursCol = twSides ? [['Last from us', (p) => { const sd = twSides.get(String(p.id)); return sd && sd.ours ? fullDayF(ctDay(sd.ours)) + (sd.oursLabel ? ' · ' + sd.oursLabel : '') : 'Never'; }]] : [];
     const TW_COLS = [
       ['Name', (p) => link('Contacts', p.id, p.name)],
@@ -3194,10 +3198,10 @@
       ...lastOursCol,
       ['Reply on record', (p) => (p.proof.length ? p.proof.join('; ') : 'None found: no meeting, email, LinkedIn reply or conversation note')],
     ];
-    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, LinkedIn messages both ways on Mack’s or Shruti’s account, or a conversation note from the Chief of Staff bot showing they wrote back after we wrote.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.${twSides ? ' Last from us is our newest message on any channel the dashboard reads (email, both LinkedIn accounts, the bot’s conversation notes, WhatsApp, or one marked as sent); select the column to sort by it.' : ''}`;
+    const twNote = `A two-way conversation means they replied: a meeting held (Zoho, Outlook or Fireflies), an email from them, LinkedIn messages both ways on Mack’s or Shruti’s account, a conversation note from the Chief of Staff bot showing they wrote back after we wrote, or a newer message on any channel the follow-up list reads.${srcGap.length ? ` Not in this build: ${srcGap.join(', ')}, so some replies may be missing.` : ''} LinkedIn comes from hand-made exports, not a live feed — ${liFresh}${stale.length ? `, so a reply since then is not here yet` : ''}. Meetings and email refresh hourly. Calls, texts or WhatsApp the team didn’t log can’t be seen.${twSides ? ' Last from us is our newest message on any channel the dashboard reads (email, both LinkedIn accounts, the bot’s conversation notes, WhatsApp, or one marked as sent); select the column to sort by it.' : ''}`;
     const since = (pr('all') || {}).tracked;
     kpi({ key: 'twoway', theme: 'good', icon: 'twoway', label: 'Two-way conversations', big: intF(twoWay.length + p3Talking.length),
-      sub: 'Priority 1 and 3 prospects who replied (meeting, email, LinkedIn or a conversation note)',
+      sub: 'Priority 1 and 3 prospects who replied: a meeting, or a message on any channel',
       blocks: [
         { title: 'Who replied', rows: [
           ['Priority 1', intF(twoWay.length), () => p3Table('Two-way conversations: Priority 1 who replied', TW_COLS, twoWay, twNote)],
@@ -3208,14 +3212,15 @@
         { title: since ? `New since ${dayF(since)} (Priority 3 to 1 while Connected)` : 'New (Priority 3 to 1 while Connected)', rows: evt('promoted') },
       ],
       /* Two things can be wrong at once: records needing a Priority move, and LinkedIn evidence too old to trust the
-         count at all. The staleness warning comes first, because it changes how the number itself should be read. */
+         count at all. The staleness warning comes first, because it changes how the number itself should be read. Who needs
+         a move is the row under the cards since Dec 28, 2026 (priocheck.js); without it the card says it, as before. */
       flag: [
         stale.length ? `LinkedIn evidence is out of date (${stale.join(', ')}), so replies on LinkedIn since then are not in this count \u2014 download fresh exports before reading it as flat.` : null,
-        p3Recent.length ? `${intF(p3Recent.length)} at Priority 3 replied in the last ${P3_RECENT_DAYS} days: check them and move the real conversations to 1.` : null,
-        p3Older.length ? `${intF(p3Older.length)} more at Priority 3 rest on older replies.` : null,
-        unproven.length ? `${intF(unproven.length)} at Priority 1 show no reply: confirm or move back to 3.` : null,
+        window.CC_PRIO ? null : p3Recent.length ? `${intF(p3Recent.length)} at Priority 3 replied in the last ${P3_RECENT_DAYS} days: check them and move the real conversations to 1.` : null,
+        window.CC_PRIO ? null : p3Older.length ? `${intF(p3Older.length)} more at Priority 3 rest on older replies.` : null,
+        window.CC_PRIO ? null : unproven.length ? `${intF(unproven.length)} at Priority 1 show no reply: confirm or move back to 3.` : null,
       ].filter(Boolean).join(' ') || null,
-      flagGo: unproven.length ? () => p3Table('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.') : null,
+      flagGo: unproven.length && !window.CC_PRIO ? () => p3Table('Priority 1 with no reply found', TW_COLS, unproven, twNote + ' Confirm the conversation and log it in Zoho, or move them back to Priority 3.') : null,
       flagLabel: unproven.length ? `List the ${intF(unproven.length)}` : null,
       go: () => p3Table('Two-way conversations: Priority 1 and 3 who replied', TW_COLS, [...twoWay, ...p3Talking],
         twNote + ` Listed: Priority 1 (${intF(twoWay.length)}), then Priority 3 (${intF(p3Talking.length)}; ${intF(p3Recent.length)} replied in the last ${P3_RECENT_DAYS} days), newest reply first. The ${intF(unproven.length)} at Priority 1 with no reply found open from the card’s flag line.`) });

@@ -15,7 +15,8 @@
 
    `window.CC_FOLLOW_VIEW.who()` is the same answer for every B2B partner at any Priority (does a message of theirs wait on
    us, on which channel, and what did our side last send): Today's queue, the email and LinkedIn cards, Who to talk to
-   next, My day and the contact brief all read it, so no two of them can disagree (Hemang, Dec 23, 2026). */
+   next, My day and the contact brief all read it, so no two of them can disagree (Hemang, Dec 23, 2026).
+   `talk(id)` is what it reads for one contact, whoever they are: each side's messages and the moments we met. */
 (() => {
   if (typeof document === 'undefined' || window.CC_FOLLOW_VIEW) return;
   const F = window.CC_FOLLOW;
@@ -136,20 +137,20 @@
     const V = window.CC_MEET_VOID; /* a meeting that did not take place answers nothing (marks.js) */
     /* messages a teammate said need no answer (marks.js); `SENT.rev()` above follows every kind of mark */
     const closed = F.closedIndex(window.CC_MARKS ? window.CC_MARKS.list('missed_skip') : []);
-    const all = [];
-    for (const p of ppl) {
-      if (p.dnc) continue;
-      const id = str(p.id); const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {}; const tc = touch.get('z:' + id) || null;
+    /* Every message of theirs and of ours on record for one contact, and the moments we met or spoke. The rows below are the
+       B2B partners still worked; `talk` answers for anyone in Zoho (priocheck.js asks about the ones at Priority 9). */
+    const talkOf = (id) => {
+      const m = mtg.get(id) || {}; const ml = mail.get(id) || {}; const l = li.get(id) || {}; const q = qa.get(id) || {}; const tc = touch.get('z:' + id) || null;
       const slug = q.li_slug || null;
       const sdm = slug && sn.get(slug) ? parse(sn.get(slug).dm) : null;
-      let ours = []; const theirs = []; const settled = [];
+      const ours = []; const theirs = []; const settled = [];
       const send = (at, ch, who, more) => put(ours, at, ch, ch + (who ? ` (${who})` : ''), Object.assign({ by: who || '' }, more));
       const get = (at, ch, more) => put(theirs, at, ch, ch, more);
 
       send(ml.last_out, 'Email', boxName(ml.last_out_by)); get(ml.last_in, 'Email');
       const md = mailDay.get(id); if (md) send(md.day, 'Email', str(md.by));
 
-      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { need: Boolean(need), upto: F.reviewedTo(last, asOf), note } : { note });
+      const read = (status, need, last, asOf, note) => (status && status !== 'none' ? { status, need: Boolean(need), upto: F.reviewedTo(last, asOf), note } : { note });
       send(l.last_out, 'LinkedIn', 'Mack'); get(l.last_in, 'LinkedIn', { ...read(l.status, l.reply_needed, l.last_in, l.as_of, l.note), to: ['Mack'] });
       if (sdm) { send(sdm.last_out, 'LinkedIn', 'Shruti'); get(sdm.last_in, 'LinkedIn', { ...read(sdm.status, sdm.reply_needed, sdm.last_in, sn.get(slug).export_date, sdm.note), to: ['Shruti'] }); }
       for (const r of (slug && tw.get(slug)) || []) { send(r.last_out, 'LinkedIn', str(r.who)[0] ? boxName(r.who) : ''); get(r.last_in, 'LinkedIn', str(r.who)[0] ? { to: [boxName(r.who)] } : undefined); }
@@ -190,9 +191,14 @@
          us were invited to: that is no answer to a message. */
       (m.sources || []).forEach((x) => { if (x.zoho || x.fireflies || !tcR) settled.push({ t: F.ms(x.day), day: x.day }); });
       const booked = { next: F.ms(tc ? tc.next : m.next), invited: tc ? F.ms(tc.inv) : NaN };
-
-      ours = clocked(ours);
-      const sides = { ours: newestOf(ours), theirs: newestOf(theirs) };
+      return { m, q, l, slug, sdm, ours: clocked(ours), theirs, settled, booked };
+    };
+    const all = [];
+    for (const p of ppl) {
+      if (p.dnc) continue;
+      const id = str(p.id);
+      const { m, q, l, slug, sdm, ours, theirs, settled, booked } = talkOf(id);
+      const sides = { ours: newestOf(ours), theirs: newestOf(theirs), heard: newestOf(theirs.filter((e) => str(e.text).trim() || e.v || e.note || e.status || !/note/.test(str(e.label)))) };
       const nothing = sides.theirs && F.verdictOf(sides.theirs) === 'no';
       const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const dr = drafts.get(id) || null;
@@ -213,9 +219,10 @@
       });
     }
     /* When each side last wrote, for every partner whatever their Priority: other cards read this, so "our last message" is
-       one answer everywhere (Dec 17, 2026). The ordered list is Priority 1, 3 and 99. */
-    const sides = new Map(all.map((r) => [r.id, { ours: r.lastOurs, oursLabel: r.oursLabel, theirs: r.lastTheirs, theirsLabel: r.theirsLabel }]));
-    memo = { src, out: { all, people: all.filter((r) => ['1', '3', '99'].includes(r.priority)), sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
+       one answer everywhere (Dec 17, 2026). `heard` leaves out a note that names no sender: it may as well be ours. The
+       ordered list is Priority 1, 3 and 99. */
+    const sides = new Map(all.map((r) => [r.id, { ours: r.lastOurs, oursLabel: r.oursLabel, theirs: r.lastTheirs, theirsLabel: r.theirsLabel, heard: r.sides.heard ? r.sides.heard.t : null, heardOn: r.sides.heard ? r.sides.heard.ch : '' }]));
+    memo = { src, out: { all, talk: talkOf, people: all.filter((r) => ['1', '3', '99'].includes(r.priority)), sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
     return memo.out;
   };
   /* whether a reply is owed depends on the time of day, so it is worked out when it is asked for */
@@ -370,7 +377,8 @@
     anchor.before(card);
     return true;
   };
-  window.CC_FOLLOW_VIEW = { render, who, draftBox, run: () => { const b = build(); return b && b.run ? { at: F.ms(b.run.at), pending: b.run.pending || 0 } : null; }, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
+  const talk = (id) => { const b = build(); return b ? b.talk(str(id)) : null; };
+  window.CC_FOLLOW_VIEW = { render, who, talk, draftBox, run: () => { const b = build(); return b && b.run ? { at: F.ms(b.run.at), pending: b.run.pending || 0 } : null; }, people: () => { const b = build(); return b ? F.rank(b.people.map((r) => answered(r, Date.now())), Date.now()) : null; }, sides: () => { const b = build(); return b ? b.sides : null; } };
   const start = () => { if (mount()) { window.dash.onData(render, 'today'); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

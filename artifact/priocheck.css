@@ -1,0 +1,19 @@
+/* Who is in the wrong Priority (priocheck.js): a folded row above the two 45-day checks in the Priority 3 panel, in their
+   look (p3check.css). Amber, not red: something to put right, with no day that has passed. */
+.cc-pw-has { border-color: var(--color-warn); }
+.cc-pw-has .cc-p3c-count { color: var(--color-warn); }
+.cc-pw .cc-p3c-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; }
+.cc-pw-moves { color: var(--color-fg-muted); font-weight: 400; font-size: 13px; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.cc-pw-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-pw-tbl td { vertical-align: top; }
+.cc-pw-now, .cc-pw-fix > b { white-space: nowrap; }
+.cc-pw-fix { min-width: 316px; }
+.cc-pw-slot select { width: 92px; }
+.cc-pw-fix > b { margin-right: 8px; }
+.cc-pw-slot .cc-zc-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.cc-pw-right { padding-inline: 2px; }
+.cc-pw-fix:has(.cc-zc-done) .cc-pw-right { display: none; }
+.cc-pw-why { min-width: 26ch; max-width: 52ch; line-height: 1.45; }
+.cc-pw-why .cc-p3c-src { margin-top: 2px; }
+.cc-pw-more { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.cc-pw-kept { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; }

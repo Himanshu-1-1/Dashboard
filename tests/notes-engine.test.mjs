@@ -528,10 +528,11 @@ test('exact messages: an Unknown sender whose message ends on a teammate\'s sign
   assert.equal(ed.messages[0].ours, true); assert.equal(ed.messages[0].signed, 'Shruti'); assert.ok(!ed.messages[0].unknown);
   assert.equal(ed.logOurs, true); assert.deepEqual(ed.ourDays, ['2026-12-02']); assert.equal(ed.kind, 'sent');
   assert.equal(note('Thanks, Mack.').messages[0].ours, true);
+  assert.equal(note('Would be great to stay connected and get to know each other. Mack').messages[0].signed, 'Mack', 'the name alone after the last sentence (Dec 28, 2026)');
   const split = N.parseNote(xrow('s2', 'Dec 2, 2026: Exact messages:\nUnknown (Dec 2): "teams. Would be great to stay connected."\nUnknown (Dec 2): "Regards"\nUnknown (Dec 2): "Shruti"\nLogged from a shared screenshot.'));
   assert.ok(split.messages.every((m) => m.ours && m.signed === 'Shruti'), 'a sign-off split across lines still signs the whole run');
   assert.equal(split.logOurs, true); assert.equal(split.logLine, 'teams. Would be great to stay connected. Regards Shruti', 'the log line is the whole bubble'); assert.equal(split.aboutMeeting, false, 'a cut-off "teams." is not a Teams meeting');
-  for (const m of ['Regards Priya', 'Shruti mentioned you, regards', 'Talk soon', 'Best wishes']) {
+  for (const m of ['Regards Priya', 'Shruti mentioned you, regards', 'Talk soon', 'Best wishes', 'Great to connect. Priya', 'I spoke with Mack']) {
     const n = note(m); assert.equal(n.messages[0].ours, false, m); assert.equal(n.messages[0].unknown, true, m); assert.equal(n.logOurs, false, m);
   }
 });
@@ -590,6 +591,32 @@ test('a note that says our side was on a call with them is a call, not a message
   /* asking for one, or their own words about one, is not */
   assert.equal(N.kindOf('Dec 7, 2026: Dana Reyes asked for a call with our side next week.'), 'theirs');
   assert.equal(N.kindOf('Dec 7, 2026: Our side asked Dana Reyes for a call next week.'), 'sent');
+});
+
+test('a note that ends on "No reply from them is visible yet" is a message of ours, whatever word it uses (Dec 28, 2026)', () => {
+  for (const t of [
+    'Dec 3, 2026: Mack reached back out to Dana on LinkedIn after several years, sharing what he has started since. No reply from Dana is visible yet.',
+    'Dec 3, 2026: Mack reconnected with Dana on LinkedIn after a long gap. He recalled her work and suggested a quick catch-up. No reply from Dana is visible yet.',
+    'Dec 4, 2026: Mack resurfaced his earlier LinkedIn message to Dana in case it got buried. No reply from Dana is visible yet.',
+  ]) assert.equal(N.kindOf(t), 'followup', t);
+  for (const t of [
+    'Dec 4, 2026: Mack’s note to Dana went out on LinkedIn. No reply from Dana is visible yet.',
+    'Dec 4, 2026: Mack put a LinkedIn message in front of Dana. No response from Dana Reyes has been seen.',
+  ]) assert.equal(N.kindOf(t), 'sent', t);
+  for (const t of [
+    'Dec 1, 2026: Dana sent a Thanksgiving note over LinkedIn. No reply from our side is visible.',
+    'Dec 1, 2026: Dana reached back out on LinkedIn. No response from Mack is visible yet.',
+    'Dec 1, 2026: Dana asked for the date. No reply from us was seen that day.',
+    'Dec 1, 2026: Dana shared a post. No reply is visible.',
+  ]) assert.equal(N.kindOf(t), 'theirs', t);
+  /* "We reconnected with ..." alone is a talk both had, as before */
+  assert.equal(N.kindOf('Dec 1, 2026: We reconnected with Dana in the group chat. Dana said she is doing well.'), 'theirs');
+  /* so nobody who never answered counts as a two-way conversation */
+  const two = N.firstTwoWay([
+    note('1', '900', 'Dec 9, 2026: Mack reached back out to Dana on LinkedIn after a long gap. No reply from Dana is visible yet.', '2026-12-09T18:00:00-06:00'),
+    note('2', '900', 'Dec 9, 2026: Our side sent Dana a LinkedIn message.', '2026-12-09T19:00:00-06:00'),
+  ].map((r) => N.parseNote(r)));
+  assert.equal(two.size, 0);
 });
 
 test('the newest day each side wrote, per contact', () => {

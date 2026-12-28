@@ -384,6 +384,10 @@ test('closers: thanks, emoji, a bare file and ok are acknowledgments; a question
   /* what comes back to a holiday wish */
   for (const t of ['Thanks!! Merry Christmas to you and yours also. And here’s to a healthy and prosperous 2027!!', 'Hi Mack thank you for your warm wishes ..... happy christmas to you .may God bless your family with good health', 'Happy New Year! May this year bring you joy.']) assert.equal(F.isAck(t), true, t);
   for (const t of ['Happy Holidays, and sorry for the delay. If there is something I can do to help, please let me know when to call.', 'Merry Christmas! Can we talk on Monday?', 'May I send you the file?', 'Here is to-do list for the site']) assert.equal(F.isAck(t), false, t);
+  for (const t of ['Congrats on the new role!', 'Congratulations Sam', 'Congratz!']) assert.equal(F.isAck(t), true, t);
+  assert.equal(F.isAck('Congrats on the new role! We are looking for a partner who knows ERP.'), false);
+  for (const t of ['Hi Sam Merry Christmas to you and your family as well', 'hello Sam happy new year', 'Dear Sam thank you']) assert.equal(F.isAck(t), true, `${t}: no comma after the name`);
+  for (const t of ['Hello Sam Thanks for connecting. I run a staffing firm in Dallas.', 'Hi Sam I need the file', 'Hi there We are hiring two engineers']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Reaching in 20 mins', 'I’m on my way', 'Running a little late', 'Joining now']) assert.equal(F.isAck(t), true, t);
   for (const t of ['Running late, can we start at 3?', 'Reaching out to see whether you handle payroll systems for clinics', 'Running late on the invoice, please send it again']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Can you please review when you get a chance?', 'Tuesday works, what time?', 'We are mid-rollout and it is messy, happy to talk next week']) assert.equal(F.isAck(t), false, t);

@@ -20,6 +20,7 @@ Tests: `tests/myday.test.mjs`, `tests/day-list.test.mjs`, `tests/marks.test.mjs`
 - [Sales Engine call, Dec 9, 2026: the other four changes](rounds.md#sales-engine-call-dec-9-2026-the-other-four-changes)
 - [Meetings for everyone, and Possibly missed](follow-up-lists.md#meetings-for-everyone-and-possibly-missed)
 - [Roles, and each login's own part of the data](logins-and-roles.md#roles-and-each-logins-own-part-of-the-data)
+- [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority) (a mark of its own, `prio_ok`)
 
 Oldest first below; where two entries disagree, the newer one stands.
 
