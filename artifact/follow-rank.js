@@ -45,6 +45,9 @@
     const s = str(v);
     return Date.parse(/^\d{4}-\d\d-\d\d$/.test(s) ? s + 'T12:00:00Z' : s);
   };
+  /* A promise for a day of its own ("resume on Monday, January 4") is on the lists from the day before that day, not from
+     the day it was made. Only the day the bot holds for it counts: one named in the words may be the meeting's. */
+  const notYet = (due, now) => { const t = due ? ms(due) : NaN; return Number.isFinite(t) && ctDay(t) > ctDay(now + D); };
   /* a line of somebody's words for a list: cut at a word, and said to be cut */
   const lineOf = (t, n) => { const x = str(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/[\s,;:.]*(?:\s\S*)?$/, '') + '…' : x; };
   const newest = (...xs) => { const v = xs.map(ms).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; };
@@ -269,20 +272,24 @@
   /* Every sentence is a courtesy and none asks for anything. One that says something of its own ("Thanks for connecting.
      I run a staffing firm in Dallas.") is a message to answer. */
   /* "Reaching in 20 mins", "running a little late": said for that hour, and nobody answers it days later. */
-  const ON_MY_WAY_RE = /^(?:(?:i(?:['’]m| am)|we(?:['’]re| are)) )?(?:reaching|on (?:my|our|the) way|almost (?:there|here)|running (?:[\w ]{1,16} )?late|parking|just parked|joining(?: now| in)?|be there in)\b/i;
+  const ON_MY_WAY_RE = /^(?:(?:i(?:['’]m| am|['’]ll| will)|we(?:['’]re| are|['’]ll| will)) )?(?:reaching|on (?:my|our|the) way|almost (?:there|here)|running (?:[\w ]{1,16} )?late|parking|just parked|joining(?: now| in)?|be (?:there|here) (?:in|around|by|at|within|soon|shortly))\b/i;
   /* a file sent with no words shows as its name (Possibly missed read it this way from Dec 10, 2026; every list does now) */
   const FILE_RE = /^[^\n?]{1,140}\.(?:docx?|pdf|xlsx?|pptx?|csv|png|jpe?g|heic|zip|mp4|mov|opus|m4a|vcf)$/i;
   /* "Please ignore this email": they took it back */
   const IGNORE_RE = /^(?:(?:please|pls|kindly|just) )?(?:ignore|disregard) (?:this|that|it|my|the|above|previous|last|earlier)\b[^.!?\n]{0,60}[.!]?$/i;
+  /* "oh..ok", "ah, thanks": the sound before the word, or on its own */
+  const OH_RE = /^(?:o+h+|a+h+|h+m+|aha)(?:[\s.,!…-]+|$)/i;
+  /* the lines a calendar copies for a call, pasted with nothing asked */
+  const JOIN_RE = /^(?:to join the meeting on google meet|join zoom meeting|microsoft teams meeting|join the meeting now)\b/i;
   function isAck(text) {
-    const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim();
+    const t = str(text).replace(/\[(media|document|image|video|sticker|audio)[^\]]*\]/gi, '').trim().replace(OH_RE, '');
     if (!t) return true;
     if (/\?/.test(t)) return false;
-    if (!/[\p{L}\p{N}]/u.test(t)) return true;
+    if (!/[\p{L}\p{N}]/u.test(t) || JOIN_RE.test(t)) return true;
     if (IGNORE_RE.test(saidOf(t))) return true;
     if (REQUEST_RE.test(t)) return false;
     if (FILE_RE.test(t) && t.split(/\s+/).length <= 14) return true;
-    if (ON_MY_WAY_RE.test(t) && t.split(/\s+/).length <= 8) return true;
+    if (ON_MY_WAY_RE.test(t) && t.split(/\s+/).length <= 10) return true;
     let kind = 0;
     for (const p of piecesOf(saidOf(t))) {
       const n = p.split(/\s+/).length;
@@ -497,7 +504,7 @@
     return mate(by) || greeted(said) || named(step) || (told.length ? (told.includes(own) ? own : told[0]) : own);
   }
 
-  const api = { TEAM, lineOf, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
+  const api = { TEAM, lineOf, notYet, mate, greeted, named, doerOf, SET, isAck, saysLater, toOther, mailboxReads, verdictOf, waitingOn, closedIndex, closedRef, covers, reviewedTo, liveQueue, ctDay, onDay, ms, reachOf, reactionOf, businessOf, kindName, scoreOne, rank, BANDS, waIndex, crowdThread, saidIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CC_FOLLOW = api;
   /* wa_threads arrives in Zoho's answer shape from fetch_zoho.py ({status, data: {data: [...]}}); rows are already flat. */

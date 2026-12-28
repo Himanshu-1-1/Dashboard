@@ -214,3 +214,19 @@ So does a file sent with no words (it shows as its name), "It was a pleasure mee
 *Not known*: a message to info@ names nobody, so it falls to the CRM owner. Vansh, Divya and Bilal have no login, so nothing is put on a page of theirs.
 
 **Undo**: `doerOf` returning `owner` alone brings the old rule back everywhere.
+
+## Not work for today
+
+**Not work for today** (Dec 28, 2026, seen on the live lists within the hour after [Whose move it is, and their words](#whose-move-it-is-and-their-words) went live; branch `day-fixes`).
+
+Three rows near the top of the day's lists asked for something nobody owed:
+
+- *The lines a calendar copies for a Google Meet call*, sent on their own: the first reply on one page. `isAck` reads them as nothing to answer in a chat, and `isNoticeMail` (`scripts/feed_derive.mjs`) as a calendar's mail, so they count neither as a message from them nor as one of ours. The same lines under somebody's own words are still a message.
+- *"oh..ok"*. The sound before the word ("oh", "ah", "hmm") is taken off before a courtesy is read, and asks for nothing on its own. "I'll be there in around 30 mins" joins the messages of somebody on their way.
+- *A promise for a day still ahead* ("pick it up again on January 4"), listed from the day it was made. Where the bot holds a day for it (`due`, on 99 of the 554 promises open from the last 45 days), it is on the lists from the day before that day: `notYet` in `follow-rank.js`, read by Possibly missed and by Founder Network Today, and `touch_all` carries the day. A date that is only in the words is not read: "the invite for January 13" is owed now.
+
+*Checked*: unit tests for each; the page tests of My day, No answer needed and Founder Network on made-up data; the branch on the live data, looking only: the three rows are gone, and a call to confirm for that Wednesday is back among one person's seven. Read over the 9,294 messages people sent us in the last 120 days, these readings change 19: the call link, one on the way, and 17 that begin with or are only "oh", "ah" or "hmm".
+
+*Not known*: a chat that only states something ("No idea about that one") still reads as a reply owed for 30 days, below the day's seven. No answer needed clears it.
+
+**Undo**: take `JOIN_RE` and `OH_RE` out of `isAck`, and have `notYet` return false.

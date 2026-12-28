@@ -341,7 +341,7 @@ export function touchAll(feed, match, nowMs, opts = {}) {
     const it = itemById.get(c.iid);
     const to = it ? [...new Set((it.p || []).map((x) => x[0]).filter((pid) => person.has(pid) && !ours(pid)))] : [];
     if (!to.length || to.length > 3) continue; /* a promise in a team chat is a task, not a follow-up owed to someone */
-    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: lineOf(scrub(c.text), 200), by: first(c.owner) }); }
+    for (const pid of to) { const s = get(pid); if (s) s.promises.push({ id: str(c.id), at: c.at, text: lineOf(scrub(c.text), 200), by: first(c.owner), ...(Date.parse(c.due) ? { due: ctDay(Date.parse(c.due)) } : {}) }); }
   }
   const rows = [];
   for (const s of S.values()) {
@@ -535,7 +535,7 @@ export function calInPerson(feed, match) {
    it, with how many and whose mailbox wrote the last one. A thread with more than three outside people is a mailing,
    not a message to each of them; an invite, an acceptance or a booking notice is not a message. Ids, days,
    counts and a teammate's first name or a shared mailbox's short name; never a subject, an address or the words. */
-const INVITE_RE = /\b(?:join the meeting now|microsoft teams meeting|meeting id:|join zoom meeting|join with google meet)\b/i;
+const INVITE_RE = /\b(?:join the meeting now|microsoft teams meeting|meeting id:|join zoom meeting|join with google meet)\b|^\s*to join the meeting on google meet\b/i;
 /* Mail a system sent in our name is not a message one of us wrote. Measured on the live feed, Dec 17, 2026: of 422
    emails from our side to Zoho contacts in 120 days, 152 were a booking service's notices ("30-Min Meeting with …",
    body "Customer Info …") and 22 were calendar invites, which arrive as mail under the meeting's own title with

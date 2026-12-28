@@ -187,6 +187,11 @@ test('each flag says what was asked and of whom, for the day’s list (Dec 27, 2
   assert.deepEqual([f.said.step, f.said.said], ['We said we would book a room', 'I will book the room']);
 });
 
+test('a promise for a later day waits until the day before it', () => {
+  const on = (due) => run({ touch: [touch('z:1', { promises: [{ id: 'c-1', at: dAgo(4), text: 'Pick the work up again', by: 'Mack', ...(due ? { due } : {}) }] })] }).length;
+  assert.deepEqual([on(dAgo(-7).slice(0, 10)), on(dAgo(-1).slice(0, 10)), on(dAgo(2).slice(0, 10)), on(null), on('not a day')], [0, 1, 1, 1, 1]);
+});
+
 test('a WhatsApp note gives their words and is read like any other message; a thank-you never comes back from it', () => {
   const at = (d) => dAgo(d).slice(0, 16) + ':00Z';
   const chat = (msgs, o) => Object.assign({ zid: '1', mod: 'Contacts', one: true, group: false, internal: false, last_ours_by: 'Shruti', last_ours: null, last_theirs: null, their_words: 19, msgs }, o);

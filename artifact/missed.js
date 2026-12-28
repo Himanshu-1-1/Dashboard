@@ -151,7 +151,7 @@
       let shownP = 0; let moreP = 0;
       if (!(z && camps.includes('fn') && !b2b)) for (const p of s.promises.slice().sort((x, y) => str(y.at).localeCompare(str(x.at)))) {
         const t = Date.parse(p.at); if (!Number.isFinite(t) || now - t > SET.promiseDays * DAY) continue;
-        if (skipped(`promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`)) continue;
+        if (F.notYet(p.due, now) || skipped(`promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`)) continue;
         if (shownP >= SET.promiseShow) { moreP += 1; continue; }
         shownP += 1;
         add(s, { key: `promise:${str(p.id).replace(/[^A-Za-z0-9_-]/g, '')}`, kind: 'promise', t, by: str(p.by), step: cut(p.text, 220), text: `${p.by ? p.by + ', ' : ''}${said(t)}: ${cut(p.text, 170)}` });
