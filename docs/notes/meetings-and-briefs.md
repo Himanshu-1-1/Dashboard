@@ -153,4 +153,6 @@ The Closed Won card names who signed and has no deal at Closed.
 
 *Checked*: a unit test for `mend`; 14 page checks on made-up data (the mouse, the keyboard, the next person, new data, a reload, another browser, the folds inside), light and dark; the person in the picture on the live data, looking only.
 
+**On `main` since Dec 28, 2026, 15:10 UTC** (`c0ca916`; Hemang: "Sure"), and checked on the live page, looking only.
+
 **Undo**: `opts.fold` and what it draws in `node`, and `mend` where the rows are read, in `artifact/meetbrief.js`.
