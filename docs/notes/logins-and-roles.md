@@ -204,4 +204,6 @@ It does not reach a mark that changes a count (whether a meeting took place, a p
 
 *Checked*: unit tests for the right, for who may hand it on, and for each kind; the page tests as a login that holds only this right.
 
+**On `main` since Dec 28, 2026, 6:01 PM IST** (Hemang: "Sure"), and on for Devjet's login since 6:05 PM.
+
 **Undo**: untick it on the login. In the code: `marks` in `PERMS` and `light` in `KINDS`.

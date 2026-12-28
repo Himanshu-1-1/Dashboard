@@ -313,6 +313,8 @@ Tests: 527 unit (reason, Priority 33 option, `leftP99`, demo rename); outside th
 
 *Left as they were*: Sales process, which already says one thing first; the phone layout; every target ("keep them as the same", Dec 24); and the reds Hemang asked for in so many words: the follow-up goal and its calendar under Who we spoke with, the cards of the Numbers view of the B2B tab, the campaign bars, the partner funnel.
 
+**On `main` since Dec 28, 2026, 6:01 PM IST** (Hemang: "Sure"; merge `adff282`). The live page that evening opened all twenty tabs without an error, on real data that carries the new readings (the week's count, and who a message was written to on 501 of 985 people). Three rows that asked for nothing were still near the top of the lists: [Not work for today](follow-up-lists.md#not-work-for-today).
+
 *Not known*: whether people take to it. Look at the activity log after Jan 11: how often "I sent it", "Mark sent" and "No answer needed" are pressed, and how many of a day's seven are gone by evening.
 
 **Undo**: each part has its own way back under the entry it points to.
