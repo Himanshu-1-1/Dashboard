@@ -124,4 +124,6 @@ Tests: `/tmp/wa/test.py` (outside the repo), 24 assertions on synthetic notes in
 
 *Checked*: two unit tests on made-up notes; on the live data, looking only, all 1,644 notes read by the old rule and the new one: 13 change, the eleven and two screenshots of a message of ours signed at the end, and the seventeen that say no reply from our side stay theirs.
 
+**On `main` since Dec 28, 2026, 17:07 UTC** (`f77f5b2`; Hemang: "Sure"), and checked on the live page, looking only.
+
 **Undo**: `SENT_VERB`, `AGAIN`, `UNANSWERED` and `LONE_NAME_RE` as they were.

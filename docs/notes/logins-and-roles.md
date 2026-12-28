@@ -4,7 +4,7 @@ Files: `backend/logins.js`, `backend/scope.js`, `backend/activity.js`, `backend/
 
 Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs`, `tests/prefs.test.mjs`, `tests/lock-site.test.mjs`
 
-**How it stands** (Dec 27, 2026)
+**How it stands** (Dec 28, 2026)
 
 - People are added, changed and removed on the Logins screen, never in the database by hand. A password never leaves the browser it is typed in.
 - The shared passcode was retired on Dec 24, 2026. `DASH_PASSCODE` and `DASH_USERS` are no longer how anyone signs in.
@@ -13,6 +13,7 @@ Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs
 - Hemang, Mack and Himanshu (`LOGIN_OWNERS` in `backend/wrangler.toml`) may change any login. Anyone else who manages logins changes only other people's, and gives nothing they do not have.
 - Removing someone, signing them out everywhere, giving them a new password or taking data away from them moves the data key on, so the next build is locked with a new one.
 - A signed-in device asks whether its session still stands while the page's code is still arriving. The answer counts only when it is for the key epoch the data was locked with; anything else is asked again the ordinary way.
+- When that answer has not come after five seconds, a device that holds the key of this build opens with it, as it does when the backend cannot be reached, and asks again at once. A session that has ended goes back to the sign-in when the second answer comes.
 
 **Also changed by**
 
@@ -207,3 +208,23 @@ It does not reach a mark that changes a count (whether a meeting took place, a p
 **On `main` since Dec 28, 2026, 6:01 PM IST** (Hemang: "Sure"), and on for Devjet's login since 6:05 PM.
 
 **Undo**: untick it on the login. In the code: `marks` in `PERMS` and `light` in `KINDS`.
+
+## A sign-in check that hangs
+
+**A sign-in check that hangs** (found on Dec 28, 2026 while looking at a branch on the live data; told to Hemang with "I can add a retry as a separate change", and he answered "Sure" at 10:34 PM IST; branch `signin-wait`; `sessionSoon` in the data layer of `site/index.html`).
+
+*What was wrong*: one load stood on "Checking your sign-in…" for 43 seconds. The data had arrived in under half a second; the session check and the marks, both sent to the backend, answered together at 43 seconds. The next load had its answer in 0.5. Why that connection hung is not known: it was seen once, and nothing records how long a check takes. The page had a way to open without the backend, but only when the request failed, never when it hung.
+
+*The rule now* (`SESSION_WAIT`, five seconds, ten times a usual check):
+
+- A device that holds the key of this build opens with it after five seconds, exactly as when the backend cannot be reached, and asks once more right away through the check that already runs every five minutes (`recheckOnce`). If the session has ended, the page goes back to the sign-in and says why; if the person's rights changed, it takes the new ones.
+- A device that holds no key for this build has nothing to open. It goes on waiting, and the line says that the sign-in service is slow to answer.
+- The first request's late answer is not used. The shared marks come by themselves when the backend answers; until then the lists show rows a teammate has already settled, as they do when the backend cannot be reached.
+
+*What it does not open up*: somebody whose access was removed could already open the build their device held by cutting the backend off. The next build is locked with a new key, as before.
+
+*Not changed*: typing a password still waits for its answer.
+
+*Checked*: 18 page checks on a real browser with the request held (a usual check, a hang, a hang with an ended session, no key for this build, no connection, an ended session told in time), and the logins, roles, demo, menu and My day suites as before.
+
+**Undo**: `sessionFor` in place of `sessionSoon` in `gateOrLoad`, and the line with `r.late` out.
