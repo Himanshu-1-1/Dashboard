@@ -66,7 +66,7 @@ Never
 - tell people their own job, how hard it is, or how much you admire it;
 - say that you still think about something or still remember it, or that it stayed with you;
 - give a date or a count out of our records (“our call on the 14th”, “the 12 people you introduced”): people say “this fall” and “all the introductions”;
-- say which day it is. The message may go out on the day itself or a day or two before it, so no Christmas Eve, today, tonight, tomorrow or yesterday. A New Year wish may be read on January 1: nothing about the last days of the year, and “this past year” for what is behind us, never “this year”;
+- say which day it is. The message may go out on the day itself or a day or two before it, so no Christmas Eve, today, tonight, tomorrow or yesterday. A New Year wish may be read on January 1: nothing about the last days of the year, and what is behind us is “this past year” and “this past fall”, never “this year”, “this fall” or “this month”;
 - speak as if a trip or a day off were still going on, or still ahead, when it is over by the day the message goes out. Read the date of the line, and leave out what somebody wrote years ago about a child or a job;
 - bring up an application, an interview, a submission or a move for a role. It may have come to nothing: somebody we know only from that is role;
 - congratulate them on working with us, thank them for an errand or for liking a post, or wish “everyone at” a firm that is only their own name;
@@ -164,6 +164,13 @@ const CLUMSY = [
   [/\bconfirm(?:ed|ing)\b|\breact(?:ed|ing|ions?)\b|\blik(?:ed|ing) (?:my|our)\b/i, 'thanks them for an errand or a click: nobody remembers it'],
 ];
 export const clumsy = (text) => CLUMSY.filter(([re]) => re.test(str(text))).map(([, why]) => why);
+/* On January 1 “this fall” is the fall to come. In a New Year wish, what was said or done in the old year is of “this past
+   fall”, and “this month” is “in December”. Read clause by clause: a plan for the spring ahead stays as it is. */
+const DONE = /\b(?:thanks?|glad|good to|pleasure|congrat\w*|enjoyed|appreciated|met|caught|reconnected|became|helped|got|was|were|had|has|have)\b/i;
+const AHEAD = /\b(?:good luck|will|upcoming|coming|next|looking forward|goes|opens?|starts?|begins?)\b/i;
+export const behindUs = (text) => str(text).replace(/[^.!?]+[.!?]*/g, (sentence) => sentence.split(/(,? (?:and|but) (?=I\b))/).map((c) => (!DONE.test(c) || AHEAD.test(c) ? c : c
+  .replace(/\b(is|are) (\w+ing) this (?:spring|summer|fall|autumn)\b/gi, '$1 $2').replace(/\bthis (spring|summer|fall|autumn)\b/gi, 'this past $1').replace(/\bthis month\b/gi, 'in December'))).join(''));
+const isNewYear = (k) => /^new_year\b/.test(str(k));
 /* Two messages to people at one firm that say much the same once the wish itself is out: they may hold them side by side. */
 const runs = (t) => { const w = norm(t).replace(/^hi \w+ /, '').replace(/\b(?:merry christmas|happy holidays|happy new year|to you and your family|i (?:really )?hope|wishing you|wish you)\b/g, ' ').split(/\s+/).filter((x) => x && x !== 'and'); return new Set(w.slice(0, -3).map((_, i) => w.slice(i, i + 4).join(' '))); };
 export const alike = (a, b) => { const A = runs(a); let n = 0; runs(b).forEach((g) => { if (A.has(g)) n += 1; }); return n >= 4; };
@@ -311,6 +318,8 @@ async function main() {
     const [warm, short] = ['warm', 'short'].map((kind) => (faultless(r, kind) ? r[kind] || null : null)); return warm || short ? { ...r, warm, short } : null;
   };
   const keep = new Map([...have].filter(([, r]) => inTime(r)).map(([k, r]) => [k, stillGood(r)]).filter(([, r]) => r));
+  /* asked for again: somebody read the old one and found it wrong, so it is off the page whatever comes back */
+  for (const p of work) if (AGAIN.has(p.id)) for (const w of p.due) keep.delete(`${p.id}|${w.k}|${w.phase}`);
   if (!work.length && !before.length) { console.log('Wishes: no occasion is near for anyone we have talked with; nothing to write.'); return; }
 
   const claude = makeClaude({ model: MODEL, onFatal: null, planMax: 60 });
@@ -346,7 +355,7 @@ async function main() {
       if (quote && !last && out.about === 'role' && (deep || more)) wrong.push(`they use only where this person works or what they do, and the record holds more${more ? ` (“${str(more.quote).slice(0, 160)}”)` : ''}: look again for something about them, their work or a good moment between us, and keep to role only when nothing there suits a wish`);
       for (const w of p.due) {
         const x = (Array.isArray(out && out.wishes) ? out.wishes : []).find((y) => y && y.occasion === w.key) || {}; const row = { w };
-        for (const kind of ['warm', 'short']) { const t = str(x[kind]).replace(/\s+/g, ' ').trim(); const bad = wrongWith(t, { key: w.key, days: w.days, call, kind, own: p.name }); if (off) bad.push(off); if (!grounded) bad.push('rests on a quote that does not stand in the record word for word'); if (!bad.length) row[kind] = t; const odd = last || !t ? [] : clumsy(t); if (!last && kind === 'warm' && mates.some((m) => alike(m.warm, t))) odd.push('reads like the message to a colleague at the same firm'); if (bad.length || odd.length) wrong.push(`${w.key}, ${kind}: ${[...bad, ...odd].join('; ')}`); }
+        for (const kind of ['warm', 'short']) { const words = str(x[kind]).replace(/\s+/g, ' ').trim(); const t = isNewYear(w.key) ? behindUs(words) : words; const bad = wrongWith(t, { key: w.key, days: w.days, call, kind, own: p.name }); if (off) bad.push(off); if (!grounded) bad.push('rests on a quote that does not stand in the record word for word'); if (!bad.length) row[kind] = t; const odd = last || !t ? [] : clumsy(t); if (!last && kind === 'warm' && mates.some((m) => alike(m.warm, t))) odd.push('reads like the message to a colleague at the same firm'); if (bad.length || odd.length) wrong.push(`${w.key}, ${kind}: ${[...bad, ...odd].join('; ')}`); }
         good.push(row);
       }
       return { wrong, good, about: quote && /^(?:person|work|moment|role)$/.test(str(out && out.about)) ? out.about : '', detail: quote ? str(out && out.detail).replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 120) : '' };
@@ -370,7 +379,7 @@ async function main() {
   for (const p of work.slice(0, MAX_CALLS)) { const f = firmOf(p); if (f && firms.has(f)) firms.get(f).push(p); else { const g = [p]; if (f) firms.set(f, g); queue.push(g); } }
   await Promise.all(Array.from({ length: PARALLEL }, async () => { while (queue.length && !claude.stopped) for (const p of queue.shift()) if (!claude.stopped) await writeOne(p); }));
 
-  const rows = [...keep.values()]; const waiting = work.length - written;
+  const rows = [...keep.values()].map((r) => (isNewYear(r.k) ? { ...r, warm: r.warm ? behindUs(r.warm) : r.warm, short: r.short ? behindUs(r.short) : r.short } : r)); const waiting = work.length - written;
   const kinds = rows.reduce((o, r) => { const k = r.basis ? r.about || 'other' : 'none'; o[k] = (o[k] || 0) + 1; return o; }, {});
   const theirs = rows.filter((r) => r.basis && r.about !== 'role').length; /* the ones that remember something of that person's own; the others go by where we know them from */
   const run = { kind_row: 'run', at: now.toISOString(), model: MODEL, people: listedN, written, waiting, failed, personal: theirs, calls: claude.tally.calls, spend: claude.row() };

@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alike, clumsy, recordOf, shapeFor, stands, unfit, wrongWith } from '../scripts/wishes.mjs';
+import { alike, behindUs, clumsy, recordOf, shapeFor, stands, unfit, wrongWith } from '../scripts/wishes.mjs';
 
 const JOB = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'wishes.mjs');
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -149,6 +149,24 @@ test('a wish written before a check was added is read by it once, while its day 
   inputs(r.rows); r = await run(env); assert.equal(asked.length, 0, 'once');
   inputs(r.rows); await run({ ...env, WISHES_AGAIN: '4007 4004' }); assert.deepEqual(asked.map(nameOf).sort(), ['Devon', 'Gale']);
   inputs([{ kind_row: 'run' }, ...set]); r = await run({ ...env, WISHES_MAX_CALLS: '0' }); assert.equal(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').warm, null, 'taken off until it is written again'); assert.match(r.rows.find((x) => x.zid === '4001' && x.k === 'new_year-2027').short, /Avery/);
+});
+
+test('on January 1 this fall is the fall to come: what is behind us says so, and a plan for the spring stays', () => {
+  for (const [was, now] of [
+    ['I enjoyed our talk this fall about school buses.', 'I enjoyed our talk this past fall about school buses.'], ['Glad we met this summer!', 'Glad we met this past summer!'], ['I hope the lake trip this fall was a lovely one.', 'I hope the lake trip this past fall was a lovely one.'],
+    ['It was good to meet you this month, and I wish you a great year.', 'It was good to meet you in December, and I wish you a great year.'], ['Thank you for asking how the shop is doing this fall, I appreciated it.', 'Thank you for asking how the shop is doing, I appreciated it.'],
+    ['Thank you for the tour this fall, and I hope the second shop opens well this spring.', 'Thank you for the tour this past fall, and I hope the second shop opens well this spring.'],
+  ]) { assert.equal(behindUs(was), now); assert.equal(behindUs(now), now, 'once is enough'); }
+  for (const t of ['I hope the wedding this summer is all you want it to be.', 'Good luck with the move this spring!', 'Thank you again. Your clinic opens this spring, how lovely.', 'I enjoyed our talk this past fall.', '']) assert.equal(behindUs(t), t);
+});
+
+test('one asked for again is off the page even when the new one cannot be sent, and a season is put right without asking', async () => {
+  const old = (zid, name, k, warm, day) => ({ kind_row: 'wish', zid, k, day, phase: 'on', at: '2026-12-28T01:00:00Z', v: 'w5', c: 2, from: 'Mack', channel: zid === '4004' ? 'WhatsApp' : 'LinkedIn', warm, short: `Happy new year, ${name}! Glad we met this fall.`, about: 'moment', basis: 'x' });
+  inputs([{ kind_row: 'run' }, old('4007', 'Gale', 'new_year-2027', 'Hi Gale, happy new year! Say hello to little Sam.', '2027-01-01'), old('4004', 'Devon', 'new_year-2027', 'Hi Devon, happy new year! I enjoyed our lunch this fall.', '2027-01-01'), old('4004', 'Devon', 'christmas-2026', 'Hi Devon, merry Christmas and happy holidays! I enjoyed our lunch this fall.', '2026-12-25')]);
+  answer = (user) => ({ quote: '', about: 'none', detail: '', wishes: [...user.matchAll(/^- (\w+): /gm)].map(([, k]) => ({ occasion: k, warm: 'Shall we talk tomorrow?', short: 'Talk tomorrow?' })) });
+  const r = await run({ WISHES_NOW: '2026-12-28T11:00:00Z', WISHES_AGAIN: '4007' }); const at = (zid, k) => r.rows.find((x) => x.zid === zid && x.k === k);
+  assert.ok(asked.map(nameOf).includes('Gale')); assert.equal(at('4007', 'new_year-2027'), undefined, 'the ready wordings stand in for it');
+  assert.ok(!asked.some((u) => nameOf(u) === 'Devon' && /- new_year/.test(u))); assert.match(at('4004', 'new_year-2027').warm, /our lunch this past fall/); assert.match(at('4004', 'new_year-2027').short, /met this past fall/); assert.match(at('4004', 'christmas-2026').warm, /our lunch this fall/, 'at Christmas it was still this fall');
 });
 
 test('a bare second contact of somebody gets no wish of its own, and what was said on it counts for them', async () => {
