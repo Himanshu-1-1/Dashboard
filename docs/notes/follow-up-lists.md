@@ -235,7 +235,7 @@ Three rows near the top of the day's lists asked for something nobody owed:
 
 ## Two greetings that were read as messages to answer
 
-**Two greetings that were read as messages to answer** (found on Dec 28, 2026 with [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority); branch `wrong-priority`; `isAck` in `artifact/follow-rank.js`). "Hi Mack Merry Christmas to you and your family", with no comma after the name, and "Congrats on the new role!" were not taken for a courtesy, so each counted as something we owe an answer to. Both are now; one that goes on to say or ask something still is not. The build reads messages with the same rule, so the lists follow with the next site build.
+**Two greetings that were read as messages to answer** (found on Dec 28, 2026 with [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority); branch `wrong-priority`; `isAck` in `artifact/follow-rank.js`). "Hi Mack Merry Christmas to you and your family", with no comma after the name, and "Congrats on the new role!" were not taken for a courtesy, so each counted as something we owe an answer to. Both are now; one that goes on to say or ask something still is not. The build reads messages with the same rule, so the lists follow with the next site build. Of the 648 messages the page holds the words of, eight are read differently, all of them greetings.
 
 `CC_FOLLOW_VIEW.talk(id)` in `follow.js` is new: what the follow-up order gathers for one contact (each side's messages, the moments we met), for anyone in Zoho. The order is worked out from it as before. `sides()` also gives `heard`, their newest message without the notes that name no sender.
 

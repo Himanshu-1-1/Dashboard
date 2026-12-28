@@ -114,14 +114,14 @@ Tests: `/tmp/wa/test.py` (outside the repo), 24 assertions on synthetic notes in
 
 **A note that says nobody answered is ours** (found on Dec 28, 2026 while building [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority); branch `wrong-priority`; `artifact/notes-engine.js`).
 
-*What was wrong*: eleven prose notes of Dec 3 to 9 tell of Mack writing to somebody after years, "Mack reached back out to ...", "reconnected with ...", "resurfaced his earlier message to ...", and end on "No reply from ... is visible yet." None of the three words was among the ones that say our side wrote, so each note was read as the other person writing. With the exact-message note of the same day beside it, that made a two-way conversation out of a message nobody had answered: on the two-way card, in New two-way conversations, and as "They wrote last".
+*What was wrong*: eleven prose notes of Dec 3 to 9 tell of Mack writing to somebody after years, "Mack reached back out to ...", "reconnected with ...", "resurfaced his earlier message to ...", and end on "No reply from ... is visible yet." None of these words was among the ones that say our side wrote, so each note was read as the other person writing. With the exact-message note of the same day beside it, that made a two-way conversation out of a message nobody had answered: on the two-way card, in New two-way conversations, and as "They wrote last".
 
-*The rule now*: the three words count as ours (`SENT_VERB`, `AGAIN`), and a note that says no reply from them is visible is ours whatever word it uses (`UNANSWERED`). "No reply from our side is visible" says the opposite and stays theirs.
+*The rule now*: a note that says no reply from them is visible is ours, whatever word it uses (`UNANSWERED`), and "reached back out" and "resurfaced" count as ours on their own (`SENT_VERB`, `AGAIN`). "Reconnected" alone does not: it is often a talk both had. "No reply from our side is visible" says the opposite and stays theirs.
 
 *With it*: a message whose sender is `Unknown` and that ends on a teammate's name alone after the last sentence ("... and get to know each other. Mack") is ours, like one with "Regards" before the name.
 
 *What changes on the page*: the days Dec 3 to 9 in Who we spoke with show fewer new two-way conversations than they did, because those were never had.
 
-*Checked*: two unit tests on made-up notes; on the live data, looking only: the eleven are read as ours, and the seventeen notes that say no reply from our side stay theirs.
+*Checked*: two unit tests on made-up notes; on the live data, looking only, all 1,644 notes read by the old rule and the new one: 13 change, the eleven and two screenshots of a message of ours signed at the end, and the seventeen that say no reply from our side stay theirs.
 
 **Undo**: `SENT_VERB`, `AGAIN`, `UNANSWERED` and `LONE_NAME_RE` as they were.

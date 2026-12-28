@@ -609,6 +609,8 @@ test('a note that ends on "No reply from them is visible yet" is a message of ou
     'Dec 1, 2026: Dana asked for the date. No reply from us was seen that day.',
     'Dec 1, 2026: Dana shared a post. No reply is visible.',
   ]) assert.equal(N.kindOf(t), 'theirs', t);
+  /* "We reconnected with ..." alone is a talk both had, as before */
+  assert.equal(N.kindOf('Dec 1, 2026: We reconnected with Dana in the group chat. Dana said she is doing well.'), 'theirs');
   /* so nobody who never answered counts as a two-way conversation */
   const two = N.firstTwoWay([
     note('1', '900', 'Dec 9, 2026: Mack reached back out to Dana on LinkedIn after a long gap. No reply from Dana is visible yet.', '2026-12-09T18:00:00-06:00'),
