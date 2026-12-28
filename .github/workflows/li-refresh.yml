@@ -3,13 +3,13 @@ name: LinkedIn refresh
 # Started by hand when Mack's and Shruti's new LinkedIn data exports have been read and packed (scripts/li_pack.py) and the
 # pack sits sealed on the liexport-snapshot branch. Brings every list built from the exports up to that day: Mack's and
 # Shruti's networks, Mack's reviewed conversations and requests by month, the Find a resource people, the ways into target
-# accounts and the LinkedIn connection days (scripts/li_refresh.mjs). The exports themselves never come here, and nothing is
+# accounts, the LinkedIn connection days, the requests still waiting and who wrote both ways (scripts/li_refresh.mjs). The exports themselves never come here, and nothing is
 # pushed unless every list passed its checks. Running it twice with the same pack changes nothing.
 on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write  # force-push the five sealed lists to their own orphan branches
+  contents: write  # force-push the six sealed files to their own orphan branches
   actions: write   # start the site build once they are pushed
 
 concurrency:
@@ -43,7 +43,7 @@ jobs:
       - name: Collect the pack and the lists as they stand
         run: |
           in="$RUNNER_TEMP/in"; mkdir -p "$in"
-          for pair in liexport:liexport.sealed.json founder:founder.sealed.json shruti:shruti.sealed.json lidm:lidm.sealed.json resources:resources.sealed.json linkedin:linkedin.sealed.json linkedin:linksync.js; do
+          for pair in liexport:liexport.sealed.json founder:founder.sealed.json shruti:shruti.sealed.json lidm:lidm.sealed.json resources:resources.sealed.json linkedin:linkedin.sealed.json linkedin:linksync.js invites:invites.sealed.json; do
             b="${pair%%:*}"; f="${pair##*:}"
             # a list that cannot be read must stop the run: writing it afresh would lose what people decided in it
             git fetch -q --depth=1 origin "$b-snapshot" && git show "FETCH_HEAD:$f" > "$in/$f" || { echo "::error::$f could not be read from the $b-snapshot branch."; exit 1; }
@@ -59,15 +59,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           out="$RUNNER_TEMP/out"; pub="$RUNNER_TEMP/pub"
-          # all five are sealed before the first push, so a file that fails to seal leaves every branch as it was
-          for b in founder shruti lidm resources linkedin; do
+          # all six are sealed before the first push, so a file that fails to seal leaves every branch as it was
+          for b in founder shruti lidm resources linkedin invites; do
             mkdir -p "$pub/$b"; pairs=()
             for f in "$out/$b"/*.json; do pairs+=("$(basename "$f" .json)?=$f"); done
             node scripts/seal.mjs scripts/seal_key.pub.pem "$pub/$b/$b.sealed.json" "${pairs[@]}"
           done
           cp "$out/linksync.js" "$pub/linkedin/"
           rm -rf "$out" "$RUNNER_TEMP/in" "$RUNNER_TEMP/linkedin.json"
-          for b in founder shruti lidm resources linkedin; do
+          for b in founder shruti lidm resources linkedin invites; do
             (
               cd "$pub/$b"
               git init -q

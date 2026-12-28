@@ -7,20 +7,23 @@ connection request was sent, and what a person decided by hand while reading her
 conversation, and a grade per new connection. Never message text, an email address or a phone number; pack refuses them.
 The pack names people, so it only ever travels sealed (liexport.sealed.json on the orphan liexport-snapshot branch).
 
-  facts  MACK_EXPORT SHRUTI_EXPORT OUT     OUT/lix_meta.json, lix_conns.json, lix_threads.json, lix_invites.json and
-                                           lix_months.json, straight from the two export folders
+  facts  MACK_EXPORT SHRUTI_EXPORT OUT     OUT/lix_meta.json, lix_conns.json, lix_threads.json, lix_twoway.json,
+                                           lix_invites.json and lix_months.json, straight from the two export folders
   pack   OUT                               checks OUT/lix_labels.json and OUT/lix_grades.json (written while reviewing,
                                            rules in scripts/li_review_task.md) against the facts; prints what to seal:
 
   node scripts/seal.mjs scripts/seal_key.pub.pem liexport.sealed.json lix_meta=OUT/lix_meta.json lix_conns=... \\
-       lix_threads=... lix_invites=... lix_months=... lix_labels=... lix_grades=...
+       lix_threads=... lix_twoway=... lix_invites=... lix_months=... lix_labels=... lix_grades=...
 
 Rows (w is whose account: "mack" or "shruti"; s is the profile's address name, lowercase):
   lix_meta     w, as_of (the export's newest message, request or connection), day (the same as a day), conns, threads
   lix_conns    w, s, url, first, last, company, position, on (day connected); a closed account keeps only its day (s null)
   lix_threads  w, s, msgs, ours, theirs, first, last, last_in, last_out, last_from (us | them): one row per person, every
                message in which that person is the only other one
-  lix_invites  w, s, at, note (whether it carried a note): the latest request sent to each person
+  lix_twoway   w, s, n_in, n_out, last_in, last_out (days): one row per person who wrote and was written to, in a chat where
+               they are the only one who is neither Mack nor Shruti (Shruti often writes with Mack and the prospect in one)
+  lix_invites  w, s, at, note (whether it carried a note): the latest request sent to each person. LinkedIn's file keeps a
+               request after it was accepted, so it is pending only while that person is not in lix_conns
   lix_months   Mack's requests by month, as li_outreach (scripts/li_export.py)
   lix_labels   w, s, last (the thread's last time the label was written for), status, reply_needed, met_on, note,
                respond (Shruti's only: how to answer)
@@ -92,8 +95,7 @@ def clean(s):
     return re.sub(r'\s+', ' ', s or '').strip()
 
 
-def facts(who, export):
-    me = own_slug(export, who)
+def facts(who, export, me, both):
     conns, seen = [], set()
     for r in connections(export + '/Connections.csv'):
         k = slug(r.get('URL'))
@@ -104,10 +106,11 @@ def facts(who, export):
         conns.append({'w': who, 's': k, 'url': clean(r['URL']), 'first': clean(r['First Name']), 'last': clean(r['Last Name']),
                       'company': clean(r['Company']), 'position': clean(r['Position']),
                       'on': datetime.strptime(r['Connected On'].strip(), '%d %b %Y').strftime('%Y-%m-%d')})
-    convs, months = {}, {}
+    convs, chats, months = {}, {}, {}
     for r in rows_of(export + '/messages.csv'):
         if not r['DATE']:
             continue
+        chats.setdefault(r['CONVERSATION ID'], []).append(r)
         parts = {slug(r['SENDER PROFILE URL'])} | {slug(u) for u in (r['RECIPIENT PROFILE URLS'] or '').split(',')}
         parts.discard(None)
         parts.discard(me)
@@ -119,6 +122,18 @@ def facts(who, export):
         ours, theirs = [m[0] for m in ms if m[1]], [m[0] for m in ms if not m[1]]
         threads.append({'w': who, 's': k, 'msgs': len(ms), 'ours': len(ours), 'theirs': len(theirs), 'first': ms[0][0], 'last': ms[-1][0],
                         'last_in': theirs[-1] if theirs else None, 'last_out': ours[-1] if ours else None, 'last_from': 'us' if ms[-1][1] else 'them'})
+    talks = {}
+    for ms in chats.values():
+        others = {slug(r['SENDER PROFILE URL']) for r in ms} | {slug(u) for r in ms for u in (r['RECIPIENT PROFILE URLS'] or '').split(',')}
+        others -= both | {None}
+        if len(others) != 1:
+            continue
+        t = talks.setdefault(others.pop(), {'n_in': 0, 'n_out': 0, 'last_in': '', 'last_out': ''})
+        for r in ms:
+            k = 'out' if slug(r['SENDER PROFILE URL']) in both else 'in'
+            t['n_' + k] += 1
+            t['last_' + k] = max(t['last_' + k], msg_time(r['DATE'])[:10])
+    twoway = [{'w': who, 's': k, **t} for k, t in sorted(talks.items()) if t['n_in'] and t['n_out']]
     invites = {}
     blank = {'sent': 0, 'sent_note': 0, 'accepted': 0, 'accepted_note': 0, 'opener_sent': 0, 'opener_replied': 0}
     for r in rows_of(export + '/Invitations.csv'):
@@ -139,7 +154,7 @@ def facts(who, export):
             m['opener_sent'] += 1
             m['opener_replied'] += any(not x[1] and x[0] > first[0] for x in ms)
     as_of = max([t['last'] for t in threads] + [v[0] for v in invites.values()] + [c['on'] + 'T00:00:00Z' for c in conns])
-    return ({'w': who, 'as_of': as_of, 'day': as_of[:10], 'conns': len(conns), 'threads': len(threads)}, conns, threads,
+    return ({'w': who, 'as_of': as_of, 'day': as_of[:10], 'conns': len(conns), 'threads': len(threads)}, conns, threads, twoway,
             [{'w': who, 's': k, 'at': v[0], 'note': v[1]} for k, v in sorted(invites.items())], sorted(months.values(), key=lambda r: r['month']))
 
 
@@ -201,9 +216,11 @@ if __name__ == '__main__':
     if len(sys.argv) == 5 and sys.argv[1] == 'facts':
         out = sys.argv[4].rstrip('/')
         os.makedirs(out, exist_ok=True)
-        mm, mc, mt, mi, mo = facts('mack', sys.argv[2].rstrip('/'))
-        sm, sc, st, si, _ = facts('shruti', sys.argv[3].rstrip('/'))
-        for name, rows in (('lix_meta', [mm, sm]), ('lix_conns', mc + sc), ('lix_threads', mt + st), ('lix_invites', mi + si), ('lix_months', mo)):
+        a, b = sys.argv[2].rstrip('/'), sys.argv[3].rstrip('/')
+        me, her = own_slug(a, 'mack'), own_slug(b, 'shruti')
+        mm, mc, mt, mw, mi, mo = facts('mack', a, me, {me, her})
+        sm, sc, st, sw, si, _ = facts('shruti', b, her, {me, her})
+        for name, rows in (('lix_meta', [mm, sm]), ('lix_conns', mc + sc), ('lix_threads', mt + st), ('lix_twoway', mw + sw), ('lix_invites', mi + si), ('lix_months', mo)):
             dump(out, name, rows)
         print(json.dumps([mm, sm]))
     elif len(sys.argv) == 3 and sys.argv[1] == 'pack':

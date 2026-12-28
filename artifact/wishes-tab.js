@@ -67,12 +67,16 @@
     const src = SOURCES.map(rowsOf); const rev = marks().rev();
     if (memo.src && memo.rev === rev && src.every((s, i) => s === memo.src[i])) return memo.map;
     const [contacts, touch, drafts, days, more, , mack, shruti] = src; const nets = [network(mack), network(shruti)];
-    const T = new Map(touch.filter((t) => str(t.key).startsWith('z:')).map((t) => [str(t.key).slice(2), t]));
+    /* a bare second contact of somebody stands for the first: one line, with what was said on either */
+    const twin = W.copies(contacts.map((z) => ({ id: z.id, name: z.name, bare: !(z.priority || str(z.rel).trim() || str(z.tags).trim() || (z.camps || []).length || z.account || z.title || z.linkedin || z.email || z.email2 || z.raw_mobile || z.raw_phone) })));
+    const own = (id) => twin.get(str(id)) || str(id);
+    const T = new Map(); const newest = (t) => Math.max(...[t.in && t.in.at, t.out && t.out.at, t.call, t.held].map(ms), 0);
+    touch.filter((t) => str(t.key).startsWith('z:')).forEach((t) => { const z = own(str(t.key).slice(2)); if (!T.has(z) || newest(t) > newest(T.get(z))) T.set(z, t); });
     const D = new Map(drafts.filter((d) => d && d.kind_row === 'draft' && d.zid).map((d) => [str(d.zid), d]));
     const M = new Map(more.map((r) => [str(r.id), r]));
     const S = new Map(); const B = new Map();
     days.forEach((r) => {
-      const z = str(r.z);
+      const z = own(r.z);
       if (r.k === 'birthday') { if (!B.has(z)) B.set(z, []); B.get(z).push(r); }
       const s = S.get(z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [], ch: {} };
       (r.by === 'us' ? o.us : o.them).push(r.d); if (r.ch) o.ch[r.by + r.d] = r.ch; S.set(z, s);
@@ -81,7 +85,7 @@
     const on = sets('wish_on'); const off = sets('wish_off');
     const map = new Map();
     contacts.forEach((z) => {
-      const id = str(z.id); const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
+      const id = str(z.id); if (twin.has(id)) return; const t = T.get(id); const d = D.get(id); const m = M.get(id) || {};
       const said = [t && t.in && { at: t.in.at, ch: t.in.ch }, t && t.out && { at: t.out.at, ch: t.out.ch, by: t.out.by }, t && t.call && { at: t.call, ch: 'a call' }, t && t.held && { at: t.held, ch: 'a meeting' }, d && d.last && { at: d.last, ch: '' }].filter((x) => x && ms(x.at)).sort((a, b) => ms(b.at) - ms(a.at));
       const last = said[0] || null; const wrote = said.find((x) => ['LinkedIn', 'WhatsApp', 'Email'].includes(x.ch)); /* a call is no place to write to */
       const land = W.landOf(m.place, z.raw_mobile, z.raw_phone); const b = birthdayOf(m.bday, B.get(id) || []); const [inM, inS] = nets.map((f) => f(z)); const own = isLink(z.linkedin) ? z.linkedin : ''; const found = own ? '' : (inM && inM.url) || (inS && inS.url) || '';

@@ -8,47 +8,129 @@
    last-updated date. The first build read Modified_Time and showed 0, while 98 of the 246 had been waiting on
    LinkedIn 60 to 220 days: a bulk edit on Oct 21, the Nov 9 and Nov 19 rounds and the Dec 1 changes had reset it on
    every record. Sources, best first:
-   - li_invites (sealed, invites.sealed.json on the orphan invites-snapshot branch): every pending outgoing invitation
-     in Mack's and Shruti's LinkedIn exports matched to a Zoho contact by profile, with the day it was sent, plus one
-     `export` row per account with its as-of date. An invitation in the list is still pending on that account.
+   - li_invites (sealed, invites.sealed.json on the orphan invites-snapshot branch; built by the LinkedIn refresh,
+     scripts/li_refresh_rules.mjs): every request in Mack's and Shruti's LinkedIn exports matched to a Zoho contact by
+     profile, with the day it was sent, as `pending` or, when that account was already connected with them, `accepted`
+     with the day; plus one `export` row per account with the day it was taken.
    - Zoho's own tracking (calcs li_events and p3_base from p3_log): the day the contact last moved to Requested, or,
      when they were already Requested when tracking began (Oct 28, 2026), that day as a lower bound.
    Listed: requests still pending on LinkedIn for INACTIVE_DAYS = 45 or more, and requests Zoho still calls Requested
    that are on neither export's pending list although they predate both exports — withdrawn, expired or declined, so
-   the Zoho value is stale whatever its age. A request made after the exports can't be checked yet and is counted,
-   not listed. The exports are hand-made downloads, so the card names their dates.
+   the Zoho value is stale whatever its age. Someone who accepted while Zoho still says Requested comes first: they
+   are to be marked Connected, never Priority 9. A request made after the exports can't be checked yet and is counted,
+   not listed.
+
+   What LinkedIn says is only as new as the export (Hemang, Dec 28, 2026, pointing at the two dates: "Is this
+   correct?"). The card said "Still pending on LinkedIn" a week after anybody had looked, and all 40 people listed had
+   passed 45 days since. So every status names the day it was seen, and the first lines say how long ago that was.
 
    It follows the Priority 3 panel's CRM Owner tab (window.CC_P3_OWNER and the cc-p3-owner event from b2b-today.js).
    Public site only: loaded after b2b-today.js and qa.js, which define p3_state, li_events, p3_base and
    qa_contact_rows. Read-only. */
 (() => {
-  if (window.CC_P3CHECK) return;
-  window.CC_P3CHECK = true;
-
   const INACTIVE_DAYS = 45;
   const NO_OWNER = 'Not assigned';
-  const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const CT = 'America/Chicago';
+  const str = (v) => (v == null ? '' : String(v));
   const ctDay = (t) => (t && Number.isFinite(Date.parse(t)) ? new Date(t).toLocaleDateString('en-CA', { timeZone: CT }) : null);
-  const todayCT = () => new Date().toLocaleDateString('en-CA', { timeZone: CT });
   const dayMs = (s) => Date.parse(String(s).slice(0, 10) + 'T12:00:00Z');
   const daysBetween = (a, b) => Math.round((dayMs(b) - dayMs(a)) / 864e5);
   const addDays = (s, n) => new Date(dayMs(s) + n * 864e5).toISOString().slice(0, 10);
   const dayF = (s) => new Date(dayMs(s)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  /* the year only when it is not this one: "Dec 21" in a table that already says when it was read */
+  const dayShort = (s, today) => (str(s).slice(0, 4) === str(today).slice(0, 4) ? dayF(s).replace(/, \d{4}$/, '') : dayF(s));
   const intF = (n) => Number(n).toLocaleString('en-US');
   const plural = (n, one, many) => `${intF(n)} ${n === 1 ? one : many}`;
-  const nextOn = (x) => (x.n === 1 ? `the next one crosses the line on ${dayF(x.on)}` : `the next ${intF(x.n)} cross the line on ${dayF(x.on)}`);
+  const agoF = (n) => (n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${intF(n)} days ago`);
+  const nameOf = (w) => { const s = str(w).trim(); return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : ''; };
+  const both = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 
+  /* people: p3_state rows; contacts: qa_contact_rows; invites: li_invites; events and base: Zoho's own tracking.
+     Every person at Priority 3 and Requested gets one status; `due` is what the card lists, first things first. */
+  function check({ people, contacts = [], invites = [], events = [], base = [], owner = 'All', today }) {
+    const byId = new Map(contacts.map((r) => [str(r.id), r]));
+    const exportsAsOf = new Map(); const pend = new Map(); const yes = new Map();
+    const put = (map, r, x) => { const id = str(r.contact_id); if (!map.has(id)) map.set(id, []); map.get(id).push(x); };
+    invites.forEach((r) => {
+      const who = nameOf(r.who);
+      if (r.kind === 'export' && who && r.as_of) exportsAsOf.set(who, str(r.as_of).slice(0, 10));
+      else if (r.kind === 'pending' && r.contact_id && r.sent) put(pend, r, { who, sent: str(r.sent).slice(0, 10) });
+      else if (r.kind === 'accepted' && r.contact_id && r.on) put(yes, r, { who, sent: str(r.sent).slice(0, 10), on: str(r.on).slice(0, 10) });
+    });
+    const seen = [...exportsAsOf.values()].sort(); const oldest = seen[0] || null;
+    const seenBy = (who) => exportsAsOf.get(who) || oldest;
+
+    /* Zoho's own record of when the contact moved to Requested: the latest such change, else the baseline. */
+    const zSince = new Map();
+    events.forEach((e) => {
+      if (e.to !== 'Requested' || !e.at) return;
+      const id = str(e.contact_id); const d = ctDay(e.at);
+      if (d && (!zSince.has(id) || d > zSince.get(id).day)) zSince.set(id, { day: d, lower: false });
+    });
+    base.forEach((b) => { const id = str(b.contact_id); if (b.li === 'Requested' && b.at && !zSince.has(id)) zSince.set(id, { day: ctDay(b.at), lower: true }); });
+
+    const all = people.filter((p) => p.priority === '3' && p.li === 'Requested').map((p) => {
+      const id = str(p.id); const c = byId.get(id) || {}; const z = zSince.get(id) || null;
+      const ok = (yes.get(id) || []).slice().sort((a, b) => b.on.localeCompare(a.on))[0];
+      const ps = (pend.get(id) || []).slice().sort((a, b) => a.sent.localeCompare(b.sent));
+      const inZoho = z && z.day ? (z.lower ? 'Requested in Zoho before tracking began' : 'Requested in Zoho') : null;
+      const r = { id, name: p.name || c.name || 'Contact ' + id, account: p.account || c.account || null, account_id: p.account_id || c.account_id || null,
+        assigned: c.assigned || null, linkedin: str(c.linkedin) || null, dnc: Boolean(c.dnc), status: 'unknown', since: null, sinceNote: null, checked: null, on: null, lower: false };
+      if (ok) Object.assign(r, { status: 'accepted', since: ok.sent, on: ok.on, checked: seenBy(ok.who), sinceNote: `Sent on ${ok.who}’s LinkedIn` });
+      else if (ps.length) {
+        const whos = [...new Set(ps.map((x) => x.who))];
+        Object.assign(r, { status: 'pending', since: ps[0].sent, checked: whos.map(seenBy).filter(Boolean).sort()[0] || null, sinceNote: `Sent on ${both(whos.map((w) => `${w}’s LinkedIn`))}` });
+      } else if (z && z.day) {
+        const status = !oldest ? 'zoho' : z.day <= oldest ? 'gone' : 'newer';
+        Object.assign(r, { status, since: z.day, sinceNote: inZoho, lower: z.lower, checked: status === 'gone' ? oldest : null });
+      }
+      r.days = r.since ? daysBetween(r.since, today) : null;
+      return r;
+    }).filter((r) => owner === 'All' || (r.assigned || NO_OWNER) === owner);
+
+    const listed = (r) => r.status === 'accepted' || r.status === 'gone' || ((r.status === 'pending' || r.status === 'zoho') && r.days >= INACTIVE_DAYS);
+    const due = all.filter(listed).sort((a, b) => (b.status === 'accepted') - (a.status === 'accepted') || b.days - a.days || a.name.localeCompare(b.name));
+    const young = all.filter((r) => (r.status === 'pending' || r.status === 'zoho') && r.days < INACTIVE_DAYS);
+    const first = young.map((r) => r.since).sort()[0] || null;
+    const n = (st, from = all) => from.filter((r) => r.status === st).length;
+    return { owner, today, all, due, young, exportsAsOf, checked: oldest, next: first ? { on: addDays(first, INACTIVE_DAYS), n: young.filter((r) => r.since === first).length } : null,
+      accepted: n('accepted', due), gone: n('gone', due), newer: n('newer'), unknown: n('unknown') };
+  }
+
+  /* What LinkedIn said, and on which day: never "still", which would be a claim about today. */
+  function statusOf(r, today) {
+    const on = r.checked ? ` on ${dayShort(r.checked, today)}` : '';
+    if (r.status === 'accepted') return `Accepted on ${dayShort(r.on, today)}`;
+    if (r.status === 'pending') return `Pending${on}`;
+    if (r.status === 'gone') return `No longer pending${on}`;
+    return 'Requested in Zoho';
+  }
+  /* "LinkedIn was last checked on Dec 21, 2026, 7 days ago", or each account on its own day */
+  function checkedLine(d) {
+    const days = [...d.exportsAsOf.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    if (!days.length) return null;
+    const say = (day) => `${dayF(day)}, ${agoF(daysBetween(day, d.today))}`;
+    if (new Set(days.map((x) => x[1])).size === 1) return `LinkedIn was last checked on ${say(days[0][1])}`;
+    return `LinkedIn was last checked on ${both(days.map(([w, day]) => `${say(day)}, for ${w}`))}`;
+  }
+  function introOf(d) {
+    const line = checkedLine(d);
+    if (!line) return `Connection requests to Priority 3 prospects, sent ${INACTIVE_DAYS} days ago or more by Zoho’s own record, oldest first. Whether they were answered isn’t in this build, so open each profile first.`;
+    return `Connection requests to Priority 3 prospects with no answer for ${INACTIVE_DAYS} days or more, oldest first. ${line}. Someone who accepted since then is still listed, so open the profile before you set Priority 9.`;
+  }
+  /* why a row is there, for the button that offers the fix (zoho-change.js) */
+  const whyOf = (r, today) => (r.status === 'accepted' ? `Accepted the LinkedIn request on ${dayF(r.on)}` : `LinkedIn request sent ${dayF(r.since)}. ${statusOf(r, today)}`);
+  const CC_P3PEND = { INACTIVE_DAYS, check, statusOf, checkedLine, introOf, whyOf };
+  if (typeof module !== 'undefined' && module.exports) module.exports = CC_P3PEND;
+  if (typeof window === 'undefined' || typeof document === 'undefined' || window.CC_P3CHECK) return;
+  window.CC_P3CHECK = true;
+
+  /* ---------- drawing ---------- */
+  const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dataOf = (id) => (window.dash && window.dash.data(id)) || { status: 'loading' };
   const ok = (id) => dataOf(id).status === 'ok';
   const rowsOf = (id) => (ok(id) ? dataOf(id).data || [] : []);
-
-  const liUrl = (v) => {
-    const s = String(v || '').trim();
-    if (!/linkedin\.com\/in\//i.test(s)) return null;
-    return /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^\/+/, '');
-  };
   const zlink = (module, id, text) => { const a = el('a', 'cc-zlink', text); a.href = ZOHO + module + '/' + id; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open in Zoho CRM'; return a; };
 
   let open = false;
@@ -76,101 +158,24 @@
     return true;
   };
 
-  const WHO_LABEL = { Mack: 'Mack’s LinkedIn', Shruti: 'Shruti’s LinkedIn' };
-
   const build = () => {
     if (!ok('p3_state') || !ok('qa_contact_rows')) return null;
-    const contacts = new Map(rowsOf('qa_contact_rows').map((r) => [String(r.id), r]));
-    const owner = window.CC_P3_OWNER || 'All';
-    const today = todayCT();
-
-    /* Pending invitations per contact, and each export's as-of day. */
-    const inv = rowsOf('li_invites');
-    const exportsAsOf = new Map();
-    const pend = new Map();
-    inv.forEach((r) => {
-      if (r.kind === 'export' && r.who && r.as_of) exportsAsOf.set(r.who, String(r.as_of).slice(0, 10));
-      else if (r.kind === 'pending' && r.contact_id && r.sent) {
-        const id = String(r.contact_id);
-        if (!pend.has(id)) pend.set(id, []);
-        pend.get(id).push({ who: r.who, sent: String(r.sent).slice(0, 10) });
-      }
-    });
-    const exportDays = [...exportsAsOf.values()];
-    const oldestExport = exportDays.length ? exportDays.slice().sort()[0] : null;
-
-    /* Zoho's own record of when the contact moved to Requested: the latest such change, else the baseline. */
-    const zSince = new Map();
-    rowsOf('li_events').forEach((e) => {
-      if (e.to !== 'Requested' || !e.at) return;
-      const id = String(e.contact_id); const d = ctDay(e.at);
-      if (d && (!zSince.has(id) || d > zSince.get(id).day)) zSince.set(id, { day: d, lower: false });
-    });
-    rowsOf('p3_base').forEach((b) => {
-      const id = String(b.contact_id);
-      if (b.li === 'Requested' && b.at && !zSince.has(id)) zSince.set(id, { day: ctDay(b.at), lower: true });
-    });
-
-    const all = rowsOf('p3_state')
-      .filter((p) => p.priority === '3' && p.li === 'Requested')
-      .map((p) => {
-        const id = String(p.id);
-        const c = contacts.get(id) || {};
-        const ps = (pend.get(id) || []).slice().sort((a, b) => a.sent.localeCompare(b.sent));
-        const z = zSince.get(id) || null;
-        let status; let since; let sinceNote;
-        if (ps.length) {
-          status = 'pending'; since = ps[0].sent;
-          sinceNote = `Sent on ${[...new Set(ps.map((x) => WHO_LABEL[x.who] || x.who))].join(' and ')}`;
-        } else if (exportDays.length && z && z.day && z.day <= oldestExport) {
-          status = 'gone'; since = z.day;
-          sinceNote = z.lower ? 'Requested in Zoho before tracking began' : 'Requested in Zoho';
-        } else if (exportDays.length && z && z.day) {
-          status = 'newer'; since = z.day; sinceNote = 'Requested in Zoho';
-        } else if (!exportDays.length && z && z.day) {
-          status = 'zoho'; since = z.day; sinceNote = z.lower ? 'Requested in Zoho before tracking began' : 'Requested in Zoho';
-        } else { status = 'unknown'; since = null; sinceNote = null; }
-        return {
-          id, name: p.name || c.name || 'Contact ' + id,
-          account: p.account || c.account || null, account_id: p.account_id || c.account_id || null,
-          assigned: c.assigned || null, linkedin: liUrl(c.linkedin), dnc: Boolean(c.dnc),
-          status, since, sinceNote, lower: Boolean(z && z.lower && status !== 'pending'),
-          days: since ? daysBetween(since, today) : null,
-        };
-      })
-      .filter((r) => owner === 'All' || (r.assigned || NO_OWNER) === owner);
-
-    const listed = (r) => (r.status === 'pending' && r.days >= INACTIVE_DAYS) || r.status === 'gone' || (r.status === 'zoho' && r.days >= INACTIVE_DAYS);
-    const due = all.filter(listed).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
-    const young = all.filter((r) => (r.status === 'pending' || r.status === 'zoho') && r.days < INACTIVE_DAYS);
-    let next = null;
-    if (young.length) {
-      const oldest = young.reduce((m, r) => (r.since < m ? r.since : m), young[0].since);
-      next = { on: addDays(oldest, INACTIVE_DAYS), n: young.filter((r) => r.since === oldest).length };
-    }
-    return {
-      owner, all, due, young, next, exportsAsOf, invLoaded: exportDays.length > 0,
-      pendingOld: due.filter((r) => r.status === 'pending').length,
-      gone: due.filter((r) => r.status === 'gone').length,
-      newer: all.filter((r) => r.status === 'newer'),
-      unknown: all.filter((r) => r.status === 'unknown'),
-    };
+    return check({ people: rowsOf('p3_state'), contacts: rowsOf('qa_contact_rows'), invites: rowsOf('li_invites'), events: rowsOf('li_events'), base: rowsOf('p3_base'),
+      owner: window.CC_P3_OWNER || 'All', today: new Date().toLocaleDateString('en-CA', { timeZone: CT }) });
   };
 
-  const STATUS = { pending: 'Still pending on LinkedIn', gone: 'No longer pending on LinkedIn', zoho: 'Requested in Zoho' };
-
-  const table = (list) => {
+  const table = (list, today) => {
     const tbl = el('table', 'cc-tbl cc-p3c-tbl');
     const thead = el('thead'); const hr = el('tr');
     ['Name', 'Company', 'Status', 'Request since', 'Days', 'CRM Owner'].forEach((h) => { const th = el('th', null, h); th.scope = 'col'; hr.append(th); });
     thead.append(hr); tbl.append(thead);
     const tb = el('tbody');
     list.forEach((r) => {
-      const tr = el('tr');
+      const tr = el('tr'); tr.dataset.zwhy = whyOf(r, today); if (r.status === 'accepted') tr.dataset.zli = 'Connected';
       const n = el('td'); n.append(zlink('Contacts', r.id, r.name));
       if (r.dnc) n.append(' ', el('span', 'cc-p3c-flag', 'Do Not Contact'));
       const a = el('td'); if (r.account_id) a.append(zlink('Accounts', r.account_id, r.account)); else a.textContent = r.account || 'No company';
-      const st = el('td'); st.append(el('span', r.status === 'gone' ? 'cc-p3c-gone' : null, STATUS[r.status] || r.status));
+      const st = el('td'); st.append(el('span', r.status === 'gone' ? 'cc-p3c-gone' : r.status === 'accepted' ? 'cc-p3c-yes' : null, statusOf(r, today)));
       const since = el('td');
       since.append(document.createTextNode((r.lower ? 'Before ' : '') + dayF(r.since)));
       if (r.sinceNote) since.append(el('span', 'cc-p3c-src', r.sinceNote));
@@ -181,6 +186,7 @@
     return tbl;
   };
 
+  const nextOn = (x) => (x.n === 1 ? `the next one crosses the line on ${dayF(x.on)}` : `the next ${intF(x.n)} cross the line on ${dayF(x.on)}`);
   const TITLE = `Requests pending ${INACTIVE_DAYS}+ days, or no longer pending`;
 
   const render = () => {
@@ -206,25 +212,17 @@
     body.hidden = !open;
     if (!open) return;
 
-    const parts = [];
-    const exp = [...d.exportsAsOf.entries()].map(([w, a]) => `${w}’s of ${dayF(a)}`).join(' and ');
-    parts.push(el('p', 'cc-b2-insight', d.invLoaded
-      ? `Priority 3 prospects at Requested whose connection request has been pending on LinkedIn for ${INACTIVE_DAYS} days or more, or is no longer pending at all, oldest first. The day a request was sent comes from the LinkedIn exports (${exp}); Zoho’s last-updated date is not used, because any edit resets it. Check each on LinkedIn, then move them to Priority 9 in Zoho or send a new request. Nothing here changes Zoho.`
-      : `The LinkedIn invitations aren’t in this build, so the day a request was sent comes from Zoho’s own record of when the contact moved to Requested (tracked since Oct 28, 2026), and whether it is still pending can’t be checked. Nothing here changes Zoho.`));
-    if (d.due.length) parts.push(table(d.due));
+    const parts = [el('p', 'cc-b2-insight', introOf(d))];
+    if (d.due.length) parts.push(table(d.due, d.today));
     else parts.push(el('p', 'cc-p3c-empty', `None: no request has been pending ${INACTIVE_DAYS} days or more.${d.next ? ' ' + nextOn(d.next).replace(/^t/, 'T') + '.' : ''}`));
     const notes = [];
-    if (d.due.length) {
-      const bits = [];
-      if (d.pendingOld) bits.push(`${plural(d.pendingOld, 'request has', 'requests have')} been pending on LinkedIn ${INACTIVE_DAYS}+ days`);
-      if (d.gone) bits.push(`${plural(d.gone, 'is', 'are')} no longer pending on either LinkedIn account although Zoho still says Requested: withdrawn, expired or declined, so ${d.gone === 1 ? 'that one is' : 'those are'} listed whatever ${d.gone === 1 ? 'its' : 'their'} age`);
-      if (bits.length) notes.push(bits.join('; ') + '.');
-    }
+    if (d.accepted) notes.push(`${plural(d.accepted, 'person', 'people')} accepted and Zoho still says Requested: set LI Connect to Connected, then write to them.`);
+    if (d.gone) notes.push(`${plural(d.gone, 'request is', 'requests are')} on neither account any more although Zoho still says Requested (withdrawn, expired or declined), so ${d.gone === 1 ? 'it is' : 'they are'} listed whatever ${d.gone === 1 ? 'its' : 'their'} age.`);
     if (d.young.length && d.due.length) notes.push(`${plural(d.young.length, 'more request is', 'more requests are')} under ${INACTIVE_DAYS} days${d.next ? '; ' + nextOn(d.next) : ''}.`);
-    if (d.newer.length) notes.push(`${plural(d.newer.length, 'contact was', 'contacts were')} set to Requested after the exports were downloaded, so ${d.newer.length === 1 ? 'it' : 'they'} can be checked only from the next export.`);
-    if (d.unknown.length) notes.push(`${plural(d.unknown.length, 'contact has', 'contacts have')} no request date anywhere and ${d.unknown.length === 1 ? 'is' : 'are'} left out.`);
+    if (d.newer) notes.push(`${plural(d.newer, 'contact was', 'contacts were')} set to Requested after that, so ${d.newer === 1 ? 'it' : 'they'} can be checked only from the next LinkedIn export.`);
+    if (d.unknown) notes.push(`${plural(d.unknown, 'contact has', 'contacts have')} no request date anywhere and ${d.unknown === 1 ? 'is' : 'are'} left out.`);
     if (d.due.some((r) => r.lower)) notes.push('“Before” marks a request Zoho already showed as Requested when tracking began on Oct 28, 2026, so its real age is at least the days shown.');
-    const noLi = d.due.filter((r) => !r.linkedin).length;
+    const noLi = d.due.filter((r) => !/linkedin\.com\/in\//i.test(r.linkedin || '')).length;
     if (noLi) notes.push(`${plural(noLi, 'row has', 'rows have')} no LinkedIn profile in Zoho, so ${noLi === 1 ? 'it has' : 'they have'} to be checked from the record.`);
     if (notes.length) parts.push(el('p', 'cc-b2-insight cc-p3c-note', notes.join(' ')));
     body.replaceChildren(...parts);

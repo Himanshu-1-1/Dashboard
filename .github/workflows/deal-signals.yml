@@ -24,6 +24,10 @@ on:
         description: "Take as much of the Claude plan as it gives, and start nothing new after this time (2026-12-24T08:57:00Z). Empty: each part's own share."
         type: string
         default: ""
+      again:
+        description: "Wishes only: Zoho contact ids whose wish is to be written again, with spaces between them."
+        type: string
+        default: ""
 
 permissions:
   contents: write  # force-push the sealed result to the orphan signals-snapshot branch
@@ -225,6 +229,7 @@ jobs:
           WISHES_MODEL: ${{ vars.WISHES_MODEL }}
           WISHES_MAX_CALLS: ${{ inputs.until && '5000' || vars.WISHES_MAX_CALLS }}
           WISHES_PARALLEL: ${{ inputs.until && '10' || '' }}
+          WISHES_AGAIN: ${{ inputs.again }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           win="$RUNNER_TEMP/win"; rm -rf "$win"; mkdir -p "$win"

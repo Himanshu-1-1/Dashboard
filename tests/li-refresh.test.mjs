@@ -8,7 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEXT, buildDm, companyIndex, firmKey, matchContacts, mergeMonths, mergeNetwork, mergePeople, namesFirm, pairRenamed, personKey, problems, sameFirm, sameName, slugOf, standing, warmRows } from '../scripts/li_refresh_rules.mjs';
+import { TEXT, buildDm, companyIndex, firmKey, matchContacts, mergeMonths, mergeNetwork, mergePeople, namesFirm, pairRenamed, pendingInvites, personKey, problems, sameFirm, sameName, slugOf, standing, twowayRows, warmRows } from '../scripts/li_refresh_rules.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DAY = '2026-12-21';
@@ -154,6 +154,25 @@ test('Find a resource keeps the curated facts and re-places someone who changed 
   assert.deepEqual([stats.added, stats.moved, stats.left, stats.joined], [1, 1, 1, 1]);
 });
 
+test('a request is pending only while that account is not connected with them, whatever the file still lists', () => {
+  const contacts = [contact('100001', 'Oona Tarvik', url('oona-t'), 'Velmoor'), contact('100002', 'Jasper Quillon', url('JQ'), 'Ostrand'), contact('100003', 'Jasper Quillon', url('jq'), 'Ostrand'), contact('100004', 'Brin Halvey', '', 'Ostrand')];
+  const conns = [conn('shruti', 'oona-t', 'Oona Tarvik', 'Velmoor', 'CEO', '2026-11-12'), conn('mack', 'jq', 'Jasper Quillon', 'Ostrand', 'Owner'), conn('mack', null, '', '', '')];
+  const invites = [{ w: 'shruti', s: 'oona-t', at: '2026-11-09T14:25:00Z', note: false }, { w: 'shruti', s: 'jq', at: '2026-11-10T05:01:00Z', note: true }, { w: 'mack', s: 'not-in-zoho', at: '2026-12-01T00:00:00Z', note: false }];
+  const meta = [{ w: 'mack', day: DAY, conns: 2 }, { w: 'shruti', day: '2026-12-20', conns: 1 }];
+  const { rows, stats } = pendingInvites({ contacts, conns, invites, meta });
+  assert.deepEqual(rows, [
+    { kind: 'accepted', contact_id: '100001', who: 'Shruti', sent: '2026-11-09', on: '2026-11-12' },
+    { kind: 'pending', contact_id: '100002', who: 'Shruti', sent: '2026-11-10' }, { kind: 'pending', contact_id: '100003', who: 'Shruti', sent: '2026-11-10' },
+    { kind: 'export', who: 'Mack', as_of: DAY, connections: 2 }, { kind: 'export', who: 'Shruti', as_of: '2026-12-20', connections: 1 }],
+  'connected with Mack is no answer to Shruti’s request, and two records of one person both get it');
+  assert.deepEqual(stats, { pending: 2, accepted: 1, in_zoho: 2 });
+  assert.deepEqual(problems({ li_invites: Array(40).fill(rows[1]) }, { li_invites: rows }), [], 'requests are accepted and withdrawn in bulk, so a shorter list is no fault');
+  for (const bad of [{ ...rows[1], contact_id: 'jq' }, { ...rows[1], sent: 'Nov 10' }, { ...rows[1], who: 'Somebody' }]) assert.match(problems({}, { li_invites: [bad] })[0], /li_invites has a row with no account, no day or a bad contact id/);
+  assert.deepEqual(twowayRows({ twoway: [{ w: 'shruti', s: 'oona-t', n_in: 2, n_out: 3, last_in: '2026-12-01', last_out: '2026-12-02' }], meta }), [
+    { kind: 'twoway', slug: 'oona-t', who: 'shruti', n_in: 2, n_out: 3, last_in: '2026-12-01', last_out: '2026-12-02' }, { kind: 'export', who: 'mack', as_of: DAY }, { kind: 'export', who: 'shruti', as_of: '2026-12-20' }]);
+  assert.deepEqual(problems({}, { li_twoway: [{ kind: 'twoway', slug: 'oona-t-1234567890', who: 'mack' }] }), [], 'the digits in a profile address are no phone number');
+});
+
 test('a refresh that lost people or carries an address stops', () => {
   const ten = Array.from({ length: 10 }, (_, i) => row(i, 's' + i, 'Oona Tarvik', 'Velmoor'));
   assert.deepEqual(problems({ mack_network: ten }, { mack_network: ten }), []);
@@ -176,13 +195,14 @@ function workspace() {
   const months = [{ month: '2026-12', sent: 1, sent_note: 0, accepted: 1, accepted_note: 0, opener_sent: 0, opener_replied: 0 }];
   seal('liexport', { lix_meta: [{ w: 'mack', as_of: DAY + 'T10:00:00Z', day: DAY, conns: 2, threads: 1 }, { w: 'shruti', as_of: DAY + 'T09:00:00Z', day: DAY, conns: 1, threads: 1 }],
     lix_conns: [conn('mack', 'oona-t', 'Oona Tarvik', 'Velmoor', 'CEO'), conn('mack', 'jq', 'Jasper Quillon', 'Ostrand', 'Owner', '2026-12-01'), conn('shruti', 'jq', 'Jasper Quillon', 'Ostrand', 'Owner', '2026-12-02')],
-    lix_threads: [talk('mack', 'oona-t', 1, 1, '2026-12-02T10:00:00Z')], lix_invites: [{ w: 'mack', s: 'jq', at: '2026-11-30T10:00:00Z', note: false }], lix_months: months,
+    lix_threads: [talk('mack', 'oona-t', 1, 1, '2026-12-02T10:00:00Z')], lix_invites: [{ w: 'mack', s: 'jq', at: '2026-11-30T10:00:00Z', note: false }, { w: 'mack', s: 'oona-t', at: '2026-05-01T10:00:00Z', note: false }], lix_months: months,
     lix_labels: [{ w: 'mack', s: 'oona-t', last: '2026-12-02T10:00:00Z', status: 'talking', reply_needed: false, met_on: null, note: 'Compared notes on ERP' }], lix_grades: [grade('mack', 'jq', 'A')] });
   seal('founder', { mack_network: [row(0, 'oona-t', 'Oona Tarvik', 'Velmoor', { fit: 'B', refer: 'Owners' })], fn_reach: [{ a: 1 }], fn_tg_log: [] });
   seal('shruti', { shruti_network: [row(0, 'jq', 'Jasper Quillon', 'Ostrand', { shared: false, dm: null })] });
   seal('lidm', { li_dm: [{ contact_id: '100001', invited_at: null }], li_outreach: months });
   seal('resources', { res_people: [{ kind: 'person', s: 'oona-t', n: 'Oona Tarvik', p: 'Owner', c: 'Velmoor', m: '2026-05-04', h: null }] });
   seal('linkedin', { wi_mack: [{ Full_Name: 'Oona Tarvik' }] });
+  seal('invites', { li_invites: [{ kind: 'pending', contact_id: '100001', who: 'Mack', sent: '2026-05-01' }, { kind: 'export', who: 'Mack', as_of: '2026-11-30' }], li_twoway: [{ kind: 'twoway', slug: 'oona-t', who: 'mack', n_in: 1, n_out: 1, last_in: '2026-11-02', last_out: '2026-11-01' }] });
   writeFileSync(join(inDir, 'linksync.js'), 'window.__LINKSYNC__ = {"generated_at":"2026-10-26T00:00:00Z","source":"x","datasets":{"li_sync":[{"Zoho_Id":"100001","Connected_On":"2026-05-04"}]}};\n');
   const rows = (data) => ({ status: 'success', data: { data } });
   writeFileSync(join(dir, 'zoho.json'), JSON.stringify({ datasets: { li_people: rows([contact('100001', 'Oona Tarvik', url('oona-t'), 'Velmoor')]), li_accounts: rows([{ id: 'a1', Account_Name: 'Ostrand', Tag: [{ name: '2026ICP' }] }]) } }));
@@ -193,18 +213,20 @@ function workspace() {
 test('the job opens the lists, merges them and writes every branch whole, and a second run changes nothing', () => {
   const w = workspace(); const r = w.run();
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.deepEqual(readdirSync(join(w.dir, 'out')).sort(), ['founder', 'lidm', 'linkedin', 'linksync.js', 'resources', 'shruti']);
+  assert.deepEqual(readdirSync(join(w.dir, 'out')).sort(), ['founder', 'invites', 'lidm', 'linkedin', 'linksync.js', 'resources', 'shruti']);
   assert.deepEqual(readdirSync(join(w.dir, 'out/founder')).sort(), ['fn_reach.json', 'fn_tg_log.json', 'mack_network.json'], 'what else the file held goes back with it');
   assert.deepEqual(w.read('founder/mack_network').map((x) => [x.name, x.fit, x.export_date]), [['Oona Tarvik', 'B', DAY], ['Jasper Quillon', 'A', DAY]]);
   assert.deepEqual(w.read('shruti/shruti_network').map((x) => [x.name, x.shared, x.fit]), [['Jasper Quillon', true, 'A']]);
   assert.deepEqual(w.read('lidm/li_dm').map((x) => [x.contact_id, x.status, x.connected_on, x.as_of]), [['100001', 'talking', '2026-05-04', DAY + 'T10:00:00Z']]);
   assert.deepEqual(w.read('linkedin/wi_mack').map((x) => [x.Full_Name, x.Account_Name]), [['Oona Tarvik', 'Velmoor'], ['Jasper Quillon', 'Ostrand']]);
   assert.match(readFileSync(join(w.dir, 'out/linksync.js'), 'utf8'), /^window\.__LINKSYNC__ = \{.*"li_sync":\[\{"Zoho_Id":"100001","Connected_On":"2026-05-04"\}\]\}\};\n$/);
+  assert.deepEqual(w.read('invites/li_invites'), [{ kind: 'accepted', contact_id: '100001', who: 'Mack', sent: '2026-05-01', on: '2026-05-04' }, { kind: 'export', who: 'Mack', as_of: DAY, connections: 2 }, { kind: 'export', who: 'Shruti', as_of: DAY, connections: 1 }]);
+  assert.deepEqual(w.read('invites/li_twoway').map((x) => x.last_in), ['2026-11-02'], 'an older pack has no two-way rows, so those on file stand');
   assert.doesNotMatch(r.stdout, /Oona|Jasper|Velmoor|Ostrand|100001/, 'the log is public: counts only');
-  for (const b of ['founder', 'shruti', 'lidm', 'resources', 'linkedin']) w.seal(b, Object.fromEntries(readdirSync(join(w.dir, 'out', b)).map((f) => [f.slice(0, -5), w.read(b + '/' + f.slice(0, -5))])));
+  for (const b of ['founder', 'shruti', 'lidm', 'resources', 'linkedin', 'invites']) w.seal(b, Object.fromEntries(readdirSync(join(w.dir, 'out', b)).map((f) => [f.slice(0, -5), w.read(b + '/' + f.slice(0, -5))])));
   cpSync(join(w.dir, 'out/linksync.js'), join(w.inDir, 'linksync.js'));
   const again = w.run('out2'); assert.equal(again.status, 0, again.stderr);
-  for (const f of ['founder/mack_network', 'shruti/shruti_network', 'lidm/li_dm', 'lidm/li_outreach', 'resources/res_people', 'linkedin/wi_mack']) assert.deepEqual(w.read(f, 'out2'), w.read(f), f);
+  for (const f of ['founder/mack_network', 'shruti/shruti_network', 'lidm/li_dm', 'lidm/li_outreach', 'resources/res_people', 'linkedin/wi_mack', 'invites/li_invites', 'invites/li_twoway']) assert.deepEqual(w.read(f, 'out2'), w.read(f), f);
 });
 
 test('the job writes nothing when a file is missing, the pack is older than the list, or a list collapses', () => {
@@ -212,6 +234,8 @@ test('the job writes nothing when a file is missing, the pack is older than the 
   let r = w.run(); assert.equal(r.status, 1); assert.match(r.stderr, /newer export/);
   w = workspace(); w.seal('founder', { mack_network: Array.from({ length: 30 }, (_, i) => row(i, 'p' + i, 'Oona Tarvik', 'Velmoor')) });
   r = w.run(); assert.equal(r.status, 1); assert.match(r.stderr, /Nothing was written: mack_network went from 30 rows to 2/);
+  const newer = workspace(); newer.seal('invites', { li_invites: [{ kind: 'export', who: 'Shruti', as_of: '2026-12-30' }], li_twoway: [] });
+  r = newer.run(); assert.equal(r.status, 1); assert.match(r.stderr, /requests on file for Shruti are from a newer export/);
   assert.throws(() => readdirSync(join(w.dir, 'out')));
   w = workspace(); r = node([join(ROOT, 'scripts/li_refresh.mjs'), '--zoho', join(w.dir, 'zoho.json'), '--in', w.dir, '--out', join(w.dir, 'out')], { MAIL_KEY: privateKey });
   assert.equal(r.status, 1); assert.match(r.stderr, /liexport\.sealed\.json is missing/);
@@ -224,7 +248,7 @@ test('the pack reads two exports, says whose is whose and refuses what must not 
     const d = join(dir, name); mkdirSync(d);
     writeFileSync(join(d, 'Profile.csv'), `First Name,Last Name\n${first},Example\n`);
     writeFileSync(join(d, 'Connections.csv'), `Notes:\n"About addresses"\n\nFirst Name,Last Name,URL,Email Address,Company,Position,Connected On\nOona,Tarvik,${url('Oona-T')},oona@velmoor.example,Velmoor,CEO,04 May 2026\n,,,,,,05 May 2026\n`);
-    writeFileSync(join(d, 'messages.csv'), `FROM,TO,SENDER PROFILE URL,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT\nMe,Oona,${url(me)},${url('oona-t')},${day} 10:00:00 UTC,,hello there\nOona,Me,${url('oona-t')},${url(me)},${day} 11:00:00 UTC,,secret words\nMe,Two,${url(me)},"${url('oona-t')},${url('jq')}",${day} 12:00:00 UTC,,a group\nMe,Oona,${url(me)},${url('oona-t')},2026-12-01 09:00:00 UTC,,first\n`);
+    writeFileSync(join(d, 'messages.csv'), `CONVERSATION ID,FROM,TO,SENDER PROFILE URL,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT\nc1,Me,Oona,${url(me)},${url('oona-t')},${day} 10:00:00 UTC,,hello there\nc1,Oona,Me,${url('oona-t')},${url(me)},${day} 11:00:00 UTC,,secret words\nc2,Me,Two,${url(me)},"${url('oona-t')},${url('jq')}",${day} 12:00:00 UTC,,a group\nc1,Me,Oona,${url(me)},${url('oona-t')},2026-12-01 09:00:00 UTC,,first\nc3,Me,Both,${url(me)},"${url(me === 'me-m' ? 'me-s' : 'me-m')},${url('brin-h')}",2026-12-02 09:00:00 UTC,,the two of us and one more\nc3,Brin,Both,${url('brin-h')},"${url('me-m')},${url('me-s')}",2026-12-03 09:00:00 UTC,,answered\nc4,Me,Quiet,${url(me)},${url('quiet-q')},2026-12-04 09:00:00 UTC,,never answered\n`);
     writeFileSync(join(d, 'Invitations.csv'), `From,To,Sent At,Message,Direction,inviterProfileUrl,inviteeProfileUrl\nMe,Oona,"5/1/26, 3:28 PM",,OUTGOING,${url(me)},${url('oona-t')}\nJasper,Me,"5/2/26, 3:28 PM",,INCOMING,${url('jq')},${url(me)}\n`);
     return d;
   };
@@ -233,8 +257,10 @@ test('the pack reads two exports, says whose is whose and refuses what must not 
   let r = py('facts', b, a, out); assert.equal(r.status, 1); assert.match(r.stderr, /holds the export of Shruti, not mack/);
   r = py('facts', a, b, out); assert.equal(r.status, 0, r.stderr);
   const read = (n) => JSON.parse(readFileSync(join(out, n + '.json'), 'utf8')); const put = (n, rows) => writeFileSync(join(out, n + '.json'), JSON.stringify(rows));
-  assert.deepEqual(read('lix_meta').map((m) => [m.w, m.day, m.conns, m.threads]), [['mack', '2026-12-20', 2, 1], ['shruti', '2026-12-19', 2, 1]]);
+  assert.deepEqual(read('lix_meta').map((m) => [m.w, m.day, m.conns, m.threads]), [['mack', '2026-12-20', 2, 2], ['shruti', '2026-12-19', 2, 2]]);
   assert.deepEqual(read('lix_threads')[0], { w: 'mack', s: 'oona-t', msgs: 3, ours: 2, theirs: 1, first: '2026-12-01T09:00:00Z', last: '2026-12-20T11:00:00Z', last_in: '2026-12-20T11:00:00Z', last_out: '2026-12-20T10:00:00Z', last_from: 'them' }, 'the group is not a conversation with one person');
+  assert.deepEqual(read('lix_twoway'), [['mack', '2026-12-20'], ['shruti', '2026-12-19']].flatMap(([w, last]) => [{ w, s: 'brin-h', n_in: 1, n_out: 1, last_in: '2026-12-03', last_out: '2026-12-02' }, { w, s: 'oona-t', n_in: 1, n_out: 2, last_in: last, last_out: last }]),
+    'a chat of the two of us with one more person is with that person; a group of three and an unanswered message are not');
   assert.deepEqual(read('lix_conns')[1], { w: 'mack', s: null, url: '', first: '', last: '', company: '', position: '', on: '2026-05-05' });
   assert.deepEqual([read('lix_invites').length, read('lix_months').map((m) => [m.month, m.sent, m.accepted])], [2, [['2026-05', 1, 1]]]);
   assert.doesNotMatch(readdirSync(out).map((f) => readFileSync(join(out, f), 'utf8')).join(''), /secret words|velmoor\.example/, 'no message text and no address leaves the export');

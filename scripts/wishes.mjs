@@ -43,6 +43,7 @@ const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
    read before anything was sent: 272 of 693 named the day (“your Christmas Eve”), wrong for a message that goes out on the
    next one, and hundreds told people their own job (“is no small job”) or “still thought about” a hello from years ago. */
 const PROMPT_V = 'w5'; /* w3 and w4 were trials of 45 that evening; w5 changed only who gets a gentle wish, so what w4 wrote for the others stands */
+const CHECKS = 2; /* Dec 28, 2026: the old year, interviews, our own firm, a firm that is only them, errands and clicks */
 const sound = (r) => r.v === PROMPT_V || (r.v === 'w4' && Boolean(r.about));
 const DAY = 864e5;
 
@@ -65,7 +66,10 @@ Never
 - tell people their own job, how hard it is, or how much you admire it;
 - say that you still think about something or still remember it, or that it stayed with you;
 - give a date or a count out of our records (“our call on the 14th”, “the 12 people you introduced”): people say “this fall” and “all the introductions”;
-- say which day it is. The message may go out on the day itself or a day or two before it, so no Christmas Eve, today, tonight, tomorrow or yesterday;
+- say which day it is. The message may go out on the day itself or a day or two before it, so no Christmas Eve, today, tonight, tomorrow or yesterday. A New Year wish may be read on January 1: nothing about the last days of the year, and “this past year” for what is behind us, never “this year”;
+- speak as if a trip or a day off were still going on, or still ahead, when it is over by the day the message goes out. Read the date of the line, and leave out what somebody wrote years ago about a child or a job;
+- bring up an application, an interview, a submission or a move for a role. It may have come to nothing: somebody we know only from that is role;
+- congratulate them on working with us, thank them for an errand or for liking a post, or wish “everyone at” a firm that is only their own name;
 - write a toast (“Here is to…”, “Cheers to…”), or a hope that their work lets them rest.
 
 Copy the words it rests on into quote, exactly as they stand in the record and in one piece, 4 to 30 words, and say in about which of the four it is. Never invent, guess or stretch: the messages say no more than the record does. Where the record and the line about them disagree on where they work, go by the newest words in the record. Only when the record holds no words about them at all, set about to none, leave quote and detail empty and write a sincere wish without it.
@@ -120,8 +124,16 @@ export const shapeFor = (id) => SHAPES[[...str(id)].reduce((h, c) => (Math.imul(
 const WORK = /\b(?:proposal|invoice|contract|agreement|nda|quotes?|pricing|payments?|deadline|follow(?:ing)?[- ]?up|circle back|touch base|schedule|next steps?|let me know|reach out|get on a call|hop on a call|connect (?:in|after|again)|reconnect|catch up (?:in|after|soon)|working together|work together|business together)\b/i;
 const LINKED = /https?:|www\.|[\w.+-]+@[\w-]+\.|\+?\d[\d\s().-]{8,}\d/i;
 const DAYS = /\b(?:christmas|new year['’]?s?) eve\b|\b(?:today|tonight|tomorrow|yesterday)\b|\bthis (?:morning|afternoon|evening)\b|\b(?:earlier )?(?:this|last) week\b/i;
+/* A New Year wish written in December is often read on January 1 (Dec 28, 2026: 29 of 777 spoke of “this year” or of
+   enjoying its last days). */
+const OLD_YEAR = /\b(?:last|final|remaining) (?:few )?(?:days?|weeks?) of (?:the |this )?(?:old )?(?:year|one|december|20\d\d)\b|\b(?:end|rest) of (?:the|this) year\b|\bas (?:the|this) year (?:wraps|winds|ends|closes|comes|draws)\b|\bthis year\b/i;
+const OURS = /\bcongrat\w*[^.!?]*\b(?:true lean|tech ?transpire)\b/i;
+/* what a vendor or an applicant went through with us, unless they are thanked for their part in it */
+const APPLIED = (t) => /\binterview/i.test(t) && !/\b(?:thanks?|help(?:ing|ed)?)\b/i.test(t);
+/* “everyone at Dana Reyes”: a firm that carries nothing but their own name has nobody else in it */
+const onlyThem = (t, own) => { const n = norm(own); return n.includes(' ') && new RegExp(`\\b(?:everyone|everybody|team|people|colleagues|all) (?:at|of) ${n}\\b|\\b${n}(?: \\w+){0,4} team\\b`).test(norm(t)); };
 /* What is wrong with one message, in words the writer can act on; an empty list when nothing is. */
-export function wrongWith(text, { key, days, call, kind }) {
+export function wrongWith(text, { key, days, call, kind, own }) {
   const t = str(text).trim(); const out = [];
   if (!t) return ['is empty'];
   if (t.length > (kind === 'warm' ? 420 : 200)) out.push(`is too long (${t.length} characters)`);
@@ -130,6 +142,10 @@ export function wrongWith(text, { key, days, call, kind }) {
   if (/[–—]/.test(t)) out.push('uses a dash');
   if (/\bbelated\b/i.test(t)) out.push('says belated');
   const d = DAYS.exec(t); if (d) out.push(`says which day it is (“${d[0]}”), and it may go out on another`);
+  const o = key === 'new_year' && days >= 0 ? OLD_YEAR.exec(t) : null; if (o) out.push(`speaks of the old year as if it were not over (“${o[0]}”), and it may be read on January 1: say “this past year”, or leave it out`);
+  if (OURS.test(t)) out.push('congratulates them on working with us');
+  if (APPLIED(t)) out.push('brings up an interview of theirs, which may have come to nothing');
+  if (onlyThem(t, own)) out.push('wishes the people at a firm that is only their own name: wish them alone');
   if (/^["“”]|["“”]$/.test(t)) out.push('stands in quotation marks');
   const w = WORK.exec(t); if (w) out.push(`talks business (“${w[0]}”)`);
   if (call && !norm(t).split(' ').includes(norm(call).split(' ')[0])) out.push(`does not greet them as ${call}`);
@@ -145,6 +161,7 @@ const CLUMSY = [
   [/\blets? you (?:rest|slow|breathe|pause|relax)|\b(?:rest|break|pause|days) (?:away )?from\b/i, 'hopes that their work lets them rest'],
   [/\bon the \d{1,2}(?:st|nd|rd|th)\b|\b(?:jan|febr)uary \d|\b(?:march|april|may|june|july|august|september|october|november|december) \d/i, 'gives a date out of our records'],
   [/\b\d{2,} (?:people|introductions?|intros|interviews|candidates|profiles|calls|messages|meetings)\b/i, 'gives a count out of our records'],
+  [/\bconfirm(?:ed|ing)\b|\breact(?:ed|ing|ions?)\b|\blik(?:ed|ing) (?:my|our)\b/i, 'thanks them for an errand or a click: nobody remembers it'],
 ];
 export const clumsy = (text) => CLUMSY.filter(([re]) => re.test(str(text))).map(([, why]) => why);
 /* Two messages to people at one firm that say much the same once the wish itself is out: they may hold them side by side. */
@@ -152,6 +169,16 @@ const runs = (t) => { const w = norm(t).replace(/^hi \w+ /, '').replace(/\b(?:me
 export const alike = (a, b) => { const A = runs(a); let n = 0; runs(b).forEach((g) => { if (A.has(g)) n += 1; }); return n >= 4; };
 /* The words a detail rests on must stand in the record, in one piece. */
 export const stands = (quote, record) => { const q = norm(quote); return q.split(' ').length >= 3 && norm(record).includes(q); };
+/* What a detail rests on may be true and still not fit a wish: a child or a job somebody wrote about long ago, or a step of
+   an application, which may have come to nothing. The line of the record it stands in says so. */
+const OLD_WORD = 2 * 365; const APPLYING = /\b(?:candidate|interview\w*|relocat\w+|r[eé]sum[eé]|applicant|applied for|application for|submission)\b/i;
+export function unfit({ quote, about, record, today }) {
+  if (!quote || !/^(?:person|work)$/.test(str(about))) return '';
+  const q = norm(quote); const line = str(record).split('\n').find((l) => norm(l).includes(q)) || ''; const day = (/^\[(\d{4}-\d\d-\d\d)/.exec(line) || [])[1];
+  if (APPLYING.test(line)) return 'rests on an application, an interview or a move for a role, which may have come to nothing: go by where they work, or say that it is good to be connected';
+  if (day && (Date.parse(today) - Date.parse(day)) / DAY > OLD_WORD) return `rests on something from ${day.slice(0, 4)}, which may no longer be so: take something newer, or go by where they work`;
+  return '';
+}
 
 /* What was said between us and one person, as the writer reads it: the newest first, and after that the older things they
    said that a wish could remember (a trip, a daughter's graduation, a new shop), which the latest business would crowd out. */
@@ -180,6 +207,7 @@ async function main() {
   const ENV = process.env;
   const MODEL = ENV.WISHES_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
   const MAX_CALLS = Number(ENV.WISHES_MAX_CALLS || 60); /* people a run, in the order of the list; the rest wait for the next */
+  const AGAIN = new Set(str(ENV.WISHES_AGAIN).split(/[^\d]+/).filter(Boolean)); /* contacts whose wish somebody read and wants written again */
   const PARALLEL = Math.max(1, Number(ENV.WISHES_PARALLEL || 6));
   const fail = (msg) => { console.error('::error::' + msg); process.exit(1); };
   const warn = (msg) => console.log('::warning::' + msg);
@@ -198,6 +226,9 @@ async function main() {
   const zoho = JSON.parse(readFileSync(zohoPath, 'utf8'));
   const dsOpt = (name) => { const x = (zoho.datasets || {})[name]; const rows = x && x.data && x.data.data; return Array.isArray(rows) ? rows : null; };
   const contacts = dsOpt('match_people'); if (!contacts) fail('the Zoho review data has no match_people');
+  /* a bare second contact of somebody stands for the first, as on the Wishes tab: what was said on it counts, and it gets nothing */
+  const twin = W.copies(contacts.map((z) => ({ id: z.id, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`, bare: ![z.Priority, z.Title, z.LinkedIn, z.Email, z.Personal_Email, z.Additional_Email_1].some((v) => str(v).trim()) && ![z.Relationship_Type, z.Tag].some((v) => (Array.isArray(v) ? v.length : str(v).trim())) && !(z.Account_Name && (typeof z.Account_Name !== 'object' || z.Account_Name.id)) })));
+  const own = (z) => twin.get(str(z)) || str(z);
   let feed = null; let drafts = []; let before = [];
   for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
     let o; try { o = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
@@ -212,14 +243,14 @@ async function main() {
   const more = new Map((dsOpt('wish_people') || []).map((r) => [str(r.id), r])); const draftOf = new Map(drafts.map((d) => [str(d.zid), d]));
   const seen = new Map(); const wished = new Map();
   for (const r of wishDays(feed, match, { notes: dsOpt('contact_notes') || [], contacts })) {
-    const s = seen.get(r.z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [] }; (r.by === 'us' ? o.us : o.them).push(r.d); seen.set(r.z, s);
-    if (r.k === 'birthday' && !r.late) wished.set(r.z, r.d.slice(5));
+    const z = own(r.z); const s = seen.get(z) || {}; const o = s[r.k] = s[r.k] || { us: [], them: [] }; (r.by === 'us' ? o.us : o.them).push(r.d); seen.set(z, s);
+    if (r.k === 'birthday' && !r.late) wished.set(z, r.d.slice(5));
   }
   /* everything the suggested messages read about a conversation: messages and calls from the bot's history, the notes and the
      WhatsApp chats filed on the contact in Zoho; each message once, however many of them hold it */
   const mate = (name) => { const f = str(name).trim().split(/\s+/)[0]; return /^\p{Lu}\p{L}{2,}$/u.test(f) && f !== 'Our' ? f : ''; };
   const said = new Map(); const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', telegram: 'Telegram' }; const held = new Set();
-  const put = (z, x) => { const words = norm(x.text).slice(0, 90); if (!words) return; const key = `${z}|${words}`; if (held.has(key)) return; held.add(key); if (!said.has(z)) said.set(z, []); said.get(z).push(x); };
+  const put = (on, x) => { const z = own(on); const words = norm(x.text).slice(0, 90); if (!words) return; const key = `${z}|${words}`; if (held.has(key)) return; held.add(key); if (!said.has(z)) said.set(z, []); said.get(z).push(x); };
   for (const it of feed.items || []) {
     const parts = Array.isArray(it.p) ? it.p : []; const outside = [...new Set(parts.filter(([pid]) => person.has(pid) && !ours(pid)).map((x) => x[0]))];
     if (!outside.length || outside.length > 3 || it.crowd || it.auto || Date.parse(it.at) > nowMs) continue;
@@ -242,7 +273,7 @@ async function main() {
   for (const t of dsOpt('wa_threads') || []) if (!t.internal && !t.group) (t.msgs || []).forEach((x) => { if (x.side === 'ours' || x.side === 'theirs') put(str(t.zid), { at: x.at, ch: 'WhatsApp', who: x.side === 'ours' ? 'us' : 'them', by: x.side === 'ours' ? mate(x.by) : '', text: str(x.t) }); });
   const OWN = /tech\s*transpire|true\s*lean|akhani/i; const account = (z) => (z.Account_Name && typeof z.Account_Name === 'object' ? str(z.Account_Name.name) : str(z.Account_Name));
   const teamZ = new Set([...match].filter(([pid]) => ours(pid)).map(([, m]) => str(m.zid)));
-  const people = contacts.map((z) => {
+  const people = contacts.filter((z) => !twin.has(str(z.id))).map((z) => {
     const id = str(z.id); const d = draftOf.get(id); const h = said.get(id) || []; const m = more.get(id) || {}; const last = h.reduce((v, x) => (str(x.at) > v ? str(x.at) : v), '');
     return { id, name: str(z.Full_Name) || `${str(z.First_Name)} ${str(z.Last_Name)}`.trim(), first: str(z.First_Name), title: str(z.Title), company: account(z), rel: [].concat(z.Relationship_Type || []).join(', '), priority: z.Priority, owner: str(z.Assigned),
       staff: OWN.test(account(z)) || teamZ.has(id), dnc: z.DO_NOT_CONTACT === true || z.DO_NOT_CONTACT === 'true', talked: h.length > 0 || Boolean(d && d.last), lastAt: last || str(d && d.last), land: W.landOf(m.Other_Country), bday: /^\d\d-\d\d$/.test(str(m.Birthday)) ? m.Birthday : wished.get(id) || null, seen: seen.get(id) || {}, h, d };
@@ -254,13 +285,19 @@ async function main() {
   const senderOf = (p) => W.senderOf({ channel: channelOf(p), owner: p.owner, from: p.d && p.d.from }, TEAM);
   /* On LinkedIn it goes out from the one they are assigned to, so what is written from somebody else is written again. */
   const theirsNow = (r, p) => channelOf(p) !== 'LinkedIn' || r.from === senderOf(p);
+  /* One written before a check was added is read by it once, while its day is still ahead: found wanting, it is taken off
+     and written again. `c` says which checks a wish has been through, so one that stood after a second try is not asked
+     for forever. */
+  const byId = new Map(people.map((p) => [p.id, p])); const passed = (r) => r.c === CHECKS || r.phase !== 'on' || !r.day || W.between(today, r.day) < 0;
+  const faultless = (r, kind) => !r[kind] || (!wrongWith(r[kind], { key: r.k.replace(/-\d{4}$/, ''), days: r.phase === 'after' ? -1 : 1, call: '', kind, own: (byId.get(str(r.zid)) || {}).name }).length && !clumsy(r[kind]).length);
+  const holds = (r, p) => sound(r) && !AGAIN.has(p.id) && (passed(r) || (faultless(r, 'warm') && faultless(r, 'short')));
   const soon = nowMs + DAY / 2; const today = W.dayOf(now); const have = new Map(before.map((r) => [`${r.zid}|${r.k}|${r.phase}`, r])); const work = []; let listedN = 0;
   for (const p of people) {
     if (!p.talked) continue;
     const list = W.dueFor(p, soon).map((w) => ({ ...w, days: W.between(today, w.day) })).filter((w) => W.listed(W.get(w.key), p) && !W.said(W.get(w.key), w.day, p).ours);
     if (!list.length) continue; listedN += 1;
     p.theirs = list.some((w) => W.said(W.get(w.key), w.day, p).theirs);
-    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || !sound(r) || !theirsNow(r, p); });
+    p.due = list.map((w) => ({ ...w, k: W.tag(w.key, w.day), phase: w.days >= 0 ? 'on' : 'after' })).filter((w) => { const r = have.get(`${p.id}|${w.k}|${w.phase}`); return !r || !holds(r, p) || !theirsNow(r, p); });
     if (p.due.length) work.push(p);
   }
   const rank = new Map(W.GROUPS.map((g, i) => [g.k, i]));
@@ -270,9 +307,8 @@ async function main() {
   /* what older instructions wrote stands until it is written again, unless today's checks find fault with it: then the ready
      wordings do */
   const stillGood = (r) => {
-    if (sound(r)) return r;
-    const at = { key: r.k.replace(/-\d{4}$/, ''), days: r.phase === 'after' ? -1 : 1, call: '' }; const ok = (t, kind) => (t && !wrongWith(t, { ...at, kind }).length && !clumsy(t).length ? t : null);
-    const warm = ok(r.warm, 'warm'); const short = ok(r.short, 'short'); return warm || short ? { ...r, warm, short } : null;
+    if (sound(r) && passed(r)) return r;
+    const [warm, short] = ['warm', 'short'].map((kind) => (faultless(r, kind) ? r[kind] || null : null)); return warm || short ? { ...r, warm, short } : null;
   };
   const keep = new Map([...have].filter(([, r]) => inTime(r)).map(([k, r]) => [k, stillGood(r)]).filter(([, r]) => r));
   if (!work.length && !before.length) { console.log('Wishes: no occasion is near for anyone we have talked with; nothing to write.'); return; }
@@ -281,7 +317,7 @@ async function main() {
   let written = 0; let failed = 0; let dropped = 0; let again = 0;
   /* people at one firm are written for one after the other, and each time the writer sees what their colleagues were sent */
   const firmOf = (p) => { const f = norm(p.company).replace(/\b(?:inc|llc|ltd|limited|corp|corporation|co|company|pvt|private|the)\b/g, ' ').replace(/\s+/g, ' ').trim(); return f.length > 2 ? f : ''; };
-  const atFirm = new Map(); const byId = new Map(people.map((p) => [p.id, p])); const tell = (p, warm) => { const f = p && firmOf(p); if (f && warm) { if (!atFirm.has(f)) atFirm.set(f, []); atFirm.get(f).push({ id: p.id, warm }); } };
+  const atFirm = new Map(); const tell = (p, warm) => { const f = p && firmOf(p); if (f && warm) { if (!atFirm.has(f)) atFirm.set(f, []); atFirm.get(f).push({ id: p.id, warm }); } };
   for (const r of have.values()) if (sound(r)) tell(byId.get(str(r.zid)), r.warm);
   const writeOne = async (p) => {
     const mates = (atFirm.get(firmOf(p)) || []).filter((x) => x.id !== p.id).slice(-4);
@@ -304,13 +340,13 @@ async function main() {
     /* enough of it that where they work should not be all we say */
     const deep = p.h.some((x) => x.who === 'call' || x.who === 'said') || p.h.reduce((n, x) => n + (x.who === 'us' ? 0 : norm(x.text).length), 0) > 500;
     const read = (out, last) => {
-      const quote = str(out && out.quote).replace(/^["“”]|["“”]$/g, '').trim(); const grounded = !quote || stands(quote, record); const wrong = []; const good = [];
+      const quote = str(out && out.quote).replace(/^["“”]|["“”]$/g, '').trim(); const grounded = !quote || stands(quote, record); const off = grounded ? unfit({ quote, about: out && out.about, record, today }) : ''; const wrong = []; const good = [];
       if (!quote && rich && !last) wrong.push('both messages could go to anyone: the record holds words of theirs, and nothing of theirs is in the messages (if that is because of a death or a serious illness, keep them gentle and as they are)');
       const more = (Array.isArray(out && out.found) ? out.found : []).find((f) => f && /^(?:person|work|moment)$/.test(str(f.about)) && stands(f.quote, record));
       if (quote && !last && out.about === 'role' && (deep || more)) wrong.push(`they use only where this person works or what they do, and the record holds more${more ? ` (“${str(more.quote).slice(0, 160)}”)` : ''}: look again for something about them, their work or a good moment between us, and keep to role only when nothing there suits a wish`);
       for (const w of p.due) {
         const x = (Array.isArray(out && out.wishes) ? out.wishes : []).find((y) => y && y.occasion === w.key) || {}; const row = { w };
-        for (const kind of ['warm', 'short']) { const t = str(x[kind]).replace(/\s+/g, ' ').trim(); const bad = wrongWith(t, { key: w.key, days: w.days, call, kind }); if (!grounded) bad.push('rests on a quote that does not stand in the record word for word'); if (!bad.length) row[kind] = t; const odd = last || !t ? [] : clumsy(t); if (!last && kind === 'warm' && mates.some((m) => alike(m.warm, t))) odd.push('reads like the message to a colleague at the same firm'); if (bad.length || odd.length) wrong.push(`${w.key}, ${kind}: ${[...bad, ...odd].join('; ')}`); }
+        for (const kind of ['warm', 'short']) { const t = str(x[kind]).replace(/\s+/g, ' ').trim(); const bad = wrongWith(t, { key: w.key, days: w.days, call, kind, own: p.name }); if (off) bad.push(off); if (!grounded) bad.push('rests on a quote that does not stand in the record word for word'); if (!bad.length) row[kind] = t; const odd = last || !t ? [] : clumsy(t); if (!last && kind === 'warm' && mates.some((m) => alike(m.warm, t))) odd.push('reads like the message to a colleague at the same firm'); if (bad.length || odd.length) wrong.push(`${w.key}, ${kind}: ${[...bad, ...odd].join('; ')}`); }
         good.push(row);
       }
       return { wrong, good, about: quote && /^(?:person|work|moment|role)$/.test(str(out && out.about)) ? out.about : '', detail: quote ? str(out && out.detail).replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 120) : '' };
@@ -326,7 +362,7 @@ async function main() {
     } catch (err) { if (!err.fatal) { failed += 1; warn(`a wish for ${p.id} failed: ${err.message}`); } return; }
     for (const g of r.good) {
       if (!g.warm && !g.short) { dropped += 1; continue; }
-      keep.set(`${p.id}|${g.w.k}|${g.w.phase}`, { kind_row: 'wish', zid: p.id, k: g.w.k, day: g.w.day, phase: g.w.phase, at: now.toISOString(), v: PROMPT_V, from, channel, warm: g.warm || null, short: g.short || null, about: r.about, basis: r.detail });
+      keep.set(`${p.id}|${g.w.k}|${g.w.phase}`, { kind_row: 'wish', zid: p.id, k: g.w.k, day: g.w.day, phase: g.w.phase, at: now.toISOString(), v: PROMPT_V, c: CHECKS, from, channel, warm: g.warm || null, short: g.short || null, about: r.about, basis: r.detail });
     }
     tell(p, (r.good.find((g) => g.warm) || {}).warm); written += 1;
   };

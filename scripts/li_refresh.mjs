@@ -8,11 +8,11 @@
 //   MAIL_KEY=... node scripts/li_refresh.mjs --zoho linkedin.json --in sealed/ --out out/
 //
 // --zoho: `python scripts/fetch_zoho.py --set linkedin` (li_people, li_accounts). --in: liexport, lidm, shruti, founder,
-// resources and linkedin .sealed.json, and linksync.js. Node standard library only. The log carries counts, never a name.
+// resources, linkedin and invites .sealed.json, and linksync.js. Node standard library only. The log carries counts, never a name.
 import { constants, createDecipheriv, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildDm, companyIndex, matchContacts, mergeMonths, mergeNetwork, mergePeople, problems, warmRows } from './li_refresh_rules.mjs';
+import { buildDm, companyIndex, matchContacts, mergeMonths, mergeNetwork, mergePeople, pendingInvites, problems, twowayRows, warmRows } from './li_refresh_rules.mjs';
 
 const fail = (msg) => { console.error('::error::' + msg); process.exit(1); };
 const arg = (name) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : null; };
@@ -34,13 +34,14 @@ const open = (name) => {
 const zoho = JSON.parse(readFileSync(zohoPath, 'utf8')).datasets || {};
 const zrows = (name) => { const x = zoho[name]; const r = x && x.data && x.data.data; if (!Array.isArray(r) || !r.length) fail(`The Zoho data has no ${name}.`); return r; };
 const contacts = zrows('li_people'); const accounts = zrows('li_accounts');
-const pack = open('liexport'); const lidm = open('lidm'); const shruti = open('shruti'); const founder = open('founder'); const resources = open('resources'); const linkedin = open('linkedin');
+const pack = open('liexport'); const lidm = open('lidm'); const shruti = open('shruti'); const founder = open('founder'); const resources = open('resources'); const linkedin = open('linkedin'); const invites = open('invites');
 const sync = JSON.parse(readFileSync(join(inDir, 'linksync.js'), 'utf8').replace(/^\s*window\.__LINKSYNC__\s*=\s*/, '').replace(/;\s*$/, ''));
 for (const k of ['lix_meta', 'lix_conns', 'lix_threads', 'lix_invites', 'lix_months', 'lix_labels', 'lix_grades']) if (!Array.isArray(pack[k]) || !pack[k].length) fail(`The pack has no ${k}.`);
 const meta = Object.fromEntries(pack.lix_meta.map((m) => [m.w, m]));
 if (!meta.mack || !meta.shruti) fail('The pack does not name both exports.');
 const on = (rows) => rows.reduce((a, r) => (r.export_date > a ? r.export_date : a), '');
 for (const [who, rows] of [['mack', founder.mack_network], ['shruti', shruti.shruti_network]]) if (on(rows) > meta[who].day) fail(`The list on file for ${who} is from a newer export (${on(rows)}) than the pack (${meta[who].day}).`);
+for (const r of [...(invites.li_invites || []), ...(invites.li_twoway || [])]) if (r.kind === 'export' && meta[String(r.who).toLowerCase()] && r.as_of > meta[String(r.who).toLowerCase()].day) fail(`The requests on file for ${r.who} are from a newer export (${r.as_of}) than the pack.`);
 
 const shared = { conns: pack.lix_conns, grades: pack.lix_grades, threads: pack.lix_threads, labels: pack.lix_labels, companies: companyIndex(contacts) };
 const mk = mergeNetwork({ who: 'mack', old: founder.mack_network, day: meta.mack.day, ...shared });
@@ -49,12 +50,16 @@ const matches = matchContacts({ contacts, conns: pack.lix_conns, aliases: mk.ali
 const dm = buildDm({ contacts, conns: pack.lix_conns, threads: pack.lix_threads, invites: pack.lix_invites, labels: pack.lix_labels, old: lidm.li_dm, matches, aliases: mk.aliases, asOf: meta.mack.as_of });
 const warm = warmRows({ contacts, accounts, conns: pack.lix_conns, matches });
 const people = mergePeople({ old: resources.res_people, conns: pack.lix_conns, aliases: new Map([...sh.aliases, ...mk.aliases]), grades: pack.lix_grades, meta: pack.lix_meta });
+const pending = pendingInvites({ contacts, conns: pack.lix_conns, invites: pack.lix_invites, meta: pack.lix_meta });
+/* a pack from before Dec 28, 2026 has no two-way rows, so those on file stand */
+const twoway = Array.isArray(pack.lix_twoway) && pack.lix_twoway.length ? twowayRows({ twoway: pack.lix_twoway, meta: pack.lix_meta }) : invites.li_twoway;
 const syncRows = matches.map((m) => ({ Zoho_Id: m.id, Connected_On: m.conn.on })).sort((a, b) => (a.Zoho_Id < b.Zoho_Id ? -1 : 1));
 
-const before = { mack_network: founder.mack_network, shruti_network: shruti.shruti_network, li_dm: lidm.li_dm, li_outreach: lidm.li_outreach, res_people: resources.res_people, wi_mack: linkedin.wi_mack, li_sync: sync.datasets.li_sync };
-const after = { mack_network: mk.rows, shruti_network: sh.rows, li_dm: dm.rows, li_outreach: mergeMonths(lidm.li_outreach, pack.lix_months), res_people: people.rows, wi_mack: warm, li_sync: syncRows };
+const before = { mack_network: founder.mack_network, shruti_network: shruti.shruti_network, li_dm: lidm.li_dm, li_outreach: lidm.li_outreach, res_people: resources.res_people, wi_mack: linkedin.wi_mack, li_sync: sync.datasets.li_sync, li_invites: invites.li_invites, li_twoway: invites.li_twoway };
+const after = { mack_network: mk.rows, shruti_network: sh.rows, li_dm: dm.rows, li_outreach: mergeMonths(lidm.li_outreach, pack.lix_months), res_people: people.rows, wi_mack: warm, li_sync: syncRows, li_invites: pending.rows, li_twoway: twoway };
 const line = (name, o) => console.log(`${name}: ${before[name].length} rows before, ${after[name].length} now${o ? ' (' + Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ') + ')' : ''}`);
 line('mack_network', mk.stats); line('shruti_network', sh.stats); line('li_dm', dm.stats); line('li_outreach'); line('res_people', people.stats); line('wi_mack');
+line('li_invites', pending.stats); line('li_twoway');
 line('li_sync', { by_profile: matches.filter((m) => m.by === 'profile').length, by_name: matches.filter((m) => m.by === 'name').length });
 const wrong = problems(before, after);
 if (wrong.length) fail('Nothing was written: ' + wrong.join('; ') + '.');
@@ -68,5 +73,6 @@ branch('shruti', { ...shruti, shruti_network: after.shruti_network });
 branch('lidm', { ...lidm, li_dm: after.li_dm, li_outreach: after.li_outreach });
 branch('resources', { ...resources, res_people: after.res_people });
 branch('linkedin', { ...linkedin, wi_mack: after.wi_mack });
+branch('invites', { ...invites, li_invites: after.li_invites, li_twoway: after.li_twoway });
 writeFileSync(join(outDir, 'linksync.js'), 'window.__LINKSYNC__ = ' + JSON.stringify({ ...sync, generated_at: new Date().toISOString(), source: `Mack LinkedIn export, ${meta.mack.day}`, datasets: { ...sync.datasets, li_sync: after.li_sync } }) + ';\n');
 console.log(`Written from the exports of ${meta.mack.day} (Mack) and ${meta.shruti.day} (Shruti).`);
