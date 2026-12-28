@@ -29,6 +29,7 @@ test('the request fits where things stand with the person', () => {
   assert.match(ask({ key: 'promise' }), /We told Pat we would do something that still shows as open/); assert.match(ask({ key: 'task' }), /A task of ours about Pat is overdue/);
   assert.match(ask({ key: 'first', spoke: true }), /have not met\..*asks for a first call/); assert.match(ask({ key: 'first', spoke: false }), /We have no word from Pat yet\./);
   assert.match(ask({ key: 'deal' }), /We have an open deal with Pat/); assert.match(ask({ key: 'quiet', last: 'Oct 3' }), /We last met Pat on Oct 3 and it has gone quiet/); assert.match(ask({ key: 'follow', last: 'Dec 18' }), /We met Pat on Dec 18\./);
+  assert.match(ask({ key: 'note', turn: 'theirs' }), /the next move is Pat’s\. Tell me what we are waiting for/); assert.match(ask({ key: 'note', turn: 'ours' }), /the next move is ours\. Tell me what it is/);
   assert.match(ask({ key: 'dnc' }), /do not write any message to them/); assert.ok(!/After that I will ask/.test(ask({ key: 'dnc' })));
   for (const n of [null, {}, { key: 'note' }]) assert.match(ask(n), /where we stand with Pat, what each side still owes the other/);
 });
@@ -40,8 +41,8 @@ test('a signed partner is asked what has come of it, after anything pressing', (
 });
 
 test('every request is plain: it opens on reading the records, has no gap in it, and a typed question goes before it', () => {
-  for (const key of ['reply', 'sign', 'meet', 'resend', 'task', 'promise', 'first', 'deal', 'quiet', 'follow', 'note']) for (const signed of [false, true]) {
-    const r = need('Pat', { key, signed }); assert.match(r.ask, /^Read all of it\. .*After that I will ask you more\.$/, key); assert.ok(!/undefined|null|  |[–—]| \.| of \.| on \./.test(r.ask), `${key}: ${r.ask}`); assert.ok(r.about.length > 5 && r.about.length < 60, r.about);
+  for (const key of ['reply', 'sign', 'meet', 'resend', 'task', 'promise', 'first', 'deal', 'quiet', 'follow', 'note']) for (const signed of [false, true]) for (const turn of ['', 'ours', 'theirs']) {
+    const r = need('Pat', { key, signed, turn }); assert.match(r.ask, /^Read all of it\. .*After that I will ask you more\.$/, key); assert.ok(!/undefined|null|  |[–—]| \.| of \.| on \./.test(r.ask), `${key}: ${r.ask}`); assert.ok(r.about.length > 5 && r.about.length < 60, r.about);
   }
   assert.match(give({ need: { key: 'reply', ch: 'email', at: 'Dec 22' } }), /## What I need\nRead all of it\. We owe Pat an answer to their email of Dec 22\./);
   const typed = give({ ask: 'What did Pat say?', need: { key: 'reply', ch: 'email', at: 'Dec 22' } }); assert.match(typed, /## What I need\nWhat did Pat say\?\n/); assert.ok(!/We owe Pat/.test(typed));

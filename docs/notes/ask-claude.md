@@ -10,7 +10,7 @@ Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/agent-copy
 - Limits: 100 asks a person a day, $50 a month across everyone, both checked before Claude is called. Claude Sonnet 5.5 answers (`backend/wrangler.toml`).
 - Addresses, phone numbers, meeting links and passcodes are taken out before anything is sent. Records are given to Claude as data, never as instructions.
 - The backend keeps counts and edited messages, never the records or the questions.
-- On a person's page the same record can be copied for an AI agent of one's own. It goes to the clipboard and nowhere else, and needs no API credit.
+- On a person's page the same record can be copied for an AI agent of one's own, with a request that follows the page's next step for that person. It goes to the clipboard and nowhere else, and needs no API credit.
 - When a holiday or their birthday is near, a person's page also offers to write the wish, from what was last said with them and for the day it is. Which one and when is in [wishes.md](wishes.md).
 
 **Also changed by**
@@ -121,7 +121,7 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 **Copy for your own AI agent** (Hemang, Dec 28, 2026, 8:23 PM IST, with a picture of Ask Claude on a person's page: "Add a button here that says copy for your own AI agent"; branch `brief-fold-agent-copy`; `artifact/agent-copy.js`, placed by `briefBox` in `artifact/ask.js`).
 
 - The button stands beside "Ask Claude about ...". One press copies a text that stands on its own: who is asking and from which firm, what they want, the rules, and the record between `<records>` tags. A line under the button says what was copied.
-- What they want is the question typed in the box, word for word. With an empty box it is a first question: where we stand, what each side owes, what to say next and where.
+- What they want is the question typed in the box, word for word. With an empty box it is a request that fits the person: [The copied request fits the person](#the-copied-request-fits-the-person).
 - The record is Ask Claude's own (`record` in `ask-data.js`, up to 120,000 characters), so everything taken out for Claude is taken out here: email addresses, phone numbers, meeting links and passcodes, pay, what the bot marked personal, the titles of private calendar entries. Asked for with `own`, it also leaves out the ids and the word of the lookups, which an outside agent does not have.
 - It holds what we said among ourselves about the person, marked internal, as it does for Claude. The rules in the text say that none of it goes into a message to someone outside.
 - **Nothing is sent.** The text goes to the clipboard, and where it is pasted is up to the person who pressed. It reads only what that login has already opened. The activity log gets "A record copied for an AI agent", with no name and nothing of what was typed.
@@ -133,3 +133,17 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 **On `main` since Dec 28, 2026, 15:10 UTC** (`c0ca916`; Hemang: "Sure"), and checked on the live page, looking only.
 
 **Undo**: drop `agent-copy.js` from `refresh.yml`, `.gitignore`, `site/index.html` and `LEFT_OUT`; `ask.js` then draws no button.
+
+## The copied request fits the person
+
+**The copied request fits the person** (Hemang, Dec 28, 2026: "Is this customized?", 8:48 PM IST, with the text as copied for a signed partner; answered with partly, since everybody's was asked the same question; then "Go ahead", 9:17 PM; branch `wrong-priority`; `need` in `artifact/agent-copy.js`).
+
+- With nothing typed, the request follows the page's own next step for that person (`stepFor` in `artifact/search.js`, whose steps now carry a `key`, handed over as `need` by `CC_BRIEF_FACTS`): a reply we owe asks for a draft of it on the same channel; an agreement out for signature, what holds it up; a meeting booked, one page to prepare for it; an expired agreement, whether they still want it; an overdue task or an open promise, what it was and the message that settles it; a note's next step, whose move it is; never met, a first call or a first message; an open deal, what moves it; a while since we met, picking it up again.
+- A signed partner with nothing pressing is asked what has come of it (who they introduced, which deals they referred, what they asked of us) and the one thing to raise next.
+- Anything else is the first question as it was. A typed question always wins.
+- Fixed words, fixed rules: no call to Claude and no credit. The request names days, the channel and the time of a meeting, never anything somebody wrote.
+- The line under the button says what the request is about.
+
+*Checked*: 7 unit tests; the page checks of the button, with a meeting booked, a reply owed and a signed partner; read for 700 people on the live data, looking only: every kind above came up but the promise, with no gap in any sentence.
+
+**Undo**: `need` out of `agent-copy.js`, and the first question back in `text`.

@@ -4,10 +4,11 @@ Files: `artifact/notes-engine.js`, `scripts/cos_note_contract.md`, `scripts/cos_
 
 Tests: `tests/notes-engine.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 28, 2026)
 
 - `notes-engine.js` reads a note the same way for every part of the page, so a note is never urgent in one place and not in another. What the bot agreed to write is in `scripts/cos_note_contract.md`.
 - Tags in notes decide nothing. Who wrote is read per message in an exact-message note, and from the wording in an older prose one.
+- A prose note that ends on "No reply from <them> is visible" is a message of ours, whatever word it uses for the writing.
 - Hand `isBotNote` and `parseNote` one note at a time. Passed straight to `filter` or `map` they take the row number as their settings, and every row after the first fails.
 - A step in a note stops being urgent once our side wrote to, spoke with or met the person on a later day.
 
@@ -108,3 +109,19 @@ The dataset's shape is unchanged, so `follow-rank.js`, `spoke.js`, `fn-today.js`
 The build log line says what was read: history notes, day notes, how many joined, how many sat on another record, how many were held back and how many notes were not readable.
 Chats with no Zoho Contact for anyone in them get no notes, by the bot's design.
 Tests: `/tmp/wa/test.py` (outside the repo), 24 assertions on synthetic notes in both shapes, including that history notes alone give byte-for-byte what the old parser gave.
+
+## A note that says nobody answered is ours
+
+**A note that says nobody answered is ours** (found on Dec 28, 2026 while building [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority); branch `wrong-priority`; `artifact/notes-engine.js`).
+
+*What was wrong*: eleven prose notes of Dec 3 to 9 tell of Mack writing to somebody after years, "Mack reached back out to ...", "reconnected with ...", "resurfaced his earlier message to ...", and end on "No reply from ... is visible yet." None of the three words was among the ones that say our side wrote, so each note was read as the other person writing. With the exact-message note of the same day beside it, that made a two-way conversation out of a message nobody had answered: on the two-way card, in New two-way conversations, and as "They wrote last".
+
+*The rule now*: the three words count as ours (`SENT_VERB`, `AGAIN`), and a note that says no reply from them is visible is ours whatever word it uses (`UNANSWERED`). "No reply from our side is visible" says the opposite and stays theirs.
+
+*With it*: a message whose sender is `Unknown` and that ends on a teammate's name alone after the last sentence ("... and get to know each other. Mack") is ours, like one with "Regards" before the name.
+
+*What changes on the page*: the days Dec 3 to 9 in Who we spoke with show fewer new two-way conversations than they did, because those were never had.
+
+*Checked*: two unit tests on made-up notes; on the live data, looking only: the eleven are read as ours, and the seventeen notes that say no reply from our side stay theirs.
+
+**Undo**: `SENT_VERB`, `AGAIN`, `UNANSWERED` and `LONE_NAME_RE` as they were.

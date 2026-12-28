@@ -1167,7 +1167,7 @@
     /* exact: nothing still to load can change the count (a B2B partner's days are already reconciled; anyone else's
        wait on the Chief of Staff history for calendar and recorded meetings) */
     return { days: b.days.map((d) => d.day), next: b.next || null, exact: Boolean(b.mtg) || feedState === 'ok' || feedState === 'none',
-      need: { key: stepFor(b).key, signed: String(b.z.priority) === '99', ch: b.reply ? b.reply.ch : '', at: b.reply ? dayF(b.reply.at) : '', sent: b.ag && b.ag.sent ? dayF(b.ag.sent) : '', next: b.next ? atF(b.next) : '', last: b.last ? dayF(b.last) : '',
+      need: { key: stepFor(b).key, turn: b.note && b.note.waiting ? 'theirs' : b.note && b.note.owed ? 'ours' : '', signed: String(b.z.priority) === '99', ch: b.reply ? b.reply.ch : '', at: b.reply ? dayF(b.reply.at) : '', sent: b.ag && b.ag.sent ? dayF(b.ag.sent) : '', next: b.next ? atF(b.next) : '', last: b.last ? dayF(b.last) : '',
         spoke: Boolean(b.n || b.lastIn || (b.mail && b.mail.n_in > 0) || (b.li && b.li.last_in)) } };
   };
 })();

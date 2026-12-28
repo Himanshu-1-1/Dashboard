@@ -1,8 +1,8 @@
 # The B2B tab
 
-Files: `artifact/b2b-today.js`, `artifact/b2b-today.css`, `artifact/b2b-work.js`, `artifact/b2b-work.css`, `artifact/p1move.js`, `artifact/p1move.css`, `artifact/p3check.js`, `artifact/p3check.css`, `artifact/p3quiet.js`, `artifact/p99check.js`, `artifact/p99check.css`, `artifact/period.js`, `artifact/period.css`, `scripts/p3_track.py`
+Files: `artifact/b2b-today.js`, `artifact/b2b-today.css`, `artifact/b2b-work.js`, `artifact/b2b-work.css`, `artifact/p1move.js`, `artifact/p1move.css`, `artifact/p3check.js`, `artifact/p3check.css`, `artifact/p3quiet.js`, `artifact/priocheck.js`, `artifact/priocheck.css`, `artifact/p99check.js`, `artifact/p99check.css`, `artifact/period.js`, `artifact/period.css`, `scripts/p3_track.py`
 
-Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.mjs`, `tests/period.test.mjs`
+Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.mjs`, `tests/period.test.mjs`, `tests/priocheck.test.mjs`
 
 **How it stands** (Dec 28, 2026)
 
@@ -10,6 +10,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 - Work opens on Who to contact, in order: every partner once, under the most pressing thing open for them. It reads the other lists and has no rule of its own. Its list can be hidden, and that browser remembers it. Its first line names the three most pressing kinds and everyone else in one number; the filters used less often are under More filters.
 - The old B2B Campaign tab (`rp`) was folded in; its links land here. B2B Campaign is still the campaign's name.
 - Priority: 5 backlog, 3 building the relationship, 1 a two-way conversation, 99 a signed partner, 33 a partnership that ended, 9 and 11 out.
+- In the wrong Priority (inside Priority 3) lists whoever something has happened with since the day they got their Priority that it does not allow for. It suggests; a person presses and confirms. An answer that is only a greeting is kept apart: SOP 002 does not count it for Priority 1.
 - CRM owner filters open on Everyone, and the day filters on the last working day.
 - Requests pending 45+ days, or no longer pending (inside Priority 3), is as new as the last LinkedIn export: each status names the day it was seen, and someone who accepted comes first, to be marked Connected.
 - The private Claude Dashboard was retired on Dec 10, 2026. What the entries say about keeping its copy in step is history.
@@ -24,6 +25,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 - [Shruti's Dec 17 review: meetings, Met recently, the Zoho-only list and the LinkedIn card](rounds.md#shrutis-dec-17-review-meetings-met-recently-the-zoho-only-list-and-the-linkedin-card)
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
 - [The list of the open tab's sections, beside the page](page-shell.md#the-list-of-the-open-tabs-sections-beside-the-page)
+- [A note that says nobody answered is ours](conversation-notes.md#a-note-that-says-nobody-answered-is-ours)
 
 Oldest first below; where two entries disagree, the newer one stands.
 
@@ -262,6 +264,41 @@ The owner filter is unchanged: Assigned decides whose card a person counts on.
 **On `main` since Dec 28, 2026, 14:20 UTC** (`a033bda`; Hemang: "Sure"). Checked on the live page after the LinkedIn refresh: 40 rows, each Pending on Dec 21, and the first lines say 7 days ago.
 
 **Undo**: `artifact/p3check.js` and `p3check.css` as they were, and the `pend` lines in `artifact/zoho-change.js`.
+
+## Who is in the wrong Priority
+
+**Who is in the wrong Priority** (Hemang, Dec 28, 2026, 9:17 PM IST, with a picture of the Priority 3 panel: "Add something that tells us that these people are in the wrong priority. It could be p9-> p3 93->p1 etc"; there is no Priority 93, so it was read as 3 to 1; branch `wrong-priority`; `artifact/priocheck.js`, `priocheck.css`).
+
+*What it is*: a folded row in the Priority 3 panel, above the two 45-day checks. Its title line says how many should move from where to where, and its number is what is left to do. Open, it is one table: now and since when, what it should be with the confirmed Set Priority button, the reason with the day and their own words, the CRM owner, and Right as it is. It follows the panel's CRM Owner tabs. Amber, not red: no day has passed.
+
+*The rule* (`check` and `judge`, apart from the drawing). What each Priority means is the team's own, in the B2B Priority Definition sheet and SOP 002. A person chose somebody's Priority knowing what had happened by then, so only what came after counts, from the next Central day:
+
+| From | To | When |
+|---|---|---|
+| 9 or 5 | 1 | they met us, or both sides have written |
+| 9 or 5 | 3 | they wrote or accepted our LinkedIn request; from 5 also when we wrote to them or a request is waiting |
+| 3 | 1 | they met us, or answered with more than a greeting |
+| 1 | 3 | no message, call or meeting of theirs is on record at all |
+| 1, 3, 5 | 9 | they declined on LinkedIn |
+
+- The day of a Priority is the last row of Zoho's Priority History (`p3_hist`), or, for whoever had it when tracking began, that day (`p3_base`, shown as "since before"). When the history does not end on the Priority Zoho shows, the person is counted as not judged.
+- **A greeting is not an answer.** On Dec 4 Hemang decided that a short reply counts as a two-way conversation ("Pleasantries count" under [Priority 3 owner filter and inactive check](#priority-3-owner-filter-and-inactive-check), for the two-way card), and that stands there. SOP 002, step 6, does not count a like, an emoji, an automated message or "a generic acknowledgment" for Priority 1. So a "Merry Christmas" or a "Thank you" is counted under the list and opens on a press, with the same button. After the holiday wishes there would be dozens of them.
+- Someone put at 9 because they declined does not come back for what they wrote in the week after ("Thank you for your kind note"): `NO_DAYS`.
+- A wish we sent (`wish_days`, the ticks of the Wishes tab) is not outreach, or every backlog person wished a happy new year would be listed.
+- A message with a day and no hour counts from the second day, because it may have been the evening before in Dallas. A note that names no sender says nothing. A LinkedIn export's row with no words is listed as "read them first".
+- Not repeated here: Priority 3 to 9 for silence (the two checks below) and signing (the Priority 99 card). Left out: 11, 33 and 99, Do Not Contact, our own team, and anyone with no B2B tag; the Founder Network has its own meanings and its own review.
+- **Right as it is** is a mark everyone sees (`prio_ok` in `backend/marks.js`: the person, the day of what was listed, the Priority), for a login that may change Zoho. It comes back when something newer happens, and has an Undo. SOP 002 leaves 1 to 3 to the CRM owner, and the list says so.
+- Nothing moves by itself (Hemang, Dec 17, 2026). The button is the one Founder Network's review lists use, now for Priority 9 too, and a row may keep a place for it (`data-zslot`, read in `artifact/zoho-change.js`): here it stands beside what the Priority should be.
+
+*Where the messages come from*: `CC_FOLLOW_VIEW.talk(id)` in `follow.js`, new: what the follow-up order gathers for one person, for anyone in Zoho. The follow-up order itself is as it was.
+
+*The two-way card beside it*: its last lines, which told people to check those at 3 who replied and those at 1 who did not, are gone, since the row does that; without `priocheck.js` they come back. It also reads their newest message on any channel now, not only meetings, email, the LinkedIn exports and notes: a reply of Dec 26 stood under "older" as one of 2019.
+
+*Checked*: 15 unit tests; 35 page checks on made-up people (every move, the confirmed change and the count after it, the mark and its undo, the owner tabs, a look-only login, a phone); on the live data of Dec 28, looking only, row by row: 46 people, 9 to 1: 4, 9 to 3: 4, 3 to 1: 13, 5 to 1: 2, 5 to 3: 15, 1 to 3: 8, with 8 more who only sent a greeting. The first look listed four who should not have been: one who had declined the day before, one from a screenshot of our own message, one reviewed as a thank-you, and one "Congrats on the new role!". The rules above are what came of it. The two-way card, on the same data: 20 at Priority 3 in the last 30 days before and after, and not the same 20. Six left who had never answered ([A note that says nobody answered is ours](conversation-notes.md#a-note-that-says-nobody-answered-is-ours)) and six came in who had.
+
+*Not known*: a chat noted from a screenshot carries the day it was noted, which can be long after it was written, so the reason says "in a chat noted on".
+
+**Undo**: drop `priocheck.js` and `priocheck.css` from `refresh.yml`, `.gitignore`, `site/index.html` and `LEFT_OUT` in `demo/build.mjs`; the marks stay in the database and do nothing.
 
 ## Referral agreements are matched on "referral" in the Zoho Sign document name
 
