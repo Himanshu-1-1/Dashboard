@@ -128,6 +128,6 @@ On the day it was built the credit was out, so it was tried against a stand-in a
 - It needs no backend and no API credit, so it works while Ask Claude is out of credit.
 - No button on a Do Not Contact record, which has no Ask Claude either, and none in a prospect's demo (`LEFT_OUT`).
 
-*Checked*: 5 unit tests; 14 page checks on made-up data (the text on the clipboard, with and without a question, no address, id or lookup in it, no call to the backend, a browser without the clipboard interface, a phone, a look-only login).
+*Checked*: 5 unit tests; 14 page checks on made-up data (the text on the clipboard, with and without a question, no address, id or lookup in it, no call to the backend, a browser without the clipboard interface, a phone, a look-only login); the record as it would be copied for 46 people on the live data, looking only: no address, phone number, meeting link or id in any, 119,665 characters at most.
 
 **Undo**: drop `agent-copy.js` from `refresh.yml`, `.gitignore`, `site/index.html` and `LEFT_OUT`; `ask.js` then draws no button.

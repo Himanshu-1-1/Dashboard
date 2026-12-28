@@ -327,6 +327,9 @@
     const num = facts || held.days.length ? numberOf(held.days, m ? m.day : null) : null;
     if (num) num.extra = held.extra.filter((d) => !m || d < m.day);
 
+    /* a meeting further off than the job looks, or booked since it ran: the page knows of it, the brief does not */
+    const coming = !m && facts && facts.next && new Date(facts.next).getTime() > Date.now() ? new Date(facts.next).toISOString() : null;
+    const soon = coming ? `${dayF(ctDay(coming), true)}, ${timeF(coming, CT)} CT` : '';
     const g = groupActions(row.actions, today);
     const head = el(o.fold ? 'summary' : 'header', o.fold ? 'cc-mb-sum' : 'cc-mb-head');
     const h = el(o.compact ? 'h4' : 'h3', 'cc-mb-title', m ? 'Meeting brief' : row.last_meeting ? `Meeting brief, after the ${dayF(row.last_meeting)} meeting` : 'Meeting brief');
@@ -339,7 +342,7 @@
     if (o.fold) {
       /* put away, the line still says which meeting it is for, or how old it is, and what is late */
       const late = g.overdue.length ? plural(g.overdue.length, 'action item') + ' overdue' : '';
-      head.append(' ', el('span', 'cc-mb-glance', [m ? `${dayF(m.day, true)}, ${timeF(m.at, CT)} CT` : `Written ${dayF(ctDay(row.at))}`, late].filter(Boolean).join(' · ')));
+      head.append(' ', el('span', 'cc-mb-glance', [m ? `${dayF(m.day, true)}, ${timeF(m.at, CT)} CT` : coming ? `Next meeting ${soon}` : `Written ${dayF(ctDay(row.at))}`, late].filter(Boolean).join(' · ')));
       const det = el('details', 'cc-mb-whole');
       det.open = !isShut();
       det.append(head, box);
@@ -353,7 +356,8 @@
       when.append(t);
       [whereOf(m), m.title ? '“' + m.title + '”' : '', row.by ? 'Led by ' + row.by : ''].filter(Boolean).forEach((x) => when.append(document.createTextNode(' · ' + x)));
       box.append(when);
-    } else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
+    } else if (coming) box.append(el('p', 'cc-mb-when', `Next meeting ${soon}. This brief is from ${dayF(ctDay(row.at))}; a new one is written in the week before the meeting.`));
+    else box.append(el('p', 'cc-mb-when', `Nothing is booked next. This is where things stand for the next conversation${row.by ? ', led by ' + row.by : ''}.`));
     if (row.stage) box.append(para(row.stage, 'cc-mb-stage'));
 
     const fnNote = row.nz ? null : fnNoteOf(personOf(zid));
