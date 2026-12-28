@@ -135,6 +135,8 @@ test('"I will come back to you" is left alone for a week, then is ours to pick u
   /* the next move is theirs though no day is named */
   for (const t of ['It was pleasure connecting with you Dana.', 'It was such a pleasure meeting you both', 'gotcha.', 'Understood', 'Hello Sam, Ignore this email.', 'Please disregard my previous message']) assert.equal(F.isAck(t), true, t);
   for (const t of ['Yes', 'It was a pleasure meeting you. Our team needs two engineers in March.', 'Please ignore the last file. Please use this one and send it back']) assert.equal(F.isAck(t), false, t);
+  for (const t of ['oh..ok', 'Ohh okay', 'Ah, thanks', 'Hmm', 'I’ll be there in around 30 mins. on the way.', 'We will be there by 5', 'To join the meeting on Google Meet, click this link: [link] Or open Meet and enter this code: abc-defg-hij']) assert.equal(F.isAck(t), true, t);
+  for (const t of ['Oh, one more thing: the invoice has the old address', 'Ah ok, so which day works?', 'I’ll be there on Friday with the team and we need a room with a screen for two hours']) assert.equal(F.isAck(t), false, t);
   for (const t of ['Brief - Discussion 12.09.26.docx', 'PITCH DECK_24DEC2026.pdf']) assert.equal(F.isAck(t), true, `${t}: a file with no words`);
   for (const t of ['Please review the attached contract.pdf', 'Can you open pricing.xlsx?', 'The new contract.pdf has a clause we cannot sign as it stands today, so I would like to change it before we send it on.docx']) assert.equal(F.isAck(t), false, t);
   for (const t of ['I checked with a few people and nobody is ready to start. I will try again tomorrow and keep you posted as I hear more', 'We will review it this week and get back to you']) assert.equal(F.saysLater(t), true, t);

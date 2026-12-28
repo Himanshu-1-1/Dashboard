@@ -126,7 +126,7 @@ test('touchAll: who wrote last, calls, meetings and promises, never a group thre
     { id: 'm2', box: 'mack@us.test', title: 'Next', at: at(14), p: ['a1'], external: true },
     { id: 'm8', box: 'mack@us.test', title: 'Party', at: at(5), p: Array.from({ length: 9 }, (_, i) => 'g' + i), external: true },
   ], commitments: [
-    { id: 'k1', iid: 'i8', owner: 'tm', text: 'Send the proposal to Ravi', status: 'open', at: at(9) },
+    { id: 'k1', iid: 'i8', owner: 'tm', text: 'Send the proposal to Ravi', status: 'open', at: at(9), due: at(12) },
     { id: 'k2', iid: 'i7', owner: 'tm', text: 'Internal task', status: 'open', at: at(9) },
     { id: 'k3', iid: 'i8', owner: 'tm', text: 'Done one', status: 'done', at: at(9) },
   ] };
@@ -143,7 +143,7 @@ test('touchAll: who wrote last, calls, meetings and promises, never a group thre
   assert.equal(ravi.zid, null);
   assert.equal(ravi.in.ch, 'WhatsApp');
   assert.equal(ravi.out.by, 'Shruti');
-  assert.deepEqual(ravi.promises.map((p) => p.id), ['k1']);
+  assert.deepEqual(ravi.promises.map((p) => [p.id, p.due]), [['k1', at(12).slice(0, 10)]], 'with the day it is for, where the bot holds one');
   assert.equal(by['z:104'].call, at(8));
   assert.equal(by['p:g0'], undefined, 'a group message and a party make no row');
 });
@@ -239,6 +239,9 @@ test('a notice and a mail with nothing written are told apart', () => {
   assert.equal(isAutoMail('Deck', '', titles), true);
   assert.equal(isNoticeMail('Updated: Partner sync', 'words', titles), isAutoMail('Updated: Partner sync', 'words', titles));
   assert.equal(isNoticeMail('Partner sync', 'Join', titles), true);
+  /* a calendar's lines for a Google Meet call, whatever the title; not the same lines under somebody's own words */
+  const meet = 'To join the meeting on Google Meet, click this link: https://meet.google.com/abc-defg-hij';
+  assert.deepEqual([isNoticeMail('Catch up', meet, titles), isNoticeMail('Re: Catch up', meet, titles), isNoticeMail('Catch up', 'Can we move it to 4? ' + meet, titles)], [true, false, false]);
 });
 
 test('the tidied history says who we answered: a reply the bot filed under another role, and one on WhatsApp', () => {

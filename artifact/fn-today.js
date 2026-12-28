@@ -195,7 +195,7 @@
       const to = zOf(c.who) || (it && Array.isArray(it.p) ? (it.p.map(([pid]) => zOf(pid)).find(Boolean) || null) : null);
       if (!to) continue;
       const ow = person.get(c.owner);
-      push(commitments, to, { id: str(c.id), day: dayOf(c.at), text: str(c.text), quote: str(c.quote), owner: ow ? str(ow.name).split(' ')[0] : '' });
+      push(commitments, to, { id: str(c.id), day: dayOf(c.at), due: c.due ? dayOf(c.due) : null, text: str(c.text), quote: str(c.quote), owner: ow ? str(ow.name).split(' ')[0] : '' });
     }
     for (const m of mentions.values()) m.sort((a, b) => b.day.localeCompare(a.day));
     /* our own team as the bot knows it (relationship internal or self), so a teammate is never suggested as someone we vouch for */
@@ -641,6 +641,7 @@
        (`needsRole` on the page), and needs someone voiced live under Possible deals, so neither repeats here. */
     for (const x of r.roleFixes || []) add({ group: 'fix', type: 'Fix in Zoho', key: 'rolefix:' + r.zid + ':' + x.role, text: x.text, why: x.why, age: 0, reasons: ['Relationship Type'], deal: x.deal || null });
     for (const c of r.commitments || []) {
+      if (c.due && c.due > addDays(today, 1)) continue; /* for a day that has not come: on the list from the day before */
       const n = c.day ? daysBetween(c.day, today) : 0;
       /* an open promise more than a month old is usually done and never closed in the bot: ask, don't chase */
       if (n > SET.staleCommitDays) { add({ group: 'fix', type: 'Close in Chief of Staff', key: 'cos:' + c.id, text: c.text, why: `Still open in the Chief of Staff since ${fmtDay(c.day)} (${n} days). If it is done, close it in the bot; if not, it is overdue`, age: n, reasons: ['Chief of Staff commitment'] }); continue; }

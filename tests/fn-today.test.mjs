@@ -170,6 +170,12 @@ test('open commitments we made become We promised; theirs and closed ones do not
   assert.equal(acts[0].text, 'Send Pat the capability deck');
 });
 
+test('a promise for a day of its own is not on the list before the day before it', () => {
+  const on = (due) => { const f = FEED(); f.commitments[0].due = due; return T.actionsOf(T.readFounder(founder(), X({ feed: T.feedIndex(f, [{ zid: '1', keys: ['pat doe'] }]) }), E, TODAY), E, TODAY).some((a) => a.type === 'We promised'); };
+  const day = (n) => new Date(Date.parse(TODAY + 'T17:00:00Z') + n * 864e5).toISOString();
+  assert.deepEqual([on(day(8)), on(day(2)), on(day(1)), on(day(0)), on(day(-3)), on(null)], [false, false, true, true, true, true]);
+});
+
 test('Fireflies action items: only the lines under our side, timestamps dropped', () => {
   const lines = T.ourCallActions('**Mack Akhani**\nSend proposal (03:40)\nBook follow-up (12:00)\n\n**Pat Doe**\nSign NDA (05:00)');
   assert.deepEqual(lines, ['Send proposal', 'Book follow-up']);
