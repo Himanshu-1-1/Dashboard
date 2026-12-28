@@ -255,7 +255,7 @@ The owner filter is unchanged: Assigned decides whose card a person counts on.
 - Someone who accepted while Zoho still says Requested comes first, whatever the age, and the row's button sets LI Connect to Connected instead of Priority 9 (`data-zli` on the row, read in `artifact/zoho-change.js`).
 - `li_invites` carries `accepted` rows, with the day, beside the `pending` ones. It is built by the LinkedIn refresh: [Requests and two-way conversations come with the refresh](linkedin-and-networks.md#requests-and-two-way-conversations-come-with-the-refresh).
 
-*Checked*: each of the 40 against both exports by profile (sent on the day shown, not connected with either account), and the 71 younger ones; the card on the live data, looking only: 40 rows, no error. Seven unit tests in `tests/p3check.test.mjs`.
+*Checked*: each of the 40 against both exports by profile (sent on the day shown, not connected with either account), and the 71 younger ones; the card on the live data, looking only: 40 rows, no error; on the made-up firm in a browser, somebody who accepted (first in the list, offered Connected, confirmed, written) beside somebody who had not (offered Priority 9). Seven unit tests in `tests/p3check.test.mjs`.
 
 *Not known*: whether any of the 40 accepted after Dec 21. It is unlikely: of 257 people who accepted Shruti, 5 took more than 40 days. Nothing the team has reads LinkedIn's list of sent requests between two exports.
 
