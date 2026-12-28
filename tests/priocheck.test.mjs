@@ -98,6 +98,7 @@ test('a day with no hour may be the evening before in Dallas, so it counts from 
   const day = (d, more) => ({ t: at(d, 12), day: d, ch: 'LinkedIn', text: 'Can we talk next week?', ...more });
   assert.equal(judge({ priority: '9', theirs: [day('2026-11-13')] }), null); assert.equal(pick(judge({ priority: '9', theirs: [day('2026-11-14')] })), '3 wrote 2026-11-14');
   assert.equal(judge({ priority: '5', ours: [{ t: at('2026-11-13', 12), day: '2026-11-13', ch: 'LinkedIn', by: 'Mack' }] }), null);
+  assert.equal(pick(judge({ priority: '9', theirs: [day('2026-12-29')], today: '2026-12-28' })), '3 wrote 2026-12-28', 'a note filed in India with tomorrow’s date is today’s');
 });
 
 test('one message on record twice is read once, by the copy that has its words', () => {

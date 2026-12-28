@@ -184,7 +184,7 @@
       let j = i;
       while (j < messages.length && messages[j].unknown) j += 1;
       const run = messages.slice(i, j);
-      const sig = SIGNOFF_RE.exec(run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''));
+      const said = run.map((m) => str(m.text)).join(' ').replace(/["”\s]+$/, ''); const sig = SIGNOFF_RE.exec(said) || LONE_NAME_RE.exec(said);
       if (sig && team.has(sig[1].toLowerCase())) {
         run.forEach((m) => { delete m.unknown; m.ours = true; m.signed = sig[1]; });
         /* The log line shows the bubble whole, not its last line ("Shruti"). */
@@ -408,6 +408,8 @@
      the bot and falls back to kindOf. Reply means their message (Hemang, Dec 1, 2026), so it is never counted as ours.
      The tag is cut from the text before anything else reads it, so it never shows on screen and the date still parses. */
   const SIGNOFF_RE = /(?:^|[\s.!,])(?:warm regards|kind regards|best regards|regards|thanks|thank you|best|cheers|sincerely|warmly)[\s,.!:-]*([A-Za-z]+)[.!]?$/i;
+  /* "... and get to know each other. Mack": a teammate's name on its own after the last sentence (Dec 28, 2026) */
+  const LONE_NAME_RE = /[.!?]["”]?\s+([A-Z][a-z]+)[.!]?$/;
   const TAG_RE = /^([A-Z][a-z]{2} \d{1,2}, \d{4}: )\[([^\]]+)\] /;
   const TAG_KIND = { 'Reach out': 'first', 'Follow-up': 'followup', 'Reply': 'theirs', 'Meeting': 'meeting' };
   const tagOf = (text) => {

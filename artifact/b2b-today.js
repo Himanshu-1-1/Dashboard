@@ -3144,7 +3144,7 @@
     const twSides = twFV && typeof twFV.sides === 'function' ? twFV.sides() : null;
     /* Their newest message on a channel the sources below do not read, or newer than all of them: a WhatsApp chat, a text, a
        LinkedIn message since the last export (Dec 28, 2026: a reply of Dec 26 stood under "older" as one of March). */
-    const newestOfTheirs = (id) => { const sd = twSides && twSides.get(String(id)); const day = sd && sd.theirs ? ctDay(sd.theirs) : null; return day ? { day, ch: String(sd.theirsLabel || '').replace(/ \(note\)|, nothing asked/g, '') } : null; };
+    const newestOfTheirs = (id) => { const sd = twSides && twSides.get(String(id)); const day = sd && sd.heard ? ctDay(sd.heard) : null; return day ? { day, ch: sd.heardOn } : null; };
     const proofOf = (p) => {
       const out = []; const days = [];
       const add = (text, day) => { out.push(text); if (day && /^\d{4}-\d{2}-\d{2}/.test(String(day))) days.push(String(day).slice(0, 10)); };
@@ -3154,7 +3154,7 @@
       const sn = snBy.get(p.id); if (sn && LI_TWO.has(sn.status)) add(`LinkedIn (Shruti): ${String(LI_STATUS[sn.status] || sn.status).toLowerCase()}${sn.last ? ', last ' + dayYF(ctDay(sn.last)) : ''}`, sn.last ? ctDay(sn.last) : null);
       const tw = twBy.get(p.id); if (tw && !out.some((x) => x.startsWith('LinkedIn'))) add(`LinkedIn messages both ways (${tw.who === 'shruti' ? 'Shruti' : 'Mack'}): ${intF(tw.n_in)} from them, last ${dayYF(tw.last_in)}`, tw.last_in);
       const nt = ntBy.get(String(p.id)); if (nt) add(`Conversation note: they wrote back ${dayYF(nt.on)}`, nt.on);
-      const nw = newestOfTheirs(p.id); if (nw && !days.some((d) => d >= nw.day)) add(`${nw.ch || 'Message'}: they wrote ${dayYF(nw.day)}`, nw.day);
+      const nw = newestOfTheirs(p.id); if (nw && !days.some((d) => d >= nw.day)) add(`${nw.ch && nw.ch !== 'Chat' ? nw.ch : 'A chat'}: they wrote ${dayYF(nw.day)}`, nw.day);
       return { proof: out, replied: days.sort().pop() || null };
     };
     const P3_RECENT_DAYS = 30;

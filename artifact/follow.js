@@ -198,7 +198,7 @@
       if (p.dnc) continue;
       const id = str(p.id);
       const { m, q, l, slug, sdm, ours, theirs, settled, booked } = talkOf(id);
-      const sides = { ours: newestOf(ours), theirs: newestOf(theirs) };
+      const sides = { ours: newestOf(ours), theirs: newestOf(theirs), heard: newestOf(theirs.filter((e) => str(e.text).trim() || e.v || e.note || e.status || !/note/.test(str(e.label)))) };
       const nothing = sides.theirs && F.verdictOf(sides.theirs) === 'no';
       const grade = (slug && (mn.get(slug) || sn.get(slug))) || null;
       const dr = drafts.get(id) || null;
@@ -219,8 +219,9 @@
       });
     }
     /* When each side last wrote, for every partner whatever their Priority: other cards read this, so "our last message" is
-       one answer everywhere (Dec 17, 2026). The ordered list is Priority 1, 3 and 99. */
-    const sides = new Map(all.map((r) => [r.id, { ours: r.lastOurs, oursLabel: r.oursLabel, theirs: r.lastTheirs, theirsLabel: r.theirsLabel }]));
+       one answer everywhere (Dec 17, 2026). `heard` leaves out a note that names no sender: it may as well be ours. The
+       ordered list is Priority 1, 3 and 99. */
+    const sides = new Map(all.map((r) => [r.id, { ours: r.lastOurs, oursLabel: r.oursLabel, theirs: r.lastTheirs, theirsLabel: r.theirsLabel, heard: r.sides.heard ? r.sides.heard.t : null, heardOn: r.sides.heard ? r.sides.heard.ch : '' }]));
     memo = { src, out: { all, talk: talkOf, people: all.filter((r) => ['1', '3', '99'].includes(r.priority)), sides, run, waN: (waR || []).filter((t) => !t.internal).length, moodN: (drR || []).filter((x) => x.kind_row === 'draft' && x.mood).length } };
     return memo.out;
   };

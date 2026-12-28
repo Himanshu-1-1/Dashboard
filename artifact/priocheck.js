@@ -49,9 +49,11 @@
      only a LinkedIn export's row is a message: an email kept without words is an acceptance or a system's notice, and a note
      that names no sender may as well be ours. That somebody declined is never talked over. */
   const knows = (e) => (one(e.text) || e.v ? 2 : e.status || one(e.note) ? 1 : 0);
+  /* A note filed in India may carry tomorrow's date by Dallas time: today is as late as a day gets. */
+  const dayOf = (e, F, today) => { const d = e.day || F.ctDay(e.t); return today && d > today ? today : d; };
   const sameDay = (w, e, F) => (e.day ? (w.day ? w.day === e.day : F.onDay(w.t, e.day)) : w.day ? F.onDay(e.t, w.day) : F.ctDay(w.t) === F.ctDay(e.t));
-  function tidy(list, F) {
-    const all = (list || []).map((e) => Object.assign({}, e, { on: e.day || F.ctDay(e.t) })).filter((e) => e.on);
+  function tidy(list, F, today) {
+    const all = (list || []).map((e) => Object.assign({}, e, { on: dayOf(e, F, today) })).filter((e) => e.on);
     const better = (e) => all.some((w) => knows(w) > knows(e) && (w.ch === e.ch || w.ch === 'Chat' || e.ch === 'Chat') && sameDay(w, e, F));
     return all.filter((e) => e.status === 'declined' || ((knows(e) || (e.ch === 'LinkedIn' && !/note/.test(str(e.label)))) && !better(e)));
   }
@@ -73,7 +75,7 @@
   const NO_DAYS = 7;
 
   /* p: { priority, li, since: { day } or null, theirs, ours (follow.js talk), met: [days], accepted: { on, who } or null,
-     wished: Set of the days we sent them a wish }. Returns null when the Priority still fits, else { to, kind, on, … }:
+     wished: Set of the days we sent them a wish, today }. Returns null when the Priority still fits, else { to, kind, on, … }:
      `on` is the day of what does not fit; `only`: a greeting and no more, which stays where it is. */
   function judge(p, F) {
     const from = str(p.priority); const s = p.since ? p.since.day : null;
@@ -84,11 +86,11 @@
     /* a message with a day and no hour may have been the evening before in Dallas, so it counts from the second day */
     const next = addDays(s, 1); const came = (e) => (e.day ? e.on > next : after(e.on));
     const byDay = (a, b) => b.on.localeCompare(a.on) || (b.t || 0) - (a.t || 0);
-    const heard = tidy(p.theirs, F);
+    const heard = tidy(p.theirs, F, p.today);
     /* at 9 because they said no: what they wrote around that day is part of it */
     const noDay = from === '9' ? heard.filter((e) => e.status === 'declined' && e.on <= next).map((e) => e.on).sort().pop() : null; const past = noDay ? addDays(noDay, NO_DAYS) : '';
     const theirs = heard.filter((e) => came(e) && e.on > past).map((e) => Object.assign(e, { read: readOf(e, F) })).sort(byDay);
-    const ours = (p.ours || []).map((e) => Object.assign({}, e, { on: e.day || F.ctDay(e.t) })).filter((e) => came(e) && !(p.wished && p.wished.has(e.on))).sort(byDay);
+    const ours = (p.ours || []).map((e) => Object.assign({}, e, { on: dayOf(e, F, p.today) })).filter((e) => came(e) && !(p.wished && p.wished.has(e.on))).sort(byDay);
     const find = (k) => theirs.find((e) => e.read === k) || null;
     const metOn = met.filter(after).pop() || null;
     const real = find('real'); const no = find('declined'); const any = theirs.find((e) => e.read !== 'declined') || null;
@@ -112,7 +114,7 @@
 
   /* people: qa_contact_rows; hist, base, accepted, wished, right: Maps by contact id; talk(id), met(id): what is on record.
      `right`: "<id>|<Priority>" -> { day, by, at }, the newest day up to which a teammate said the Priority is right. */
-  function check({ people, hist, base, talk, met, accepted, wished, right, owner = 'All', F }) {
+  function check({ people, hist, base, talk, met, accepted, wished, right, owner = 'All', today, F }) {
     const rows = []; const greeting = []; const kept = []; let noDay = 0; let looked = 0;
     for (const c of people || []) {
       const from = str(c.priority);
@@ -122,7 +124,7 @@
       const since = sinceOf(from, hist && hist.get(id), base && base.get(id), F.ctDay);
       if (!since) noDay += 1;
       const t = (talk && talk(id)) || {};
-      const j = judge({ priority: from, li: c.li, since, theirs: t.theirs, ours: t.ours, met: met ? met(id) : [], accepted: accepted && accepted.get(id), wished: wished && wished.get(id) }, F);
+      const j = judge({ priority: from, li: c.li, since, theirs: t.theirs, ours: t.ours, met: met ? met(id) : [], accepted: accepted && accepted.get(id), wished: wished && wished.get(id), today }, F);
       if (!j) continue;
       const r = Object.assign({ id, name: c.name || 'Contact ' + id, account: c.account || null, account_id: c.account_id || null, owner: c.assigned || NO_OWNER, from, since: since ? since.day : null, sure: Boolean(since && since.sure) }, j);
       const ok = right && right.get(id + '|' + from);
@@ -207,7 +209,7 @@
     if (!F || !V || typeof V.talk !== 'function') return null;
     if (['qa_contact_rows', 'b2b_people', 'p3_hist', 'met_days'].some((id) => dataOf(id).status !== 'ok')) return null;
     return check({ people: rowsOf('qa_contact_rows'), hist: histOf(), base: baseOf(), talk: V.talk, met: (id) => ((window.CC_MET && window.CC_MET(id)) || {}).days || [], accepted: yesOf(), wished: wishOf(F), right: rightOf(),
-      owner: window.CC_P3_OWNER || 'All', F });
+      owner: window.CC_P3_OWNER || 'All', today: F.ctDay(Date.now()), F });
   };
   /* A Priority already changed from the page this hour: the row stays, with what was done, and leaves the count. */
   const moved = (r) => { const Z = window.CC_ZCHANGE; return Boolean(Z && typeof Z.valueOf === 'function' && str(Z.valueOf(r.id, 'Priority', r.from)) !== r.from); };
