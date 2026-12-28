@@ -259,6 +259,8 @@ The owner filter is unchanged: Assigned decides whose card a person counts on.
 
 *Not known*: whether any of the 40 accepted after Dec 21. It is unlikely: of 257 people who accepted Shruti, 5 took more than 40 days. Nothing the team has reads LinkedIn's list of sent requests between two exports.
 
+**On `main` since Dec 28, 2026, 14:20 UTC** (`a033bda`; Hemang: "Sure"). Checked on the live page after the LinkedIn refresh: 40 rows, each Pending on Dec 21, and the first lines say 7 days ago.
+
 **Undo**: `artifact/p3check.js` and `p3check.css` as they were, and the `pend` lines in `artifact/zoho-change.js`.
 
 ## Referral agreements are matched on "referral" in the Zoho Sign document name

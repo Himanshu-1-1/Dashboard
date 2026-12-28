@@ -15,7 +15,7 @@ Tests: `tests/wishes.test.mjs`, `tests/wishes-job.test.mjs`, `tests/wish-days.te
 - **All messages** opens a message large, with every other one for that person beside it.
 - Who has been wished comes from the messages themselves, each hour, and from Mark sent, a tick everyone sees. Nothing is sent from the page.
 - Everyone has wordings that are ready. People we have talked with also get two that Claude writes ahead, daily, for the occasions that are near. They are said the way people talk, never name the day they go out, and say from whose side they are (`PROMPT_V` w5, "Said the way people talk" below).
-- A New Year wish reads right on January 1, and none rests on an application, on something written years ago, or on work with us ("Read on January 1" below). `CHECKS` says which checks a wish has been through; raise it with every new check, and older wishes are read by it once.
+- A New Year wish reads right on January 1 (what was done in the old year is of "this past fall", never "this fall"), and none rests on an application, on something written years ago, or on work with us ("Read on January 1" below). `CHECKS` says which checks a wish has been through; raise it with every new check, and older wishes are read by it once.
 - Somebody whose second Zoho contact holds nothing but a name is on the list once.
 - A wish that was only ever copied into a conversation note in Zoho counts as sent, or as theirs, like any other.
 
@@ -233,4 +233,13 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 
 *Checked*: the text checks run over the 777 on the live page find 39 and nothing that was fine; six new tests, and the page tests for the tab.
 
-**Undo**: the checks in `scripts/wishes.mjs`, `copies` in `artifact/wishes.js` and its three lines in `artifact/wishes-tab.js`. What is written stays.
+**On `main` since Dec 28, 2026, 14:20 UTC** (`a033bda`; Hemang: "Sure", to the merge, one LinkedIn refresh and the rewriting). Two runs, 88 answers of the Claude plan, wrote the 48 and a few who had become due. All of the new ones were read. The checks find nothing in the 782 on the page.
+
+*What that reading showed* (branch `wish-seasons`):
+
+- Two of the nine asked for by hand kept their old words after the first run. The new ones could not be sent, and then the old one stood, though a person had just called it wrong. One asked for `again` is now off the page whatever comes back, and the ready wordings stand in for it.
+- 53 people's wishes said "this fall", "this summer" or "this month" of something in the old year. Right until December 31; on January 1 it is the fall to come. It was missed in the first reading of the 777.
+- **`behindUs`** puts that right without asking Claude: in a New Year wish, a clause about something done gets "this past fall", and "this month" becomes "in December". A plan for the spring ahead is left alone. It runs over what is written already and over every new one, and the instructions say it too.
+- *Checked*: the rule run over the 782 on the live page, looking only: 85 texts of 53 people change, each was read, and no "this fall" is left. Two new tests.
+
+**Undo**: the checks and `behindUs` in `scripts/wishes.mjs`, `copies` in `artifact/wishes.js` and its three lines in `artifact/wishes-tab.js`. What is written stays.
