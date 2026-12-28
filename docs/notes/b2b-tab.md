@@ -298,6 +298,8 @@ The owner filter is unchanged: Assigned decides whose card a person counts on.
 
 *Not known*: a chat noted from a screenshot carries the day it was noted, which can be long after it was written, so the reason says "in a chat noted on".
 
+**On `main` since Dec 28, 2026, 17:07 UTC** (`f77f5b2`; Hemang: "Sure"), and checked on the live page, looking only: 45 people, 3 to 1 being 12, and 9 who only sent a greeting, because the first build with the new reading of a greeting moved one person across.
+
 **Undo**: drop `priocheck.js` and `priocheck.css` from `refresh.yml`, `.gitignore`, `site/index.html` and `LEFT_OUT` in `demo/build.mjs`; the marks stay in the database and do nothing.
 
 ## Referral agreements are matched on "referral" in the Zoho Sign document name

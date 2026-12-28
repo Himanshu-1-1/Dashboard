@@ -239,4 +239,6 @@ Three rows near the top of the day's lists asked for something nobody owed:
 
 `CC_FOLLOW_VIEW.talk(id)` in `follow.js` is new: what the follow-up order gathers for one contact (each side's messages, the moments we met), for anyone in Zoho. The order is worked out from it as before. `sides()` also gives `heard`, their newest message without the notes that name no sender.
 
+**On `main` since Dec 28, 2026, 17:07 UTC** (`f77f5b2`; Hemang: "Sure"), and checked on the live page, looking only.
+
 **Undo**: `HI_NAME_RE` and the `congrat` part of `COURTESY_RE` as they were.

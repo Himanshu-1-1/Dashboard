@@ -791,6 +791,20 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     if (r && (r.status === 401 || (r.status === 200 && r.json && r.json.epoch === lock.epoch))) return r;
     return api('/auth/session', { epoch: lock.epoch }, saved);
   };
+  /* How long the page waits for that word when this device already holds the key of this build (Dec 28, 2026: one check
+     hung for 43 seconds, with the data here and nothing else to wait for). The usual one takes half a second. After five
+     the page opens as it does when the backend cannot be reached, and asks once more right away: a session that has ended
+     goes back to the sign-in when that answer comes. A device that holds no key has nothing to open and goes on waiting,
+     and says why. */
+  const SESSION_WAIT = 5000;
+  const sessionSoon = (saved, lock, holds) => new Promise((done) => {
+    const late = setTimeout(() => {
+      if (holds) done({ status: 0, json: null, late: true });
+      else loading('Checking your sign-in… The sign-in service is slow to answer.');
+    }, SESSION_WAIT);
+    const answer = (r) => { clearTimeout(late); done(r); };
+    sessionFor(saved, lock).then(answer, () => answer({ status: 0, json: null }));
+  });
   const gateOrLoad = async () => {
     const lockBtn = document.getElementById('cc-lock');
     if (lockBtn) lockBtn.addEventListener('click', async () => {
@@ -826,9 +840,10 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     const saved = session.get();
     if (!saved) { session.clear(); showGate(lock, note); return; }
     loading('Checking your sign-in…');
-    const r = await sessionFor(saved, lock);
     let got = null;
     let user = saved.user || null;
+    const holds = Boolean((saved.key || saved.keys) && saved.epoch === lock.epoch && user);
+    const r = await sessionSoon(saved, lock, holds);
     let brandMeta;      /* stays undefined when the backend did not answer */
     if (r.status === 200 && r.json && r.json.ok && (r.json.key || r.json.keys)) {
       brandMeta = r.json.brand || null;
@@ -842,7 +857,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
       session.clear();
       showGate(lock, (r.json && NOTES[r.json.code]) || NOTES.signed_out);
       return;
-    } else if ((r.status === 0 || r.status >= 500) && (saved.key || saved.keys) && saved.epoch === lock.epoch && user) {
+    } else if ((r.status === 0 || r.status >= 500) && holds) {
       got = { key: saved.key || null, keys: saved.keys || null }; /* the backend did not answer: what this device holds, for this build only */
     } else {
       showGate(lock, r.status === 0 || r.status >= 500 ? 'The sign-in service didn’t answer. Check the connection and reload.' : (r.json && r.json.error) || 'Sign in again.');
@@ -855,6 +870,7 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
          worked out once, with them */
       if (early.marks && got.key) { await Promise.race([early.marks, new Promise((r) => setTimeout(r, 400))]); await new Promise((r) => setTimeout(r, 0)); }
       enter(o, user, saved.token, o.demo ? await brandFor(brandMeta, { name: saved.name, token: saved.token }) : null);
+      if (r.late) recheckOnce();
     } catch (err) {
       showGate(lock, err && err.say ? err.say : 'The key the sign-in service gave did not open this copy of the data. Reload in a few minutes; if it keeps happening, tell Hemang.');
     }
