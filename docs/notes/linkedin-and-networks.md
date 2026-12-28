@@ -133,5 +133,5 @@ What a person decided in them (grades, labels, research, notes) exists only insi
 - `pendingInvites` and `twowayRows` in `scripts/li_refresh_rules.mjs` make the two lists; `li_refresh.mjs` reads and writes `invites.sealed.json` with the others, and the workflow pushes six branches.
 - A request to somebody that account is connected with is an `accepted` row with the day. A list of requests may shrink by any amount (a round is accepted or withdrawn in bulk), so the check on a tenth of the rows leaves it alone; an unknown account, a missing day or a bad contact id still stops the run.
 - A pack from before this has no `lix_twoway`; the two-way rows on file then stand.
-- *Checked* on the exports of Dec 21, in a scratch folder: `li_twoway` 2,784 rows as on file, 2,782 of them the same to the letter; `li_invites` 748 pending and 393 accepted where 1,145 were all called pending. The job's own test runs it on sealed made-up files.
+- *Checked* on the exports of Dec 21, in a scratch folder: `li_twoway` 2,784 rows as on file, 2,782 of them the same to the letter; `li_invites` the same 1,145 requests, 749 of them pending and 396 accepted where all were called pending. The job's own test runs it on sealed made-up files.
 - **Undo**: the two functions, their lines in `li_refresh.mjs` and `li_pack.py`, and `invites` in the workflow's lists.
