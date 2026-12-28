@@ -264,7 +264,9 @@
      for the connection" is a thank-you. */
   const HELLO_RE = /^\s*(?:hi|hello|hey|hiya|dear|good\s+(?:morning|afternoon|evening|day))\b[^\n,!.:;–—-]{0,40}[,!.:;–—-]+\s*/i;
   const NAMED_RE = /^\s*[A-Z][A-Za-zÀ-ÿ'’]{1,20}(?:\s+(?:and|&)\s+[A-Z][A-Za-zÀ-ÿ'’]{1,20})?\s*(?:[,:!.](?=\s)|[-–—](?=\s))\s*/;
-  const saidOf = (t) => { const r = t.replace(HELLO_RE, '').trim() || t; const n = r.replace(NAMED_RE, '').trim() || r; return COURTESY_RE.test(r) ? r : n; };
+  /* "Hi Mack Merry Christmas to you and your family": no comma after the name (Dec 28, 2026) */
+  const HI_NAME_RE = /^\s*(?:[Hh]i|[Hh]ello|[Hh]ey|[Hh]iya|[Dd]ear)\s+\p{Lu}[\p{L}'’-]{1,20}\s+/u;
+  const saidOf = (t) => { const r = t.replace(HELLO_RE, '').trim() || t; const n = r.replace(NAMED_RE, '').trim() || r; const g = t.replace(HI_NAME_RE, '').trim(); return COURTESY_RE.test(r) ? r : COURTESY_RE.test(g) ? g : n; };
   /* A thank-you that also asks for something is not a closer: "Great, please send the deck", "Sure, let me know a time".
      "Let me know if you need anything" asks for nothing. */
   const REQUEST_RE = /\b(?:please (?!accept|have|enjoy|give (?:my|our)|find)|pls|kindly|let (?:me|us) know(?!\s+(?:if|of|should)\b)|(?:send|share|forward) (?:me|us|over|the|your|a|some|it|that|details)|call me|give me a|when (?:can|could|are|would|should|do|is)|(?:can|could|shall|should) we|schedule|set up a|book (?:a|some|time)|calendly|find (?:a )?time|pick (?:a )?time|i(?:['’]m| am) (?:free|available|open|interested)|available (?:on|at|this|next|tomorrow|any|for a)|works? (?:best|for me)|looking for|(?:happy|glad|love|like) to (?:chat|talk|discuss|meet|jump|hop|hear more|learn more|provide|introduce|share|explore|get together|set|schedule|catch up))\b/i;

@@ -592,6 +592,30 @@ test('a note that says our side was on a call with them is a call, not a message
   assert.equal(N.kindOf('Dec 7, 2026: Our side asked Dana Reyes for a call next week.'), 'sent');
 });
 
+test('a note that ends on "No reply from them is visible yet" is a message of ours, whatever word it uses (Dec 28, 2026)', () => {
+  for (const t of [
+    'Dec 3, 2026: Mack reached back out to Dana on LinkedIn after several years, sharing what he has started since. No reply from Dana is visible yet.',
+    'Dec 3, 2026: Mack reconnected with Dana on LinkedIn after a long gap. He recalled her work and suggested a quick catch-up. No reply from Dana is visible yet.',
+    'Dec 4, 2026: Mack resurfaced his earlier LinkedIn message to Dana in case it got buried. No reply from Dana is visible yet.',
+  ]) assert.equal(N.kindOf(t), 'followup', t);
+  for (const t of [
+    'Dec 4, 2026: Mack’s note to Dana went out on LinkedIn. No reply from Dana is visible yet.',
+    'Dec 4, 2026: Mack put a LinkedIn message in front of Dana. No response from Dana Reyes has been seen.',
+  ]) assert.equal(N.kindOf(t), 'sent', t);
+  for (const t of [
+    'Dec 1, 2026: Dana sent a Thanksgiving note over LinkedIn. No reply from our side is visible.',
+    'Dec 1, 2026: Dana reached back out on LinkedIn. No response from Mack is visible yet.',
+    'Dec 1, 2026: Dana asked for the date. No reply from us was seen that day.',
+    'Dec 1, 2026: Dana shared a post. No reply is visible.',
+  ]) assert.equal(N.kindOf(t), 'theirs', t);
+  /* so nobody who never answered counts as a two-way conversation */
+  const two = N.firstTwoWay([
+    note('1', '900', 'Dec 9, 2026: Mack reached back out to Dana on LinkedIn after a long gap. No reply from Dana is visible yet.', '2026-12-09T18:00:00-06:00'),
+    note('2', '900', 'Dec 9, 2026: Our side sent Dana a LinkedIn message.', '2026-12-09T19:00:00-06:00'),
+  ].map((r) => N.parseNote(r)));
+  assert.equal(two.size, 0);
+});
+
 test('the newest day each side wrote, per contact', () => {
   const notes = [
     xrow('l1', 'Oct 1, 2026: Exact messages:\nOur side (Oct 1): "Hi Pat, following up."\nLogged from a shared screenshot.', '2026-10-01T10:00:00-05:00', '9'),
