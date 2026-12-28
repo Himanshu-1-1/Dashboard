@@ -241,5 +241,6 @@ A record somebody made to try Zoho (the word "test" in the name) is on no list.
 - 53 people's wishes said "this fall", "this summer" or "this month" of something in the old year. Right until December 31; on January 1 it is the fall to come. It was missed in the first reading of the 777.
 - **`behindUs`** puts that right without asking Claude: in a New Year wish, a clause about something done gets "this past fall", and "this month" becomes "in December". A plan for the spring ahead is left alone. It runs over what is written already and over every new one, and the instructions say it too.
 - *Checked*: the rule run over the 782 on the live page, looking only: 85 texts of 53 people change, each was read, and no "this fall" is left. Two new tests.
+- On `main` since Dec 28, 2026, 14:40 UTC (`838c6fb`; Hemang: "Sure"). The daily run after it applies it to what is already written.
 
 **Undo**: the checks and `behindUs` in `scripts/wishes.mjs`, `copies` in `artifact/wishes.js` and its three lines in `artifact/wishes-tab.js`. What is written stays.
