@@ -144,6 +144,8 @@
   dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer) { overflow: visible; }
   :is(dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child, dialog[open]:is(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer)) { box-sizing: border-box; border: 0; border-radius: 28px; background: var(--gl-pane); box-shadow: var(--gl-rim), var(--gl-lift-2); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: var(--gl-lens, blur(18px)) saturate(1.8); }
   dialog.cc-fx-drawer[open] { border-radius: 28px 0 0 28px; }
+  /* a full scroll bar would stand square in the round corners */
+  :is(dialog[open], dialog[open] > :first-child, .cc-health-body) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--color-fg) 32%, transparent) transparent; }
   .cc-health-dlg > * { border: 0; background: none; } .cc-health-dlg .cc-health-body { box-sizing: border-box; border-radius: 0 0 28px 28px; }
   dialog[open]::backdrop { animation: gl-fade .25s ease-out; }
   /* a person's name stays while their record scrolls under it: the ground behind it comes with the first pixels of scroll */
