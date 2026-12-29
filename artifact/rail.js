@@ -102,6 +102,8 @@
   const rail = el('nav', 'cc-rail'); rail.id = 'cc-rail'; rail.setAttribute('aria-label', 'Sections of the open tab');
   const head = el('div', 'cc-rail-head');
   const to = (y) => window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+  /* how far under the window's top a section stops: under the bar, in a look that has one (look.css) */
+  const room = () => parseInt(getComputedStyle(document.documentElement).scrollPaddingTop, 10) || 20;
   const title = btn('cc-rail-title', '', () => { to(0); spy(); });
   const fold = btn('cc-rail-fold', '', () => { shut = !shut; try { if (shut) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch (e) { /* private mode: it lasts the visit */ } place(true); });
   const body = el('div', 'cc-rail-body'); body.id = 'cc-rail-body';
@@ -143,7 +145,7 @@
     if (x) x.nodes.forEach((n) => n.dispatchEvent(new CustomEvent('cc-open'))); /* a folded list opens when it is gone to (myday.js) */
     const top = x && topOf(x);
     if (top == null) return;
-    to(window.scrollY + top - 20);
+    to(window.scrollY + top - room());
     lock = { name: x.name, y: window.scrollY };
     x.nodes.forEach((n) => { n.classList.add('cc-rail-hit'); setTimeout(() => n.classList.remove('cc-rail-hit'), 1300); });
     if (keyboard) { const n = x.nodes[0]; if (!n.hasAttribute('tabindex')) n.setAttribute('tabindex', '-1'); n.focus({ preventScroll: true }); }
@@ -154,7 +156,7 @@
     if (!v) return;
     if (!v.open) v.b.click();
     const bar = v.b.isConnected ? v.b.parentElement : page.querySelector(R.VIEWS[page.id]);
-    if (bar && bar.getBoundingClientRect().top < 0) to(window.scrollY + bar.getBoundingClientRect().top - 20);
+    if (bar && bar.getBoundingClientRect().top < 0) to(window.scrollY + bar.getBoundingClientRect().top - room());
     lock = null; read(); spy();
   };
   const pageNow = () => { const id = window.dash.activeTab ? window.dash.activeTab() : null; const p = id && document.getElementById(id); return p && !p.hidden ? p : [...document.querySelectorAll('.cc-page')].find((x) => !x.hidden) || null; };

@@ -1,6 +1,6 @@
 # The page itself: menu, tables, icons, colors, freshness
 
-Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`, `artifact/fast-dates.js`
+Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/look.js`, `artifact/look.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`, `artifact/fast-dates.js`
 
 Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mjs`
 
@@ -14,6 +14,7 @@ Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mj
 - Every person in a list gets the LinkedIn and Zoho icons from `rowlinks.js`: give a name `data-cid`, or put `data-norl` on a region to leave it out.
 - Data health (under the side list on a window of 1200 px or more, else top right) lists every source with its age. A new source needs its line there.
 - GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
+- A second look for the whole page is written and off (`look.js`, `look.css`): see [An Apple-like look, off until it is chosen](#an-apple-like-look-off-until-it-is-chosen).
 - `fast-dates.js` runs before every other script and keeps one date formatter per language and set of options. Without it every date on the page builds a new one, which was half of all the time the page stood still.
 - What is out of sight is not worked out: a tab that is closed, and the classic Founder Network views while Founder Network Today is on screen.
 
@@ -240,3 +241,21 @@ Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from t
 *Checked*: every tab on made-up data, light and dark, at 390, 1000 and 1440 px; the branch on the live data at 1280, 1366, 1440 and 1536 px, looking only: no error on any of the 20 tabs, nothing wider than the screen, no figure cut off.
 
 **Undo**: in the styles of `site/index.html`, the `min-width: 761px` block that starts "On a wide screen the name, the search and the sign-out stand on one line" for the header; in `backlog` of the same file, the last word of each row (`pool`, `warn`, `bad`) for the red.
+
+## An Apple-like look, off until it is chosen
+
+Dec 29, 2026. Hemang: "can you give me something that I can look at if we change everything in terms of the UI itself to feel more Apple-like?" On a preview branch; the live page is as it was.
+
+What was built: `look.js` puts `data-look="apple"` on the root when `CC_LOOK.set('apple')` is called, keeps that in the browser (`cc-look-v1`) and takes it off again with `set('')`. Everything in `look.css` stands under that attribute, so with the look off neither file changes anything on the page.
+
+- **One sidebar** in place of the two rows of tabs and the list beside the page: the five sections with their tabs, a colored tile on each, and under the open tab its own sections. That list is still the one `rail.js` keeps; it only stands somewhere else. `look.js` builds the sidebar from `#cc-tabs`, so a new tab shows by itself, with a plain tile until it has a drawing in `MARK`.
+- **A bar on top** with the search and Ask Claude. The tab's name is a large title under it and moves into the bar once it has scrolled away.
+- Under 1,100 px the sidebar is put away behind its button: the five sections stand in the bar, on a phone at the foot of the screen, and the open section's tabs in a row under the title.
+- No outlines: a card is white on light gray, a box on a card is a shade of gray, a pill is a tint of its own color. Blue is for what can be pressed. Red, green and amber keep their meaning.
+- The type is the system's own on Apple devices and Inter elsewhere, from Google Fonts like the two faces the page has now.
+
+`rail.js` reads how much room the bar on top takes (`scroll-padding-top`) in place of a fixed 20 px.
+
+Checked on the made-up demo build: every open tab at 1440, 1024, 820 and 390 px, light and dark, with no errors and no sideways scroll; going to the look and back leaves every part where it was; the focus ring shows; motion is off where the device asks for it.
+
+Not done: a way to choose it on the page (for everyone, or for each login), the team's own buttons (Logins, Choose tabs, Activity) in a real login, and the tabs the demo hides or locks (Medical Courier, Box Byte, Legal, Wishes, Sales process, Accounting, Chief of Staff). Undo: drop the two files, their tags and the two names on the `cp` line.
