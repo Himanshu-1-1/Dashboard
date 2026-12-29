@@ -152,7 +152,7 @@
     let timer; s.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => fn(s.value), 180); }); return s;
   };
   /* A person cell: their name opens the profile drawer, company underneath. Shared by every table. */
-  const nameCell = (f) => { const td = el('td'); td.append(withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f)); if (f.company) td.append(el('small', null, f.company)); return td; };
+  const nameCell = (f) => { const td = el('td'); td.append(withCid(btn('cc-fx-name', f.name, () => openProfile(f.id)), f)); if (f.company) td.append(el('small', null, f.company)); const C = window.CC_WAYS; if (C && C.ready() && f.zoho) { const w = el('small'); w.append(C.note(String(f.zoho.id))); td.append(w); } return td; };
   const has = (q, ...parts) => !q || parts.join(' ').toLowerCase().includes(q.trim().toLowerCase());
   const csv = (rows, cols, name) => {
     const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };

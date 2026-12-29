@@ -359,6 +359,13 @@
   const workDays = workdaysBack(62).reverse();
   const pool = people.filter((p) => (p.b2b && ['1', '3', '99'].includes(p.priority)) || (p.rel.includes('Founder Network') && !['9', '11'].includes(p.priority)));
   const lastNoteDay = new Map();
+  /* which app the chats with somebody are on: LinkedIn for partners, some of the Founder Network on WhatsApp, a few by text.
+     Told from the id and never from the dice, so nothing else in the firm moves. */
+  const tail = (p) => Number(String(p.id).slice(-4)) || 0;
+  const via = (p) => (p.b2b || !p.rel.includes('Founder Network') ? 'linkedin' : tail(p) % 3 === 0 ? 'whatsapp' : tail(p) % 10 === 1 ? 'chat' : 'linkedin');
+  const loggedFrom = (p, me) => ({ whatsapp: 'a shared WhatsApp screenshot', chat: 'a shared screenshot' }[via(p)] || `${me}'s LinkedIn messages`);
+  const APPS = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', chat: 'Chat screenshot' };
+  const chats = []; /* every exchange in the notes: who, which day, how many each way, whose word was last */
   workDays.forEach((d, di) => {
     const recent = di >= workDays.length - 12;
     /* Mostly green, a few red days: the goal is 10 a day. */
@@ -378,13 +385,13 @@
       if (exact) {
         const lines = [`${longDay(d)}: Exact messages:`, `${me} (${shortDay(d)}, ${clock(h, m)}): "${ourText}"`];
         if (r) lines.push(`${p.full} (${shortDay(d)}, ${clock(Math.min(h + 2, 18), (m + 23) % 60)}): "${r[0]}"`);
-        lines.push(`Logged from ${me}'s LinkedIn messages. Next: ${r ? r[1] : `Waiting on ${p.first} to reply.`}`);
+        lines.push(`Logged from ${loggedFrom(p, me)}. Next: ${r ? r[1] : `Waiting on ${p.first} to reply.`}`);
         body = lines.join('\n');
       } else {
-        body = `${longDay(d)}: ${me} sent ${p.first} a follow-up message on LinkedIn about ${pick(['the referral partnership', 'a client intro', 'the partner overview', topic])}.${r ? ` ${p.first} replied the same day: ${r[0].replace(/^Thanks[^,]*, /, '')}` : ''} Next: ${r ? r[1] : `Waiting on ${p.first} to reply.`}`;
+        body = `${longDay(d)}: ${me} sent ${p.first} a follow-up message ${{ whatsapp: 'on WhatsApp', chat: 'by text' }[via(p)] || 'on LinkedIn'} about ${pick(['the referral partnership', 'a client intro', 'the partner overview', topic])}.${r ? ` ${p.first} replied the same day: ${r[0].replace(/^Thanks[^,]*, /, '')}` : ''} Next: ${r ? r[1] : `Waiting on ${p.first} to reply.`}`;
       }
       notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + p.full, Note_Content: body, Parent_Id: { name: p.full, id: p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(atCT(d, 19, 30 + (i % 25))) });
-      lastNoteDay.set(p.id, d); wroteLog.push({ id: p.id, d, me, back: Boolean(r) });
+      lastNoteDay.set(p.id, d); wroteLog.push({ id: p.id, d, me, back: Boolean(r) }); chats.push({ p, d, us: 1, them: r ? 1 : 0, note: exact ? '' : notes[notes.length - 1].id });
       if (r) replies.push({ p, d, text: r[0], next: r[1], me, at: atCT(d, Math.min(h + 2, 18), (m + 23) % 60) });
     });
   });
@@ -394,8 +401,9 @@
     if (idx < 0 || idx > workDays.length - 5 || !chance(0.65)) return;
     const d = workDays[idx + int(1, 2)];
     const t = r.p.first;
-    notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + r.p.full, Note_Content: [`${longDay(d)}: Exact messages:`, `${r.me} (${shortDay(d)}, ${clock(10, 20)}): "Thanks ${t}. ${pick(['Here are two times that work: Tuesday at 10 AM or Thursday at 2 PM Central.', 'Attached is the referral agreement; happy to walk through it.', 'Sending two short case studies now, and glad to set up the intro.', 'Our engagements usually run from a two-week discovery to a three-month build.'])}"`, `Logged from ${r.me}'s LinkedIn messages. Next: Waiting on ${t} to confirm.`].join('\n'), Parent_Id: { name: r.p.full, id: r.p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(atCT(d, 19, 10)) });
+    notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + r.p.full, Note_Content: [`${longDay(d)}: Exact messages:`, `${r.me} (${shortDay(d)}, ${clock(10, 20)}): "Thanks ${t}. ${pick(['Here are two times that work: Tuesday at 10 AM or Thursday at 2 PM Central.', 'Attached is the referral agreement; happy to walk through it.', 'Sending two short case studies now, and glad to set up the intro.', 'Our engagements usually run from a two-week discovery to a three-month build.'])}"`, `Logged from ${loggedFrom(r.p, r.me)}. Next: Waiting on ${t} to confirm.`].join('\n'), Parent_Id: { name: r.p.full, id: r.p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(atCT(d, 19, 10)) });
     if (!lastNoteDay.has(r.p.id) || lastNoteDay.get(r.p.id) < d) lastNoteDay.set(r.p.id, d);
+    chats.push({ p: r.p, d, us: 1, them: 0, note: '' });
   });
   /* Replies that came in today and yesterday and still need an answer: the top of My day. */
   const owedN = sz('replies_owed', 6);
@@ -405,8 +413,8 @@
     const t = i < Math.ceil(owedN / 2) ? atCT(d, 15, (10 + i * 9) % 60) : Math.min(NOW - 40 * 60000, atCT(d, 9, (5 + i * 7) % 60));
     const me = p.assigned === 'Mack' ? 'Mack' : 'Shruti';
     const [their, next] = pick(THEIRS.slice(0, 3))(p, me, pick(TOPICS));
-    notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + p.full, Note_Content: [`${longDay(d)}: Exact messages:`, `${me} (${shortDay(addDays(d, -2))}, 10:15 AM): "Hi ${p.first}, following up on the partner overview. Any questions I can answer?"`, `${p.full} (${shortDay(d)}, ${ctClock(t)}): "${their}"`, `Logged from ${me}'s LinkedIn messages. Next: ${next}`].join('\n'), Parent_Id: { name: p.full, id: p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(Math.min(NOW - 20 * 60000, t + 50 * 60000)) });
-    replies.push({ p, d, text: their, next, me, at: t, owed: true });
+    notes.push({ id: nid(71), Note_Title: 'Conversation note: ' + p.full, Note_Content: [`${longDay(d)}: Exact messages:`, `${me} (${shortDay(addDays(d, -2))}, 10:15 AM): "Hi ${p.first}, following up on the partner overview. Any questions I can answer?"`, `${p.full} (${shortDay(d)}, ${ctClock(t)}): "${their}"`, `Logged from ${loggedFrom(p, me)}. Next: ${next}`].join('\n'), Parent_Id: { name: p.full, id: p.id, module: { api_name: 'Contacts' } }, Created_Time: zIso(Math.min(NOW - 20 * 60000, t + 50 * 60000)) });
+    replies.push({ p, d, text: their, next, me, at: t, owed: true }); chats.push({ p, d, us: 1, them: 1, note: '' });
   });
 
   /* ---------------------------------------------------------------- Priority history and LI Connect history */
@@ -630,7 +638,7 @@
     const msg = kind === 'reply' ? `Hi ${p.first}, thanks for getting back to me. Tuesday at 10 AM or Thursday at 2 PM Central both work on our side. Which suits you better?`
       : kind === 'reconnect' ? `${p.first}, it has been a while. How is the year closing out at ${p.acct ? p.acct.name : 'your firm'}? I would enjoy catching up over coffee in January.`
         : `Hi ${p.first}, following up on our last conversation. I put together two short examples of ${pick(TOPICS)} work for distributors. Want me to send them over?`;
-    return { kind_row: 'draft', zid: p.id, name: p.full, kind: kind === 'reply' ? 'reply' : kind === 'reconnect' ? 'reconnect' : 'follow_up', channel: p.li === 'Connected' ? 'LinkedIn' : 'Email', from: me, subject: p.li === 'Connected' ? null : 'Following up', message: msg, basis: kind === 'reply' ? 'Their latest message asking for times.' : kind === 'reconnect' ? 'No contact on record for some months.' : 'The last conversation note and the call summary.', caution: '', at: iso(NOW - 7 * 36e5), records: int(4, 20), words: int(25, 55), words_basis: 'their own messages run about that long', mood, mood_quote: q, mood_date: q ? shortDay(addDays(TODAY, -int(1, 9))) : '', open: [] };
+    return { kind_row: 'draft', zid: p.id, name: p.full, kind: kind === 'reply' ? 'reply' : kind === 'reconnect' ? 'reconnect' : 'follow_up', channel: via(p) === 'whatsapp' ? 'WhatsApp' : p.li === 'Connected' ? 'LinkedIn' : 'Email', from: me, subject: via(p) === 'whatsapp' || p.li === 'Connected' ? null : 'Following up', message: msg, basis: kind === 'reply' ? 'Their latest message asking for times.' : kind === 'reconnect' ? 'No contact on record for some months.' : 'The last conversation note and the call summary.', caution: '', at: iso(NOW - 7 * 36e5), records: int(4, 20), words: int(25, 55), words_basis: 'their own messages run about that long', mood, mood_quote: q, mood_date: q ? shortDay(addDays(TODAY, -int(1, 9))) : '', open: [] };
   };
   const draftPeople = people.filter((p) => active(p) && (isFN(p) || (p.b2b && ['1', '3', '99'].includes(p.priority))));
   S.fn_drafts = [{ kind_row: 'run', at: iso(NOW - 7 * 36e5), pending: 0 }].concat(draftPeople.map((p) => draftFor(p, replies.some((r) => r.p === p && r.owed) ? 'reply' : lastNoteDay.has(p.id) ? 'follow' : 'reconnect')));
@@ -668,7 +676,7 @@
      written to since */
   const lastReply = new Map(); replies.forEach((r) => { if (!lastReply.has(r.p.id) || lastReply.get(r.p.id).at < r.at) lastReply.set(r.p.id, r); });
   const openWords = replies.filter((r) => r.owed || (isFN(r.p) && !r.p.b2b && lastReply.get(r.p.id) === r && lastNoteDay.get(r.p.id) === r.d && r.at > NOW - 30 * 864e5));
-  S.touch_all = openWords.map((r) => ({ key: 'z:' + r.p.id, zid: r.p.id, by: 'bot', pid: null, name: r.p.full, org: r.p.acct ? r.p.acct.name : '', rel: 'partner', lead: false, in: { at: iso(r.at), ch: 'LinkedIn', text: r.text, to: [r.me] }, out: { at: iso(r.at - (r.owed ? 2 * 864e5 : 2 * 36e5)), ch: 'LinkedIn', by: r.me }, call: null, held: null, next: null, promises: [] }));
+  S.touch_all = openWords.map((r) => ({ key: 'z:' + r.p.id, zid: r.p.id, by: 'bot', pid: null, name: r.p.full, org: r.p.acct ? r.p.acct.name : '', rel: 'partner', lead: false, in: { at: iso(r.at), ch: APPS[via(r.p)], text: r.text, to: [r.me] }, out: { at: iso(r.at - (r.owed ? 2 * 864e5 : 2 * 36e5)), ch: APPS[via(r.p)], by: r.me }, call: null, held: null, next: null, promises: [] }));
   people.filter((p) => !p.b2b && !isFN(p) && p.meetings && p.rel.includes('Client')).slice(0, 3).forEach((p) => S.touch_all.push({ key: 'z:' + p.id, zid: p.id, by: 'bot', pid: null, name: p.full, org: p.acct.name, rel: 'client', lead: false, in: null, out: { at: iso(daysAgo(35, 10)), ch: 'Email', by: 'Mack' }, call: null, held: iso(daysAgo(int(8, 20), 11)), next: null, promises: [{ id: 'demo-p-' + p.id.slice(-4), at: iso(daysAgo(9, 12)), text: `Send ${p.first} the change request estimate`, by: 'Hemang' }] }));
   S.touch_all.push({ key: 'p:pnew1', zid: null, by: null, pid: 'pnew1', name: 'Thalia Brightman', org: 'Ashgrove Freight', rel: 'prospect', lead: false, in: { at: iso(daysAgo(2, 16)), ch: 'Email', text: 'Do you build dispatch apps for small courier fleets? We need something before spring.' }, out: null, call: null, held: null, next: null, promises: [] });
   S.missed_read.push({ kind_row: 'read', key: 'p:pnew1', at: iso(NOW - 6 * 36e5), relevant: true, label: 'prospect', why: 'Asked whether we build dispatch apps for courier fleets.', open: [{ who: 'them', what: 'Asked for a rough timeline and price range', quote: 'We need something before spring', date: addDays(TODAY, -2), k: 'demo-q-new1' }] });
@@ -788,20 +796,41 @@
   const team = (me) => (me === 'Shruti' ? 'tm-shruti' : me === 'Hemang' ? 'tm-hemang' : 'tm-mack');
   const feedItems = [];
   notes.forEach((n) => {
-    const p = byId.get(n.Parent_Id.id); if (!p) return;
+    const p = byId.get(n.Parent_Id.id); if (!p || via(p) === 'chat') return; /* no source reads a phone text: it is only ever in a note */
     const m = /\n(Mack|Shruti) \(([A-Z][a-z]{2} \d{1,2}), (\d{1,2}):(\d{2}) (AM|PM)\): "([^"]+)"/.exec(n.Note_Content);
     if (!m) return;
     const day = ctDay(Date.parse(n.Created_Time));
     const hh = (Number(m[3]) % 12) + (m[5] === 'PM' ? 12 : 0);
-    feedItems.push({ id: 'fi' + feedItems.length, at: iso(atCT(day, hh, Number(m[4]))), src: 'linkedin', text: m[6], p: [[team(m[1]), 'sender'], [fpid(p), 'to']] });
+    feedItems.push({ id: 'fi' + feedItems.length, at: iso(atCT(day, hh, Number(m[4]))), src: via(p), text: m[6], p: [[team(m[1]), 'sender'], [fpid(p), 'to']] });
   });
-  replies.forEach((r) => feedItems.push({ id: 'fi' + feedItems.length, at: iso(r.at), src: 'linkedin', text: r.text, p: [[fpid(r.p), 'sender'], [team(r.me), 'to']] }));
+  replies.filter((r) => via(r.p) !== 'chat').forEach((r) => feedItems.push({ id: 'fi' + feedItems.length, at: iso(r.at), src: via(r.p), text: r.text, p: [[fpid(r.p), 'sender'], [team(r.me), 'to']] }));
   events.filter((e) => e.ff).forEach((e) => feedItems.push({ id: 'fi' + feedItems.length, at: iso(e.t), src: 'fireflies', text: e.title, p: [[team(e.owner), 'host'], [fpid(e.p), 'attendee']] }));
   S.b2b_mail.forEach((m) => { const p = byId.get(m.Zoho_Id); if (!p) return; feedItems.push({ id: 'fi' + feedItems.length, at: m.last_out, src: 'm365_mail', text: `Hi ${p.first}, following up on the partner overview.`, p: [[team(m.last_out_by === 'Shruti' ? 'Shruti' : 'Mack'), 'sender'], [fpid(p), 'to']] }); if (m.last_in) feedItems.push({ id: 'fi' + feedItems.length, at: m.last_in, src: 'm365_mail', text: 'Thanks, this is helpful. Let me check with my client and come back to you.', p: [[fpid(p), 'sender'], ['tm-mack', 'to']] }); });
   feedItems.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   window.__DEMO_FEED__ = { generated_at: iso(NOW - 50 * 60000), people: feedPeople, items: feedItems, meetings: [], commitments: [], partner_notes: [], chats: [] };
 
   window.__DASH_DATA__ = { generated_at: iso(NOW - 38 * 60000), datasets: D };
+  /* where we talk with each person and how much, in the shape the live build counts it (scripts/talk_ways.mjs): the chats in
+     the notes with what came before them, and the emails */
+  const talk = new Map();
+  const talked = (id, k, us, them, lastUs, lastThem, note) => {
+    if (!talk.has(id)) talk.set(id, { ways: new Map(), notes: {} });
+    const t = talk.get(id); const w = t.ways.get(k) || { us: 0, them: 0, lastUs: '', lastThem: '' }; t.ways.set(k, w);
+    w.us += us; w.them += them; if (lastUs > w.lastUs) w.lastUs = lastUs; if (lastThem > w.lastThem) w.lastThem = lastThem;
+    if (note) t.notes[note] = k === 'chat' ? 'text' : k;
+  };
+  chats.forEach((c) => talked(c.p.id, via(c.p), c.us, c.them, c.them ? addDays(c.d, -1) : c.d, c.them ? c.d : '', c.note));
+  S.li_dm.forEach((r) => talked(r.contact_id, 'linkedin', r.ours, r.theirs, ctDay(Date.parse(r.last_out)), r.last_in ? ctDay(Date.parse(r.last_in)) : '', ''));
+  S.b2b_mail.forEach((r) => talked(r.Zoho_Id, 'email', r.n_out, r.n_in, ctDay(Date.parse(r.last_out)), r.last_in ? ctDay(Date.parse(r.last_in)) : '', ''));
+  S.wa_threads.forEach((r) => talked(r.zid, 'whatsapp', r.ours_n, r.theirs_n, ctDay(Date.parse(r.last_ours)), ctDay(Date.parse(r.last_theirs)), ''));
+  new Set(chats.map((c) => c.p)).forEach((p) => {
+    if (p.b2b) return; const t = tail(p); const on = lastNoteDay.get(p.id);
+    if (via(p) === 'whatsapp') talked(p.id, 'whatsapp', 6 + (t % 41), 4 + (t % 29), addDays(on, -9), addDays(on, -9), '');
+    if (t % 5 < 2) talked(p.id, 'email', 2 + (t % 9), 1 + (t % 5), addDays(on, -12 - (t % 40)), addDays(on, -14 - (t % 40)), '');
+  });
+  S.talk_ways = [...talk].map(([id, t]) => ({ id, ways: [...t.ways].map(([k, w]) => {
+    const them = w.lastThem > w.lastUs; return { k, n: w.us + w.them, in: w.them, on: them ? w.lastThem : w.lastUs, by: them ? 'them' : 'us', ...(!them && w.lastThem ? { heard: w.lastThem } : {}) };
+  }).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : b.n - a.n)), ...(Object.keys(t.notes).length ? { notes: t.notes } : {}) })).sort((a, b) => (a.id < b.id ? -1 : 1));
   window.__SEALED__ = { datasets: S };
   /* what the demo chrome needs to know */
   window.__DEMO_WORLD__ = { today: TODAY, team: TEAM, sized: SIZED, people: people.length, accounts: accounts.length, deals: deals.length, notes: notes.length };

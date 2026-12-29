@@ -257,6 +257,8 @@
     fn: { title: 'Possibly missed in the Founder Network', open: false, what: 'Founder Network people we may owe something that no other list on this page shows: a question of theirs left open, something we said we would do, or a meeting with nothing after it.' },
   };
   const cards = {};
+  /* what the Founder Network tab adds (Hemang, Dec 30, 2026): its filter by where we talk with people, and that column */
+  let view = { keep: null, head: [], cell: () => [] };
   const make = (scope) => {
     const cfg = SCOPES[scope];
     const c = el('section', 'cc-card cc-ms');
@@ -290,7 +292,7 @@
 
   const forScope = (scope, people) => {
     if (scope === 'b2b') return people.filter((p) => p.camp === 'b2b');
-    if (scope === 'fn') return people.filter((p) => p.camp === 'fn');
+    if (scope === 'fn') return people.filter((p) => p.camp === 'fn' && (!view.keep || view.keep(p.zid)));
     const md = window.CC_MYDAY_STATE || { owner: '', owed: new Set() };
     const owner = md.owner || '';
     return people.map((p) => {
@@ -335,7 +337,7 @@
       .map(([kd, words]) => [count(kd), count(kd) === 1 ? words.replace(/^were /, 'was ') : words]).filter((x) => x[0]);
     k.sub.textContent = all.length
       ? `${intF(all.length)} ${all.length === 1 ? 'person' : 'people'} the other lists do not show${parts.reduce((t, [n]) => t + n, 0) > all.length ? ' (some in more than one way)' : ''}: ${parts.map(([n, w]) => `${intF(n)} ${w}`).join(', ')}.${read ? '' : ' Claude’s read of open questions has not run yet.'}`
-      : `Nothing found that the other lists do not already show.${read ? '' : ' Claude’s read of open questions has not run yet.'}`;
+      : `Nothing found ${scope === 'fn' && view.keep ? 'for the people shown ' : ''}that the other lists do not already show.${read ? '' : ' Claude’s read of open questions has not run yet.'}`;
     if (scope === 'myday') k.c.hidden = !all.length; /* nothing to say is said by not being there */
     k.toggle.hidden = !all.length;
     k.toggle.textContent = st.open ? 'Hide' : `Show the ${intF(all.length)} ${all.length === 1 ? 'person' : 'people'}`;
@@ -354,7 +356,8 @@
     t.dataset.nosort = '1';
     t.setAttribute('aria-label', SCOPES[scope].title);
     const hr = el('tr');
-    ['Person', 'Campaign', 'CRM owner', 'What may be missed', ''].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
+    const more = scope === 'fn' ? view : { head: [], cell: () => [] };
+    ['Person', ...more.head, 'Campaign', 'CRM owner', 'What may be missed', ''].forEach((x) => { const c = el('th', null, x); c.scope = 'col'; hr.append(c); });
     const th = el('thead'); th.append(hr); t.append(th);
     const tb = el('tbody');
     list.forEach((p) => {
@@ -380,7 +383,7 @@
       const act = el('td', 'cc-ms-act');
       if (p.zid && known.has(p.zid)) { const slot = el('span', 'cc-ms-sent'); slot.dataset.sentZid = p.zid; act.append(slot); }
       const owner = el('td', null, p.nz ? '—' : p.owner || 'Not assigned');
-      tr.append(nameCell(p, known.has(p.zid)), el('td', null, p.both ? 'B2B and Founder Network' : CAMP[p.camp] || ''), owner, what, act);
+      tr.append(nameCell(p, known.has(p.zid)), ...more.cell(p.zid), el('td', null, p.both ? 'B2B and Founder Network' : CAMP[p.camp] || ''), owner, what, act);
       tb.append(tr);
     });
     t.append(tb); wrap.append(t);
@@ -407,7 +410,7 @@
     /* one line per flag for the day's list, each with who has to act */
     flags: (owner) => compute().flatMap((p) => p.flags.filter((f) => isFor(owner || '', p, f)).map((f) => ({ p, f, doer: doerOf(p, f) }))),
     /* Founder Network Today appends this node in its own draw (fn-today.js) */
-    card: (scope) => { const k = cardOf(scope); setTimeout(() => render(scope), 0); return k.c; },
+    card: (scope, adds) => { if (scope === 'fn') view = { keep: null, head: [], cell: () => [], ...(adds || {}) }; const k = cardOf(scope); setTimeout(() => render(scope), 0); return k.c; },
     redraw: () => { memo.sig = null; Object.keys(cards).forEach(draw); },
   };
   const start = () => {

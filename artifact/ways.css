@@ -1,0 +1,23 @@
+/* Where we talk with a person: the column, the same beside a row with no columns, the note in a list and the filter (ways.js) */
+.cc-way { line-height: 1.45; }
+td.cc-way { width: 156px; min-width: 148px; }
+.cc-way-top { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.cc-way-app { font-weight: 600; font-size: 12px; line-height: 1.55; padding: 0 8px; border-radius: 999px; white-space: nowrap; color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 9%, transparent); }
+.cc-way-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-way .cc-way-more { display: block; margin-top: 2px; font-size: 11.5px; color: var(--color-fg-muted); }
+.cc-way-none { color: var(--color-fg-muted); }
+
+/* beside a row: a column of its own while there is room, under the person where there is not */
+.cc-way-block { font-size: 12px; min-width: 0; }
+.cc-way-block .cc-way-top { column-gap: 5px; }
+.cc-way-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* in a line of a list: the platform and its count */
+.cc-way-note { display: inline-block; margin: 0 2px 0 6px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; line-height: 1.55; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 7%, transparent); }
+.cc-way-note.is-none { padding: 0; background: none; color: var(--color-fg-muted); }
+
+.cc-way-filter { display: grid; gap: 6px; }
+.cc-way-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cc-way-lbl { margin-right: 4px; font-size: 12.5px; color: var(--color-fg-muted); }
+.cc-way-bar .cc-chip[aria-pressed="true"] { font-weight: 600; }
+.cc-way-says { margin: 0; font-size: 13px; line-height: 1.6; }

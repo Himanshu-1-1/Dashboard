@@ -12,6 +12,8 @@ site/app.*.js
 site/app.*.css
 site/apps.js
 site/meetings.js
+site/ways.js
+site/ways.css
 site/b2b-today.js
 site/b2b-today.css
 site/qa.js

@@ -358,6 +358,27 @@ test('a list of meetings counts whichever file it came in, and only the one list
   }
 });
 
+test('where we talk with each person is worked out in the build, from the history and the lists kept by hand (Dec 30, 2026)', async () => {
+  const at = (n) => `${new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)}T17:00:00Z`; const day = (n) => at(n).slice(0, 10);
+  const rows = (list) => ({ status: 'success', data: { data: list, info: { count: list.length, more_records: false } } });
+  const dir = mkdtempSync(join(tmpdir(), 'lockways-'));
+  writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify({ datasets: {
+    qa_contacts: rows([{ id: '100', Full_Name: 'Ana Reyes', LinkedIn: 'https://www.linkedin.com/in/ana-reyes' }, { id: '200', Full_Name: 'Bo Lang', LinkedIn: null }]),
+    wa_threads: rows([{ zid: '200', group: false, one: true, internal: false, ours_n: 2, theirs_n: 3, other_n: 0, last_ours: at(9), last_theirs: at(8) }]) } }) + ';');
+  writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+  const p = (from, to) => [[from, 'sender'], [to, 'to']];
+  sealTo(join(dir, 'cos.sealed.json'), { datasets: {}, lazy: { cos_feed: gzipSync(Buffer.from(JSON.stringify({ generated_at: at(0), meetings: [], commitments: [], chats: [],
+    people: [{ id: 'u1', name: 'Mack Desk', rel: 'self' }, { id: 'a', name: 'Ana Reyes', rel: 'partner', zoho_id: '100' }],
+    items: [{ id: 'i1', src: 'whatsapp', kind: 'message', at: at(6), text: 'Are you around on Thursday?', p: p('u1', 'a') }, { id: 'i2', src: 'whatsapp', kind: 'message', at: at(5), text: 'Yes, after two', p: p('a', 'u1') }] }), 'utf8')).toString('base64') } });
+  sealTo(join(dir, 'lidm.sealed.json'), { datasets: { li_dm: [{ contact_id: '100', msgs: 4, ours: 3, theirs: 1, last_in: day(40), last_out: day(39), as_of: at(20) }] } });
+  const run = await runLock(dir, {}); assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /Where we talk: 2 contacts \(WhatsApp 2, LinkedIn 1\)/);
+  const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+  const b = await openData(dataKeyFor(ROOT, 1), l); rmSync(dir, { recursive: true, force: true });
+  assert.deepEqual(b.__SEALED__.datasets.talk_ways, [
+    { id: '100', ways: [{ k: 'whatsapp', n: 2, in: 1, on: day(5), by: 'them' }, { k: 'linkedin', n: 4, in: 1, on: day(39), by: 'us', heard: day(40) }] },
+    { id: '200', ways: [{ k: 'whatsapp', n: 5, in: 3, on: day(8), by: 'them' }] }]);
+});
+
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
    them out of the whole data and gives each person a part of their own, under a key only their login is handed,
    listed under a name made from that key. */

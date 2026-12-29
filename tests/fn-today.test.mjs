@@ -612,3 +612,25 @@ test('replies are newest first, and stepping back in comes after everything we o
   assert.deepEqual(q.commits.map((a) => a.key), ['new', 'old', 's9', 's3', 'quiet']);
   assert.deepEqual(q.owed.map((a) => a.key), ['new', 'old', 's9', 's3'], 'their turn is not something we owe');
 });
+
+test('the filter by where we talk leaves the others out of every list, and out of nothing counted for the whole network (Dec 30, 2026)', () => {
+  const B2B = 'May 2026 - 100 B2B'; const FN = { Relationship_Type: 'Founder Network, Client' };
+  const mail = (day) => [{ type: 'Email', day, twoWay: false }]; const met = { days: ['2026-10-05'] };
+  const a = founder({ id: 'z:1', zoho: { id: '1', ...FN }, priority: '1', activities: mail('2026-09-01'), met });
+  const b = founder({ id: 'z:2', name: 'Sam Roe', zoho: { id: '2', ...FN }, priority: '1', activities: mail('2026-09-02'), met });
+  const c = founder({ id: 'z:3', name: 'Lee Poe', zoho: { id: '3', ...FN, Tag: B2B }, priority: '3', met });
+  const model = { all: [a, b, c] }; const ask = (o) => T.build({ model, d: {}, today: TODAY, E, notesApi: null, owner: '', role: '', scope: 'fn', ...o });
+  const all = ask({}); const one = ask({ talks: (r) => r.zid === '2' }); const none = ask({ talks: () => false });
+  const ids = (list) => list.map((x) => (x.r || x).zid);
+  assert.deepEqual([ids(all.rows), ids(all.reach)], [['1', '2'], ['1', '2']]); assert.deepEqual([ids(one.rows), ids(one.reach)], [['2'], ['1', '2']], 'the filter still knows whom it chooses from');
+  assert.deepEqual([ids(one.clients), ids(one.missed.flatMap((x) => x.list)), one.tally.people, ids(one.handoff), one.scopeCounts], [['2'], ['2'], 1, [], all.scopeCounts]);
+  assert.ok(one.actions.length && one.actions.every((x) => x.r.zid === '2')); assert.deepEqual(ids(ask({ talks: (r) => r.zid === '3' }).handoff), ['3']);
+  assert.deepEqual([none.meetingsAll.length, ids(none.review.people)], [all.meetingsAll.length, ids(all.review.people)], 'the scorecard and what Quality Assurance is handed are everybody’s'); assert.equal(none.rows.length, 0);
+});
+
+test('a screenshot that does not name its app is called by it where the build could tell, and is one touch with the message itself (Dec 30, 2026)', () => {
+  const note = (id, on, kind) => ({ id, on, kind, app: null }); const digest = new Map([['1', { last: { whatsapp: { at: '2026-12-03T18:00:00Z', dir: 'inbound' } } }]]);
+  const notes = [note('n1', '2026-12-03', 'theirs'), note('n2', '2026-12-04', 'sent'), note('n3', '2026-12-05', 'sent'), note('n4', '2026-12-06', 'sent')];
+  const r = T.readFounder(founder(), X({ digest, notesFor: () => notes, shotOn: new Map([['n1', 'whatsapp'], ['n2', 'text'], ['n3', 'chat']]) }), E, TODAY);
+  assert.deepEqual(r.touches.map((x) => [x.day, x.ch, x.dir]), [['2026-12-06', 'Chat screenshot', 'out'], ['2026-12-05', 'Chat screenshot', 'out'], ['2026-12-04', 'Text message', 'out'], ['2026-12-03', 'WhatsApp', 'in']]);
+});
