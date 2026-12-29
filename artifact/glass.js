@@ -64,10 +64,11 @@
   const NS = 'http://www.w3.org/2000/svg';
   const defs = document.createElementNS(NS, 'svg'); defs.setAttribute('width', '0'); defs.setAttribute('height', '0'); defs.setAttribute('aria-hidden', 'true'); defs.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
   const channel = (n, v) => `<feColorMatrix in="${n}" values="${v}" result="${n}1"/>`;
-  const lenses = new Map(); let count = 0;
+  const lenses = new Map(); let count = 0; let moved = -1e4; let calm = 0;
   const cut = (e) => { const x = lenses.get(e); if (!x) return; clearTimeout(x.wait); if (x.node) x.node.remove(); x.node = null; x.key = ''; e.style.removeProperty('--gl-lens'); };
   const grind = (e) => {
     const x = lenses.get(e); if (!x || !on || !e.isConnected) return;
+    if (performance.now() - moved < 200) { clearTimeout(x.wait); x.wait = setTimeout(() => grind(e), 220); return; } /* a new map costs the screen a few frames: not while it moves */
     const w = Math.round(e.offsetWidth); const h = Math.round(e.offsetHeight); if (w < 8 || h < 8) { cut(e); return; }
     const r = Math.min(parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0, h / 2); const key = [w, h, r].join('x'); if (key === x.key) return;
     cut(e); x.key = key; const { edge, bend, blur, split } = x.o; const id = 'gl-lens-' + (++count);
@@ -81,7 +82,7 @@
   };
   /* a map fits one size only: while a glass changes size it falls back to the blur, and gets a new map once it rests */
   const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver((list) => list.forEach(({ target: e }) => { const x = lenses.get(e); if (!x) return; const was = x.key; const now = [Math.round(e.offsetWidth), Math.round(e.offsetHeight)].join('x'); if (was && was.startsWith(now + 'x')) return; cut(e); x.wait = setTimeout(() => grind(e), was ? 160 : 0); })) : null;
-  const lens = (e, o) => { if (!BENDS || !sizes || !e || lenses.has(e)) return; lenses.set(e, { o, key: '', node: null, wait: 0 }); sizes.observe(e); };
+  const lens = (e, o) => { if (!BENDS || calm || !sizes || !e || lenses.has(e)) return; lenses.set(e, { o, key: '', node: null, wait: 0 }); sizes.observe(e); };
   const unlens = (e) => { if (!lenses.has(e)) return; cut(e); sizes.unobserve(e); lenses.delete(e); };
 
   /* ---------- the drop under what is chosen ---------- */
@@ -111,7 +112,7 @@
   /* some buttons arrive seconds after the page: the room they took last time is kept for them, so nothing jumps when they do */
   try { beside = Math.min(900, Number(localStorage.getItem(ROW)) || 0); } catch (e) { /* none */ }
   function measure() {
-    if (!WIDE.matches || !bar.isConnected) return; const s = shell.style; const room = top.offsetWidth; if (!room) return;
+    if (!WIDE.matches || !bar.isConnected) return; const room = top.offsetWidth; if (!room) return;
     const nameW = name ? name.offsetWidth + 20 : 0; const menuW = secs ? secs.offsetWidth + 14 : 0; const lockW = lock && lock.offsetWidth ? lock.offsetWidth + 20 : 0;
     const form = find.querySelector('.cc-fd-form'); const box = form && getComputedStyle(form).display !== 'none' ? SEARCH : 0; const ask = find.querySelector('.cc-ask-open');
     if (!shell.classList.contains('gl-docked')) {
@@ -121,7 +122,7 @@
     const stack = nameW + lockW + beside + box > room;
     shell.classList.toggle('gl-stack', stack); shell.classList.toggle('gl-still', menuW + (ask ? ask.offsetWidth + 10 : 0) + box * 0.68 > room);
     const at = top.getBoundingClientRect();
-    for (const [k, v] of [['--gl-name', nameW], ['--gl-menu', menuW], ['--gl-lock', lockW], ['--gl-left', at.left + menuW], ['--gl-wide', at.width - menuW]]) s.setProperty(k, v + 'px');
+    for (const [k, v] of [['--gl-name', nameW], ['--gl-menu', menuW], ['--gl-lock', lockW], ['--gl-left', at.left + menuW], ['--gl-wide', at.width - menuW]]) [top, dock].forEach((n) => n.style.setProperty(k, v + 'px')); /* not on the page around them: every record in it would be worked out again */
     /* the menu reaches the search once the page has moved this far (a search in its own row has further to go, so it sets
        off sooner); from `firm` on both stand still */
     const end = Math.round(at.bottom + window.scrollY); from = Math.max(14, end + (stack ? -14 : -44)); firm = Math.max(from + 12, end - (stack ? 0 : 50));
@@ -139,7 +140,15 @@
     /* reading on puts the second row of the menu away; turning back, or reaching for the menu, brings it out again */
     if (slim ? y < turn - 36 || y < from + 126 : y > turn + 48 && y > from + 166) { slim = !slim; turn = y; shell.classList.toggle('gl-slim', slim); } else turn = slim ? Math.max(turn, y) : Math.min(turn, y);
   };
-  const scrolled = () => { shell.classList.add('gl-live'); if (!ticking) ticking = requestAnimationFrame(ride); };
+  const scrolled = () => { moved = performance.now(); shell.classList.add('gl-live'); if (!ticking) ticking = requestAnimationFrame(ride); if (!timing && calm < 2) { timing = true; beat = 0; requestAnimationFrame(pace); } };
+
+  /* ---------- a slow computer gets simpler glass ----------
+     While the page moves its frames are timed. Where half of them take longer than 40 ms the bend goes, and if that was
+     not it the blur goes too. The browser remembers for two weeks, then tries again. */
+  const SLOW = 'cc-look-calm-v1'; let timing = false; let beat = 0; let beats = [];
+  const ease = (level) => { calm = level; if (level) root.dataset.calm = String(level); else delete root.dataset.calm; if (level) [...lenses.keys()].forEach(unlens); };
+  const judge = () => { if (beats.length < 90) return; const half = beats.sort((a, b) => a - b)[45]; beats = []; if (half <= 40 || calm > 1) return; ease(calm + 1); try { localStorage.setItem(SLOW, calm + ' ' + Date.now()); } catch (e) { /* private mode */ } };
+  function pace(now) { if (beat) beats.push(now - beat); beat = now; if (on && performance.now() - moved < 120) requestAnimationFrame(pace); else { timing = false; judge(); } }
   const keyed = (e) => { if ((e.key === '/' || e.key === 'k') && holds()) hold(true); }; /* the keys that go to the search (search.js) */
   /* the light on a glass follows the pointer */
   let lit = null; let glow = 0; let where = null;
@@ -158,6 +167,7 @@
   };
   const enter = (much) => {
     root.dataset.look = 'glass'; root.dataset.glass = much; if (on) return; on = true;
+    let was = []; try { was = (localStorage.getItem(SLOW) || '').split(' ').map(Number); } catch (e) { /* none */ } ease((was[0] === 1 || was[0] === 2) && Date.now() - was[1] < 12096e5 ? was[0] : 0);
     document.body.append(defs); place();
     const row = find.querySelector('.cc-fd-row');
     lens(secs, { edge: 17, bend: 46, blur: 2.3, split: 0.09 }); menu.querySelectorAll('.cc-tabgroup').forEach((g) => lens(g, { edge: 14, bend: 38, blur: 2.3, split: 0.09 })); if (row) lens(row, { edge: 16, bend: 44, blur: 2.3, split: 0.09 });
@@ -168,10 +178,10 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
   };
   const leave = () => {
-    if (!on) return; on = false; hold(false); delete root.dataset.look; delete root.dataset.glass;
+    if (!on) return; on = false; hold(false); delete root.dataset.look; delete root.dataset.glass; delete root.dataset.calm;
     watch.disconnect(); panels.disconnect(); if (trays) trays.disconnect(); window.removeEventListener('scroll', scrolled); window.removeEventListener('resize', soon); document.removeEventListener('keydown', keyed, true); document.removeEventListener('pointermove', pointed); WIDE.removeEventListener('change', place);
     [...lenses.keys()].forEach(unlens); shell.querySelectorAll('.gl-drop').forEach((d) => d.remove());
-    back(menu); back(find); back(head); [veil, dock, top, bar, defs].forEach((n) => n.remove()); shell.classList.remove('gl-docked', 'gl-slim', 'gl-stack', 'gl-still', 'gl-live'); slim = false; turn = 0; ['--gl-name', '--gl-menu', '--gl-lock', '--gl-left', '--gl-wide'].forEach((k) => shell.style.removeProperty(k)); if (lit) lit.style.removeProperty('--gl-x');
+    back(menu); back(find); back(head); [veil, dock, top, bar, defs].forEach((n) => n.remove()); shell.classList.remove('gl-docked', 'gl-slim', 'gl-stack', 'gl-still', 'gl-live'); slim = false; turn = 0; if (lit) lit.style.removeProperty('--gl-x');
   };
   const set = (look, much) => {
     const n = String(much) === '2' ? '2' : '1'; if (look === 'glass') enter(n); else leave();

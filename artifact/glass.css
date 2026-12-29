@@ -165,6 +165,9 @@
     dialog[open]:not(.cc-fx-drawer), dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child { border-radius: 24px; } dialog.cc-fx-drawer[open] { border-radius: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .gl-drop, .gl-live .gl-dock, .gl-veil::before, .gl-bar .cc-tabgroup, :is(.cc-go, .cc-chip, .cc-do, .cc-ask-open, .cc-sec, .cc-tab) { transition: none !important; } dialog[open], dialog[open]::backdrop { animation: none; } }
+  /* a computer that could not keep up (glass.js): solid, with nothing to work out behind it */
+  &[data-calm="2"] { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); }
+  &[data-calm="2"] :is(.gl-bar :is(.cc-secs, .cc-tabgroup), .cc-fd-pop, .cc-health, .cc-head, dialog, dialog > :first-child), &[data-calm="2"] :is(.gl-dock .cc-fd-row, .cc-fd-head)::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); --gl-card: var(--color-panel); }
   @media (prefers-contrast: more) { --gl-line: var(--color-fg); }
   @media (forced-colors: active) { .gl-drop { border: 2px solid Highlight; } }
