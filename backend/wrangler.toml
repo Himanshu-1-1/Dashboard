@@ -43,5 +43,12 @@ binding = "DB"
 database_name = "dash-ask"
 database_id = "__D1_ID__"
 
+# The free demo's own database (free-demo/worker): this backend reads who signed up, for the team's list, and marks who
+# was added to Zoho (backend/freedemo.js). The free demo's Worker has no way into the database above.
+[[d1_databases]]
+binding = "FREE_DB"
+database_name = "dash-free-demo"
+database_id = "__D1_FREE_ID__"
+
 [observability]
 enabled = true

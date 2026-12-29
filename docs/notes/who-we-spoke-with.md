@@ -22,6 +22,7 @@ Tests: `tests/nonzoho.test.mjs`, `tests/notes-engine.test.mjs`
 - [Sales Engine call, Dec 16, 2026: the first round of fixes](rounds.md#sales-engine-call-dec-16-2026-the-first-round-of-fixes)
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
 - [A note that says nobody answered is ours](conversation-notes.md#a-note-that-says-nobody-answered-is-ours)
+- [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): its list uses the Add to Zoho dialog of the Not in Zoho card (`CC_NZ.addPerson`)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

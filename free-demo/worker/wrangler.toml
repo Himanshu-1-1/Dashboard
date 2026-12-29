@@ -1,0 +1,36 @@
+# The free demo: its page and its own small backend, apart from the team's dashboard. Deployed by
+# .github/workflows/free-demo.yml, which builds the page into public/ and fills in the database id and the address.
+name = "free-demo"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+# The page itself is served as a file, which uses up none of the account's daily requests.
+[assets]
+directory = "./public"
+
+[vars]
+# Where the link in the email leads. The workflow puts this Worker's own address here until the repository variable
+# FREE_DEMO_PAGE_URL names another one, such as a page on the website.
+PAGE_URL = "__PAGE_URL__"
+# Other addresses the page may be opened from.
+PAGE_ORIGINS = "https://www.techtranspire.com,https://techtranspire.com"
+# The name in the email is the firm whose mailbox sends it. The page takes the same from free-demo/settings.json.
+BRAND = "Tech Transpire"
+BRAND_SITE = "https://www.techtranspire.com/"
+BRAND_PRIVACY = "https://www.techtranspire.com/privacy-policy/"
+MAIL_FROM = "info@techtranspire.com"
+MAILS_PER_DAY = "60"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dash-free-demo"
+database_id = "__D1_ID__"
+
+# What the Worker writes itself is logged (an email that did not go out, and why); who asked for what is not.
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false

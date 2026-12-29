@@ -31,6 +31,7 @@ import { MarkRefused, listMarks, setMark, clearMark, CHANNELS, SENT_BACK, LIGHT 
 import { bbChange, bbUndo, bbState, canBB } from './boxbyte.js';
 import { PrefRefused, readPrefs, setPref } from './prefs.js';
 import { brandRoute, ownBrand } from './brand.js';
+import { FreeDemoRefused, listSignups, removeSignup } from './freedemo.js';
 import { LEGAL, LegalRefused, legalReview, canLegal } from './legal.js';
 import { LoginRefused, identify, whySignedOut, signIn, checkSession, signOut, listLogins, changeLogin, epochNow, rootId, teamOpen, isJob, isOwner, canChooseTabs } from './logins.js';
 import { isFull, personSlug } from './scope.js';
@@ -435,6 +436,9 @@ async function route(req, env, now, ctx, headers) {
   if (path === '/logins/brand' || path.startsWith('/logins/brand/')) {
     return brandRoute(env, now, who, req, url, path.slice('/logins/brand'.length), req.method === 'POST' ? await readBody(req) : null, headers);
   }
+  /* Who signed up for the free demo (backend/freedemo.js): the team's list on the ICP Prospecting tab. */
+  if (req.method === 'GET' && path === '/free-demo') return listSignups(env, who);
+  if (req.method === 'POST' && path === '/free-demo/remove') return removeSignup(env, who, await readBody(req));
   if (req.method === 'POST' && path.startsWith('/logins/')) {
     const out = await changeLogin(env, now, who, path.slice('/logins/'.length), await readBody(req));
     if (out.rotated && ctx) ctx.waitUntil(maybeRebuild(env, now, true).catch(() => 'failed'));
@@ -576,7 +580,7 @@ export default {
       const out = await route(req, env, new Date(), ctx, c.headers);
       return out instanceof Response ? out : json(200, out, c.headers);
     } catch (err) {
-      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused || err instanceof LearnRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
+      if (err instanceof Refuse || err instanceof ActivityRefused || err instanceof MarkRefused || err instanceof PrefRefused || err instanceof LegalRefused || err instanceof AcctRefused || err instanceof WorkRefused || err instanceof HistoryRefused || err instanceof LearnRefused || err instanceof FreeDemoRefused) return json(err.status, { ok: false, code: err.code, error: err.message }, c.headers);
       if (err instanceof LoginRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       if (err instanceof ChangeRefused) return json(err.status, { ok: false, code: err.code, error: err.message, ...(err.extra || {}) }, c.headers);
       return json(500, { ok: false, code: 'error', error: 'Something went wrong on the Ask Claude side. Try again.' }, c.headers);

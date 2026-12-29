@@ -22,6 +22,7 @@ Tests: `tests/zoho-changes.test.mjs`
 - [Which Contacts fields are on no layout](chief-of-staff-feed.md#which-contacts-fields-are-on-no-layout)
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
 - [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority)
+- [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): somebody who signed up is added with the ICP tag, and what Zoho is told comes from the demo's own record
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -1,0 +1,130 @@
+name: Deploy the free demo
+
+# The free demo (free-demo/): a page anyone can sign up on with a name and an email, and the small Worker behind it, with
+# a database of its own. It shares nothing with the dashboard's backend but the Cloudflare account. The page borrows the
+# dashboard's look, so a change to that look deploys this again as well.
+# Sign-up stays closed until the three M365_ secrets are set (docs/notes/free-demo.md says how).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'free-demo/**'
+      - 'backend/site_logo.js'
+      - 'backend/derive.mjs'
+      - 'scripts/d1_id.mjs'
+      - 'scripts/lock_kdf.mjs'
+      - 'site/index.html'
+      - 'demo/demo.css'
+      - 'demo/package-lock.json'
+      - 'artifact/brand-rules.js'
+      - 'artifact/nav.*'
+      - 'artifact/rail.*'
+      - 'artifact/glass.*'
+      - 'artifact/search.css'
+      - 'artifact/ask.css'
+      - 'artifact/day-list.css'
+      - 'artifact/myday.css'
+      - 'artifact/meetbrief.css'
+      - '.github/workflows/free-demo.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test it
+        run: |
+          npm ci --prefix demo --ignore-scripts
+          node --test tests/free-demo.test.mjs tests/free-demo-page.test.mjs tests/brand.test.mjs
+
+      - name: Build the page
+        run: node free-demo/build.mjs free-demo/worker/public
+
+      - name: Find or create the database, and the address
+        env:
+          PAGE: ${{ vars.FREE_DEMO_PAGE_URL }}
+        run: |
+          set -euo pipefail
+          id=$(node scripts/d1_id.mjs dash-free-demo)
+          sub=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e 'let s="";process.stdin.on("data",(c)=>{s+=c}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){}process.stdout.write(j.success&&j.result&&j.result.subdomain?j.result.subdomain:"")})')
+          [ -n "$sub" ] || { echo "::error::This Cloudflare account has no workers.dev address yet. Run the backend workflow first."; exit 1; }
+          url="https://free-demo.$sub.workers.dev"
+          page="${PAGE:-$url/}"
+          echo "$page" | grep -Eq '^https://[A-Za-z0-9.-]+/([A-Za-z0-9._/-]*)$' || { echo "::error::FREE_DEMO_PAGE_URL is not a page address, such as https://www.techtranspire.com/demo/."; exit 1; }
+          sed -i "s/__D1_ID__/$id/; s#__PAGE_URL__#$page#" free-demo/worker/wrangler.toml
+          echo "DEMO_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Create the tables
+        working-directory: free-demo/worker
+        run: npx --yes wrangler@4 d1 execute dash-free-demo --remote --file schema.sql --yes
+
+      - name: Deploy the Worker and the page
+        working-directory: free-demo/worker
+        run: npx --yes wrangler@4 deploy
+
+      - name: Give the Worker its secrets
+        env:
+          MAIL_KEY: ${{ secrets.MAIL_KEY }}
+          M365_TENANT_ID: ${{ secrets.M365_TENANT_ID }}
+          M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}
+          M365_CLIENT_SECRET: ${{ secrets.M365_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/free-demo-secrets.json"
+          node backend/derive.mjs free-demo "$file"
+          (cd free-demo/worker && npx --yes wrangler@4 secret bulk "$file")
+          rm -f "$file"
+
+      - name: Check it answers
+        env:
+          M365_TENANT_ID: ${{ secrets.M365_TENANT_ID }}
+          M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}
+          M365_CLIENT_SECRET: ${{ secrets.M365_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          # A new address has no certificate for its first minutes, and a new version takes a few seconds to reach
+          # every edge: wait up to ten minutes for the one this run deployed.
+          health=""
+          for i in $(seq 1 60); do
+            health=$(curl -fsS --max-time 20 "$DEMO_URL/health" 2>/dev/null || true)
+            echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" && break
+            sleep 10
+          done
+          echo "Health: $health"
+          echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
+          echo "$health" | grep -q '"db":true' || { echo "::error::The free demo cannot reach its database."; exit 1; }
+          echo "$health" | grep -q '"key":true' || { echo "::error::The free demo has no key."; exit 1; }
+          curl -fsS --max-time 30 -D "$RUNNER_TEMP/head.txt" -o "$RUNNER_TEMP/page.html" "$DEMO_URL/"
+          grep -qi '^x-robots-tag: *noindex' "$RUNNER_TEMP/head.txt" || { echo "::error::The page does not tell search engines to stay away."; exit 1; }
+          grep -q 'id="fd-door"' "$RUNNER_TEMP/page.html" || { echo "::error::The page is not the free demo."; exit 1; }
+          post() { curl -sS --max-time 30 -o "$RUNNER_TEMP/out.json" -w '%{http_code}' -X POST "$DEMO_URL$1" -H 'content-type: application/json' "${@:3}" -d "$2"; }
+          code=$(post /api/signin '{"email":"nobody@example.com","v":"0000000000000000000000000000000000000000000000000000000000000000"}')
+          [ "$code" = "401" ] || { echo "::error::A sign-in nobody has was not refused (HTTP $code)."; exit 1; }
+          code=$(post /api/save '{}')
+          [ "$code" = "401" ] || { echo "::error::Saving without a sign-in was not refused (HTTP $code)."; exit 1; }
+          code=$(post /api/signup '{"name":"x","email":"not an address","t":9000}' -H 'origin: https://elsewhere.example')
+          [ "$code" = "403" ] || { echo "::error::Another website could use the sign-up (HTTP $code)."; exit 1; }
+          echo "A wrong sign-in, a save without one and another website are refused."
+          if echo "$health" | grep -q '"mail":true'; then
+            node free-demo/worker/check_mail.mjs
+          else
+            echo "::warning::Sign-up is closed: the M365_TENANT_ID, M365_CLIENT_ID and M365_CLIENT_SECRET secrets are not set."
+          fi
+          echo "Free demo: $DEMO_URL/" | tee -a "$GITHUB_STEP_SUMMARY"

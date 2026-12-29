@@ -26,7 +26,7 @@
     overview: { '#attention': 'Backlog', '#ov-rp': 'Each campaign', '#ov-icp': 'Each campaign', '#ov-fn': 'Each campaign', '#ov-mc': 'Each campaign', '#ov-river': 'How each one flows', '#ov-targets': 'Targets', '#definitions': 'How it is counted' },
     today: { '#b2-list': '' }, /* the drill opens under the section it came from, so it is not a place of its own */
     fn: { '.cc-ft-ov': 'Who is in it', '#ft-clients': 'Clients in the network', '#ft-tg': 'Named on Telegram', '#ft-missed': 'Follow-ups we missed', '#cc-ms-fn': 'Possibly missed', '#ft-log': 'Followed up with', '#ft-deals': 'Possible deals', '#ft-suggest': 'Suggested people', '#ft-pace': 'Scorecard', '#ft-stages': 'Where each stands', '#ft-activation': 'Agreements' },
-    icp: { '#hero-icp': 'At a glance', '#ic-math': 'Reaching the targets', '#ic-ask': 'Who to ask', '#ic-fit': 'ICP fit', '#icp-priority': 'By Priority' },
+    icp: { '#fd-signups': 'Free demo', '#hero-icp': 'At a glance', '#ic-math': 'Reaching the targets', '#ic-ask': 'Who to ask', '#ic-fit': 'ICP fit', '#icp-priority': 'By Priority' },
     mc: { '#hero-mc': 'At a glance' },
     bb: { '#bbt-funnel': 'Outreach so far', '#bbt-zoho': 'Leads in Zoho', '#bb-profiles': 'Leads by profile', '#bb-batch': 'Planning file', '#bb-held': 'Not messaged, and why', '#bb-messages-card': 'Messages they wrote' },
     gaps: { '.cc-gp-hero': 'Where it is held back', '.cc-gp-howto': 'How it is worked out' },
