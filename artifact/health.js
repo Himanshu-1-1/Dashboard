@@ -45,6 +45,7 @@
   };
   const OFF = { token: 'The Claude plan’s token was refused', start: 'Claude Code could not be started for the Claude plan' };
 
+  const A = (root && root.CC_APPS) || (typeof require === 'function' ? require('./apps.js') : null);
   const str = (v) => (v == null ? '' : String(v));
   const ms = (v) => { const t = Date.parse(str(v)); return Number.isFinite(t) ? t : null; };
   const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
@@ -91,6 +92,14 @@
     if (build.some((b) => b.file === 'cos.sealed.json') || has('cos_digest')) {
       out.push(timed('feed', 'Chief of Staff feed', sealedAt('cos.sealed.json'), LIMITS.feedH, now,
         'Email history, calendar meetings, the Chief of Staff tab, meeting briefs', 'Hourly from Hemang’s laptop, only while it is on'));
+    }
+    /* what the build could not use (integration/): an app that sends its records another way than it did. One that is read
+       in full says nothing here. */
+    for (const r of rows('source_apps')) {
+      if (!r || !(r.failed || r.bad > 0)) continue;
+      const what = r.where === 'meetings' ? 'meetings' : 'conversations';
+      out.push({ key: `app-${r.where}-${r.app}`, label: `${A.name(str(r.app))}: ${what}`, kind: 'time', at: ms(r.newest), state: 'behind', age: null, limit: '',
+        why: r.failed ? 'could not be read in this build' : `${r.bad} of ${r.n + r.bad} left out: no date, or nobody named on them`, feeds: 'Every list with ' + what + ' in it', how: 'The hourly build; the log on GitHub says what went wrong' });
     }
     const COV = { linkedin: 'LinkedIn messages read by the bot', email: 'Team email read by the bot', calendar: 'Team calendars read by the bot' };
     for (const c of rows('b2b_coverage')) {
@@ -218,7 +227,7 @@
       const a = asOf(s);
       const when = el('td', null, a.text); if (a.title) when.title = a.title;
       const st = el('td'); st.append(el('span', 'cc-health-pill cc-health-pill-' + s.state, STATE[s.state]));
-      if (s.state === 'behind') st.append(el('small', s.stop ? 'cc-health-why' : null, s.stop ? ` stopped early: ${stopOf(s).why}` : ` limit ${s.limit}`));
+      if (s.state === 'behind') st.append(el('small', s.stop || s.why ? 'cc-health-why' : null, s.stop ? ` stopped early: ${stopOf(s).why}` : s.why ? ' ' + s.why : ` limit ${s.limit}`));
       else if (s.plan) st.append(el('small', 'cc-health-why', ' written through the Claude plan, since API credit is out'));
       tr.append(el('td', 'cc-health-src', s.label), when, el('td', null, s.age == null ? '' : ageWords(s)), st, el('td', null, s.feeds), el('td', null, s.how));
       tb.append(tr);

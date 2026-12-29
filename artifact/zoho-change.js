@@ -62,16 +62,9 @@
   const groupBy = (rows, key) => { const m = new Map(); rows.forEach((r) => { const k = str(key(r)); if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; };
   const roster = () => cached('roster', ['qa_contact_rows'], (rows) => new Map(rows.map((r) => [str(r.id), r])));
   const tasksBy = () => cached('tasks', ['open_tasks'], (rows) => groupBy(rows.filter((t) => t && t.id && t.Who_Id_id), (t) => t.Who_Id_id));
-  const meetsBy = () => cached('meets', ['meetings', 'b2b_meetings', 'fn_events'], (a, b, c) => {
-    const seen = new Map();
-    [...a, ...b, ...c].forEach((m) => {
-      if (!m || !m.id || !m.Who_Id_id || !m.Start_DateTime) return;
-      const id = str(m.id); const old = seen.get(id);
-      if (!old) seen.set(id, { id, zid: str(m.Who_Id_id), iso: str(m.Start_DateTime), title: one(m.Event_Title), status: clean(m.Meeting_Status) });
-      else if (!old.title && m.Event_Title) old.title = one(m.Event_Title);
-    });
-    return groupBy([...seen.values()], (m) => m.zid);
-  });
+  /* the meetings Zoho itself holds, from the page's one list (`all_meetings`: what Zoho says of a meeting carries its record's id) */
+  const meetsBy = () => cached('meets', ['all_meetings'], (rows) => groupBy(rows.flatMap((m) => m.seen.filter((s) => window.CC_APPS.held(s) === 'log' && s.z.length)
+    .map((s) => ({ id: str(s.id), zid: str(s.z[0]), iso: str(s.at), title: one(s.title || m.title), status: clean(s.state) }))), (m) => m.zid));
   const markDays = () => cached('markdays', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.to_mark || []).length).map((p) => [str(p.id), new Set(p.to_mark.map((x) => str(x.day)))])));
   /* the days on which only Zoho holds a past meeting with someone (mtg_people.unmarked) */
   const zohoOnlyDays = () => cached('zohoonly', ['mtg_people'], (rows) => new Map(rows.filter((p) => (p.unmarked || []).length).map((p) => [str(p.id), new Set(p.unmarked.map((x) => str(x.day)))])));

@@ -531,7 +531,6 @@
     return { columns: rows.length ? Object.keys(rows[0]) : [], rows, cut: Boolean(body.info && body.info.more_records) };
   };
   dash.loader('b2b_added', { description: 'Zoho’s COQL answer as rows: a lookup becomes its name (and _id), a multi-select becomes text.', fn: coqlRows });
-  dash.loader('b2b_meetings', { description: 'Zoho’s COQL answer as rows: the linked contact becomes Who_Id (name) and Who_Id_id.', fn: coqlRows });
   dash.loader('b2b_all', { description: 'Zoho’s COQL answer as rows: a lookup becomes its name (and _id), a multi-select becomes text.', fn: coqlRows });
   dash.loader('rb_deals', { description: 'Zoho’s COQL answer as rows: a lookup becomes its name (and _id), a multi-select becomes text.', fn: coqlRows });
 
@@ -810,9 +809,8 @@
     },
   });
 
-  /* Meeting frequency and relationship depth (dataset b2b_meetings: Zoho Events linked to a B2B contact by Who_Id).
-     A meeting counts only when Meeting Status is Completed and it has started; one per contact per start minute.
-     Everything over time is rebuilt from meeting dates and the day Zoho created each contact; nothing is estimated. */
+  /* Meeting frequency and relationship depth. Everything over time is rebuilt from meeting dates and the day Zoho created
+     each contact; nothing is estimated. */
   const MTG_STAGES = [
     { k: 0, label: 'Never Met', def: 'No meeting held', icon: 'person' },
     { k: 1, label: 'Met Once', def: 'One meeting held', icon: 'person' },
@@ -823,115 +821,34 @@
   const MTG_WEEKS = 12;
   /* The meeting-frequency section covers Priority 1 (two-way conversation) only. */
   const MTG_PRIORITY = '1';
-  const minuteOf = (t) => Math.floor(t / 6e4);
-  /* One rule for a meeting held, on every card (Hemang, Dec 17, 2026, after the Dec 16 Sales Engine call showed two
-     cards disagreeing): a team-calendar entry that was not cancelled and has passed, or Zoho says Completed, or a
-     recording exists. A recording is a Fireflies row marked held (b2b_ff) or a summarized call of FF_MIN_HELD minutes
-     or more with the person on it (ff_summaries, which Who we spoke with already read). A past Zoho meeting that
-     nothing else confirms never counts, unless the team marked that it did take place (marks.js). Nobody is asked to
-     mark meetings Completed in Zoho any more (Mack on that call: Zoho is a record, Outlook is a record). */
-  const FF_MIN_HELD = 5;
-  /* A third list of recordings since Dec 17, 2026: call_days, worked out at the build from the same calls with the
-     build's own match of people (scripts/feed_derive.mjs `callDays`). The first two find a person by the email on
-     their Zoho record, so a partner who joined from another address had a calendar entry and no recording, and a note
-     about the moved call then took the meeting out (Shruti, Dec 17: a first meeting held, still under Ask for a first
-     meeting). It fills gaps only: where the Fireflies list has a row for that person that day, that row decides. */
-  const ffHeld = (b2b_ff, ff_summaries, call_days) => {
-    const ff = new Map();
-    const known = new Set();
-    const put = (zid, t) => { if (!zid || !Number.isFinite(t)) return; const k = String(zid); if (!ff.has(k)) ff.set(k, []); ff.get(k).push(t); };
-    (b2b_ff || []).forEach((r) => { const t = Date.parse(r.at); if (r.Zoho_Id && Number.isFinite(t)) known.add(String(r.Zoho_Id) + '|' + ctDate(t)); if (r.held === true || r.held === 'true') put(r.Zoho_Id, t); });
-    (ff_summaries || []).forEach((r) => { const mins = Number(r.mins); if (!(mins > 0 && mins < FF_MIN_HELD)) put(r.zid, Date.parse(r.at)); });
-    (call_days || []).forEach((r) => { const t = Date.parse(r.at); if (r.zid && Number.isFinite(t) && !known.has(String(r.zid) + '|' + ctDate(t))) put(r.zid, t); });
-    return ff;
-  };
-  /* the same rule for the cards drawn by other files (p1move.js) */
-  window.CC_FF_HELD = ffHeld;
+  /* The one meeting rule, from the one list of meetings (`all_meetings`; what counts and why is in meetings.js). mtg_people
+     reads it for the B2B campaign and met_days for everyone else in Zoho; nothing else on the page works a meeting out for
+     itself. A past Zoho meeting that nothing else confirms counts only when the team marked that it took place (marks.js):
+     nobody is asked to mark meetings Completed in Zoho any more (Mack, Dec 16, 2026: Zoho is a record, Outlook is a record). */
   const teamSaysHeld = (id, day) => { const M = window.CC_MARKS; return Boolean(M && typeof M.get === 'function' && M.get('meeting_held', String(id) + '|' + day)); };
-
-  /* Meetings come from two places: Zoho Events (Meeting Status Completed counts once its start time has passed) and the
-     team's Outlook calendars (dataset b2b_cal, synced on weekdays: a past, uncancelled event with the prospect as guest or
-     booking customer, or named in the subject). A Central-time day with a meeting from either source counts once. */
-  /* The one meeting rule (Hemang, Dec 24, 2026: the same question had three answers, 26, 49 and 68, on three cards).
-     A day counts when Zoho says Completed, an uncancelled team-calendar entry has passed, a call of 5+ minutes was
-     recorded, or the team said it took place; never a day CC_MEET_VOID rules out (a mark, a no-show recording, a note
-     saying it was missed). One Central-time day counts once. mtg_people reads it for the B2B campaign and met_days for
-     everyone else in Zoho; nothing else on the page works a meeting count out for itself. */
-  const heldOf = (id, o) => {
-    const held = new Map();
-    const mark = (t, src, extra) => {
-      const d = ctDate(t);
-      const h = held.get(d) || { day: d, t, zoho: false, outlook: false, fireflies: false, cals: new Set() };
-      h.t = Math.min(h.t, t);
-      h[src] = true;
-      if (extra) extra.split(',').forEach((x) => x && h.cals.add(x));
-      held.set(d, h);
-    };
-    (o.done || []).forEach((t) => mark(t, 'zoho'));
-    /* only Zoho holds it and nothing confirms it: it counts when the team said it took place */
-    (o.open || []).forEach((t) => { if (teamSaysHeld(id, ctDate(t))) mark(t, 'zoho'); });
-    let next = o.next == null ? null : o.next;
-    let cancelled = 0;
-    (o.cal || []).forEach((m) => {
-      const t = Date.parse(m.at);
-      if (!Number.isFinite(t)) return;
-      if (m.cancelled === true || m.cancelled === 'true') { if (t <= o.now) cancelled += 1; return; }
-      if (t > o.now) { if (next == null || t < next) next = t; return; }
-      mark(t, 'outlook', m.cals);
-    });
-    (o.ff || []).forEach((t) => { if (t <= o.now) mark(t, 'fireflies'); });
-    /* A meeting that did not take place never counts (marks.js on the public site; Dec 9, 2026). */
-    const V = window.CC_MEET_VOID;
-    if (V) held.forEach((h, d) => { if (V(id, d, h)) held.delete(d); });
-    return { held, list: [...held.values()].sort((x, y) => x.t - y.t), next, cancelled };
+  const meetingsOf = (rows, id, now, hand) => {
+    const V = window.CC_MEET_VOID; /* why a day does not count (marks.js): a mark, a recording nobody joined, a note */
+    return window.CC_MEETINGS.meetingsOf(rows, id, { now, day: ctDate, hand, said: (d) => teamSaysHeld(id, d), gone: V ? (d, h) => V(id, d, h) : null });
   };
-  /* The team calendars, by contact: the bot's own list of B2B prospects' meetings (b2b_cal), then the build's list for
-     everyone in Zoho (meet_days, scripts/feed_derive.mjs) for a day the first one says nothing about. */
-  const calByContact = (b2b_cal, meet_days) => {
-    const cal = new Map(); const known = new Set();
-    const of = (k) => { if (!cal.has(k)) cal.set(k, { as_of: null, checked: false, meetings: [] }); return cal.get(k); };
-    (b2b_cal || []).forEach((r) => {
-      const c = of(String(r.Zoho_Id));
-      if (!c.checked) { c.checked = true; c.as_of = r.as_of || null; }
-      if (r.at) { c.meetings.push(r); const t = Date.parse(r.at); if (Number.isFinite(t)) known.add(String(r.Zoho_Id) + '|' + ctDate(t)); }
-    });
-    (meet_days || []).forEach((r) => { if (r.zid && !known.has(String(r.zid) + '|' + r.day)) of(String(r.zid)).meetings.push({ at: r.at, cals: r.cals, cancelled: false }); });
-    return cal;
-  };
+  const sourceRow = (h) => ({ day: h.day, zoho: h.zoho, outlook: h.outlook, fireflies: h.fireflies, cals: [...h.cals].join(',') });
 
   dash.calc('mtg_people', {
     title: 'B2B prospects by meetings held',
-    description: 'One row per B2B prospect: days with a meeting held (Zoho Meeting Status Completed, a past uncancelled meeting on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a recorded call of 5+ minutes with them on it, from the Fireflies list, its summaries or the build’s own match of who was on each call; a past Zoho meeting nothing else confirms counts only when the team marked that it took place; a day whose only recording is short and one-sided does not count; one per Central-time day, with the source of each), the day they entered each meeting-count stage, the next meeting booked in Zoho or Outlook, meetings held that Zoho does not show as Completed, and past Zoho meetings not marked Completed that nothing else confirms.',
-    inputs: ['b2b_base', 'b2b_added', 'b2b_meetings', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days'],
-    fn: (b2b_people, b2b_added, b2b_meetings, b2b_cal, b2b_ff, ff_summaries, call_days, meet_days) => {
-      const ff = ffHeld(b2b_ff, ff_summaries, call_days);
+    description: 'One row per B2B prospect: days with a meeting held (Zoho Meeting Status Completed, a past uncancelled meeting on a team calendar, or a recorded call of 5+ minutes with them on it; a past Zoho meeting nothing else confirms counts only when the team marked that it took place; a day whose only recording is short and one-sided does not count; one per Central-time day, with the source of each), the day they entered each meeting-count stage, the next meeting booked, meetings held that Zoho does not show as Completed, and past Zoho meetings not marked Completed that nothing else confirms.',
+    inputs: ['b2b_base', 'b2b_added', 'all_meetings'],
+    fn: (b2b_people, b2b_added, all_meetings) => {
       const now = Date.now();
       const added = new Map(b2b_added.map((r) => [String(r.id), r]));
-      const cal = calByContact(b2b_cal, meet_days);
-      const by = new Map();
-      b2b_meetings.forEach((m) => {
-        const id = m.Who_Id_id ? String(m.Who_Id_id) : null;
-        const t = Date.parse(m.Start_DateTime);
-        if (!id || !Number.isFinite(t)) return;
-        const status = m.Meeting_Status && m.Meeting_Status !== '-None-' ? String(m.Meeting_Status) : null;
-        if (!by.has(id)) by.set(id, { done: new Map(), next: null, unmarked: [] });
-        const b = by.get(id);
-        if (t > now) { if (b.next == null || t < b.next) b.next = t; return; }
-        if (status === 'Completed') b.done.set(minuteOf(t), t);
-        else b.unmarked.push({ t, status: status || 'Blank' });
-      });
       return b2b_people.map((p) => {
-        const b = by.get(p.id) || { done: new Map(), next: null, unmarked: [] };
-        const c = cal.get(p.id);
-        const { held, list, next, cancelled } = heldOf(p.id, { now, done: [...b.done.values()], open: b.unmarked.map((u) => u.t), next: b.next, cal: c ? c.meetings : [], ff: ff.get(p.id) });
+        const m = meetingsOf(all_meetings, p.id, now); const { held, list, next } = m;
         const days = list.map((h) => h.day);
         /* Every Central-time day on which Zoho already holds a meeting for this contact that isn't marked
            Completed. Unlike `unmarked` below this is NOT filtered by `held`: a day a calendar also saw is
            exactly the case that matters, because the Zoho record exists and only its status is wrong, so
            logging a new meeting there duplicates it. Splitting on this is what separates `to_mark` from
            `to_create` (Nov 30, 2026 — 15 of the 57 days the one combined list showed were this case). */
-        const openDays = new Set(b.unmarked.filter((u) => !b.done.has(minuteOf(u.t))).map((u) => ctDate(u.t)));
-        const unmarked = b.unmarked.filter((u) => !b.done.has(minuteOf(u.t)) && !held.has(ctDate(u.t))).sort((x, y) => x.t - y.t);
+        const openDays = new Set(m.log.open.map((x) => ctDate(x.t)));
+        const unmarked = m.log.open.filter((x) => !held.has(ctDate(x.t)));
         const a = added.get(p.id) || {};
         const created = Date.parse(a.Created_Time);
         const hasCreated = Number.isFinite(created);
@@ -946,10 +863,9 @@
           next: next == null ? null : new Date(next).toISOString(),
           start: startT == null ? null : ctDate(startT), created: hasCreated ? ctDate(created) : null,
           entered: [hasCreated && (first == null || created < first) ? ctDate(created) : null, days[0] || null, days[1] || null, days[2] || null, days[3] || null],
-          unmarked: unmarked.map((u) => ({ at: new Date(u.t).toISOString(), day: ctDate(u.t), status: u.status })),
-          sources: list.map((h) => ({ day: h.day, zoho: h.zoho, outlook: h.outlook, fireflies: h.fireflies, cals: [...h.cals].join(',') })),
+          unmarked: unmarked.map((x) => ({ at: new Date(x.t).toISOString(), day: ctDate(x.t), status: x.s.state || 'Blank' })),
+          sources: list.map(sourceRow),
           to_log: toLog, to_mark: toLog.filter((h) => h.open), to_create: toLog.filter((h) => !h.open),
-          cal_checked: Boolean(c && c.checked), cal_as_of: c ? c.as_of || null : null, cal_cancelled: cancelled,
         };
       });
     },
@@ -960,44 +876,17 @@
   dash.calc('met_days', {
     title: 'Meetings held, everyone in Zoho',
     description: 'One row per Zoho contact with a meeting held or booked: the Central-time days a meeting was held (Zoho Completed, a passed team-calendar entry nobody cancelled, a recorded call of 5+ minutes, or the team saying it took place), the last one and the next one booked. The same rule for every campaign; a B2B prospect’s row is the one the B2B tab counts.',
-    inputs: ['mtg_people', 'meetings', 'fn_events', 'b2b_cal', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days', 'cal_all'],
-    fn: (mtg_people, meetings, fn_events, b2b_cal, b2b_ff, ff_summaries, call_days, meet_days, cal_all) => {
+    inputs: ['mtg_people', 'all_meetings'],
+    fn: (mtg_people, all_meetings) => {
       const now = Date.now();
       const out = [];
-      const row = (id, n, days, last, next, sources) => out.push({ id, n, days, first: days[0] || null, last, next, sources });
-      const done = new Set();
-      mtg_people.forEach((p) => { const id = String(p.id); done.add(id); if (p.n || p.next) row(id, p.n, p.days, p.last, p.next, p.sources); });
-      const by = new Map();
-      const of = (id) => { if (!by.has(id)) by.set(id, { done: [], open: [], next: null }); return by.get(id); };
-      const seenEvent = new Set();
-      [...(meetings || []), ...(fn_events || [])].forEach((m) => {
-        const id = m.Who_Id_id ? String(m.Who_Id_id) : null; const t = Date.parse(m.Start_DateTime);
-        if (!id || done.has(id) || !Number.isFinite(t)) return;
-        const k = m.id != null ? String(m.id) : id + '|' + t;
-        if (seenEvent.has(k)) return; seenEvent.add(k);
-        const b = of(id);
-        if (t > now) { if (b.next == null || t < b.next) b.next = t; } else if (String(m.Meeting_Status || '') === 'Completed') b.done.push(t); else b.open.push(t);
-      });
-      /* booked on a team calendar (cal_all looks two weeks ahead) */
-      (cal_all || []).forEach((m) => {
-        const t = Date.parse(m.at);
-        if (Number.isFinite(t) && t > now) (m.people || []).forEach((x) => { if (x.zid && !done.has(String(x.zid))) { const b = of(String(x.zid)); if (b.next == null || t < b.next) b.next = t; } });
-      });
-      const ff = ffHeld(b2b_ff, ff_summaries, call_days);
-      /* the calls imported by hand for the Founder Network (fn.js): a few of their guests are people the bot does not know */
-      const soft = (id) => { const d = dash.data(id); return d && d.status === 'ok' ? d.data || [] : []; };
-      const calls = new Map(soft('fn_ff_meetings').map((m) => [String(m.id), m]));
-      soft('fn_ff_links').forEach((l) => {
-        const id = String(l.person || ''); const m = calls.get(String(l.meeting)); const t = m ? Date.parse(m.date) : NaN;
-        if (!/^\d+$/.test(id) || done.has(id) || !Number.isFinite(t) || Number(m.minutes) < 5) return;
-        ff.set(id, [...(ff.get(id) || []), t]);
-      });
-      const cal = calByContact(b2b_cal, meet_days);
-      [ff, cal].forEach((m) => m.forEach((v, id) => { if (!done.has(id)) of(id); }));
-      by.forEach((b, id) => {
-        const h = heldOf(id, { now, done: b.done, open: b.open, next: b.next, cal: cal.has(id) ? cal.get(id).meetings : [], ff: ff.get(id) });
-        const days = h.list.map((x) => x.day);
-        if (days.length || h.next != null) row(id, days.length, days, days.length ? days[days.length - 1] : null, h.next == null ? null : new Date(h.next).toISOString(), h.list.map((x) => ({ day: x.day, zoho: x.zoho, outlook: x.outlook, fireflies: x.fireflies, cals: [...x.cals].join(',') })));
+      const row = (id, days, next, sources) => { if (days.length || next) out.push({ id, n: days.length, days, first: days[0] || null, last: days.length ? days[days.length - 1] : null, next, sources }); };
+      const b2b = new Set();
+      mtg_people.forEach((p) => { b2b.add(String(p.id)); row(String(p.id), p.days, p.next, p.sources); });
+      window.CC_MEETINGS.people(all_meetings).forEach((id) => {
+        if (b2b.has(id)) return;
+        const m = meetingsOf(all_meetings, id, now, true);
+        row(id, m.list.map((h) => h.day), m.next == null ? null : new Date(m.next).toISOString(), m.list.map(sourceRow));
       });
       return out;
     },
@@ -1006,58 +895,45 @@
   let metMemo = { src: null, map: new Map() };
   window.CC_MET = (id) => { const d = dash.data('met_days'); if (d.status !== 'ok') return null; if (metMemo.src !== d.data) metMemo = { src: d.data, map: new Map(d.data.map((r) => [r.id, r])) }; return metMemo.map.get(String(id)) || { id: String(id), n: 0, days: [], first: null, last: null, next: null, sources: [] }; };
 
-  /* Partner meetings, 3 a weekday (Hemang, Nov 3, 2026): meetings with B2B prospects at Priority 1 or 99 from three
-     sources, one row per prospect per Central-time day. Held: a Fireflies recording marked held, a past uncancelled
-     event on a team Outlook calendar, or a past Zoho Meeting marked Completed. Scheduled: a future uncancelled Outlook
-     event or a future Zoho Meeting. A weekday from MT3_START that ends with fewer than MT3_TARGET held is missed and
-     stays red. */
+  /* Partner meetings, 3 a weekday (Hemang, Nov 3, 2026): meetings with B2B prospects at Priority 1 or 99, one row per
+     prospect per Central-time day. Held by the one meeting rule; scheduled when it is ahead and no calendar has it cancelled.
+     A weekday from MT3_START that ends with fewer than MT3_TARGET held is missed and stays red. */
   const MT3_TARGET = 3;
   const MT3_START = '2026-11-01';
   const MT3_PRIORITIES = ['1', '99'];
   dash.calc('mt3_meetings', {
-    title: 'Partner meetings from Fireflies, Outlook and Zoho',
-    description: `One row per B2B prospect at Priority ${MT3_PRIORITIES.join(' or ')} per Central-time day with a meeting in any source. Held: a recorded call (the Fireflies list, or a summarized call of 5+ minutes), a past uncancelled event on the info@, mack@, hemang@ or shruti@ Outlook calendar, or a past Zoho Meeting with Meeting Status Completed or that the team marked as having taken place. Scheduled: a future uncancelled Outlook event or a future Zoho Meeting. Cancelled: only cancelled Outlook copies that day. Not confirmed: a past Zoho Meeting still Scheduled or blank that nothing else confirms. Only held and scheduled count toward the target of ${MT3_TARGET} a weekday from ${MT3_START}.`,
-    inputs: ['b2b_base', 'b2b_added', 'b2b_cal', 'b2b_meetings', 'b2b_ff', 'ff_summaries', 'call_days', 'meet_days'],
-    fn: (b2b_people, b2b_added, b2b_cal, b2b_meetings, b2b_ff, ff_summaries, call_days, meet_days) => {
-      const now = Date.now();
+    title: 'Partner meetings from the calendars, the recordings and Zoho',
+    description: `One row per B2B prospect at Priority ${MT3_PRIORITIES.join(' or ')} per Central-time day with a meeting in any source. Held: a recorded call of 5+ minutes, a past uncancelled event on a team calendar, or a past Zoho Meeting with Meeting Status Completed or that the team marked as having taken place. Scheduled: a future uncancelled calendar event or a future Zoho Meeting. Cancelled: only cancelled calendar copies that day. Not confirmed: a past Zoho Meeting still Scheduled or blank that nothing else confirms. Only held and scheduled count toward the target of ${MT3_TARGET} a weekday from ${MT3_START}.`,
+    inputs: ['b2b_base', 'b2b_added', 'all_meetings'],
+    fn: (b2b_people, b2b_added, all_meetings) => {
+      const now = Date.now(); const A = window.CC_APPS;
       const ppl = new Map(b2b_people.filter((p) => MT3_PRIORITIES.includes(String(p.priority))).map((p) => [String(p.id), p]));
       const own = new Map(b2b_added.map((r) => [String(r.id), r.Assigned || null]));
       const days = new Map();
-      const add = (id, t, kind, extra) => {
-        id = String(id || '');
-        if (!ppl.has(id) || !Number.isFinite(t)) return;
-        const day = ctDate(t);
-        const k = id + '|' + day;
-        if (!days.has(k)) days.set(k, { id, day, held: [], sched: [], off: [], unconf: [], cals: new Set(), src: new Set() });
-        const d = days.get(k);
-        d[kind].push(t);
-        if (kind === 'held' || kind === 'sched') d.src.add(extra.src);
-        if (extra.cals) extra.cals.split(',').filter(Boolean).forEach((c) => d.cals.add(c));
-      };
-      ffHeld(b2b_ff, ff_summaries, call_days).forEach((list, zid) => list.forEach((t) => { if (t <= now) add(zid, t, 'held', { src: 'Fireflies' }); }));
-      calByContact(b2b_cal, meet_days).forEach((c, zid) => c.meetings.forEach((r) => {
-        const t = Date.parse(r.at);
-        if (!r.at || !Number.isFinite(t)) return;
-        if (r.cancelled === true || r.cancelled === 'true') add(zid, t, 'off', { cals: r.cals });
-        else add(zid, t, t <= now ? 'held' : 'sched', { src: 'Outlook', cals: r.cals });
-      }));
-      (b2b_meetings || []).forEach((m) => {
-        const t = Date.parse(m.Start_DateTime);
-        if (!m.Who_Id_id || !Number.isFinite(t)) return;
-        if (t > now) add(m.Who_Id_id, t, 'sched', { src: 'Zoho' });
-        else if (m.Meeting_Status === 'Completed' || teamSaysHeld(m.Who_Id_id, ctDate(t))) add(m.Who_Id_id, t, 'held', { src: 'Zoho' });
-        else add(m.Who_Id_id, t, 'unconf', {});
+      ppl.forEach((p, id) => {
+        const f = window.CC_MEETINGS.factsOf(all_meetings, id);
+        const add = (x, kind) => {
+          const day = ctDate(x.t); const k = id + '|' + day;
+          if (!days.has(k)) days.set(k, { id, day, held: [], sched: [], off: [], unconf: [], cals: new Set(), src: new Set(), how: new Set() });
+          const d = days.get(k);
+          d[kind].push(x.t);
+          if (kind === 'held' || kind === 'sched') { d.src.add(A.name(x.s)); d.how.add(A.held(x.s)); }
+          String(x.s.cals || '').split(',').filter(Boolean).forEach((c) => d.cals.add(c));
+        };
+        f.rec.forEach((x) => { if (x.on && x.t <= now) add(x, 'held'); });
+        f.cal.forEach((x) => { if (x.on) add(x, x.s.off ? 'off' : x.t <= now ? 'held' : 'sched'); });
+        f.log.forEach((x) => add(x, x.t > now ? 'sched' : x.s.done || teamSaysHeld(id, ctDate(x.t)) ? 'held' : 'unconf'));
       });
       const first = (a) => Math.min(...a);
+      const order = ['calendar', 'log', 'recording'].flatMap((w) => A.keys((k) => A.held(k) === w)).map(A.name);
       return [...days.values()].map((d) => {
-        const gone = d.held.length && window.CC_MEET_VOID && window.CC_MEET_VOID(d.id, d.day, { zoho: d.src.has('Zoho'), fireflies: d.src.has('Fireflies') });
+        const gone = d.held.length && window.CC_MEET_VOID && window.CC_MEET_VOID(d.id, d.day, { zoho: d.how.has('log'), fireflies: d.how.has('recording') });
         const status = gone ? 'cancelled' : d.held.length ? 'held' : d.sched.length ? 'scheduled' : d.off.length ? 'cancelled' : 'unconfirmed';
         const t = gone ? first(d.held) : status === 'held' ? first(d.held) : status === 'scheduled' ? first(d.sched) : status === 'cancelled' ? first(d.off) : first(d.unconf);
         const p = ppl.get(d.id);
-        const order = ['Outlook', 'Zoho', 'Fireflies'];
         return {
           key: d.id + '|' + d.day, at: new Date(t).toISOString(), day: d.day, status,
-          seen: gone ? 'Did not take place' : [...d.src].sort((a, b) => order.indexOf(a) - order.indexOf(b)).join(', ') || (status === 'cancelled' ? 'Outlook (cancelled)' : status === 'unconfirmed' ? 'Zoho only, nothing confirms it' : ''),
+          seen: gone ? 'Did not take place' : order.filter((n) => d.src.has(n)).join(', ') || (status === 'cancelled' ? 'Calendar (cancelled)' : status === 'unconfirmed' ? 'Zoho only, nothing confirms it' : ''),
           cals: [...d.cals].sort().join(','),
           people: [{ id: d.id, name: p.name, account: p.account || null, account_id: p.account_id || null, priority: p.priority || null, assigned: own.get(d.id) || null }],
         };
@@ -1252,7 +1128,6 @@
         else {
           const unmarked = (m.unmarked || []).filter((u) => !signed || u.day <= ag.on);
           if (unmarked.length) gaps.push(`${unmarked.length} past Zoho meeting${unmarked.length === 1 ? '' : 's'}${signed ? ' before signing' : ''} still ${[...new Set(unmarked.map((u) => u.status))].join(' or ')} (${unmarked.map((u) => new Date(u.day + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })).join(', ')}) that no calendar or recording confirms`);
-          if (!m.cal_checked) gaps.push('Team Outlook calendars weren’t searched for them');
         }
         const row = {
           key: cid || 'd' + d.id, deal_id: String(d.id), deal: d.deal || 'Referral Partner deal',
@@ -3488,9 +3363,8 @@
   const drawMt3 = () => {
     const st = state(['mt3_meetings']);
     if (st !== 'ok') { mt3Body.replaceChildren(el('p', st === 'error' ? 'cc-b2-bad' : 'cc-b2-insight', st === 'error' ? 'The calendar meetings didn’t load. Reload, or check the source in the dashboard menu.' : 'Loading the calendar meetings…')); mt3Asof.textContent = ''; return; }
-    const cal = rows('b2b_cal');
-    const ffN = state(['b2b_ff']) === 'ok' ? rows('b2b_ff').length : 0;
-    const miss = [cal.length ? null : 'Outlook calendars', ffN ? null : 'Fireflies'].filter(Boolean);
+    const has = (how) => rows('all_meetings').some((m) => m.seen.some((s) => window.CC_APPS.held(s) === how));
+    const miss = [has('calendar') ? null : 'the team calendars', has('recording') ? null : 'recorded calls'].filter(Boolean);
     mt3Asof.textContent = (miss.length ? `Not in this build: ${miss.join(' and ')}, so counts are floors.` : '');
     const all = rows('mt3_meetings');
     const live = all.filter((m) => m.status === 'held' || m.status === 'scheduled');
@@ -4006,8 +3880,8 @@
     }));
     const from = (stages[0] || {}).history_from;
     drawPlan();
-    const calAsOf = ppl.reduce((m, p) => (p.cal_as_of && (!m || p.cal_as_of < m) ? p.cal_as_of : m), null);
-    const calLine = ppl.some((p) => p.cal_checked) ? ` Outlook calendars (info@, mack@, hemang@, shruti@) checked ${calAsOf ? whenF(calAsOf) : ''}: an event counts when the prospect is a guest or the booking customer, or the subject names them, and it wasn’t cancelled.` : ' The Outlook calendar sync isn’t in this build, so only Zoho meetings count.';
+    const cov = dash.data('b2b_coverage'); const read = cov.status === 'ok' ? ((cov.data || []).find((c) => c.source === 'calendar') || {}).through : null;
+    const calLine = rows('all_meetings').some((m) => m.seen.some((x) => window.CC_APPS.held(x) === 'calendar')) ? ` Team calendars (info@, mack@, hemang@, shruti@)${read ? ` read through ${mt3WeekF(String(read).slice(0, 10))}` : ''}: an event counts when the prospect is a guest or the booking customer, or the subject names them, and it wasn’t cancelled.` : ' The team calendars aren’t in this build, so only Zoho meetings and recordings count.';
     if (mtgReopen) { const k = mtgReopen; mtgReopen = null; if (op[k]) drillQuietly(op[k]); else drill.hidden = true; }
     mtgNote.textContent = (mtgOwner === 'All' ? '' : `Showing Priority 1 prospects ${ownerLabel(mtgOwner)}; the stages, counts, trends and Who to talk to next below follow the same choice. `) + `Counts B2B prospects at Priority 1 today (${intF(ppl.length)}) by days with a meeting held, from Zoho (Meeting Status Completed, start time passed) or a team Outlook calendar; a day with a meeting in both counts once, and each prospect sits in one stage.${calLine} Today, This week (from Monday) and This month count prospects who newly reached a stage, in Central time; Never Met is reached when Zoho creates the contact. The change compares today’s total with ${prevDay ? fullDayF(prevDay) : 'the same day last month'}. Trends are rebuilt from meeting dates and contact creation dates${from ? ' since ' + fullDayF(from) : ''}; Zoho doesn’t keep Priority history, so past weeks show today’s Priority 1 prospects only, and anyone who has since moved to another Priority (signed partners at P99 included) isn’t in them.`;
   };
@@ -4749,8 +4623,7 @@
       return;
     }
     const people = new Map(rows('b2b_people').map((p) => [String(p.id), p]));
-    const lastRec = new Map();
-    if (dash.data('b2b_ff').status === 'ok') rows('b2b_ff').forEach((r) => { if ((r.held === true || r.held === 'true') && r.ff_id) { const k = String(r.Zoho_Id); const prev = lastRec.get(k); if (!prev || r.at > prev.at) lastRec.set(k, r); } });
+    const lastRec = (id) => (window.CC_MEETINGS.factsOf(rows('all_meetings'), id).rec.filter((x) => x.on && x.s.ff).pop() || { s: {} }).s.ff;
     const all = rows('b2b_briefs').map((b) => ({ ...b, p: people.get(String(b.zoho_id)) || null })).filter((b) => b.p)
       .sort((a, b) => String(b.last_call || '').localeCompare(String(a.last_call || '')) || String(a.p.name).localeCompare(String(b.p.name)));
     const hay = (b) => [b.p.name, b.p.account, b.talked_about, ...(b.open_points || []), ...(b.ask_next || []), b.next_meeting].join(' ').toLowerCase();
@@ -4773,8 +4646,7 @@
       body.append(cols);
       const foot = el('div', 'cc-br-foot');
       foot.append(link('Contacts', b.p.id, 'Open in Zoho'));
-      const rec = lastRec.get(String(b.zoho_id));
-      const ffId = rec ? rec.ff_id : b.last_ff_id;
+      const ffId = lastRec(b.zoho_id) || b.last_ff_id;
       if (ffId) { const a = el('a', 'cc-zlink', 'Open the last recording'); a.href = 'https://app.fireflies.ai/view/' + encodeURIComponent(ffId); a.target = '_blank'; a.rel = 'noopener'; foot.append(a); }
       body.append(foot);
       d.append(sm, body);

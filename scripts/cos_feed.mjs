@@ -696,7 +696,7 @@ function buildB2bCal(all, people, byEmail, prospects, boxes) {
 const CHAT_SOURCES = new Set(['telegram', 'whatsapp']);
 const SOURCE_NAME = { telegram: 'Telegram', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording', calendar: 'Meeting' };
 
-/* A LinkedIn chat's text, with a line under the first saying whose inbox "Me" is (scripts/li_chat.mjs reads it). */
+/* A LinkedIn chat's text, with a line under the first saying whose inbox "Me" is (integration/connectors/linkedin.mjs reads it). */
 const liLabeled = (text, ref) => { const a = /^linkedin-dm:([a-z]+)$/.exec(String(ref || '')); return a && /^Chat with:/.test(String(text || '')) && !/\nAccount: /.test(text) ? text.replace(/\n|$/, `\nAccount: ${a[1][0].toUpperCase()}${a[1].slice(1)}$&`) : text; };
 
 function build(db) {

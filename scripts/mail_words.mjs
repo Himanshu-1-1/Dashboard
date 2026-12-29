@@ -1,7 +1,7 @@
 // The words a person wrote in one message, apart from what a mail program puts around them: the subject line the jobs
 // put first, a quoted older mail, a meeting's join block, a phone's tag line, and the signature block after a sign-off.
 // One copy (Dec 23, 2026), read by the suggested messages (draft_learn.mjs, draft_facts.mjs, draft_check.mjs) and by the
-// lists the build works out from the bot's history (feed_derive.mjs), so what counts as "their words" is one answer.
+// lists the build works out from the bot's history (feed_derive.mjs, integration/kinds/email.mjs), so what counts as "their words" is one answer.
 // Pure functions; tests in tests/draft-learn.test.mjs.
 
 const str = (v) => (v == null ? '' : String(v));

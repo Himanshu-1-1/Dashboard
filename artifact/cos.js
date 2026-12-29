@@ -11,10 +11,9 @@
   const section = root.closest('.cc-page') || root;
   const ZOHO = 'https://crm.zoho.com/crm/org899412015/tab/';
   const PAGE = 40;
-  const SRC = {
-    telegram: 'Telegram', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording',
-  };
-  const SRC_ORDER = ['telegram', 'whatsapp', 'm365_mail', 'fireflies', 'zoho_activity', 'recording'];
+  const A = window.CC_APPS; /* what each app brings and what it is called */
+  /* the apps in a set of counts, in the order the page lists them, one it does not know yet last */
+  const appsIn = (n) => { const known = A.keys(); return Object.keys(n).filter((k) => n[k]).sort((a, b) => (known.indexOf(a) + 1 || 99) - (known.indexOf(b) + 1 || 99)); };
   const REL = {
     self: 'You', internal: 'Our team', client: 'Client', prospect: 'Prospect', partner: 'Partner', referral_partner: 'Referral partner',
     advisor: 'Advisor', vendor: 'Vendor', third_party_vendor: 'Outside vendor', unknown: 'Not labeled',
@@ -208,14 +207,14 @@
     const a = el('article', 'cc-cos-item');
     a.dataset.src = it.src;
     const h = el('header', 'cc-cos-ihead');
-    h.append(el('span', 'cc-cos-src cc-cos-src-' + it.src, SRC[it.src] || it.src));
+    h.append(el('span', 'cc-cos-src cc-cos-src-' + it.src, A.say(it) || it.src));
     const t = el('time', 'cc-cos-when', atF(it.at)); t.dateTime = it.at || ''; h.append(t);
     const from = senderOf(it);
     if (from) h.append(personBtn(from, 'cc-cos-from'));
     const others = (it.p || []).filter(([pid, r]) => pid !== from && r !== 'from' && r !== 'sender').map(([pid]) => pid);
-    if (others.length && it.src !== 'telegram' && it.src !== 'whatsapp') {
+    if (others.length && it.chat == null) { /* what is written in a chat is written to the chat */
       const to = el('span', 'cc-cos-to');
-      to.append(document.createTextNode(it.src === 'fireflies' ? 'with ' : 'to '));
+      to.append(document.createTextNode(A.call(it) ? 'with ' : 'to '));
       others.slice(0, 4).forEach((pid, i) => { if (i) to.append(document.createTextNode(', ')); to.append(personBtn(pid)); });
       if (others.length > 4) to.append(document.createTextNode(` and ${intF(others.length - 4)} more`));
       h.append(to);
@@ -226,7 +225,7 @@
     const blocks = el('div', 'cc-cos-blocks');
     if (it.sum) {
       const s = el('div', 'cc-cos-sum');
-      s.append(el('span', 'cc-cos-lab', it.src === 'fireflies' ? 'Call summary' : 'Summary'), el('p', null, it.sum));
+      s.append(el('span', 'cc-cos-lab', A.call(it) ? 'Call summary' : 'Summary'), el('p', null, it.sum));
       if (Array.isArray(it.dec) && it.dec.length) {
         const ul = el('ul', 'cc-cos-dec');
         it.dec.forEach((d) => ul.append(el('li', null, typeof d === 'string' ? d : (d && (d.text || d.decision)) || JSON.stringify(d))));
@@ -256,7 +255,7 @@
     }
     const url = safeUrl(it.link);
     if (url) {
-      const l = el('a', 'cc-cos-link', it.src === 'm365_mail' ? 'Open in Outlook' : it.src === 'fireflies' ? 'Open in Fireflies' : 'Open the source');
+      const l = el('a', 'cc-cos-link', A.open(it));
       l.href = url; l.target = '_blank'; l.rel = 'noopener';
       foot.append(l);
     }
@@ -283,7 +282,7 @@
   const srcChips = (idxs, current, onPick) => {
     const n = {};
     idxs.forEach((i) => { const s = F.items[i].src; n[s] = (n[s] || 0) + 1; });
-    const list = [['all', `All ${intF(idxs.length)}`], ...SRC_ORDER.filter((s) => n[s]).map((s) => [s, `${SRC[s]} ${intF(n[s])}`])];
+    const list = [['all', `All ${intF(idxs.length)}`], ...appsIn(n).map((s) => [s, `${A.say(s) || s} ${intF(n[s])}`])];
     return chips(list, current, onPick, 'Source');
   };
 
@@ -291,7 +290,7 @@
   const personSummary = (pid) => {
     const idxs = byPerson.get(pid) || [];
     let last = null; let gist = null;
-    for (const i of idxs) { const it = F.items[i]; if (!last) last = it; if (!gist && it.src !== 'zoho_activity' && (it.text || it.sum || it.img)) { gist = it; break; } }
+    for (const i of idxs) { const it = F.items[i]; if (!last) last = it; if (!gist && !A.activity(it) && (it.text || it.sum || it.img)) { gist = it; break; } }
     const cs = commitBy.get(pid) || [];
     return { n: idxs.length, last, gist: gist || last, open: cs.filter((c) => c.status === 'open').length };
   };
@@ -312,7 +311,7 @@
       const nm = el('span', 'cc-cos-pcell');
       nm.append(personBtn(p.id));
       if (p.zoho_id) nm.append(zohoLink('Contacts', p.zoho_id, 'Zoho'));
-      return [nm, REL[p.rel] || p.rel, p.org || '', x.last ? `${dayF(x.last.at)}, ${SRC[x.last.src] || x.last.src}` : '',
+      return [nm, REL[p.rel] || p.rel, p.org || '', x.last ? `${dayF(x.last.at)}, ${A.say(x.last) || x.last.src}` : '',
         { cls: 'cc-num', v: intF(x.n) }, { cls: 'cc-num', v: x.open ? intF(x.open) : '' }, { cls: 'cc-cos-gistcell', v: x.gist ? gistOf(x.gist) : '' }];
     });
     const cap = el('p', 'cc-cos-cap', `${plural(list.length, 'person', 'people')}, most recent conversation first. Select a name for everything the bot holds on them.`);
@@ -383,13 +382,13 @@
     const q = s.q.trim().toLowerCase();
     let list = all.filter((c) => (s.src === 'all' || c.src === s.src) && (!q || c.name.toLowerCase().includes(q)));
     list.sort((a, b) => String(b.last).localeCompare(String(a.last)));
-    const n = { telegram: all.filter((c) => c.src === 'telegram').length, whatsapp: all.filter((c) => c.src === 'whatsapp').length };
+    const n = {}; all.forEach((c) => { n[c.src] = (n[c.src] || 0) + 1; });
     const tools = el('div', 'cc-cos-tools');
     tools.append(searchBox(s.q, 'Search chat names', (v) => { s.q = v; draw(); }),
-      chips([['all', `All ${intF(all.length)}`], ['telegram', `Telegram ${intF(n.telegram)}`], ['whatsapp', `WhatsApp ${intF(n.whatsapp)}`]], s.src, (k) => { s.src = k; draw(); }, 'Source'));
+      chips([['all', `All ${intF(all.length)}`], ...appsIn(n).map((k) => [k, `${A.name(k)} ${intF(n[k])}`])], s.src, (k) => { s.src = k; draw(); }, 'Source'));
     const rowsOut = list.map((c) => {
       const last = F.items[c.idx[0]];
-      return [chatBtn(c.ck, c.name), SRC[c.src], { cls: 'cc-num', v: intF(c.idx.length) }, { cls: 'cc-num', v: intF(c.people.size) }, atF(c.last), { cls: 'cc-cos-gistcell', v: last ? gistOf(last) : '' }];
+      return [chatBtn(c.ck, c.name), A.name(c.src), { cls: 'cc-num', v: intF(c.idx.length) }, { cls: 'cc-num', v: intF(c.people.size) }, atF(c.last), { cls: 'cc-cos-gistcell', v: last ? gistOf(last) : '' }];
     });
     body.replaceChildren(tools, el('p', 'cc-cos-cap', `${plural(list.length, 'group or chat', 'groups and chats')} the bot reads, most recent first.`), table(['Chat', 'Source', 'Messages', 'People', 'Last message', 'Latest'], rowsOut));
   };
@@ -405,7 +404,7 @@
     const s = st.detail;
     const back = btn('cc-go cc-cos-back', 'Back', () => { st.chat = null; draw(); });
     const title = el('div', 'cc-cos-ptitle');
-    title.append(el('h3', null, c.name), el('span', 'cc-cos-src cc-cos-src-' + c.src, SRC[c.src]));
+    title.append(el('h3', null, c.name), el('span', 'cc-cos-src cc-cos-src-' + c.src, A.name(c.src)));
     const people = [...c.people].filter((pid) => P.has(pid) && P.get(pid).rel !== 'self').sort((a, b) => (byPerson.get(b) || []).length - (byPerson.get(a) || []).length);
     const who = el('p', 'cc-cos-who');
     who.append(document.createTextNode(`${plural(c.idx.length, 'message')} from ${plural(people.length, 'person', 'people')}: `));
@@ -733,7 +732,7 @@
       stat(open, 'open commitments', () => { st.view = 'commitments'; st.commitments.status = 'open'; st.person = null; st.chat = null; draw(); }),
     );
     const by = (F.stats && F.stats.by_source) || {};
-    asof.textContent = `Built ${atF(F.built_at)} from the bot’s database (${SRC_ORDER.filter((s) => by[s]).map((s) => `${SRC[s]} ${intF(by[s])}`).join(', ')}). It refreshes hourly while Hemang’s laptop is on; ${plural((F.stats || {}).dropped_personal || 0, 'personal or family item')} left out.`;
+    asof.textContent = `Built ${atF(F.built_at)} from the bot’s database (${appsIn(by).map((s) => `${A.say(s) || s} ${intF(by[s])}`).join(', ')}). It refreshes hourly while Hemang’s laptop is on; ${plural((F.stats || {}).dropped_personal || 0, 'personal or family item')} left out.`;
   };
   const draw = () => {
     drawViews();

@@ -11,7 +11,10 @@
 // matches nobody is kept as an unmatched Box Byte meeting. Box Byte's own people (a Contact at the BoxByte Account,
 // or Vivek) are never a lead.
 
-import { matchPeople, normName, OUR_REL } from './feed_derive.mjs';
+import { createRequire } from 'node:module';
+import { matchPeople, normName, OUR_REL } from '../integration/match.mjs';
+
+const A = createRequire(import.meta.url)('../artifact/apps.js'); /* what each app brings, and what it is called */
 
 const str = (v) => (v == null ? '' : String(v));
 const CT = 'America/Chicago';
@@ -157,7 +160,7 @@ export function bbMeetings({ feed, contacts, zohoMeetings, ffSummaries, bbTrack,
   }
   /* 2. Fireflies calls in the feed */
   for (const it of (feed && feed.items) || []) {
-    if (!it || it.src !== 'fireflies') continue;
+    if (!it || !A.call(it)) continue;
     const t = Date.parse(it.at); if (!Number.isFinite(t) || t > now) continue;
     const pids = [...new Set((it.p || []).map((x) => (Array.isArray(x) ? x[0] : x)))].filter((pid) => !isOurs(pid));
     if (pids.length > 6) continue;

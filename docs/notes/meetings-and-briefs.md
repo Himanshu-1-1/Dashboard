@@ -2,12 +2,12 @@
 
 Files: `artifact/upcoming.js`, `artifact/upcoming.css`, `artifact/meetbrief.js`, `artifact/meetbrief.css`, `scripts/meeting_briefs.mjs`, `scripts/meeting_brief_rules.mjs`, `scripts/b2b_ff.py`, `scripts/b2b_briefs.py`, `scripts/b2b_briefs_task.md`, `scripts/ff_summaries.py`, `scripts/ff_summaries_task.md`
 
-Tests: `tests/meeting-briefs.test.mjs`, `tests/meeting-briefs-job.test.mjs`, `tests/meetbrief-view.test.mjs`, `tests/feed-derive.test.mjs`
+Tests: `tests/meetings.test.mjs`, `tests/meeting-briefs.test.mjs`, `tests/meeting-briefs-job.test.mjs`, `tests/meetbrief-view.test.mjs`, `tests/feed-derive.test.mjs`
 
-**How it stands** (Dec 28, 2026)
+**How it stands** (Dec 29, 2026)
 
 - A meeting is held when Zoho says Completed, a team-calendar entry nobody cancelled has passed, or a recorded call ran 5 minutes or more: once per person per Central-time day, and never on a day the team marked, or a recording or a note shows, as not having taken place.
-- Every tab reads that from one calc, `met_days` (`window.CC_MET(id)`, `CC_METBY()`). Do not use Zoho's own meeting counter.
+- Every tab reads that from one calc, `met_days` (`window.CC_MET(id)`, `CC_METBY()`), which `artifact/meetings.js` works out from one list of meetings, `all_meetings`. Do not use Zoho's own meeting counter, and do not put a meeting together from its sources again.
 - Briefs are written three times a day by Claude Opus 5.6, with no word limit on any part (version b3), for everyone with a meeting from 2 days back to 7 days ahead, people not in Zoho included.
 - Which meeting, who leads it, every date and source, and what may read as Stated are decided in code, never by the model.
 - On a person's page the brief folds to one line. It is open the first time, then the way that browser last left it.
@@ -19,6 +19,7 @@ Tests: `tests/meeting-briefs.test.mjs`, `tests/meeting-briefs-job.test.mjs`, `te
 - [Sales Engine call, Dec 16, 2026: the first round of fixes](rounds.md#sales-engine-call-dec-16-2026-the-first-round-of-fixes)
 - [Shruti's Dec 17 review: meetings, Met recently, the Zoho-only list and the LinkedIn card](rounds.md#shrutis-dec-17-review-meetings-met-recently-the-zoho-only-list-and-the-linkedin-card)
 - [Claude Opus 5.6, email drafts, briefs and lookups](claude-and-jobs.md#claude-opus-56-email-drafts-briefs-and-lookups)
+- [One list of meetings](integration-layer.md#one-list-of-meetings): where every meeting comes from
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -9,7 +9,7 @@
      - the team marked that day "did not take place": it never counts, whatever saw it;
      - the team marked it "did take place": it counts;
      - otherwise, when the only recording with them that day is short and has one voice on it that is not theirs
-       (dataset call_solo, worked out at the build from the transcripts), nobody came, so it does not count,
+       (artifact/meetings.js `rulesOut`, from what the build read in the transcripts), nobody came, so it does not count,
        unless Zoho says Completed (Hemang, Dec 17, 2026, from the Dec 16 Sales Engine call: a partner whose meeting
        had moved showed as met, because the old invite stood and the recorder sat in the empty call);
      - otherwise, when nothing but a calendar saw it (no recording, not marked Completed in Zoho) and one of that
@@ -144,31 +144,14 @@
   };
 
   /* ---------- a meeting that did not take place ---------- */
-  let notesSrc = null;
-  let missed = new Set();
-  const missedDays = () => {
-    const N = window.CC_NOTES;
+  /* What the records themselves say (artifact/meetings.js, `rulesOut`): days whose only recordings with somebody are ones
+     that nobody from outside joined, and days a note says the meeting was missed or moved. */
+  let ruled = { rows: null, solo: new Set(), missed: new Set() };
+  const outDays = () => {
     let d = null;
-    try { d = dash.data('contact_notes'); } catch (err) { d = null; }
-    if (!d || d.status !== 'ok' || !N || typeof N.missedDays !== 'function') return missed;
-    if (d.data !== notesSrc) {
-      notesSrc = d.data;
-      missed = new Set();
-      (d.data || []).forEach((r) => {
-        try { if (!N.isBotNote(r)) return; const n = N.parseNote(r); if (n.contactId) N.missedDays(n).forEach((day) => missed.add(n.contactId + '|' + day)); } catch (err) { /* a note that cannot be read decides nothing */ }
-      });
-    }
-    return missed;
-  };
-  /* Person-days whose only recording is short and one-sided (scripts/feed_derive.mjs `callSolo`): "zid|day". */
-  let soloSrc = null;
-  let solo = new Set();
-  const soloDays = () => {
-    let d = null;
-    try { d = dash.data('call_solo'); } catch (err) { d = null; }
-    if (!d || d.status !== 'ok') return solo;
-    if (d.data !== soloSrc) { soloSrc = d.data; solo = new Set((d.data || []).map((r) => str(r.zid) + '|' + str(r.day))); }
-    return solo;
+    try { d = dash.data('all_meetings'); } catch (err) { d = null; }
+    if (d && d.status === 'ok' && window.CC_MEETINGS && d.data !== ruled.rows) ruled = { rows: d.data, ...window.CC_MEETINGS.rulesOut(d.data, (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) };
+    return ruled;
   };
   window.CC_MEET_VOID = (id, day, src) => {
     const ref = str(id) + '|' + str(day);
@@ -176,9 +159,9 @@
     if (v) return { why: 'mark', by: v.by, at: v.at };
     if (get('meeting_held', ref)) return null;
     if (src && src.zoho) return null;
-    if (soloDays().has(ref)) return { why: 'solo' };
+    if (outDays().solo.has(ref)) return { why: 'solo' };
     if (src && src.fireflies) return null;
-    return missedDays().has(ref) ? { why: 'notes' } : null;
+    return outDays().missed.has(ref) ? { why: 'notes' } : null;
   };
   /* The words for why a day does not count, and the two buttons, for any list that shows meetings. */
   const voidText = (why) => (!why ? '' : why.why === 'mark' ? `marked did not take place by ${why.by}${dayF(why.at) ? ', ' + dayF(why.at) : ''}`

@@ -42,13 +42,13 @@ const events = [
 ];
 const tasks = [{ Subject: 'Mack to send the MNDA to Pat', Due_Date: '2026-12-04', Status: 'Not Started', Created_Time: '2026-11-23T09:00:00-06:00', Closed_Time: null, Who_Id: lk('Pat Lee', '101') }];
 /* many short messages and a long call: more than the old reading limit held */
-const OLD = Array.from({ length: 60 }, (_, i) => ({ src: 'm365_mail', at: new Date(Date.parse('2026-08-01T15:00:00Z') + i * 864e5).toISOString(), title: 'Notes ' + (i + 1), text: `Note number ${i + 1} from Pat. ` + 'We walked the line and wrote down what each station needs. '.repeat(20), p: [['p2', 'sender'], ['p1', 'to']] }));
+const OLD = Array.from({ length: 60 }, (_, i) => ({ id: 'old' + i, src: 'm365_mail', at: new Date(Date.parse('2026-08-01T15:00:00Z') + i * 864e5).toISOString(), title: 'Notes ' + (i + 1), text: `Note number ${i + 1} from Pat. ` + 'We walked the line and wrote down what each station needs. '.repeat(20), p: [['p2', 'sender'], ['p1', 'to']] }));
 const transcript = 'Mack Akhani: Thanks for making time, Pat.\n' + 'Pat Lee: We advise mid-size manufacturers on plant software. '.repeat(380) + '\nPat Lee: If you send the MNDA I can bring you into the Acme plant conversation.';
 const feed = {
   people: [{ id: 'p1', name: 'Mack Akhani', rel: 'self' }, { id: 'p2', name: 'Pat Lee', rel: 'partner', zoho_id: '101' }, { id: 'p6', name: 'Old Friend', rel: 'network', zoho_id: '106' }],
-  items: [{ src: 'm365_mail', at: '2026-12-05T17:00:00Z', title: 'Re: next steps', text: 'Mack, two of our clients asked for process help on 2026-11-30. Reach me at pat@northwind.example or 214 555 0100.', p: [['p2', 'sender'], ['p1', 'to']] },
-    { src: 'fireflies', at: '2026-11-22T16:00:00Z', title: 'Discovery call', sum: 'Pat described Northwind.', text: transcript, p: [['p1', 'attendee'], ['p2', 'attendee']] },
-    { src: 'm365_mail', at: '2026-11-30T17:00:00Z', title: 'Hello again', text: 'Old, it has been a while. Coffee in December?', p: [['p1', 'sender'], ['p6', 'to']] }, ...OLD],
+  items: [{ id: 'it1', src: 'm365_mail', at: '2026-12-05T17:00:00Z', title: 'Re: next steps', text: 'Mack, two of our clients asked for process help on 2026-11-30. Reach me at pat@northwind.example or 214 555 0100.', p: [['p2', 'sender'], ['p1', 'to']] },
+    { id: 'it2', src: 'fireflies', at: '2026-11-22T16:00:00Z', title: 'Discovery call', sum: 'Pat described Northwind.', text: transcript, p: [['p1', 'attendee'], ['p2', 'attendee']] },
+    { id: 'it3', src: 'm365_mail', at: '2026-11-30T17:00:00Z', title: 'Hello again', text: 'Old, it has been a while. Coffee in December?', p: [['p1', 'sender'], ['p6', 'to']] }, ...OLD],
   meetings: [], commitments: [{ text: 'Introduce Pat to the delivery lead', quote: 'I will connect you with our delivery lead', owner: 'p1', who: 'p2', due: null, status: 'open', at: '2026-11-22T16:30:00Z' }],
 };
 const inputs = (extra = []) => {
@@ -134,7 +134,7 @@ test('Claude Opus 5.6 writes it, with room and an effort set, whatever the other
   for (const a of asked) { assert.equal(a.model, 'claude-opus-5-6'); assert.equal(a.thinking, undefined); assert.ok(['low', 'medium'].includes(a.output_config.effort)); }
   const brief = asked.find((a) => !a.tools);
   assert.deepEqual([brief.max_tokens, brief.stream], [32000, true]);
-  inputs([{ src: 'm365_mail', at: '2026-12-09T14:30:00Z', title: 'One more', text: 'One more thing before we talk.', p: [['p2', 'sender'], ['p1', 'to']] }]);
+  inputs([{ id: 'it4', src: 'm365_mail', at: '2026-12-09T14:30:00Z', title: 'One more', text: 'One more thing before we talk.', p: [['p2', 'sender'], ['p1', 'to']] }]);
   const r = await run('2026-12-09T15:00:00Z');
   assert.equal(asked.length, 1, 'only the person with something new, and no second lookup');
   assert.deepEqual([r.run.written, r.run.kept, r.run.model], [1, 1, 'claude-opus-5-6']);
@@ -150,7 +150,7 @@ test('nobody who should not have a brief gets one, and a booking with nothing on
 
 test('a refusal is named and leaves the last brief in place, marked', async () => {
   mode = 'refuse';
-  inputs([{ src: 'm365_mail', at: '2026-12-09T18:30:00Z', title: 'And another', text: 'And another thing.', p: [['p2', 'sender'], ['p1', 'to']] }]);
+  inputs([{ id: 'it5', src: 'm365_mail', at: '2026-12-09T18:30:00Z', title: 'And another', text: 'And another thing.', p: [['p2', 'sender'], ['p1', 'to']] }]);
   const r = await run('2026-12-09T19:00:00Z');
   assert.match(r.log, /brief for 101 failed: Claude declined to answer/);
   assert.equal(asked.filter((a) => /Person: Pat Lee/.test(a.messages[0].content)).length, 1, 'not asked again');

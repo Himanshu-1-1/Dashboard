@@ -19,6 +19,7 @@ Tests: `tests/ask-worker.test.mjs`, `tests/ask-data.test.mjs`, `tests/agent-copy
 - [Claude's search in Find a resource](find-a-resource.md#claudes-search-in-find-a-resource)
 - [Claude Opus 5.6, email drafts, briefs and lookups](claude-and-jobs.md#claude-opus-56-email-drafts-briefs-and-lookups)
 - [Legal review](legal.md#legal-review)
+- [One list of meetings](integration-layer.md#one-list-of-meetings): a person's record holds Zoho's meetings of the whole year
 
 Oldest first below; where two entries disagree, the newer one stands.
 

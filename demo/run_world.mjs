@@ -38,7 +38,7 @@ export function worldNames(w) {
   (S.mack_network || []).concat(S.shruti_network || []).forEach((r) => { addP(`${r.first || ''} ${r.last || ''}`); addC(r.company); });
   (S.res_people || []).forEach((r) => { if (r.kind === 'person') { addP(r.n); addC(r.c); } });
   (S.res_candidates || []).forEach((r) => addP(r.n));
-  (S.cal_all || []).forEach((m) => (m.people || []).forEach((p) => { if (p.name) addP(p.name); if (p.org) addC(p.org); }));
+  (S.all_meetings || []).forEach((m) => (m.people || []).forEach((p) => { if (p.name) addP(p.name); if (p.org) addC(p.org); }));
   (S.touch_all || []).forEach((t) => { if (t.name) addP(t.name); if (t.org) addC(t.org); });
   return { people, companies };
 }

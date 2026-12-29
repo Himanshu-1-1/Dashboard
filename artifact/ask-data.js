@@ -19,6 +19,8 @@
    rows. The page's own `env` is at the end. Undo: drop this file; ask.js then asks one round, as before. */
 (function (root) {
   'use strict';
+  const A = (root && root.CC_APPS) || require('./apps.js'); /* what each app brings */
+  const M = (root && root.CC_MEETINGS) || require('./meetings.js'); /* the page's one list of meetings */
   const DAY = 864e5;
   const CT = 'America/Chicago';
   const SET = {
@@ -35,7 +37,7 @@
      the rule of scripts/feed_derive.mjs, isAutoMail, on the words left once a meeting's join block is cut. */
   const AUTO_TITLE = /^\s*(?:\d+\s*-?\s*min(?:ute)?s?\b|reminder\s*:|invoice\s*-|your appointment\b|automatic reply\b|out of office\b|(?:canceled|cancelled|accepted|declined|tentative(?:ly accepted)?|new time proposed)\s*:)/i;
   const AUTO_TEXT = /^(?:customer info\b|_{8,})/i;
-  /* The build leaves only the words a person added to their answer to an invitation (scripts/feed_tidy.mjs), so an answer
+  /* The build leaves only the words a person added to their answer to an invitation (integration/kinds/email.mjs), so an answer
      with words in it is something they said. */
   const ANSWER = /^\s*(?:accepted|declined|tentative(?:ly accepted)?|new time propos(?:ed|al))\s*:/i;
   const JOIN_BLOCK = /(?:_{8,}|Microsoft Teams (?:meeting|Need help)|Join Zoom Meeting|Join with Google Meet)[\s\S]*$/i;
@@ -123,8 +125,9 @@
 
   const CAMP = { rp: 'B2B', fn: 'Founder Network', icp: 'ICP', mc: 'Medical Courier' };
   const CAMP_KEY = { b2b: 'rp', founder_network: 'fn', icp: 'icp', medical_courier: 'mc' };
-  const CH = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', telegram: 'Telegram', fireflies: 'Call' };
-  const SOURCE = { email: 'm365_mail', whatsapp: 'whatsapp', linkedin: 'linkedin', telegram: 'telegram', call: 'fireflies' };
+  /* which items a question about one source means: a kind of thing for email and calls, whichever app they are in, an app for the chats */
+  const FROM = { email: A.email, call: A.call };
+  const fromSource = (it, src) => (FROM[src] ? FROM[src](it) : it.src === src);
   const PR_RANK = { 1: 0, 99: 1, 3: 2, 5: 3, '': 4, 33: 5, 9: 6, 11: 7 };
   const prRank = (p) => (p in PR_RANK ? PR_RANK[p] : 4);
 
@@ -164,7 +167,7 @@
 
     /* ---------- everything indexed once per build of the data ---------- */
     const groupBy = (list, key) => { const m = new Map(); for (const r of list) { const k = str(key(r)); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
-    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'met_days', 'meetings', 'b2b_cal', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
+    const USED = ['qa_contact_rows', 'feed_ties', 'non_zoho', 'contact_notes', 'ff_summaries', 'wa_threads', 'mtg_people', 'met_days', 'all_meetings', 'b2b_mail_people', 'mail_days', 'li_dm', 'li_twoway', 'touch_all'];
     let S = null;
     async function state() {
       const [feed, li] = await Promise.all([env.feed().catch(() => null), env.nonZoho ? env.nonZoho().catch(() => null) : null]);
@@ -178,8 +181,6 @@
       prop('calls', () => callIndex(s));
       prop('byPerson', () => itemsByPerson(s));
       prop('cal', () => calendarByPerson(s));
-      prop('zmeet', () => groupBy(rows('meetings'), (r) => r.Who_Id_id));
-      prop('bcal', () => groupBy(rows('b2b_cal'), (r) => r.Zoho_Id));
       prop('open', () => openPromises(s));
       prop('titles', () => new Set(s.feed.meetings.map((m) => mailTitle(m.title)).filter(Boolean)));
       prop('touch', () => touches(s));
@@ -241,13 +242,12 @@
     const pidsOf = (it) => [...new Set((it.p || []).map((x) => (Array.isArray(x) ? x[0] : x)))];
     const isGroup = (it) => /@g\.us/.test(str(it.chat) + str(it.ck));
     const chatName = (s, it) => {
-      if (it.src === 'telegram') return line(it.chat, 60);
-      if (it.src !== 'whatsapp') return '';
+      if (!A.message(it)) return '';
       const n = s.feed.chat_names[it.ck] || s.feed.chat_names[it.chat] || '';
-      return isGroup(it) ? line(n, 60) || 'a group' : '';
+      return isGroup(it) ? line(n, 60) || 'a group' : A.insideOnly(it) ? line(it.chat, 60) : '';
     };
     const isNotice = (s, it) => {
-      if (it.src !== 'm365_mail') return false;
+      if (!A.email(it)) return false;
       const text = str(it.text).trim(); const title = str(it.title);
       if (it.auto) return true;
       if (text && ANSWER.test(title)) return !text.replace(JOIN_BLOCK, '').trim();
@@ -259,7 +259,7 @@
     const itemsByPerson = (s) => {
       const by = new Map();
       for (const it of s.feed.items) {
-        if (it.src === 'zoho_activity') continue;
+        if (A.activity(it)) continue;
         const seen = new Set();
         for (const pid of [...pidsOf(it), it.from].filter(Boolean)) { const p = s.reg.ofPid.get(pid); if (p && !seen.has(p.id)) { seen.add(p.id); if (!by.has(p.id)) by.set(p.id, []); by.get(p.id).push(it); } }
       }
@@ -272,7 +272,7 @@
       const free = [...ffs.values()].filter((x) => Number.isFinite(x.t));
       const ofItem = new Map();
       for (const it of s.feed.items) {
-        if (it.src !== 'fireflies') continue;
+        if (!A.call(it)) continue;
         const t = time(it.at);
         const near = free.filter((x) => Math.abs(x.t - t) <= SET.merge * 2 && !x.item);
         const x = near.find((q) => words(q.title) === words(it.title)) || near.find((q) => Math.abs(q.t - t) <= 3 * 6e4) || null;
@@ -299,7 +299,7 @@
        mailbox it reached, a message can be in the bot's history and in a note, a call in two lists. */
     const entryOf = (s, it, person) => {
       const t = time(it.at);
-      if (it.src === 'fireflies') {
+      if (A.call(it)) {
         const ff = s.calls.ofItem.get(it.id);
         const text = [ff && ff.summary && 'Summary: ' + ff.summary, ff && ff.actions && 'Action items: ' + ff.actions, it.sum && (ff && ff.summary ? 'Our bot’s summary: ' : 'Summary: ') + it.sum, Array.isArray(it.dec) && it.dec.length && 'Decided: ' + it.dec.map((d) => str(d && d.text ? d.text : d)).join('; ')].filter(Boolean).join('\n');
         return { id: 'f:' + it.id, t, exact: true, ch: 'Call', side: 'call', title: line(it.title, 120), text: text || cut(it.text, 1500), whole: str(it.text), more: str(it.text).length, with: pidsOf(it).map((p) => nameOf(s, p)).filter(Boolean) };
@@ -307,7 +307,7 @@
       const from = senderOf(it); const text = bodyOf(it);
       const p = from ? s.reg.ofPid.get(from) : null;
       const us = Boolean(from && s.reg.ours.has(from));
-      return { id: 'f:' + it.id, t, exact: true, ch: CH[it.src] || it.src, notice: isNotice(s, it), side: us ? 'us' : p && (!person || p === person) ? 'them' : 'other', by: nameOf(s, from), title: it.src === 'm365_mail' ? line(it.title, 120) : '', text, chat: chatName(s, it),
+      return { id: 'f:' + it.id, t, exact: true, ch: A.say(it) || it.src, notice: isNotice(s, it), side: us ? 'us' : p && (!person || p === person) ? 'them' : 'other', by: nameOf(s, from), title: A.email(it) ? line(it.title, 120) : '', text, chat: chatName(s, it),
         to: pidsOf(it).filter((x) => x !== from).map((x) => nameOf(s, x)).filter(Boolean) };
     };
     const noteEntries = (n) => {
@@ -326,7 +326,7 @@
         if (k) { seen.add(k); seen.add(d); }
         out.push(e);
       };
-      for (const it of s.byPerson.get(p.id) || []) { const e = entryOf(s, it, p); if (e.text || e.title) put(e, it.src === 'm365_mail' ? 'mail' : 'new'); }
+      for (const it of s.byPerson.get(p.id) || []) { const e = entryOf(s, it, p); if (e.text || e.title) put(e, A.email(it) ? 'mail' : 'new'); }
       const mine = p.kind === 'contact' ? s.notes.filter((n) => n.contactId === p.id) : [];
       mine.forEach((n) => { noteEntries(n).forEach((e) => { const k = key(e); if (e.next && k && seen.has(k)) { out.push({ ...e, side: 'note', ch: 'Note', text: '', by: '' }); return; } put(e, 'again'); }); });
       for (const x of s.calls.of.get(p.id) || []) if (!x.item) out.push({ id: 'c:' + x.ff, t: x.t, exact: true, ch: 'Call', side: 'call', title: line(x.title, 120), text: [x.summary && 'Summary: ' + x.summary, x.actions && 'Action items: ' + x.actions].filter(Boolean).join('\n'), more: 0, with: [] });
@@ -345,25 +345,24 @@
     };
 
     /* ---------- meetings with one person ----------
-       Held is the dashboard's own rule: a live entry on a team calendar whose time has passed, a recording, or a meeting
-       marked Completed in Zoho, unless the team or a note says it did not take place (marks.js). */
+       Held is the dashboard's own rule (meetings.js): a live entry on a team calendar whose time has passed, a recording, or a
+       meeting marked Completed in Zoho, unless the team or a note says it did not take place (marks.js). Someone who is no
+       Zoho Contact is only on the calendars and recordings of the bot's history. */
     function meetingsOf(s, p) {
-      const raw = []; const put = (x) => { if (Number.isFinite(x.t)) raw.push(x); };
-      for (const m of s.cal.get(p.id) || []) put({ t: m.t, src: 'team calendar', title: m.title, off: m.off, cal: !m.off });
-      if (p.kind === 'contact') {
-        for (const m of s.zmeet.get(p.id) || []) put({ t: time(m.Start_DateTime), src: 'Zoho', title: str(m.Event_Title), done: m.Meeting_Status === 'Completed', zoho: true, mode: m.Meet_Mode });
-        for (const m of s.bcal.get(p.id) || []) { const off = m.cancelled === true || m.cancelled === 'true'; put({ t: time(m.at || ''), src: 'team calendar', title: '', off, cal: !off, mode: m.mode }); }
-      }
-      for (const it of s.byPerson.get(p.id) || []) if (it.src === 'fireflies') put({ t: time(it.at), src: 'recording', title: str(it.title), rec: true });
-      for (const x of s.calls.of.get(p.id) || []) if (!x.item) put({ t: x.t, src: 'recording', title: x.title, rec: true });
       const out = [];
-      for (const m of raw.sort((a, b) => a.t - b.t)) {
-        let q = out.find((x) => Math.abs(x.t - m.t) <= SET.merge);
-        if (!q) { q = { t: m.t, day: dayOf(m.t), src: [], title: '', off: false, cal: false, rec: false, done: false, zoho: false, mode: '' }; out.push(q); }
+      const add = (t, key, m) => { let q = out.find((x) => (key ? x.key === key : Math.abs(x.t - t) <= SET.merge)); if (!q) { q = { key: key || null, t, day: dayOf(t), src: [], title: '', off: false, cal: false, rec: false, done: false, zoho: false, mode: '' }; out.push(q); }
         if (!q.src.includes(m.src)) q.src.push(m.src);
         if (m.title && !q.title) q.title = line(m.title, 100);
         if (m.mode && !q.mode) q.mode = m.mode;
-        ['off', 'cal', 'rec', 'done', 'zoho'].forEach((k) => { q[k] = q[k] || Boolean(m[k]); });
+        ['off', 'cal', 'rec', 'done', 'zoho'].forEach((k) => { q[k] = q[k] || Boolean(m[k]); }); };
+      if (p.kind === 'contact') {
+        const f = M.factsOf(rows('all_meetings'), p.id, { hand: !p.camps.includes('rp') });
+        for (const x of f.cal) if (x.on) add(x.t, x.m.id, { src: 'team calendar', title: x.m.title, off: x.s.off, cal: !x.s.off, mode: x.m.mode });
+        for (const x of f.log) add(x.t, x.m.id, { src: 'Zoho', title: x.s.title || x.m.title, done: x.s.done, zoho: true, mode: x.m.mode });
+        for (const x of f.rec) if (x.on) add(x.t, x.m.id, { src: 'recording', title: x.m.title || x.s.title, rec: true });
+      } else {
+        for (const m of s.cal.get(p.id) || []) if (Number.isFinite(m.t)) add(m.t, '', { src: 'team calendar', title: m.title, off: m.off, cal: !m.off });
+        for (const it of s.byPerson.get(p.id) || []) if (A.call(it) && Number.isFinite(time(it.at))) add(time(it.at), '', { src: 'recording', title: str(it.title), rec: true });
       }
       for (const m of out) {
         const past = m.t <= now();
@@ -371,7 +370,7 @@
         m.state = !past ? (m.cal || (m.zoho && !m.off) ? 'booked' : 'called off')
           : gone ? 'did not take place' : m.rec ? 'held, recorded' : m.done || m.cal ? 'held' : m.off ? 'called off' : 'in Zoho only: no calendar entry or recording confirms it';
       }
-      return out.reverse();
+      return out.sort((a, b) => b.t - a.t);
     }
 
     /* ---------- when each side last wrote, for everyone ---------- */
@@ -383,13 +382,13 @@
       const days = new Map(); /* every day we seem to have met them; the newest that took place stands */
       const met = (id, t, src) => { if (!id || !Number.isFinite(t)) return; const x = of(id); if (t > t1) { if (!x.next || t < x.next) x.next = t; return; } if (!days.has(id)) days.set(id, []); days.get(id).push([t, src || {}]); };
       for (const it of s.feed.items) {
-        if (it.src === 'fireflies') { const g = [...new Set(pidsOf(it).map((p) => s.reg.ofPid.get(p)).filter(Boolean))]; if (g.length <= SET.guests) g.forEach((p) => met(p.id, time(it.at), { fireflies: true })); continue; }
-        if (!CH[it.src] || it.src === 'telegram' || isGroup(it) || !bodyOf(it).trim() || isNotice(s, it)) continue;
+        if (A.call(it)) { const g = [...new Set(pidsOf(it).map((p) => s.reg.ofPid.get(p)).filter(Boolean))]; if (g.length <= SET.guests) g.forEach((p) => met(p.id, time(it.at), { fireflies: true })); continue; }
+        if (!A.withThem(it) || isGroup(it) || !bodyOf(it).trim() || isNotice(s, it)) continue;
         const from = senderOf(it); if (!from) continue;
         const out = [...new Set(pidsOf(it).concat(from).map((p) => s.reg.ofPid.get(p)).filter(Boolean))];
         if (!out.length || out.length > SET.direct) continue;
-        if (s.reg.ours.has(from)) out.forEach((p) => put(p.id, 'out', time(it.at), CH[it.src], s.reg.ours.get(from)));
-        else { const p = s.reg.ofPid.get(from); if (p) put(p.id, 'in', time(it.at), CH[it.src]); }
+        if (s.reg.ours.has(from)) out.forEach((p) => put(p.id, 'out', time(it.at), A.say(it), s.reg.ours.get(from)));
+        else { const p = s.reg.ofPid.get(from); if (p) put(p.id, 'in', time(it.at), A.say(it)); }
       }
       for (const [id, list] of s.cal) list.forEach((m) => { if (!m.off) met(id, m.t); });
       for (const r of rows('touch_all')) { const id = r.zid ? str(r.zid) : 'p:' + r.pid; if (r.in) put(id, 'in', time(r.in.at), r.in.ch); if (r.out) put(id, 'out', time(r.out.at), r.out.ch, r.out.by); met(id, time(r.next)); met(id, time(r.held)); met(id, time(r.call), { fireflies: true }); }
@@ -402,7 +401,7 @@
       for (const r of rows('wa_threads')) { if (r.internal || !r.one || r.group) continue; put(str(r.zid), 'in', time(r.last_theirs), 'WhatsApp'); put(str(r.zid), 'out', time(r.last_ours), 'WhatsApp', r.last_ours_by); }
       for (const p of s.reg.list) if (p.li) { put(p.id, 'in', time(p.li.last_in), 'LinkedIn'); put(p.id, 'out', time(p.li.last_out), 'LinkedIn'); }
       for (const m of view('allSent') || []) put(str(m.zid), 'out', m.t, m.channel, first(m.by));
-      for (const r of rows('meetings')) { const t = time(r.Start_DateTime); const done = r.Meeting_Status === 'Completed'; if (r.Who_Id_id && (done || t > t1)) met(str(r.Who_Id_id), t, { zoho: done }); }
+      for (const [id, list] of M.byPerson(rows('all_meetings'))) for (const x of list) if (A.held(x.s) === 'log' && (x.s.done || x.t > t1)) met(id, x.t, { zoho: Boolean(x.s.done) });
       for (const [id, list] of days) {
         const x = of(id); const own = /^\d+$/.test(id);
         const hit = list.sort((a, b) => b[0] - a[0]).find(([t, src]) => !(own && view('isVoid', id, dayOf(t), { zoho: Boolean(src.zoho), fireflies: Boolean(src.fireflies) })));
@@ -547,7 +546,7 @@
         const inDays = (t) => { if (!Number.isFinite(t) || t < t0 || t > t1) return false; if (!from && !to) return true; const d = dayOf(t); return (!from || d >= from) && (!to || d <= to); };
         const has = (alt, parts) => alt.every((x) => parts.some((p) => x.re.test(p)));
         const sideOk = (side) => !q.from_side || side === q.from_side;
-        const src = q.source && q.source !== 'note' ? SOURCE[q.source] : null;
+        const src = q.source && q.source !== 'note' ? q.source : null;
         /* everything the filters allow, as its words in parts and a way to make the entry it is shown as */
         const each = async (visit) => {
           if (who) { for (const e of timeline(s, who)) if (inDays(e.t) && sideOk(e.side) && (!q.source || sourceIs(e, q.source))) visit([e.title, e.text, e.whole, e.next].filter(Boolean), () => e); return; }
@@ -555,12 +554,12 @@
             for (let i = 0; i < s.feed.items.length; i += 1) {
               if (i && i % 8000 === 0) await env.pause();
               const it = s.feed.items[i];
-              if (it.src === 'zoho_activity' || (src && it.src !== src) || !inDays(time(it.at))) continue;
-              const ff = it.src === 'fireflies' ? s.calls.ofItem.get(it.id) : null;
+              if (A.activity(it) || (src && !fromSource(it, src)) || !inDays(time(it.at))) continue;
+              const ff = A.call(it) ? s.calls.ofItem.get(it.id) : null;
               const parts = [str(it.title), bodyOf(it), str(it.sum), ff ? ff.summary : '', ff ? ff.actions : ''].filter(Boolean);
               if (parts.length) visit(parts, () => entryOf(s, it, null));
             }
-            if (!src || src === 'fireflies') for (const x of s.calls.list) if (!x.item && inDays(x.t)) visit([x.title, x.summary, x.actions].filter(Boolean), () => ({ id: 'c:' + x.ff, t: x.t, exact: true, ch: 'Call', side: 'call', title: line(x.title, 120), text: x.summary, with: x.zids.map((z) => (s.reg.byId.get(z) || {}).name).filter(Boolean) }));
+            if (!src || src === 'call') for (const x of s.calls.list) if (!x.item && inDays(x.t)) visit([x.title, x.summary, x.actions].filter(Boolean), () => ({ id: 'c:' + x.ff, t: x.t, exact: true, ch: 'Call', side: 'call', title: line(x.title, 120), text: x.summary, with: x.zids.map((z) => (s.reg.byId.get(z) || {}).name).filter(Boolean) }));
             if (!src || src === 'linkedin') for (const p of s.reg.list) if (p.li) for (const m of (s.li || {})[p.li.key] || []) if (inDays(time(m.at))) visit([str(m.text)], () => ({ id: 'l:' + p.li.key, t: time(m.at), exact: true, ch: 'LinkedIn', side: m.dir === 'in' ? 'them' : 'us', by: m.dir === 'in' ? p.name : 'our side', to: [m.dir === 'in' ? '' : p.name].filter(Boolean), text: str(m.text) }));
           }
           if (!src || src === 'linkedin') for (const note of s.notes) {
@@ -610,16 +609,16 @@
           if (it) {
             const e = entryOf(s, it, null);
             const names = pidsOf(it).map((p) => nameOf(s, p)).filter(Boolean);
-            head = `${e.ch} of ${stamp(e.t)}${e.chat ? ` in “${e.chat}”` : ''}${e.title ? ` | ${e.title}` : ''}\n${it.src === 'fireflies' ? 'On the call: ' + (names.join(', ') || 'not recorded') : `From: ${e.side === 'us' ? 'our side, ' : ''}${e.by || 'unknown'}${e.to && e.to.length ? ` | To: ${e.to.join(', ')}` : ''}`}`;
-            text = it.src === 'fireflies' ? [e.text, str(it.text) && 'Transcript:\n' + it.text].filter(Boolean).join('\n\n') : bodyOf(it);
-            if (it.src === 'whatsapp' || it.src === 'telegram') {
-              const chat = str(it.ck || it.chat);
+            head = `${e.ch} of ${stamp(e.t)}${e.chat ? ` in “${e.chat}”` : ''}${e.title ? ` | ${e.title}` : ''}\n${A.call(it) ? 'On the call: ' + (names.join(', ') || 'not recorded') : `From: ${e.side === 'us' ? 'our side, ' : ''}${e.by || 'unknown'}${e.to && e.to.length ? ` | To: ${e.to.join(', ')}` : ''}`}`;
+            text = A.call(it) ? [e.text, str(it.text) && 'Transcript:\n' + it.text].filter(Boolean).join('\n\n') : bodyOf(it);
+            const chat = A.message(it) ? str(it.ck || it.chat) : '';
+            if (chat) {
               const near = s.feed.items.filter((x) => x.src === it.src && str(x.ck || x.chat) === chat && Math.abs(time(x.at) - e.t) <= 7 * DAY && bodyOf(x)).sort((a, b) => time(a.at) - time(b.at));
               const i = near.indexOf(it);
               text = near.slice(Math.max(0, i - 12), i + 13).map((x) => `${x === it ? '(this one) ' : ''}${stamp(time(x.at))} ${s.reg.ours.has(senderOf(x)) ? 'our side (' + nameOf(s, senderOf(x)) + ')' : nameOf(s, senderOf(x)) || 'someone else'}: ${bodyOf(x)}`).join('\n');
               head += '\nThe message with what was said around it in the same chat, oldest first:';
             }
-            what = `${it.src === 'fireflies' ? 'The call' : e.ch === 'Email' ? 'The email' : 'The message'} of ${niceDay(dayOf(e.t))}${e.title ? `, ${e.title}` : ''}`;
+            what = `${A.call(it) ? 'The call' : e.ch === 'Email' ? 'The email' : 'The message'} of ${niceDay(dayOf(e.t))}${e.title ? `, ${e.title}` : ''}`;
           }
         } else if (kind === 'n:') {
           const n = s.notes.find((x) => str(x.id) === key);
@@ -780,7 +779,7 @@
       if ((s.reg.byName.get(w.join(' ')) || []).length > 1) return []; /* two people of one name: nobody can say which */
       const re = new RegExp('\\b' + esc(w[0]) + '\\s+(?:\\S+\\s+)?' + esc(w[w.length - 1]) + '\\b', 'i');
       const out = [];
-      for (const it of s.feed.items) if (it.src === 'telegram' && it.text && re.test(it.text)) out.push(it);
+      for (const it of s.feed.items) if (A.insideOnly(it) && it.text && re.test(it.text)) out.push(it);
       return out.sort((a, b) => str(b.at).localeCompare(str(a.at)));
     }
     /* One person's record: what is known, then the conversations, the newest in full and older ones shorter, as many as
@@ -844,7 +843,7 @@
         for (const p of q.who ? [q.who] : s.reg.list) {
           if (!q.who && !s.cal.has(p.id) && !s.touch.has(p.id)) continue;
           if (!q.ok({ p })) continue;
-          for (const m of meetingsOf(s, p)) { if (m.day < from || m.day > to) continue; const k = `${Math.round(m.t / 9e5)}|${norm(m.title)}`; const had = by.get(k); if (had) { if (!had.who.includes(p)) had.who.push(p); if (m.rec) had.state = m.state; } else by.set(k, { ...m, who: [p] }); }
+          for (const m of meetingsOf(s, p)) { if (m.day < from || m.day > to) continue; const k = m.key || `${Math.round(m.t / 9e5)}|${norm(m.title)}`; const had = by.get(k); if (had) { if (!had.who.includes(p)) had.who.push(p); if (m.rec) had.state = m.state; } else by.set(k, { ...m, who: [p] }); }
         }
         const list = [...by.values()].sort((a, b) => (q.from || q.to ? b.t - a.t : a.t - b.t));
         return { lines: list.map((m) => `- ${stampW(m.t)} | ${m.who.some((p) => p.kind === 'contact') ? m.title || 'no title' : '(title not shown: nobody on it is a Zoho contact)'} | with ${m.who.slice(0, 6).map((p) => `${p.name}${p.company ? `, ${p.company}` : ''} [${p.id}]`).join('; ')} | ${m.state} | seen in ${m.src.join(', ')}`), note: `From ${from} to ${to}. Only meetings with someone from outside are listed; internal and private calendar entries are not.` };
@@ -881,10 +880,10 @@
         const put = (t, who, ch, p, name) => { const d = typeof t === 'string' ? t : dayOf(t); if (!d || d < from || d > to || !q.ok({ p, owner: who })) return; const k = `${d}|${who || 'our side'}|${ch}`; if (!got.has(k)) got.set(k, new Map()); got.get(k).set(p ? p.id : 'n:' + name, p ? p.name : name); };
         for (const it of s.feed.items) {
           const t = time(it.at);
-          if (!CH[it.src] || it.src === 'telegram' || it.src === 'fireflies' || it.src === 'm365_mail' || !(t >= t0 && t <= t1) || isGroup(it) || !bodyOf(it).trim()) continue;
+          if (!A.message(it) || A.insideOnly(it) || !(t >= t0 && t <= t1) || isGroup(it) || !bodyOf(it).trim()) continue;
           const w = senderOf(it); if (!s.reg.ours.has(w)) continue;
           const d = dayOf(it.at); if (d < from || d > to) continue;
-          const ppl = [...new Set(pidsOf(it).map((x) => s.reg.ofPid.get(x)).filter(Boolean))]; if (ppl.length <= SET.direct) ppl.forEach((p) => put(d, s.reg.ours.get(w), CH[it.src], p));
+          const ppl = [...new Set(pidsOf(it).map((x) => s.reg.ofPid.get(x)).filter(Boolean))]; if (ppl.length <= SET.direct) ppl.forEach((p) => put(d, s.reg.ours.get(w), A.say(it), p));
         }
         /* the build's own list of the days we emailed someone, which already leaves out booking notices and invites */
         for (const r of rows('mail_days')) { const p = s.reg.byId.get(str(r.zid)); if (p) put(str(r.day), first(str(r.by)), 'Email', p); }

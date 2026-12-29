@@ -1,7 +1,7 @@
-// LinkedIn chats in the bot's feed, one item per message (scripts/li_chat.mjs). Made-up people and made-up words only.
+// LinkedIn chats in the bot's feed, one item per message (integration/connectors/linkedin.mjs). Made-up people and made-up words only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountsFrom, digestLines, localMs, NOBODY, parseChat, splitChats, splitLine, timesOf } from '../scripts/li_chat.mjs';
+import { accountsFrom, digestLines, localMs, NOBODY, parseChat, splitChats, splitLine, timesOf } from '../integration/connectors/linkedin.mjs';
 
 const people = [
   { id: 'P-MACK', name: 'Mack Example', rel: 'internal', ids: [['email', 'm@example.com']], memory: null, zoho_id: null },

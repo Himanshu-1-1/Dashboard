@@ -10,6 +10,8 @@ site/data.lock.json
 site/fast-dates.js
 site/app.*.js
 site/app.*.css
+site/apps.js
+site/meetings.js
 site/b2b-today.js
 site/b2b-today.css
 site/qa.js

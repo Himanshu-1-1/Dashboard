@@ -12,8 +12,11 @@
 //
 // Nothing here calls a model or the network. Node standard library only.
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { personSlug } from '../backend/scope.js';
 import { keepFacts, noLinks, noMarks, numberFor } from './scrub_rules.mjs';
+
+const A = createRequire(import.meta.url)('../artifact/apps.js'); /* what each app brings, and what it is called */
 
 export { personSlug };
 const DAY = 864e5;
@@ -56,7 +59,7 @@ const HASHED = /^[0-9a-f]{16}$/;
 export function teamOf(raw, feed) {
   const list = raw && Array.isArray(raw.people) ? raw.people : [];
   const byHash = new Map();
-  /* a second record of someone is joined to their first when the feed is opened (scripts/one_person.mjs), under `was` */
+  /* a second record of someone is joined to their first when the feed is opened (integration/people.mjs), under `was` */
   for (const p of (feed && feed.people) || []) for (const id of [p.id, ...(p.was || [])]) byHash.set(idHash(id), String(p.id));
   return list.map((p) => {
     const logins = (Array.isArray(p.logins) ? p.logins : []).map(str).filter(Boolean);
@@ -172,12 +175,11 @@ export function commitmentTasks(feed, person, slug, nowMs, { doneDays = 14, stal
   for (const c of feed.commitments || []) {
     if (!c.owner || !person.pids.has(c.owner)) continue;
     const it = c.iid ? items.get(c.iid) : null;
-    const src = it ? it.src : '';
-    if (src === 'whatsapp') continue;
+    if (it && it.src === 'whatsapp') continue; /* those chats are read themselves (chatChunks) */
     const open = c.status === 'open';
     const doneAt = Date.parse(c.upd || c.at);
     if (!open && !(c.status === 'done' && nowMs - doneAt <= doneDays * DAY)) continue;
-    const kind = src === 'fireflies' ? 'call' : src === 'telegram' ? 'telegram' : src === 'm365_mail' ? 'email' : 'note';
+    const kind = A.call(it) ? 'call' : A.insideOnly(it) ? 'telegram' : A.email(it) ? 'email' : 'note'; /* `telegram` is the team's own chat, on the task lists */
     const at = str(c.at);
     out.push({
       /* the dashboard ticks a task by its key, which must stay within letters, digits and a few marks */
@@ -272,7 +274,7 @@ export function legalThreads(feed, team, nowMs, { days = 30, maxChars = 10000 } 
   const from = nowMs - days * DAY;
   const by = new Map();
   for (const it of feed.items || []) {
-    if (it.src !== 'm365_mail' || !(Date.parse(it.at) >= from)) continue;
+    if (!A.email(it) || !(Date.parse(it.at) >= from)) continue;
     if (!LEGAL_RE.test(`${str(it.title)} ${str(it.text).slice(0, 4000)}`)) continue;
     const k = threadKey(it.title) || it.id;
     if (!by.has(k)) by.set(k, []);
@@ -324,17 +326,16 @@ export function dealRecords(feed, deal, contacts, notes, team, nowMs, { days = 6
   const theirs = new Set((feed.people || []).filter((p) => (p.zoho_account && str(p.zoho_account) === acct) || (p.zoho_id && zids.has(str(p.zoho_id)))).map((p) => p.id));
   const nameOf = namer(feed, team);
   const from = nowMs - days * DAY;
-  const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', fireflies: 'Call' };
   const recs = [];
   for (const it of feed.items || []) {
-    if (!LABEL[it.src] || !(Date.parse(it.at) >= from)) continue;
+    if (!A.withThem(it) || !(Date.parse(it.at) >= from)) continue;
     const on = (it.p || []).some(([pid]) => theirs.has(pid)) || theirs.has(it.from);
     if (!on) continue;
-    const body = it.src === 'fireflies' ? (str(it.sum) ? 'Summary: ' + str(it.sum) : str(it.text).slice(0, 4000)) : str(it.text);
+    const call = A.call(it); const body = call ? (str(it.sum) ? 'Summary: ' + str(it.sum) : str(it.text).slice(0, 4000)) : str(it.text);
     const t = scrubKeep(body);
     if (!t) continue;
-    const who = it.src === 'fireflies' ? 'call' : theirs.has(it.from) ? 'from the client' : 'from our side';
-    recs.push({ at: it.at, line: `[${ctDay(it.at)} · ${LABEL[it.src]} · ${who}${it.src === 'fireflies' ? '' : ' · ' + nameOf(it.from)}]${it.title ? ' ' + scrubKeep(it.title).slice(0, 160) : ''}\n${t.slice(0, 3000)}` });
+    const who = call ? 'call' : theirs.has(it.from) ? 'from the client' : 'from our side';
+    recs.push({ at: it.at, line: `[${ctDay(it.at)} · ${A.say(it)} · ${who}${call ? '' : ' · ' + nameOf(it.from)}]${it.title ? ' ' + scrubKeep(it.title).slice(0, 160) : ''}\n${t.slice(0, 3000)}` });
   }
   for (const n of notes || []) {
     const pid = n.Parent_Id && typeof n.Parent_Id === 'object' ? str(n.Parent_Id.id) : str(n.Parent_Id);

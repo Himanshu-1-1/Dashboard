@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noContacts } from '../scripts/scrub_rules.mjs';
 import { scrub as briefScrub } from '../scripts/meeting_brief_rules.mjs';
-import { scrub as feedScrub } from '../scripts/feed_derive.mjs';
+import { scrub as feedScrub } from '../integration/common.mjs';
 import { scrubKeep } from '../scripts/ops_rules.mjs';
 
 test('a phone number goes however it is written, a link and an address with it', () => {

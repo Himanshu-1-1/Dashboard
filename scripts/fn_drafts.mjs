@@ -38,7 +38,7 @@
 //
 // Later the same day the first forty of those were read one by one. What they still got wrong, and what changed:
 //   - A LinkedIn chat reaches the feed as one block filed under the other person, so our own last message read as theirs and
-//     drafts thanked people for notes they never wrote. Chats are read a message at a time now (scripts/li_chat.mjs).
+//     drafts thanked people for notes they never wrote. Chats are read a message at a time now (integration/connectors/linkedin.mjs).
 //   - Every channel is its own school (Hemang: "based on where we talk with someone (texts, email, linkedin etc) we may have
 //     different kind of message that we send"): what is learned on one never shapes a message on another, a text message is
 //     a channel of its own, and a screenshot of a chat, which does not say which app it shows, teaches no channel.
@@ -88,22 +88,26 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { examplesFor, styleFor, voiceOf } from '../backend/voice.mjs';
 import { makeClaude } from './claude_api.mjs';
-import { callDays, CALL_MIN_HELD, callSolo, ctDay, emailsOf, isAutoMail, isEmail, matchPeople, meetTitleSet, normCo, OUR_REL } from './feed_derive.mjs';
+import { ctDay } from '../integration/common.mjs';
+import { NOBODY } from '../integration/connectors/linkedin.mjs';
+import { CALL_MIN_HELD } from '../integration/kinds/call.mjs';
+import { groupName } from '../integration/kinds/message.mjs';
+import { emailsOf, isEmail, matchPeople, normCo, OUR_REL } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { listRule, repointRows } from '../integration/people.mjs';
+import { callDays, callSolo, isAutoMail, meetTitleSet } from './feed_derive.mjs';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 import * as C from './draft_check.mjs';
 import * as F from './draft_facts.mjs';
 import * as L from './draft_learn.mjs';
 import * as O from './draft_order.mjs';
 import { joinOnly } from './mail_words.mjs';
-import { NOBODY } from './li_chat.mjs';
-import { groupName } from './feed_tidy.mjs';
-import { openFeed } from './open_feed.mjs';
-import { listRule, repointRows } from './one_person.mjs';
 import { addDays, MERGE_MS, scrub } from './meeting_brief_rules.mjs';
 import { idHash } from './ops_rules.mjs';
 import * as P from './provider_read.mjs';
 
 const require = createRequire(import.meta.url);
+const A = require('../artifact/apps.js'); /* what each app brings, and what it is called */
 const NOTES = require('../artifact/notes-engine.js'); /* the page's own note reader */
 const { isAck, closedIndex } = require('../artifact/follow-rank.js'); /* a thank-you asks nothing back, here as on the page */
 const ENV = process.env;
@@ -186,7 +190,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (integration/open.mjs) */
     const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: everyone, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
     feed = r.feed; gone = r.gone;
   }
@@ -254,7 +258,6 @@ const bySlug = new Map([...people.values()].filter((p) => p.slug).map((p) => [p.
 /* ---------- history: everything on record, each item with who wrote it ---------- */
 const ourName = (pid) => { if (pid === NOBODY) return ''; /* our side of a LinkedIn chat, whose account is not known */ const p = fPeople.get(pid); const n = str(p && p.name).split(' ')[0]; return TEAM.find((t) => t.toLowerCase() === n.toLowerCase()) || (/@/.test(n) ? '' : n) || ''; };
 const zOf = (pid) => { const m = match.get(pid); return m && people.has(str(m.zid)) ? str(m.zid) : null; };
-const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram', linkedin: 'LinkedIn', fireflies: 'Call' };
 const meetTitles = feed ? meetTitleSet(feed) : new Set();
 const seenMsg = new Set();
 const msgKey = (zid, at, text) => { const t = norm(text); return t.length >= 24 ? `${zid}|${t.slice(0, 60)}` : `${zid}|${day(at)}|${t}`; };
@@ -290,7 +293,7 @@ const otherOn = (pid, z) => { const n = str((fPeople.get(pid) || {}).name).trim(
 const BOUNCED = /^\s*(?:undeliverable|undelivered mail|mail delivery (?:failed|failure|subsystem)|delivery status notification|delivery (?:has )?failed|returned mail|failure notice)\b/i;
 const cameBack = new Map(); /* contact id -> { at, list: the addresses that failed } */
 for (const it of (feed && feed.items) || []) {
-  if (EXCLUDE_SRC.test(str(it.src)) || !LABEL[it.src]) continue;
+  if (EXCLUDE_SRC.test(str(it.src)) || !A.talk(it)) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
   const outside = [...new Set(parts.map((x) => x[0]).filter((pid) => fPeople.has(pid) && !ourSide(pid)))];
   const theirs = [...new Set(outside.map(zOf).filter(Boolean))];
@@ -298,7 +301,7 @@ for (const it of (feed && feed.items) || []) {
   const sender = parts.find((x) => x[1] === 'sender');
   const fromUs = sender ? ourSide(sender[0]) : false;
   const mateOf = () => { if (sender && fromUs) return ourName(sender[0]); const o = parts.find(([pid]) => ourSide(pid)); return o ? ourName(o[0]) : ''; };
-  if (it.src === 'fireflies') {
+  if (A.call(it)) {
     for (const z of theirs) {
       const same = ffDays.get(z + '|' + day(it.at));
       if (same) { const x = same.slice().sort((a, b) => Math.abs(Date.parse(a.at) - Date.parse(it.at)) - Math.abs(Date.parse(b.at) - Date.parse(it.at)))[0]; if (!x.tr) { x.tr = str(it.text); x.n = outside.length; } continue; }
@@ -306,7 +309,7 @@ for (const it of (feed && feed.items) || []) {
     }
     continue;
   }
-  if (it.src === 'm365_mail' && !fromUs && BOUNCED.test(str(it.title))) {
+  if (A.email(it) && !fromUs && BOUNCED.test(str(it.title))) {
     const said = str(it.text).toLowerCase();
     for (const z of theirs) {
       const failedAt = [...(mailAt.get(z) || [])].filter((a) => said.includes(a)); if (!failedAt.length) continue;
@@ -316,21 +319,21 @@ for (const it of (feed && feed.items) || []) {
   }
   if (outside.length > MAX_OUTSIDE || it.crowd) continue; /* a mailing, or a community group they happen to be in */
   /* the words this person wrote for this message: no quoted older mail, no meeting's join block, no phone's tag line */
-  const body = it.src === 'm365_mail' ? L.cutTail(str(it.text)) : str(it.text).trim();
+  const mail = A.email(it); const body = mail ? L.cutTail(str(it.text)) : str(it.text).trim();
   if (!body) continue; /* an acceptance or an attachment with no words is contact, not a message to answer */
   /* a notice a system sent is not a message, and the facts carry the meeting; an email of ours with a meeting's join block
      under it is one, so it is judged by its own words */
-  if (it.src === 'm365_mail' && (it.auto || (fromUs && isAutoMail(it.title, body, meetTitles)))) continue;
-  const link = it.src === 'm365_mail' && joinOnly(body); /* it answered them, and it is no sample of anybody's writing */
-  const inGroup = it.src === 'whatsapp' ? groupName(it, feed.chat_names) : '';
-  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', (inGroup ? `[group "${inGroup}"] ` : '') + (link ? '(A link to a call, with nothing written.)' : body)].filter(Boolean).join('\n').trim();
+  if (mail && (it.auto || (fromUs && isAutoMail(it.title, body, meetTitles)))) continue;
+  const link = mail && joinOnly(body); /* it answered them, and it is no sample of anybody's writing */
+  const inGroup = groupName(it, feed.chat_names);
+  const text = [str(it.title) && mail ? 'Subject: ' + str(it.title) : '', (inGroup ? `[group "${inGroup}"] ` : '') + (link ? '(A link to a call, with nothing written.)' : body)].filter(Boolean).join('\n').trim();
   for (const z of theirs) {
     const who = sender ? (fromUs ? 'us' : (zOf(sender[0]) === z ? 'them' : 'other')) : 'other';
     /* one copy of an email reaches the feed from every team mailbox it went to */
-    const k = it.src === 'm365_mail' ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
+    const k = mail ? `${z}|mail|${day(it.at)}|${sender ? sender[0] : ''}|${norm(body).slice(0, 160)}` : msgKey(z, it.at, it.text);
     if (seenMsg.has(k)) continue;
     seenMsg.add(k);
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: it.src === 'm365_mail' ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: it.src !== 'linkedin', ...(link && fromUs ? { mark: true } : {}), ...(who === 'other' && sender ? { by: otherOn(sender[0], z) } : {}) });
+    people.get(z).h.push({ at: it.at, ch: A.say(it), who, mate: who === 'us' ? mateOf() : (fromUs ? '' : mateOf()), title: mail ? str(it.title) : '', text: text.slice(0, ITEM_CHARS), body: link ? '' : body, exact: !A.rough(it), ...(link && fromUs ? { mark: true } : {}), ...(who === 'other' && sender ? { by: otherOn(sender[0], z) } : {}) });
   }
 }
 /* The bot's conversation notes, read by the page's own engine: a note of exact messages gives one record per message

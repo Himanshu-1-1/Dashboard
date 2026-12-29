@@ -24,13 +24,16 @@
 // Node standard library only (Node 20+ for fetch).
 import { constants, createDecipheriv, createHash, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
-import { NOBODY } from './li_chat.mjs';
-import { openFeed } from './open_feed.mjs';
-import { listRule, repointRows } from './one_person.mjs';
+import { NOBODY } from '../integration/connectors/linkedin.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { listRule, repointRows } from '../integration/people.mjs';
 import { noContacts } from './scrub_rules.mjs';
+
+const A = createRequire(import.meta.url)('../artifact/apps.js'); /* what each app brings, and what it is called */
 
 const ENV = process.env;
 const DAYS = Number(ENV.DEAL_SIGNALS_DAYS || 90);
@@ -94,7 +97,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (integration/open.mjs) */
     const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: everyone, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
     feed = r.feed; gone = r.gone;
   }
@@ -139,7 +142,7 @@ for (const it of (feed && feed.items) || []) {
   const parts = Array.isArray(it.p) ? it.p : [];
   const mine = [...new Set(parts.map(([pid]) => zOf(pid)).filter(Boolean))];
   const body = [str(it.title) && 'Title: ' + str(it.title), str(it.sum) && 'Summary: ' + str(it.sum), str(it.text)].filter(Boolean).join('\n');
-  if (it.src === 'fireflies') {
+  if (A.call(it)) {
     const outside = parts.filter(([pid]) => !isTeam(pid) && !zOf(pid));
     const namedIn = named(str(it.title) + ' ' + str(it.text));
     let zids = mine; let open = false;
@@ -154,14 +157,14 @@ for (const it of (feed && feed.items) || []) {
     addUnit({ key: 'feed:' + it.id, kind: 'call', src: 'Call', at: it.at, title: str(it.title) || 'Recorded call', link: str(it.link), zids, open, text });
     continue;
   }
-  if (it.src === 'm365_mail' || it.src === 'whatsapp' || it.src === 'telegram' || it.src === 'linkedin') {
+  if (A.wrote(it)) {
     if (it.auto) continue; /* a notice their calendar or mailbox sent */
     const sender = parts.find((x) => x[1] === 'sender');
     const from = sender ? zOf(sender[0]) : null;
-    const label = { m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram', linkedin: 'LinkedIn' }[it.src];
+    const label = A.say(it);
     if (from) { addUnit({ key: 'feed:' + it.id, kind: 'msg', src: label, at: it.at, title: str(it.title), link: str(it.link), zids: [from], open: false, text: body.slice(0, 8000) }); continue; }
     /* the team's own chats naming a founder in full: what we know about their needs, never contact */
-    if ((it.src === 'telegram' || it.src === 'whatsapp') && (!mine.length || (it.src === 'whatsapp' && sender && isTeam(sender[0])))) {
+    if (A.inside(it) && (!mine.length || (!A.insideOnly(it) && sender && isTeam(sender[0])))) {
       const n = named(it.text).filter((p) => !mine.includes(p.zid)); /* whoever the message went to is not named in it, they are being written to */
       if (n.length && n.length < 4) addUnit({ key: 'feed:' + it.id, kind: 'mention', src: label + ' (team chat)', at: it.at, title: str(it.chat), link: '', zids: n.map((p) => p.zid), open: false, text: str(it.text).slice(0, 4000) });
     }

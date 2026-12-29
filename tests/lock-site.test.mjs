@@ -174,10 +174,10 @@ const feedOf = (tweak) => {
   const items = [];
   for (let i = 0; i < 1300; i += 1) {
     const month = ['2026-12', '2026-11', '2026-10', '2025-03', '2024-07', '2023-01'][Math.min(5, Math.floor(i / 220))];
-    items.push({ id: 'i' + i, at: `${month}-${String(28 - (i % 20)).padStart(2, '0')}T10:00:00Z`, text: 'synthetic ' + i + (i === 5 ? tweak : '') });
+    items.push({ id: 'i' + i, src: 'telegram', kind: 'message', at: `${month}-${String(28 - (i % 20)).padStart(2, '0')}T10:00:00Z`, text: 'synthetic ' + i + (i === 5 ? tweak : '') });
   }
   items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  items.push({ id: 'undated', at: '', text: 'no date' });
+  items.push({ id: 'undated', src: 'telegram', kind: 'message', at: '', text: 'no date' });
   return { v: 1, built_at: '2026-12-09T14:00:00Z', people: [{ id: 'p1' }], items, commitments: [], meetings: [] };
 };
 const lockFeed = async (tweak) => {
@@ -202,13 +202,14 @@ test('the feed is cut by month, comes back whole and in order, and says when it 
   assert.deepEqual(bundle.__SEALED__.datasets.build_sources, [{ file: 'cos.sealed.json', sealed_at: '2026-12-09T14:05:00Z', datasets: ['y'], lazy: ['cos_feed'] }]);
   const entry = bundle.__LAZY__.cos_feed;
   assert.equal(entry.split, 'items');
-  assert.deepEqual(entry.parts.map((x) => x.key), ['2026-12', '2026-11', '2026-10', '2025-03', '2024', '2023', '0000'], 'newest first, years before 2025, undated last');
+  assert.deepEqual(entry.parts.map((x) => x.key), ['2026-12', '2026-11', '2026-10', '2025-03', '2024', '2023'], 'newest first, years before 2025');
   const head = await openFile(raw, dir, entry.head);
   assert.deepEqual(head.items, []);
   assert.deepEqual(head.people, [{ id: 'p1' }]);
   const back = [];
   for (const part of entry.parts) back.push(...await openFile(raw, dir, part));
-  assert.deepEqual(back, feed.items, 'every item, in the order the feed had them');
+  assert.deepEqual(back, feed.items.slice(0, -1), 'every item, in the order the feed had them, but the one with no time');
+  assert.match(run.stdout, /1 without an id, an app or a time were left out/);
   assert.ok(!existsSync(join(dir, 'cos.sealed.json')), 'the sealed file is not published');
   rmSync(dir, { recursive: true, force: true });
 });
@@ -218,7 +219,7 @@ test('a change in one month renames only that month’s file', async () => {
   const b = await lockFeed(' edited');
   const names = (x) => readdirSync(x.dir).filter((f) => /^cos_feed/.test(f)).sort();
   const na = names(a); const nb = names(b);
-  assert.equal(na.length, 8);
+  assert.equal(na.length, 7);
   const changed = na.filter((f) => !nb.includes(f));
   assert.equal(changed.length, 1);
   assert.match(changed[0], /^cos_feed-2026-12\./, 'item 5 is a December item');
@@ -325,6 +326,36 @@ test('someone whose contact was merged away in Zoho stands on the one that was k
   assert.match(run.stdout, /Lists kept by contact: 2 rows named a contact that is gone/);
   assert.doesNotMatch(run.stdout, /Ana|tidemark/, 'the log is public');
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('a list of meetings counts whichever file it came in, and only the one list they make is published (Dec 29, 2026)', async () => {
+  const at = (n) => `${new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)}T17:00:00Z`;
+  const rows = (list) => ({ status: 'success', data: { data: list, info: { count: list.length, more_records: false } } });
+  const build = async (extra) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lockmeet-'));
+    writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify({ datasets: {
+      qa_contacts: rows([{ id: '100', Full_Name: 'Ana Reyes', Tag: ['May 2026 - 100 B2B'] }]),
+      b2b_meetings: rows([{ id: 'z1', Who_Id: { id: '100', name: 'Ana Reyes' }, Event_Title: 'Scope', Start_DateTime: at(20), End_DateTime: at(20), Meeting_Status: 'Completed' }]) } }) + ';');
+    writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+    sealTo(join(dir, 'cos.sealed.json'), { datasets: { b2b_cal: [{ Zoho_Id: '100', at: at(8), cancelled: false, cals: 'mack', by: 'email', as_of: at(0), mode: 'online', place: null }] } });
+    extra(dir);
+    const run = await runLock(dir, {});
+    assert.equal(run.status, 0, run.stderr);
+    const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+    const b = await openData(dataKeyFor(ROOT, 1), l);
+    rmSync(dir, { recursive: true, force: true });
+    return b;
+  };
+  /* the daily list of Fireflies' calls is no sealed file but a plain one of its own */
+  const list = [{ Zoho_Id: '100', at: at(4), held: true, minutes: 38, by: 'email', as_of: at(0) }];
+  const plain = (dir) => writeFileSync(join(dir, 'ff.js'), 'window.__FF__ = ' + JSON.stringify({ generated_at: at(0), datasets: { b2b_ff: list } }) + ';');
+  const inSealed = (dir) => sealTo(join(dir, 'ffb.sealed.json'), { datasets: { b2b_ff: list } });
+  for (const how of [plain, inSealed]) {
+    const b = await build(how);
+    assert.deepEqual(b.__SEALED__.datasets.all_meetings.map((m) => [m.at.slice(0, 10), m.seen.map((x) => x.src).join('+'), m.z]).sort(),
+      [[at(20).slice(0, 10), 'zoho', ['100']], [at(8).slice(0, 10), 'outlook', ['100']], [at(4).slice(0, 10), 'fireflies', ['100']]]);
+    for (const file of Object.values(b)) for (const id of ['b2b_cal', 'b2b_ff', 'b2b_meetings']) assert.equal(file && file.datasets && file.datasets[id], undefined, `${id} is not published beside it`);
+  }
 });
 
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes

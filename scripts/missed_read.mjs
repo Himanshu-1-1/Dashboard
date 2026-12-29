@@ -17,11 +17,16 @@
 // missed-snapshot branch. Node standard library only (Node 20+ for fetch).
 import { constants, createDecipheriv, createHash, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
-import { matchPeople, OUR_REL, scrub, touchAll } from './feed_derive.mjs';
-import { openFeed } from './open_feed.mjs';
+import { scrub } from '../integration/common.mjs';
+import { matchPeople, OUR_REL } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { touchAll } from './feed_derive.mjs';
+
+const A = createRequire(import.meta.url)('../artifact/apps.js'); /* what each app brings, and what it is called */
 
 const ENV = process.env;
 const MODEL = ENV.MISSED_READ_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
@@ -69,7 +74,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (integration/open.mjs) */
     const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: contacts, notes: dsOpt('contact_notes') || [], nonZoho: (opened.datasets || {}).non_zoho_people });
     feed = r.feed;
   }
@@ -107,23 +112,22 @@ for (const t of touchAll(feed, match, nowMs)) {
 }
 
 /* ---------- their records: direct messages either way, and calls they were on, from the last 90 days ---------- */
-const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', fireflies: 'Call' };
 for (const it of feed.items || []) {
-  if (!LABEL[it.src]) continue;
+  if (!A.withThem(it)) continue;
   const t = Date.parse(it.at); if (!Number.isFinite(t) || nowMs - t > BACK_DAYS * DAY) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
   const outside = [...new Set(parts.filter(([pid]) => !ours(pid)).map((x) => x[0]))];
   const theirs = [...new Set(outside.map(keyOfPid).filter((k) => cand.has(k)))];
   if (!theirs.length) continue;
-  if (it.src === 'fireflies') {
+  if (A.call(it)) {
     const body = str(it.sum) ? 'Summary: ' + str(it.sum) : str(it.text).slice(0, CALL_CHARS);
     for (const k of theirs) cand.get(k).h.push({ at: it.at, ch: 'Call', who: 'call', text: [str(it.title) && 'Call: ' + str(it.title), body].filter(Boolean).join('\n').slice(0, CALL_CHARS) });
     continue;
   }
   if (outside.length > 3 || it.crowd || it.auto || !str(it.text).trim()) continue; /* a mailing, a community group, a system's notice, or no words */
   const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null;
-  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim().slice(0, ITEM_CHARS);
-  for (const k of theirs) cand.get(k).h.push({ at: it.at, ch: LABEL[it.src], who: sender && ours(sender) ? 'us' : sender && keyOfPid(sender) === k ? 'them' : 'other', text });
+  const text = [str(it.title) && A.email(it) ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim().slice(0, ITEM_CHARS);
+  for (const k of theirs) cand.get(k).h.push({ at: it.at, ch: A.say(it), who: sender && ours(sender) ? 'us' : sender && keyOfPid(sender) === k ? 'them' : 'other', text });
 }
 const histText = (p) => {
   const h = p.h.sort((a, b) => str(b.at).localeCompare(str(a.at)));

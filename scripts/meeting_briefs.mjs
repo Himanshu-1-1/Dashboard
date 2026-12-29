@@ -42,11 +42,13 @@ import { OPUS, SONNET } from '../backend/models.js';
 import { VOICE } from '../backend/voice.mjs';
 import { jsonIn, makeClaude, textOf } from './claude_api.mjs';
 import { AHEAD_DAYS, KEEP_DAYS, STALE_DAYS, TEAM, addDays, bookingDomain, clean, ctDay, dayMs, freezeUsed, heldDays, mergeMeetings, norm, pickTarget, scrub, sha, str, validateBrief, validateResearch, windowOf } from './meeting_brief_rules.mjs';
-import { matchPeople, showName } from './feed_derive.mjs';
-import { openFeed } from './open_feed.mjs';
-import { listRule, repointRows } from './one_person.mjs';
+import { matchPeople, showName } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { listRule, repointRows } from '../integration/people.mjs';
 
-const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
+const require = createRequire(import.meta.url);
+const A = require('../artifact/apps.js'); /* what each app brings, and what it is called */
+const NOTES = require('../artifact/notes-engine.js'); /* the page's own note reader, so a note reads the same here */
 const ENV = process.env;
 const MODEL = ENV.MEET_BRIEFS_MODEL || OPUS;
 const MAX_CALLS = Number(ENV.MEET_BRIEFS_MAX_CALLS || 60); /* briefs and research together; soonest meeting first */
@@ -112,7 +114,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   const d = opened.datasets || {};
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (integration/open.mjs) */
     const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: reachable, notes: noteRows, nonZoho: (opened.datasets || {}).non_zoho_people });
     feed = r.feed; gone = r.gone;
   }
@@ -133,7 +135,7 @@ const fPeople = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
 const ourSide = (pid) => { const p = fPeople.get(pid); return Boolean(p && (p.rel === 'internal' || p.rel === 'self')); };
 const ourName = (pid) => { const p = fPeople.get(pid); const n = str(p && p.name).split(' ')[0]; return TEAM.find((t) => t.toLowerCase() === n.toLowerCase()) || (n === 'Our' ? '' : n) || 'Our side'; };
 /* Which Zoho Contact a person in the feed is: the bot's own link, else an exact email address or an exact name at the same
-   company (scripts/feed_derive.mjs; Dec 10, 2026: the bot held one partner twice and his invite sat on the record with no
+   company (integration/match.mjs; Dec 10, 2026: the bot held one partner twice and his invite sat on the record with no
    link, so he had no brief). Someone on a team calendar who is no Zoho Contact gets a brief too, under the key p:<their id
    in the feed> (Hemang, Dec 10, 2026), from their company and whatever the bot holds. */
 const MATCH = matchPeople(feed || { people: [] }, reachable);
@@ -201,7 +203,6 @@ for (const [zid, list] of meetingsBy) {
 }
 
 /* ---------- history: everything on record, each item with who wrote it ---------- */
-const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram', linkedin: 'LinkedIn', fireflies: 'Call' };
 const seenMsg = new Set();
 const msgKey = (zid, at, text) => `${zid}|${str(at).slice(0, 10)}|${norm(text).slice(0, 40)}`;
 const callDays = new Map(); /* zid -> day -> true, for days a Fireflies summary already stands for */
@@ -213,7 +214,7 @@ for (const r of ffsum) {
   callDays.get(p.zid).set(ctDay(r.at), true);
 }
 for (const it of (feed && feed.items) || []) {
-  if (EXCLUDE_SRC.test(str(it.src)) || !LABEL[it.src]) continue;
+  if (EXCLUDE_SRC.test(str(it.src)) || !A.talk(it)) continue;
   const parts = Array.isArray(it.p) ? it.p : [];
   const theirs = [...new Set(parts.map(([pid]) => zidOfPid(pid)).filter((z) => people.has(z)))];
   if (!theirs.length) continue; /* the team's own chats naming someone are not a conversation with them */
@@ -221,7 +222,7 @@ for (const it of (feed && feed.items) || []) {
   const fromUs = senderPid ? ourSide(senderPid) : false;
   const firstOurs = parts.find(([pid]) => ourSide(pid));
   const mate = senderPid && fromUs ? ourName(senderPid) : (firstOurs ? ourName(firstOurs[0]) : '');
-  if (it.src === 'fireflies') {
+  if (A.call(it)) {
     const full = str(it.text);
     for (const z of theirs) {
       const p = people.get(z);
@@ -231,11 +232,11 @@ for (const it of (feed && feed.items) || []) {
     continue;
   }
   if (it.auto || !str(it.text).trim()) continue; /* a system's notice, an acceptance or an attachment with no words is contact, not a message */
-  const text = [str(it.title) && it.src === 'm365_mail' ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim();
+  const text = [str(it.title) && A.email(it) ? 'Subject: ' + str(it.title) : '', str(it.text)].filter(Boolean).join('\n').trim();
   for (const z of theirs) {
     const who = senderPid ? (fromUs ? 'us' : (zidOfPid(senderPid) === z ? 'them' : 'other')) : 'other';
-    if (it.src !== 'm365_mail') seenMsg.add(msgKey(z, it.at, str(it.text)));
-    people.get(z).h.push({ at: it.at, ch: LABEL[it.src], who, mate, text: text.slice(0, ITEM_CHARS), crowd: Boolean(it.crowd) });
+    if (A.message(it)) seenMsg.add(msgKey(z, it.at, str(it.text)));
+    people.get(z).h.push({ at: it.at, ch: A.say(it), who, mate, text: text.slice(0, ITEM_CHARS), crowd: Boolean(it.crowd) });
   }
 }
 /* the bot's conversation notes, read by the page's own engine: an exact-message note gives one record per message */

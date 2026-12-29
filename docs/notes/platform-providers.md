@@ -14,6 +14,7 @@ Tests: `tests/provider-read.test.mjs`, `tests/providers-rules.test.mjs`, `tests/
 
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
 - [Suggested messages that know where things stand and learn from what is sent](suggested-messages.md#suggested-messages-that-know-where-things-stand-and-learn-from-what-is-sent)
+- [A system between the sources and the dashboard](integration-layer.md#a-system-between-the-sources-and-the-dashboard): LinkedIn messages and calendar meetings show on a firm's page
 
 Oldest first below; where two entries disagree, the newer one stands.
 

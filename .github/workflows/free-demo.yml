@@ -111,10 +111,19 @@ jobs:
           echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
           echo "$health" | grep -q '"db":true' || { echo "::error::The free demo cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The free demo has no key."; exit 1; }
-          curl -fsS --max-time 30 -D "$RUNNER_TEMP/head.txt" -o "$RUNNER_TEMP/page.html" "$DEMO_URL/"
+          # In an address's first minutes some of Cloudflare's servers do not know the Worker yet and answer 404 themselves
+          # (the first deploy, Dec 29, 2026). The free demo never answers these with a 404, so one is asked again.
+          curl -fsS --max-time 30 --retry 18 --retry-delay 10 --retry-all-errors -D "$RUNNER_TEMP/head.txt" -o "$RUNNER_TEMP/page.html" "$DEMO_URL/"
           grep -qi '^x-robots-tag: *noindex' "$RUNNER_TEMP/head.txt" || { echo "::error::The page does not tell search engines to stay away."; exit 1; }
           grep -q 'id="fd-door"' "$RUNNER_TEMP/page.html" || { echo "::error::The page is not the free demo."; exit 1; }
-          post() { curl -sS --max-time 30 -o "$RUNNER_TEMP/out.json" -w '%{http_code}' -X POST "$DEMO_URL$1" -H 'content-type: application/json' "${@:3}" -d "$2"; }
+          post() {
+            local code=000
+            for i in $(seq 1 18); do
+              code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/out.json" -w '%{http_code}' -X POST "$DEMO_URL$1" -H 'content-type: application/json' "${@:3}" -d "$2" || true)
+              case "$code" in 000|404|522|523|530) sleep 10 ;; *) break ;; esac
+            done
+            printf '%s' "$code"
+          }
           code=$(post /api/signin '{"email":"nobody@example.com","v":"0000000000000000000000000000000000000000000000000000000000000000"}')
           [ "$code" = "401" ] || { echo "::error::A sign-in nobody has was not refused (HTTP $code)."; exit 1; }
           code=$(post /api/save '{}')

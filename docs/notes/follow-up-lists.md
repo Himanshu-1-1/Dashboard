@@ -20,6 +20,7 @@ Tests: `tests/follow-rank.test.mjs`, `tests/missed.test.mjs`, `tests/feed-derive
 - [Shruti's Dec 17 review: meetings, Met recently, the Zoho-only list and the LinkedIn card](rounds.md#shrutis-dec-17-review-meetings-met-recently-the-zoho-only-list-and-the-linkedin-card)
 - [The bot's history in one shape](chief-of-staff-feed.md#the-bots-history-in-one-shape)
 - [Their words, once](chief-of-staff-feed.md#their-words-once)
+- [One list of meetings](integration-layer.md#one-list-of-meetings)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -12,10 +12,13 @@
    when a note does not say where, and late: true on a belated birthday wish, whose day is not the birthday. No words are
    kept. Worked out in the lock step, so the rows exist only in the locked data. Node standard library only. */
 import { createRequire } from 'node:module';
-import { ctDay, normName, OUR_REL } from './feed_derive.mjs';
+import { ctDay } from '../integration/common.mjs';
+import { normName, OUR_REL } from '../integration/match.mjs';
 import { bodyOf, stripSignature } from './mail_words.mjs';
 
-const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js');
+const require = createRequire(import.meta.url);
+const A = require('../artifact/apps.js'); /* what each app brings, and what it is called */
+const NOTES = require('../artifact/notes-engine.js');
 const str = (v) => (v == null ? '' : String(v));
 const NEAR = /ch?r?[iou]s?t?mas|x-?mas|holiday|new year|diwali|deewali|dee?pa?wali|dee?pa?vali|\bholi\b|thanks\s?giving|\beid\b|easter|birth\s?day|\bb-?day\b|happy returns|fourth of july|4th of july|independence day/i;
 export const SAYS = {
@@ -32,7 +35,6 @@ export const SAYS = {
 };
 const ABOUT_US = /\b(?:wish(?:ed|es|ing)?|told|sent|said)\s+(?:to\s+)?me\b[^.!?]{0,30}$/i; /* “the first person to wish me a happy birthday” */
 const AWAY = /\bout of (?:the )?office\b|\bnon-urgent\b|\bautomatic reply\b|\bour offices? (?:is|are|will be) closed\b/i;
-const CH = { linkedin: 'LinkedIn', m365_mail: 'Email', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 /* one line of a chat export kept as a note: “2026-11-08 13:05 UTC | A Name: the words” */
 const LINE = /(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC \| ([^:|\n]{2,60}): ([\s\S]*?)(?=\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC \||$)/g;
 /* who a birthday greeting names, when it names somebody: “Happy Birthday to Sam”, “Happy Birthday, Sam!” */
@@ -71,12 +73,12 @@ export function wishDays(feed, match, { notes = [], contacts = [] } = {}) {
   };
   for (const it of (feed && feed.items) || []) {
     const text = str(it.text);
-    if (it.crowd || it.auto || it.src === 'fireflies' || !NEAR.test(text)) continue;
+    if (it.crowd || it.auto || A.call(it) || !NEAR.test(text)) continue;
     const parts = Array.isArray(it.p) ? it.p : [];
     const outside = [...new Set(parts.filter(([pid]) => person.has(pid) && !ours(pid)).map((x) => x[0]))];
     if (outside.length !== 1) continue; /* a note, a mail or a chat with several people is not a word to each of them */
     const pid = outside[0];
-    if (it.src === 'zoho_activity') {
+    if (A.activity(it)) {
       const lines = [...text.matchAll(LINE)]; if (!lines.length) continue;
       const own = nameOf(pid); if (!own) continue;
       const side = (who) => (sameName(who, own) ? 'them' : team.has(normName(who)) || teamFirst.has(normName(who).split(' ')[0]) ? 'us' : '');
@@ -87,10 +89,10 @@ export function wishDays(feed, match, { notes = [], contacts = [] } = {}) {
       }
       continue;
     }
-    const ch = CH[it.src]; if (!ch) continue;
+    if (!A.wrote(it)) continue;
     const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from || null; if (!sender) continue;
-    const words = it.src === 'm365_mail' ? stripSignature(bodyOf(text)) : text;
-    read(zidOf(pid), nameOf(pid), ours(sender) ? 'us' : 'them', words.slice(0, 4000), ctDay(it.at), ch);
+    const words = A.email(it) ? stripSignature(bodyOf(text)) : text;
+    read(zidOf(pid), nameOf(pid), ours(sender) ? 'us' : 'them', words.slice(0, 4000), ctDay(it.at), A.say(it));
   }
   const named = new Map(contacts.map((c) => [str(c.id), normName(str(c.Full_Name) || `${str(c.First_Name)} ${str(c.Last_Name)}`)]));
   for (const r of notes) {

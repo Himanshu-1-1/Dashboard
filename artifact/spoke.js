@@ -794,23 +794,23 @@
      the calendars together, and they never count toward the goal of 10 — the follow-up metric stays contacts we sent
      something to. One entry per person per day, from the calendars, with the bot's write-up attached:
        - a conversation note the bot tagged [Meeting], joined to the calendar entry that day (see below);
-       - a Zoho Event linked to the contact whose start has passed, Completed or not — most held meetings are never
-         marked (Dec 1, 2026: all three that day were blank), so status is shown, not used as a gate;
-       - a past, uncancelled meeting on a team Outlook calendar (b2b_cal) and a Fireflies recording marked held
-         (b2b_ff) — both cover B2B prospects only, and the list says so.
+       - what each app says about the meetings of that day, from the page's one list of them (`all_meetings`, meetings.js): a
+         Zoho Event linked to the contact whose start has passed, Completed or not — most held meetings are never marked (Dec 1,
+         2026: all three that day were blank), so status is shown, not used as a gate; a past, uncancelled entry on a team
+         calendar; and a recording, with Fireflies' summary of it (ff_summaries) where there is one.
      A meeting with no note says the bot has no write-up, so a missing screenshot is visible rather than silent.
 
      Dec 17, 2026 (Hemang, after the Dec 16 Sales Engine call found people listed here who were never met):
        - B2B partners only, like everything else in this section;
        - the same rule as Pipeline movement (mtg_people in b2b-today.js): a meeting counts when a team-calendar
-         entry that was not cancelled has passed, or a recording of MIN_CALL_MIN minutes or more exists, or Zoho says
+         entry that was not cancelled has passed, or a recording of five minutes or more exists, or Zoho says
          Completed. A past Zoho meeting that nothing else confirms is listed as not counted, with the button that
          says it did take place; a stale booking no longer reads as a meeting;
-       - a day whose only recording is short and one-sided is a no-show (marks.js, dataset call_solo). */
+       - a day whose only recording is short and one-sided is a no-show (marks.js). */
   const ctDay = (t) => dayFmt.format(new Date(t));
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' });
-  const SRC_ORDER = ['Zoho', 'Outlook', 'Fireflies'];
-  const MIN_CALL_MIN = 5;
+  const HOW = ['log', 'calendar', 'recording']; /* the CRM first, then the calendars, then the recordings (artifact/apps.js) */
+  const byHow = (a, b) => HOW.indexOf(a.how) - HOW.indexOf(b.how);
   const isB2B = (id) => { const z = id && cache.by ? cache.by.get(String(id)) : null; return Boolean(z && (z.camps || []).includes('rp')); };
   const meetingsIn = (all, from, to, withGone) => {
     const m = new Map();
@@ -823,62 +823,21 @@
       }
       return m.get(key);
     };
-    const past = (t) => Number.isFinite(t) && t <= now;
-    (dataOf('meetings') || []).forEach((r) => {
-      const t = Date.parse(r.Start_DateTime);
-      if (!r.Who_Id_id || !past(t) || !isB2B(r.Who_Id_id)) return;
-      const on = ctDay(t);
-      if (on < from || on > to) return;
-      add(on, String(r.Who_Id_id), r.Who_Id).cal.push({ src: 'Zoho', t, title: r.Event_Title || null, done: r.Meeting_Status === 'Completed', mode: r.Meet_Mode || null, place: r.Venue || null });
-    });
-    /* which person-days the bot's own calendar list speaks for; the build's list for everyone fills the rest, as in mtg_people */
-    const calSeen = new Set();
-    (dataOf('b2b_cal') || []).forEach((r) => {
-      const t = Date.parse(r.at);
-      if (r.at && r.Zoho_Id && Number.isFinite(t)) calSeen.add(String(r.Zoho_Id) + '|' + ctDay(t));
-      if (!r.at || !r.Zoho_Id || !past(t) || r.cancelled === true || r.cancelled === 'true' || !isB2B(r.Zoho_Id)) return;
-      const on = ctDay(t);
-      if (on < from || on > to) return;
-      add(on, String(r.Zoho_Id), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' && r.place ? String(r.place) : null });
-    });
-    (dataOf('meet_days') || []).forEach((r) => {
-      const t = Date.parse(r.at);
-      if (!r.zid || !past(t) || r.day < from || r.day > to || calSeen.has(String(r.zid) + '|' + r.day) || !isB2B(r.zid)) return;
-      add(r.day, String(r.zid), null).cal.push({ src: 'Outlook', t, cals: r.cals || '', mode: null, place: null });
-    });
-    /* Fireflies' own summary of each recorded call, for every Zoho contact on it (dataset ff_summaries, from the daily
-       scheduled task in scripts/ff_summaries_task.md). b2b_ff only says a B2B prospect was on a call, so it adds an
-       entry only where no summarised call already stands for that person that day. */
-    ffByDay().forEach((list, key) => {
-      const [on, zid] = key.split('|');
-      if (on < from || on > to || !isB2B(zid)) return;
-      /* a recording of a few minutes is a call that never started; it is not evidence of a meeting */
-      const real = list.filter((r) => { const mins = Number(r.mins); return !(mins > 0 && mins < MIN_CALL_MIN); });
-      if (!real.length) return;
-      const it = add(on, zid, null);
-      real.forEach((r) => it.cal.push({ src: 'Fireflies', t: r.t, title: r.title, ff: r }));
-    });
-    /* which person-days the Fireflies list has a row for, held or not: there its own flag decides */
-    const ffSeen = new Set();
-    (dataOf('b2b_ff') || []).forEach((r) => {
-      const t = Date.parse(r.at);
-      if (r.Zoho_Id && Number.isFinite(t)) ffSeen.add(String(r.Zoho_Id) + '|' + ctDay(t));
-      if (!r.Zoho_Id || !past(t) || !(r.held === true || r.held === 'true') || !isB2B(r.Zoho_Id)) return;
-      const on = ctDay(t);
-      if (on < from || on > to) return;
-      const it = add(on, String(r.Zoho_Id), null);
-      if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
-    });
-    /* A call the build tied to this person by its own match (dataset call_days, scripts/feed_derive.mjs): the two
-       lists above find someone by the email on their Zoho record, so a partner who joined from another address had no
-       recording here (Dec 17, 2026). It fills gaps only, as in mtg_people. */
-    (dataOf('call_days') || []).forEach((r) => {
-      const t = Date.parse(r.at);
-      if (!r.zid || !past(t) || !isB2B(r.zid)) return;
-      const on = ctDay(t);
-      if (on < from || on > to || ffSeen.has(String(r.zid) + '|' + on)) return;
-      const it = add(on, String(r.zid), null);
-      if (!it.cal.some((c) => c.src === 'Fireflies')) it.cal.push({ src: 'Fireflies', t });
+    const F = window.CC_MEETINGS; const A = window.CC_APPS; const rows = dataOf('all_meetings') || [];
+    (F ? F.people(rows) : []).filter(isB2B).forEach((id) => {
+      const f = F.factsOf(rows, id);
+      const put = (x, more) => {
+        const on = x.t <= now ? ctDay(x.t) : ''; if (!on || on < from || on > to) return;
+        const it = add(on, id, null); const how = A.held(x.s);
+        const words = how === 'recording' && x.s.ff ? (ffByDay().get(on + '|' + id) || []).find((r) => String(r.ff) === x.s.ff) : null;
+        /* two recorders on one call are one line, the one with a summary */
+        const twin = how === 'recording' ? it.cal.find((c) => c.how === how && c.m === x.m && !(c.ff && words)) : null;
+        if (twin) { if (words) Object.assign(twin, { ff: words, title: words.title, t: x.t }); return; }
+        it.cal.push(Object.assign({ src: A.name(x.s), how, m: x.m, t: x.t, title: x.s.title || null, mode: x.s.mode || null, place: x.s.place || null }, more, words ? { ff: words, title: words.title } : {}));
+      };
+      f.log.forEach((x) => put(x, { done: Boolean(x.s.done) }));
+      f.cal.forEach((x) => { if (x.on && !x.s.off) put(x, { cals: x.s.cals || '' }); });
+      f.rec.forEach((x) => { if (x.on) put(x); });
     });
     /* The bot's [Meeting] tag marks a conversation *about* a meeting, not one that took place: it is applied when a
        call is set, confirmed, moved or held (measured Dec 2, 2026: 126 of 387 notes carry it and 93 of those are our
@@ -898,9 +857,9 @@
     const M = window.CC_MARKS;
     out.forEach((it) => {
       it.gone = window.CC_MEET_VOID && it.contactId
-        ? window.CC_MEET_VOID(it.contactId, it.on, { zoho: it.cal.some((c) => c.src === 'Zoho' && c.done), fireflies: it.cal.some((c) => c.src === 'Fireflies') }) : null;
+        ? window.CC_MEET_VOID(it.contactId, it.on, { zoho: it.cal.some((c) => c.done), fireflies: it.cal.some((c) => c.how === 'recording') }) : null;
       /* only Zoho holds it, and Zoho does not say Completed: nothing confirms it took place */
-      const confirmed = it.cal.some((c) => c.src === 'Outlook' || c.src === 'Fireflies' || (c.src === 'Zoho' && c.done));
+      const confirmed = it.cal.some((c) => c.how !== 'log' || c.done);
       if (!it.gone && !confirmed && !(M && typeof M.get === 'function' && it.contactId && M.get('meeting_held', it.contactId + '|' + it.on))) it.gone = { why: 'unconfirmed' };
     });
     return withGone ? out : out.filter((it) => !it.gone);
@@ -1107,23 +1066,14 @@
   };
   /* Online or in person (Hemang, Dec 2, 2026). In person wins (Hemang, Dec 17, 2026): Outlook puts a Teams link on
      every invite, so a link says nothing about where people met, and a meeting in a room often has someone joining
-     from Teams (the Dec 14 meeting that showed this did). A meeting is in person when its title says so (dataset
-     cal_inperson, read from the team calendars at the build) or an entry carries a place; otherwise online when an
-     entry has a join link or a recording exists; with none of these it is not known, and is listed as such under
-     both cards so it is never guessed into one. */
-  const inPersonCache = { rows: null, set: new Set() };
-  const titledInPerson = (it) => {
-    const rows = dataOf('cal_inperson') || [];
-    if (inPersonCache.rows !== rows) { inPersonCache.rows = rows; inPersonCache.set = new Set(rows.map((r) => String(r.zid) + '|' + String(r.day))); }
-    return Boolean(it.contactId) && inPersonCache.set.has(String(it.contactId) + '|' + it.on);
-  };
-  const modeOf = (it) => (it.cal.some((c) => c.mode === 'in_person') || titledInPerson(it) ? 'inperson'
-    : it.cal.some((c) => c.mode === 'online') ? 'online'
-      : it.cal.some((c) => c.src === 'Fireflies') ? 'online' : 'unknown');
+     from Teams (the Dec 14 meeting that showed this did). A meeting is in person when its title says so or an entry
+     carries a place; otherwise online when an entry has a join link or a recording exists; with none of these it is
+     not known, and is listed as such under both cards so it is never guessed into one. */
+  const modeOf = (it) => (it.cal.some((c) => c.mode === 'in_person') ? 'inperson'
+    : it.cal.some((c) => c.mode === 'online' || c.how === 'recording') ? 'online' : 'unknown');
   const seenIn = (it) => {
-    const src = new Set(it.cal.map((c) => c.src));
     const summed = it.cal.some((c) => c.ff && (c.ff.summary || c.ff.actions));
-    const out = SRC_ORDER.filter((s) => src.has(s)).map((s) => (s === 'Fireflies' && summed ? 'Fireflies summary' : s));
+    const out = [...new Set([...it.cal].sort(byHow).map((c) => (c.how === 'recording' && summed ? c.src + ' summary' : c.src)))];
     if (it.notes.length) out.push('the bot’s note');
     return out.join(', ');
   };
@@ -1135,11 +1085,11 @@
     if (it.z) meta.push(it.z.priority ? 'P' + it.z.priority : 'Priority not set', 'Owner ' + (it.z.assigned || 'Not assigned'));
     if (!it.notes.length) box.append(el('p', 'cc-spk-fu-meta', meta.join(' · ')));
     const ul = el('ul', 'cc-spk-mtsrc');
-    [...it.cal].filter((c) => !(c.ff && (c.ff.summary || c.ff.actions))).sort((a, b) => a.t - b.t || SRC_ORDER.indexOf(a.src) - SRC_ORDER.indexOf(b.src)).forEach((c) => {
+    [...it.cal].filter((c) => !(c.ff && (c.ff.summary || c.ff.actions))).sort((a, b) => a.t - b.t || byHow(a, b)).forEach((c) => {
       const bits = [c.src, timeFmt.format(new Date(c.t)) + ' CT'];
       if (c.title) bits.push('“' + scrub(c.title) + '”');
-      if (c.src === 'Zoho' && c.done) bits.push('Completed in Zoho');
-      if (c.mode === 'online') bits.push(c.src === 'Zoho' ? 'online, join link on the meeting' : 'online');
+      if (c.done) bits.push('Completed in Zoho');
+      if (c.mode === 'online') bits.push(c.how === 'log' ? 'online, join link on the meeting' : 'online');
       if (c.mode === 'in_person') bits.push('in person' + (c.place ? ' at ' + scrub(c.place) : ''));
       if (c.cals) bits.push('on ' + c.cals.split(',').filter(Boolean).map((x) => x + '@').join(', '));
       ul.append(el('li', null, bits.join(' · ')));
@@ -1204,7 +1154,7 @@
       list.forEach((it) => ul.append(row(it)));
       box.append(ul);
     });
-    if (onClose) box.append(el('p', 'cc-spk-fu-src', 'B2B partners only. A meeting counts when a team calendar entry that was not cancelled has passed, a recording of ' + MIN_CALL_MIN + ' minutes or more exists, or Zoho says Completed. In person when the title says so or the entry carries a place.'));
+    if (onClose) box.append(el('p', 'cc-spk-fu-src', 'B2B partners only. A meeting counts when a team calendar entry that was not cancelled has passed, a recording of five minutes or more exists, or Zoho says Completed. In person when the title says so or the entry carries a place.'));
     reset.disabled = !entries.some((it) => OPEN.has(it.key));
     return box;
   };

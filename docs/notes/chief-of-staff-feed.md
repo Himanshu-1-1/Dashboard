@@ -1,16 +1,16 @@
 # The Chief of Staff feed
 
-Files: `scripts/cos_feed.mjs`, `scripts/cos_feed_run.vbs`, `scripts/cos_feed_setup.ps1`, `scripts/open_feed.mjs`, `scripts/one_person.mjs`, `scripts/merged_contacts.json`, `scripts/li_chat.mjs`, `scripts/feed_tidy.mjs`, `scripts/mail_words.mjs`, `scripts/feed_derive.mjs`, `scripts/scrub_rules.mjs`, `scripts/compare_sources.py`, `scripts/b2b_mail.py`, `scripts/b2b_cal.py`, `scripts/b2b_cal_task.md`, `scripts/cos_fn_report_spec.md`, `scripts/cos_day_digest_spec.md`, `artifact/cos.js`, `artifact/cos.css`
+Files: `scripts/cos_feed.mjs`, `scripts/cos_feed_run.vbs`, `scripts/cos_feed_setup.ps1`, `scripts/mail_words.mjs`, `scripts/feed_derive.mjs`, `scripts/scrub_rules.mjs`, `scripts/compare_sources.py`, `scripts/b2b_mail.py`, `scripts/b2b_cal.py`, `scripts/b2b_cal_task.md`, `scripts/cos_fn_report_spec.md`, `scripts/cos_day_digest_spec.md`, `artifact/cos.js`, `artifact/cos.css`
 
 Tests: `tests/one-person.test.mjs`, `tests/li-chat.test.mjs`, `tests/feed-tidy.test.mjs`, `tests/feed-derive.test.mjs`, `tests/scrub-rules.test.mjs`, `tests/cos-feed-pending.test.mjs`, `tests/cos-feed-place.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 29, 2026)
 
-- Anything that opens the history goes through `openFeed` (`scripts/open_feed.mjs`) with the full list of Zoho contacts: one record per person, LinkedIn chats a message at a time, who really sent each item.
+- Anything that opens the history goes through `openFeed` (`integration/open.mjs`) with the full list of Zoho contacts: one record per person, LinkedIn chats a message at a time, who really sent each item. Those steps are part of the integration layer since Dec 29, 2026 ([A system between the sources and the dashboard](integration-layer.md#a-system-between-the-sources-and-the-dashboard)).
 - Who wrote an item is its `sender`, never the direction of a mailbox: our own email lands as inbound in every other team mailbox.
 - `cos_feed.mjs` runs every hour on Hemang's laptop from `C:\cos-dashboard-feed`. The copy here is the one to change: try it with `--dry-run` on a copy of the bot's database, copy it over, and compare the two by hash. Installing it needs his yes.
 - A second record of someone, under another mailbox, joins the first by their phone, by their full name with the same mailbox name at the same firm, or by their full name at an email domain that is theirs or spells their company. A name alone never joins two records.
-- After merging two contacts in Zoho, add the pair to `scripts/merged_contacts.json`.
+- After merging two contacts in Zoho, add the pair to `integration/merged_contacts.json`.
 - `C:\chief-of-staff` is the bot's own repository and is never changed from here. What it should do is asked for in `scripts/cos_*_spec.md` and `cos_note_contract.md`.
 - The mail and calendar scripts (`b2b_mail.py`, `b2b_cal.py`) are retired since Nov 9, 2026 and kept only so they can be turned on again.
 
@@ -125,7 +125,7 @@ The snapshot is out of date again within days: the lasting fix is for the laptop
 The Chief of Staff bot files a LinkedIn conversation as one block a scan ("Chat with: …", then every message, ours as "Me: …"), as one item **sent by the other person**.
 So a chat that ended on our own message read as a message from them: 553 of the 674 LinkedIn chats on the live feed that day.
 Every LinkedIn record in the feed is such a block, and it is why drafts thanked people for notes they never wrote, why the who-is-waiting lists ran long, and why 452 of the 1,242 one-line "Latest conversation" lines printed the top of the block.
-`scripts/li_chat.mjs` (pure, `tests/li-chat.test.mjs`) takes each block apart into one item per message, each with the right sender, `from` and `dir`, its own time (the block gives a clock with no time zone: read as Central, as India time when Central would put it after the scan that found it) and the order of the block kept; a message two scans hold is kept once and a promise tied to the dropped copy follows it; whose account "Me" is comes from the bot's notes, and where it stays open the message is ours with nobody named (`NOBODY`, shown as Our side, never a person in a list).
+`integration/connectors/linkedin.mjs` (pure, `tests/li-chat.test.mjs`) takes each block apart into one item per message, each with the right sender, `from` and `dir`, its own time (the block gives a clock with no time zone: read as Central, as India time when Central would put it after the scan that found it) and the order of the block kept; a message two scans hold is kept once and a promise tied to the dropped copy follows it; whose account "Me" is comes from the bot's notes, and where it stays open the message is ours with nobody named (`NOBODY`, shown as Our side, never a person in a list).
 `lock_site.mjs` runs it before anything counts and rewrites the one-line digests (`digestLines`); the five daily jobs that read the feed run it when they open it.
 Anything already apart passes through untouched, so nothing breaks when the bot changes its side.
 
@@ -163,7 +163,7 @@ It is a side list: when it cannot be built the feed goes out without it and the 
 
 *Part of [Today's queue reads what was said, on every channel](follow-up-lists.md#todays-queue-reads-what-was-said-on-every-channel).*
 
-**The bot's history in one shape** (`scripts/feed_tidy.mjs`, pure; run right after `li_chat.mjs` in the lock step and in the five jobs that open the feed).
+**The bot's history in one shape** (`integration/kinds.mjs`, pure; run right after `integration/connectors/linkedin.mjs` in the lock step and in the five jobs that open the feed).
 The bot names a sender three ways and some readers knew one of them: in December 673 of the 1,089 emails our side sent were nobody's, so to the drafts job and Founder Network Today a thread we had answered read as waiting on us.
 Every item now names its sender in the role `sender`.
 An answer to an invitation keeps only the words a person added, usually none; any other notice a system sends in somebody's name carries `auto`, which is contact and never a message to answer.
@@ -187,16 +187,16 @@ A merge in Zoho keeps one contact and deletes the other.
 Zoho moves the meetings and the notes across, but the Chief of Staff bot goes on tying its person to the contact that is gone, and so do the lists kept by contact id, so everything said on that side showed on nobody: 41 people with 1,807 messages on the live history that day, 18 of them in touch in the last 120 days.
 The bot also holds some people twice, under their name and under an address a booking used, and the pages that open the history (the contact brief, Partner view) read one record per contact, so half of it was missing there.
 
-- **One way in** (`scripts/open_feed.mjs`, `openFeed`): the build and every job that opens the history use it, in three steps: one record per person (`scripts/one_person.mjs`), a LinkedIn chat a message at a time (`li_chat.mjs`), who sent each item (`feed_tidy.mjs`).
+- **One way in** (`integration/open.mjs`, `openFeed`): the build and every job that opens the history use it, in three steps: one record per person (`integration/people.mjs`), a LinkedIn chat a message at a time (`integration/connectors/linkedin.mjs`), who sent each item (`integration/kinds.mjs`).
   A step that fails warns and leaves the history as it was.
   Give it the full contact list: with part of it, everyone outside that part would be called gone; with none, the first step is left out.
-- **Which contact was kept** (`survivors`): a merge we know of, chains included (`scripts/merged_contacts.json`, record ids only), else the one contact carrying their email in any of its address fields, else their phone together with a word of their name, else their exact full name when exactly one contact has it and the two companies, where both are known, have a word in common.
+- **Which contact was kept** (`survivors`): a merge we know of, chains included (`integration/merged_contacts.json`, record ids only), else the one contact carrying their email in any of its address fields, else their phone together with a word of their name, else their exact full name when exactly one contact has it and the two companies, where both are known, have a word in common.
   Nobody is guessed between two.
   Checked against the bot's own copy of 149 deleted contacts: 115 had exactly one living contact of the same name, 26 of those agreed on an address, a phone or a profile, and none disagreed.
 - **One record** (`onePerson`): every record tied to one contact becomes one; the bot's own record of them stands, takes what the others hold, and keeps their ids in `was` (the team file and `teamOf` look there).
   `repoint` does the same for the sixteen lists kept by contact id outside the history (`LISTS`: call summaries, drafts, briefs, reviewed LinkedIn conversations, Telegram names, the people list, the sheet imports and others).
   Our own team is never joined.
-- **When you merge contacts through the connector, add the pair** `[gone, kept]` to `merged_contacts.json`.
+- **When you merge contacts through the connector, add the pair** `[gone, kept]` to `integration/merged_contacts.json`.
   A pair waits quietly while its first contact still exists, so it can go in before the merge.
 - **Two colleagues with one first name were read as one person** (since Dec 10, found on the live data the same evening: two such pairs).
   An address on a shared meeting was tied to a contact at that company when the mailbox merely started with their first name.
@@ -209,7 +209,7 @@ The bot also holds some people twice, under their name and under an address a bo
 - **Merged to `main` on Dec 23, 2026 at 19:25 UTC (`b688804`; Hemang: "Sure")**; the site build and the leak guard passed, and the build's log gave the numbers above (35 traced, 33 joined, 3 tied for the first time).
   The live page drew all 19 tabs with no error.
   **The 13 merges were made in Zoho the same hour**, one at a time through the connector, with every record saved before and compared after in code: only the values carried over changed, and all 14 meetings and 65 notes stand on the contact that was kept.
-  The build after them traced 45 people, 10 of them by `merged_contacts.json`, and all 61 messages and calls and 8 calendar meetings of the other side stand on the kept person.
+  The build after them traced 45 people, 10 of them by `integration/merged_contacts.json`, and all 61 messages and calls and 8 calendar meetings of the other side stand on the kept person.
 
 ## One person with several mailboxes
 
@@ -217,7 +217,7 @@ The bot also holds some people twice, under their name and under an address a bo
 The bot keeps one record per address. When someone writes from two mailboxes of one firm and Zoho holds only one of the addresses, the second record is tied to no contact, or to an old Lead, and what was said there shows on nobody.
 In the case found, a contact's last email read as three weeks old although we had written to each other and met the week before.
 
-`matchPeople` (`scripts/feed_derive.mjs`), which already tied a record by the bot's own link, by one exact address and by the full name at the same company, now also ties it by:
+`matchPeople` (`integration/match.mjs`), which already tied a record by the bot's own link, by one exact address and by the full name at the same company, now also ties it by:
 
 1. **their phone**, when it carries their first name (a family can share a phone and a last name);
 2. **their full name with the same words before the @ at another domain of the same firm** (`oneFirm`: the domains' own words begin alike);
@@ -227,10 +227,10 @@ Free mail (Gmail, Outlook and the like) counts for none of the three, two contac
 It was caught by reading the 23 people it had joined, one by one, on the live history, and that message was written again.
 
 **Measured on the live history**: 49 second records joined (42 before), 23 people tied for the first time (3 before): 20 of them work at one client group with several domains, and the other few were each checked by hand.
-The build's log now says how each was tied, in numbers (`HOW` in `one_person.mjs`).
+The build's log now says how each was tied, in numbers (`HOW` in `integration/people.mjs`).
 
 **A booking tool's reminder** ("A reminder for our upcoming meeting"), sent in the other person's name, was read as a message of theirs, and a reply thanked them for it.
-`NOTICE` in `feed_tidy.mjs` marks it `auto`, like an invitation; a reply under that title is still a person writing.
+`NOTICE` in `integration/kinds/email.mjs` marks it `auto`, like an invitation; a reply under that title is still a person writing.
 
 *For the bot's builder*: join a person's records when the same full name writes from two addresses of one company, and move a record tied to a Lead to the Contact once there is one.
 

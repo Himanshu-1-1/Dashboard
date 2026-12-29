@@ -30,13 +30,16 @@ import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { callName, dateWords, weekday } from './draft_facts.mjs';
-import { matchPeople, OUR_REL, scrub } from './feed_derive.mjs';
-import { openFeed } from './open_feed.mjs';
+import { scrub } from '../integration/common.mjs';
+import { matchPeople, OUR_REL } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
 import { cutTail } from './mail_words.mjs';
 import { SAYS, wishDays } from './wish_days.mjs';
 
-const W = createRequire(import.meta.url)('../artifact/wishes.js');
-const NOTES = createRequire(import.meta.url)('../artifact/notes-engine.js');
+const require = createRequire(import.meta.url);
+const A = require('../artifact/apps.js'); /* what each app brings, and what it is called */
+const W = require('../artifact/wishes.js');
+const NOTES = require('../artifact/notes-engine.js');
 const str = (v) => (v == null ? '' : String(v));
 const norm = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 /* w1, Dec 24, 2026, let a plain wish stand too easily: 79 of 693 held anything of the person's own. w2, an hour later, was
@@ -173,7 +176,7 @@ export const behindUs = (text) => str(text).replace(/[^.!?]+[.!?]*/g, (sentence)
 const isNewYear = (k) => /^new_year\b/.test(str(k));
 /* Two messages to people at one firm that say much the same once the wish itself is out: they may hold them side by side. */
 const runs = (t) => { const w = norm(t).replace(/^hi \w+ /, '').replace(/\b(?:merry christmas|happy holidays|happy new year|to you and your family|i (?:really )?hope|wishing you|wish you)\b/g, ' ').split(/\s+/).filter((x) => x && x !== 'and'); return new Set(w.slice(0, -3).map((_, i) => w.slice(i, i + 4).join(' '))); };
-export const alike = (a, b) => { const A = runs(a); let n = 0; runs(b).forEach((g) => { if (A.has(g)) n += 1; }); return n >= 4; };
+export const alike = (a, b) => { const own = runs(a); let n = 0; runs(b).forEach((g) => { if (own.has(g)) n += 1; }); return n >= 4; };
 /* The words a detail rests on must stand in the record, in one piece. */
 export const stands = (quote, record) => { const q = norm(quote); return q.split(' ').length >= 3 && norm(record).includes(q); };
 /* What a detail rests on may be true and still not fit a wish: a child or a job somebody wrote about long ago, or a step of
@@ -256,7 +259,7 @@ async function main() {
   /* everything the suggested messages read about a conversation: messages and calls from the bot's history, the notes and the
      WhatsApp chats filed on the contact in Zoho; each message once, however many of them hold it */
   const mate = (name) => { const f = str(name).trim().split(/\s+/)[0]; return /^\p{Lu}\p{L}{2,}$/u.test(f) && f !== 'Our' ? f : ''; };
-  const said = new Map(); const LABEL = { m365_mail: 'Email', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', telegram: 'Telegram' }; const held = new Set();
+  const said = new Map(); const held = new Set();
   const put = (on, x) => { const z = own(on); const words = norm(x.text).slice(0, 90); if (!words) return; const key = `${z}|${words}`; if (held.has(key)) return; held.add(key); if (!said.has(z)) said.set(z, []); said.get(z).push(x); };
   for (const it of feed.items || []) {
     const parts = Array.isArray(it.p) ? it.p : []; const outside = [...new Set(parts.filter(([pid]) => person.has(pid) && !ours(pid)).map((x) => x[0]))];
@@ -264,9 +267,9 @@ async function main() {
     const sender = (parts.find((x) => x[1] === 'sender') || [])[0] || it.from; const mates = [...new Set(parts.filter(([pid]) => ours(pid)).map(([pid]) => mate(person.get(pid).name)).filter(Boolean))].slice(0, 3).join(' and ');
     for (const pid of outside) {
       const m = match.get(pid); if (!m) continue; const z = str(m.zid);
-      if (it.src === 'fireflies') { if (str(it.sum).trim()) put(z, { at: it.at, ch: 'Call', who: 'call', by: mates, text: str(it.sum) }); theirLines(it.text, person.get(pid).name).forEach((text) => put(z, { at: it.at, ch: 'Call', who: 'said', text })); continue; }
-      if (!LABEL[it.src] || !(ours(sender) || sender === pid)) continue;
-      put(z, { at: it.at, ch: LABEL[it.src], who: ours(sender) ? 'us' : 'them', by: ours(sender) ? mate((person.get(sender) || {}).name) : '', text: it.src === 'm365_mail' ? cutTail(str(it.text)) : str(it.text) });
+      if (A.call(it)) { if (str(it.sum).trim()) put(z, { at: it.at, ch: 'Call', who: 'call', by: mates, text: str(it.sum) }); theirLines(it.text, person.get(pid).name).forEach((text) => put(z, { at: it.at, ch: 'Call', who: 'said', text })); continue; }
+      if (!A.wrote(it) || !(ours(sender) || sender === pid)) continue;
+      put(z, { at: it.at, ch: A.say(it), who: ours(sender) ? 'us' : 'them', by: ours(sender) ? mate((person.get(sender) || {}).name) : '', text: A.email(it) ? cutTail(str(it.text)) : str(it.text) });
     }
   }
   const lookupId = (v) => (v && typeof v === 'object' ? str(v.id) : str(v)); const NOTE_CH = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', text: 'Text' };

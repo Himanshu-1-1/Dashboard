@@ -132,7 +132,7 @@ Test team file: `--team`.
   The real messages shown as examples come from the draft's own channel when it has two or more, another chat only as a fallback, and email never mixes with chats.
   **Text** is a channel of its own, with its guide, example and length; the bot reads no phone texts, so it learns only from words pasted with I sent it (none yet).
   A screenshot that does not name its app is channel `Chat`: it decides no channel and teaches none unless it is plainly the draft itself.
-  **A screenshot that names its app counts for that app** (`app` on every parsed note: LinkedIn, WhatsApp, Text message; used wherever a card names one); none of the 129 screenshot notes does yet, so the bot's builder is asked for it in `scripts/cos_note_contract.md` §4, with the account and clock at the top of a LinkedIn block, which `li_chat.mjs` already reads.
+  **A screenshot that names its app counts for that app** (`app` on every parsed note: LinkedIn, WhatsApp, Text message; used wherever a card names one); none of the 129 screenshot notes does yet, so the bot's builder is asked for it in `scripts/cos_note_contract.md` §4, with the account and clock at the top of a LinkedIn block, which `integration/connectors/linkedin.mjs` already reads.
 - **What the sources held that day** (our own messages in 240 days, approximate): email 216 to 78 people, LinkedIn 763 to 446, WhatsApp 1,300 to 66, screenshots 148 to 63.
   Comparisons of a draft with what was sent: 37 on record, 26 LinkedIn, 7 email, 4 WhatsApp, and no rule in force since learning restarted, so email learning is thin until more goes out.
 - **What reading the 40 drafts showed, and what changed.**

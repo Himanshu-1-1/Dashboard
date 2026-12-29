@@ -876,11 +876,11 @@ span.dash-skeleton, b.dash-skeleton { display: inline-block; min-width: 2.5ch; }
     }
   };
   /* Datasets a build may not carry at all: seeded empty so a calc that reads one gets rows, not an error. */
-  const DS_DEFAULTS = { week_done: [], wish_days: [], wish_people: [], wish_drafts: [], coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], b2b_cal: [], b2b_ff: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], cal_all: [], touch_all: [], call_solo: [], call_days: [], meet_days: [], cal_inperson: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
+  const DS_DEFAULTS = { week_done: [], wish_days: [], wish_people: [], wish_drafts: [], coach_library: [], call_scores: [], wi_research: [], wi_mack: [], li_sync: [], all_meetings: [], p3_log: [], li_dm: [], li_outreach: [], cos_digest: [], deal_stage_history: [], contact_notes: [], li_invites: [], li_twoway: [], res_people: [], res_candidates: [], res_firms: [], res_li: [], account_caps: [], acct_intel: [], ff_summaries: [], cos_pending: [], deal_signals: [], fn_drafts: [], draft_learn: [], fn_tg_matches: [], deal_won_steps: [], wa_threads: [], b2b_coverage: [], meet_briefs: [], build_sources: [], source_apps: [], touch_all: [], mail_days: [], feed_ties: [], missed_read: [], bb_track: [], bb_meet: [], my_tasks: [], acct_inbox: [], legal_items: [], deal_finished: [], deal_finished_ev: [], sign_done: [], ops_run: [], ts_depts: [], ts_people: [], ts_hours: [], ts_run: [], pay_terms: [], pay_paid: [], pay_import: [], non_zoho: [] };
   /* Merge every source into one set of datasets. A later source wins, as it always has, so the opened sealed file
      overrides a snapshot branch for the same dataset. The one exception: an empty list never replaces rows an
      earlier source already supplied. That matters while two pipelines feed the same dataset — the Chief of Staff
-     feed and the per-source snapshot branches both carrying b2b_cal, b2b_ff or b2b_mail during the changeover —
+     feed and the per-source snapshot branches both carrying b2b_mail during the changeover —
      because a feed run that came back empty would otherwise blank a panel the branch file still has good data for,
      silently and with no error anywhere. Which source each dataset came from, and how many rows it brought, is left
      on window.__DASH_SOURCES__ so a build can be checked from the console without unpacking the bundle. */
@@ -7728,6 +7728,8 @@ dash.calc('attention', {
 </script>
 
 <script>window.CC_MAIL_PRIVATE = true; /* B2B Today: say so when the sealed email history isn't in this build */</script>
+<script src="apps.js"></script>
+<script src="meetings.js"></script>
 <script src="b2b-today.js"></script>
 <script>/* the cards moved from the B2B Campaign tab sit after Business from Referral Partners */
 (() => { const c = document.getElementById('b2-camp'), a = document.getElementById('b2-rb'); if (c && a) a.after(c); })();</script>

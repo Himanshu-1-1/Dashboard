@@ -94,7 +94,6 @@
       for (const r of inp.bb) { if (!r || r.kind !== 'lead' || !r.s) continue; const s = zOnly(bySlug.get(str(r.s).toLowerCase())); if (s) putOut(s, r.lo || r.fo, 'LinkedIn', 'Box Byte'); }
     }
     for (const m of inp.sent || []) { const s = zOnly(m.zid); if (s) putOut(s, m.exact === false && m.day ? m.day : m.t, m.channel || 'Marked sent', m.by, { mark: true }); }
-    for (const m of inp.zmeet || []) { const s = zOnly(m.Who_Id_id); if (!s) continue; const t = Date.parse(m.Start_DateTime); putHeld(s, t); putNext(s, t); }
     for (const m of inp.mtg || []) { const s = zOnly(m.id); if (!s) continue; if (m.last) putHeld(s, Date.parse(m.last + 'T18:00:00Z')); if (m.next) putNext(s, Date.parse(m.next)); }
 
     /* Claude's read: the drafts job by Zoho id, the read for everyone else by key */
@@ -240,12 +239,11 @@
     const V = typeof window.CC_MEET_VOID === 'function' ? window.CC_MEET_VOID : null;
     const ctDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: R.SET.tz });
     const gone = (zid, at, src) => { const t = Date.parse(at); return Boolean(V && zid && Number.isFinite(t) && t <= Date.now() && V(String(zid), ctDay(t), src)); };
-    const zmeet = rowsOf('meetings').filter((m) => !gone(m.Who_Id_id, m.Start_DateTime, { zoho: m.Meeting_Status === 'Completed', fireflies: false }));
     /* the page's one list of meetings held and booked, for everyone in Zoho */
     const shared = rowsOf('met_days');
     const metLast = new Map(shared.map((r) => [String(r.id), r.last]));
     const touchOk = touch.map((r) => (shared.length && r.zid ? Object.assign({}, r, { held: null, call: metLast.get(String(r.zid)) ? r.call : null }) : r)).map((r) => (r.zid && r.held && gone(r.zid, r.held, { zoho: false, fireflies: false }) ? Object.assign({}, r, { held: null }) : r));
-    const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, zmeet: shared.length ? [] : zmeet, mtg: shared.length ? shared : rowsOf('mtg_people'), bb: rowsOf('bb_track'),
+    const people = R.flagsOf({ now: Date.now(), contacts, touch: touchOk, sides, li: rowsOf('li_dm'), wa: rowsOf('wa_threads'), sent, mtg: shared, bb: rowsOf('bb_track'),
       intros: rowsOf('introductions'), deals: rowsOf('rb_rows'), drafts: rowsOf('fn_drafts'), reads: rowsOf('missed_read'), skipped: (k) => skip.has(k), closed: window.CC_FOLLOW ? window.CC_FOLLOW.closedIndex(marks) : null });
     memo = { sig, people };
     return people;
