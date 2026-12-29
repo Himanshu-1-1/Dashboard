@@ -21,6 +21,7 @@ Tests: `tests/myday.test.mjs`, `tests/day-list.test.mjs`, `tests/marks.test.mjs`
 - [Meetings for everyone, and Possibly missed](follow-up-lists.md#meetings-for-everyone-and-possibly-missed)
 - [Roles, and each login's own part of the data](logins-and-roles.md#roles-and-each-logins-own-part-of-the-data)
 - [Who is in the wrong Priority](b2b-tab.md#who-is-in-the-wrong-priority) (a mark of its own, `prio_ok`)
+- [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): one line on My day while somebody who tried it is in no Zoho record
 
 Oldest first below; where two entries disagree, the newer one stands.
 

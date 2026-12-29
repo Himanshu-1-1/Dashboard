@@ -65,6 +65,28 @@ test('only a public website over https is ever read', () => {
   ['ftp://northwind.io/x', 'https://user:pw@northwind.io/', 'https://192.168.1.4/x.png', 'https://northwind.io:8443/x', 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'file:///etc/passwd'].forEach((u) => assert.equal(safeUrl(u, 'https://northwind.io/'), null, u));
 });
 
+test('a logo drawn in the page, named in its description or kept as a data address is found too', () => {
+  const drawn = `<header><a class="navbar-brand" href="/"><svg viewBox="0 0 90 30" onload="steal()"><script>steal()</script><use href="#x"/></svg><svg viewBox="0 0 90 30" onload="steal()"><script>steal()</script><path d="M0 0h9v9z" fill="#0a5"/><a href="https://bad.example/x"><text>Acme</text></a></svg></a>
+    <button><svg viewBox="0 0 9 9"><path d="M1 1h7"/></svg></button><div class="partner-logos"><svg><path d="M0 0h1"/></svg></div></header>`;
+  const one = candidatesFrom(drawn, 'https://acme.io/').candidates;
+  assert.equal(one.length, 2, 'the drawing and the favicon, not the button, the partner or the one that points elsewhere');
+  const svg = decodeURIComponent(one[0].url.replace('data:image/svg+xml,', ''));
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') && svg.includes('fill="#0a5"'));
+  assert.ok(!/steal|onload|bad\.example/.test(svg), 'nothing that could run or load something is left in it');
+  const both = `<header><a class="logo"><svg viewBox="0 0 9 9"><path d="M0 0h9"/></svg></a></header><footer><img class="logo-small" src="/small.png"></footer>`;
+  assert.deepEqual(candidatesFrom(both, 'https://acme.io/').candidates.map((c) => c.url.slice(0, 18)).slice(0, 2), ['data:image/svg+xml', 'https://acme.io/sm'], 'the one that stands first on the page comes first');
+  const link = candidatesFrom('<header><a class="brand" href="/"><img src="/_astro/abc.webp" alt=""></a></header><div class="our-clients"><img class="logo" src="/theirs.png"></div><p class="brand">We <b>build</b></p><img src="/team.jpg" alt="Us">', 'https://acme.io/').candidates.map((c) => c.url);
+  assert.deepEqual(link, ['https://acme.io/_astro/abc.webp', 'https://acme.io/favicon.ico'], 'a picture inside the link called brand is the logo, a client’s is not');
+  const t0 = performance.now(); candidatesFrom('<svg class="logo">'.repeat(22000), 'https://acme.io/'); assert.ok(performance.now() - t0 < 150, 'a page that never closes its drawings is not read over and over');
+  const said = `<script type="application/ld+json">{"@graph":[{"@type":"Organization","name":"Acme","logo":{"@type":"ImageObject","url":"/media/acme.png"}}]}</script><script type="application/ld+json">{ not json</script><link rel="apple-touch-icon" href="/t.png">`;
+  assert.deepEqual(candidatesFrom(said, 'https://acme.io/').candidates.map((c) => c.url).slice(0, 2), ['https://acme.io/media/acme.png', 'https://acme.io/t.png']);
+  assert.equal(candidatesFrom('<script type="application/ld+json">{"logo":"http://10.0.0.5/l.png"}</script>', 'https://acme.io/').candidates.length, 1, 'an address inside a network is not read from there either');
+  const own = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(candidatesFrom(`<img class="site-logo" src="${own}">`, 'https://acme.io/').candidates[0].url, own);
+  assert.equal(candidatesFrom(`<img class="hero" src="${own}"><img class="logo" src="data:text/html,x">`, 'https://acme.io/').candidates.length, 1, 'only a picture that is called a logo');
+  assert.ok(candidatesFrom('<div class="logo">' + '<svg><path d="M0 0"/></svg>'.repeat(30) + '</div>', 'https://acme.io/').candidates.length <= LIMITS.candidates);
+});
+
 test('a home page gives its logo candidates best first, its name and its color', () => {
   const html = `<html><head><title>Northwind Traders | Freight you can plan around</title>
     <meta property="og:site_name" content="Northwind &amp; Co">

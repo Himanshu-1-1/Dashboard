@@ -10,6 +10,8 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'free-demo/worker/schema.sql'
+      - 'scripts/d1_id.mjs'
       - 'scripts/lock_kdf.mjs'
       - 'scripts/draft_check.mjs'
       - 'scripts/mail_words.mjs'
@@ -37,22 +39,15 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs tests/claude-api.test.mjs tests/draft-check.test.mjs
+        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs tests/claude-api.test.mjs tests/draft-check.test.mjs tests/free-demo-list.test.mjs
 
-      - name: Find or create the database
+      - name: Find or create the databases
         run: |
+          # The dashboard's own, and the free demo's (free-demo/worker), which this backend only reads the sign-ups from.
           set -euo pipefail
-          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
-          pick='let s="";process.stdin.on("data",(c)=>{s+=c}).on("end",()=>{const j=JSON.parse(s);if(!j.success){console.error(JSON.stringify(j.errors));process.exit(1)}const r=Array.isArray(j.result)?j.result.find((d)=>d.name==="dash-ask"):j.result;process.stdout.write(r&&r.uuid?r.uuid:"")})'
-          id=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/d1/database?name=dash-ask&per_page=50" | node -e "$pick")
-          if [ -z "$id" ]; then
-            id=$(curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$api/d1/database" -d '{"name":"dash-ask"}' | node -e "$pick")
-            echo "Created the dash-ask database."
-          else
-            echo "The dash-ask database already exists."
-          fi
-          [ -n "$id" ] || { echo "::error::No database id came back from Cloudflare."; exit 1; }
-          sed -i "s/__D1_ID__/$id/" backend/wrangler.toml
+          own=$(node scripts/d1_id.mjs dash-ask)
+          free=$(node scripts/d1_id.mjs dash-free-demo)
+          sed -i "s/__D1_ID__/$own/; s/__D1_FREE_ID__/$free/" backend/wrangler.toml
 
       - name: Find the workers.dev address
         run: |
@@ -71,7 +66,10 @@ jobs:
 
       - name: Create the tables
         working-directory: backend
-        run: npx --yes wrangler@4 d1 execute dash-ask --remote --file schema.sql --yes
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute dash-ask --remote --file schema.sql --yes
+          npx --yes wrangler@4 d1 execute dash-free-demo --remote --file ../free-demo/worker/schema.sql --yes
 
       - name: Carry the logins over (once)
         env:
@@ -217,6 +215,10 @@ jobs:
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$ASK_URL/logins/brand/grab" -H 'content-type: application/json' -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth" -d '{"site":"example.com"}')
           [ "$code" = "403" ] || { echo "::error::Reading a website for a demo login's logo did not refuse the deploy check (HTTP $code)."; exit 1; }
           echo "The logo grab refuses the deploy check: HTTP $code"
+          # Who signed up for the free demo: the deploy check may not read the list.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$ASK_URL/free-demo" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
+          [ "$code" = "403" ] || { echo "::error::The free demo's sign-ups did not refuse the deploy check (HTTP $code)."; exit 1; }
+          echo "The free demo's sign-ups refuse the deploy check: HTTP $code"
           own=$(curl -sS --max-time 30 "$ASK_URL/brand" -H 'x-cc-user: Deploy check' -H "x-cc-auth: $auth")
           echo "$own" | grep -q '"brand":null' || { echo "::error::The route a demo login reads its own look from did not answer as expected."; exit 1; }
           echo "A login with no brand is told so."

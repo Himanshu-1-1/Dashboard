@@ -6,6 +6,9 @@
 //       writes DATA_ROOT, ANTHROPIC_API_KEY and, while the shared passcode is set, TEAM_VHASH for
 //       `wrangler secret bulk`, plus the ZOHO_WRITE_ secrets and REFRESH_GH_TOKEN when they are set, and BUILD (the
 //       commit, from GITHUB_SHA) for the deploy check
+//   MAIL_KEY=... [M365_TENANT_ID=... M365_CLIENT_ID=... M365_CLIENT_SECRET=...] node backend/derive.mjs free-demo <out.json>
+//       writes what the free demo's own Worker needs (free-demo/worker): a key of its own, worked out one way from
+//       MAIL_KEY so nothing can be worked back from it, and the Microsoft 365 app that sends its one email when it is set
 //   MAIL_KEY=... node backend/derive.mjs deploy-auth
 //       prints the value the deploy check signs in with
 //   MAIL_KEY=... node backend/derive.mjs root-id
@@ -13,6 +16,7 @@
 //   MAIL_KEY=... DASH_USERS=... [DASH_PASSCODE=...] node backend/derive.mjs seed-sql <out.sql>
 //       writes the SQL that carries the logins in DASH_USERS over to the backend, once: it inserts nothing when the
 //       backend already holds any login (Hemang, Dec 11, 2026: logins are managed on the dashboard from now on)
+import { createHmac } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { dataRootFrom, deployAuthOf, rootIdOf, verifierOf, vhashOf } from '../scripts/lock_kdf.mjs';
 
@@ -61,6 +65,16 @@ if (cmd === 'secrets') {
   if (process.env.GITHUB_SHA) out.BUILD = process.env.GITHUB_SHA;
   writeFileSync(arg, JSON.stringify(out));
   console.log(`Wrote the backend secrets file. Shared passcode: ${team ? 'set' : 'not set'}. Zoho changes: ${have.length ? 'on' : 'off'}. Rebuild after a change: ${out.REFRESH_GH_TOKEN ? 'on' : 'off'}.`);
+} else if (cmd === 'free-demo') {
+  if (!arg) fail('usage: derive.mjs free-demo <out.json>');
+  const out = { DEMO_KEY: createHmac('sha256', rootOf()).update('free-demo-key-v1').digest('hex') };
+  const mail = ['M365_TENANT_ID', 'M365_CLIENT_ID', 'M365_CLIENT_SECRET'];
+  const have = mail.filter((k) => (process.env[k] || '').trim());
+  if (have.length && have.length < mail.length) fail('Set all three M365_ secrets or none: missing ' + mail.filter((k) => !have.includes(k)).join(', ') + '.');
+  for (const k of have) out[k] = process.env[k].trim();
+  if (process.env.GITHUB_SHA) out.BUILD = process.env.GITHUB_SHA;
+  writeFileSync(arg, JSON.stringify(out));
+  console.log(`Wrote the free demo's secrets file. Email: ${have.length ? 'on' : 'off, so sign-up stays closed'}.`);
 } else if (cmd === 'deploy-auth') {
   process.stdout.write(deployAuthOf(rootOf()));
 } else if (cmd === 'root-id') {
@@ -101,4 +115,4 @@ WHERE NOT EXISTS (SELECT 1 FROM login_log WHERE action = 'import') AND EXISTS (S
   }
   writeFileSync(arg, lines.join('\n') + '\n');
   console.log(`Wrote the carry-over for ${rows.length} login${rows.length === 1 ? '' : 's'}; it inserts nothing if the backend already holds any.`);
-} else fail('usage: derive.mjs secrets <out.json> | deploy-auth | root-id | seed-sql <out.sql>');
+} else fail('usage: derive.mjs secrets <out.json> | free-demo <out.json> | deploy-auth | root-id | seed-sql <out.sql>');

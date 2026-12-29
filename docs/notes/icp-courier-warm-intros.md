@@ -12,6 +12,7 @@
 - [LinkedIn sync across campaigns](linkedin-and-networks.md#linkedin-sync-across-campaigns)
 - [One meeting rule and one count on every tab](meetings-and-briefs.md#one-meeting-rule-and-one-count-on-every-tab)
 - [The dashboard reviewed as a person would use it, and what was built from it](rounds.md#the-dashboard-reviewed-as-a-person-would-use-it-and-what-was-built-from-it)
+- [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): who signed up stands at the top of the ICP tab
 
 Oldest first below; where two entries disagree, the newer one stands.
 

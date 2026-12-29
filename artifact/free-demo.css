@@ -1,0 +1,17 @@
+/* Who signed up for the free demo (free-demo.js; Hemang, Dec 29, 2026). Page tokens only. */
+.cc-sg-wrap { overflow-x: auto; }
+.cc-sg-tbl td { vertical-align: top; }
+.cc-sg-tbl td b { font-weight: 600; }
+.cc-sg-tbl small { display: block; margin-top: 2px; color: var(--color-fg-muted); font-size: 13px; overflow-wrap: anywhere; }
+.cc-sg-tbl a { color: inherit; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+.cc-sg-tbl a.cc-go { text-decoration: none; }
+.cc-sg-tbl td:first-child { min-width: 14rem; }
+.cc-sg-tbl td:nth-child(3) { min-width: 15rem; max-width: 24rem; }
+.cc-sg-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-sg-note, .cc-sg-dim { margin: 0; font-size: 14px; color: var(--color-fg-muted); }
+.cc-sg-more > summary { cursor: pointer; font-size: 14px; color: var(--color-fg-muted); padding: 4px 0; }
+.cc-sg-not { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.cc-sg-not b { font-weight: 600; }
+.cc-sg-day { margin: 8px 0 0; }
+/* a phone restacks the table by itself (phone.js) */
+@media (max-width: 1100px) { .cc-sg-tbl td:is(:first-child, :nth-child(3)) { min-width: 0; } }

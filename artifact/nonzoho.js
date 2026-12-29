@@ -158,7 +158,13 @@
   const splitName = (n) => { const w = str(n).replace(/\s+/g, ' ').trim().split(' '); return w.length > 1 ? { first: w.slice(0, -1).join(' '), last: w[w.length - 1] } : { first: w[0] || '', last: '' }; };
   const openAdd = (key) => {
     const r = rowOf(key);
-    if (!r || !canAdd()) return;
+    if (r) addForm(r, { after: (id) => { st.added.set(key, { id, by: (window.CC_USER && window.CC_USER.name) || 'you' }); render(); },
+      done: 'The bot files their LinkedIn messages as notes on its next run, and they leave this list on the next feed update.' });
+  };
+  /* The dialog itself. Another list may hand over somebody of its own (free-demo.js: a sign-up): { name, company, emails,
+     demo, icp, b2b, priority }, with `after` for the new record's id and `done` for what happens next. */
+  const addForm = (r, how) => {
+    if (!canAdd()) return;
     const z = zc();
     const opts = (z.options && z.options()) || {};
     const nm = splitName(r.name);
@@ -170,11 +176,13 @@
     const company = inp(r.company, 120);
     const li = inp((profileOf(r) || {}).url || '', 300);
     const email = inp(r.emails && r.emails[0], 254);
-    const b2b = el('input'); b2b.type = 'checkbox'; b2b.checked = true;
+    const b2b = el('input'); b2b.type = 'checkbox'; b2b.checked = r.b2b !== false;
     const b2bLab = el('label', 'cc-nz-check'); b2bLab.append(b2b, document.createTextNode(` Add the B2B tag (${str(opts.b2b_tag) || 'May 2026 - 100 B2B'})`));
+    const icp = el('input'); icp.type = 'checkbox'; icp.checked = Boolean(r.icp);
+    const icpLab = el('label', 'cc-nz-check'); icpLab.append(icp, document.createTextNode(' Add the ICP Prospecting tag (2026ICP)'));
     const pri = el('select', 'cc-nz-in');
     pri.append(new Option('No Priority', ''), ...(Array.isArray(opts.new_priority) ? opts.new_priority : ['1', '3', '5', '9']).map((v) => new Option('Priority ' + v, v)));
-    pri.value = '5';
+    pri.value = r.priority || '5';
     const own = el('select', 'cc-nz-in');
     own.append(new Option('No CRM owner', ''), ...(Array.isArray(opts.assigned) ? opts.assigned : []).map((v) => new Option(v, v)));
     const msg = el('p', 'cc-nz-msg-err'); msg.setAttribute('role', 'alert'); msg.hidden = true;
@@ -184,22 +192,21 @@
     form.append(
       el('p', 'cc-nz-dim', 'This creates a new Contact in Zoho now, under your name in the dashboard’s log, with what is below. Zoho is searched first for the same LinkedIn profile, name or email, and nothing is added if they are there. A contact made here cannot be removed from the dashboard.'),
       field('First name', first), field('Last name', last), field('Company', company), field('LinkedIn profile', li), field('Email', email),
-      b2bLab, field('Priority', pri), field('CRM owner', own), msg,
+      ...(r.demo ? [icpLab] : []), b2bLab, field('Priority', pri), field('CRM owner', own), msg,
     );
     const actsRow = el('div', 'cc-nz-acts'); actsRow.append(go, cancel); form.append(actsRow);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (go.disabled) return;
       go.disabled = true; go.textContent = 'Creating…'; msg.hidden = true;
-      const value = { first: first.value.trim(), last: last.value.trim(), company: company.value.trim(), linkedin: li.value.trim(), email: email.value.trim(), b2b: b2b.checked, priority: pri.value, owner: own.value, inbox: r.accounts || [] };
+      const value = { first: first.value.trim(), last: last.value.trim(), company: company.value.trim(), linkedin: li.value.trim(), email: email.value.trim(), b2b: b2b.checked, priority: pri.value, owner: own.value, inbox: r.accounts || [], ...(r.demo ? { demo: r.demo, icp: icp.checked } : {}) };
       try {
         const j = await z.createContact(value, key2);
-        st.added.set(key, { id: j.record || (j.change && j.change.record), by: (window.CC_USER && window.CC_USER.name) || 'you' });
         const done = el('div', 'cc-nz-done');
         const a = el('a', null, 'Open the new contact in Zoho'); a.href = ZOHO + 'Contacts/' + str(j.record || (j.change && j.change.record)); a.target = '_blank'; a.rel = 'noopener noreferrer';
-        done.append(el('p', null, `${value.first} ${value.last} is now a contact in Zoho${j.account && j.account.created ? ', with ' + j.account.name + ' as a new company' : ''}. The bot files their LinkedIn messages as notes on its next run, and they leave this list on the next feed update.`), a);
+        done.append(el('p', null, `${value.first} ${value.last} is now a contact in Zoho${j.account && j.account.created ? ', with ' + j.account.name + ' as a new company' : ''}. ${how.done}`), a);
         form.replaceWith(done);
-        render();
+        how.after(str(j.record || (j.change && j.change.record)));
       } catch (err) {
         if (err && err.code !== 'net') key2 = z.newKey();
         msg.textContent = (err && err.message) || 'The contact could not be created.';
@@ -496,7 +503,7 @@
     return { key: r.key, name: r.name, company: r.company || '', owner: r.accounts && r.accounts.length ? INBOX[r.accounts[0]] || '' : '', reply, at: seen ? null : r.last_in, out: seen ? null : r.last_out,
       why: reply ? `They wrote ${when(r.last_in)} on LinkedIn, and nothing from us has gone back.` : seen ? 'The bot asked to add them.' : r.last_out ? `We wrote ${when(r.last_out)} on LinkedIn.` : 'They talk with us on LinkedIn.' };
   });
-  window.CC_NZ = { open: openConversation, add: openAdd, render: draw, people: listed };
+  window.CC_NZ = { open: openConversation, add: openAdd, addPerson: addForm, canAdd, render: draw, people: listed };
   const start = () => {
     window.dash.onData(draw, 'today');
     window.addEventListener('cc-zc-change', () => { if (card.isConnected) render(); });

@@ -85,7 +85,8 @@
     img.src = url;
   });
   const fetchCandidate = async (c) => {
-    const res = await fetch(`${base()}/logins/brand/image?u=${encodeURIComponent(c.url)}`, { cache: 'no-store', headers: authHeaders() });
+    /* a logo that stood in the page itself comes as a data address: there is nothing left to fetch */
+    const res = /^data:image\//.test(c.url) ? await fetch(c.url) : await fetch(`${base()}/logins/brand/image?u=${encodeURIComponent(c.url)}`, { cache: 'no-store', headers: authHeaders() });
     if (!res.ok) throw new Error('not an image');
     return rasterize(await res.blob(), c.kind);
   };

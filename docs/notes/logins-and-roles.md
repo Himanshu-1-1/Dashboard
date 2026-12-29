@@ -23,6 +23,7 @@ Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs
 - [Payroll and TimeStation](accounting.md#payroll-and-timestation)
 - [Dec 24, 2026: the shared passcode retired, and the repository private for 38 minutes](build-and-lock.md#dec-24-2026-the-shared-passcode-retired-and-the-repository-private-for-38-minutes)
 - [The menu: five sections, and under them only the open one's tabs](page-shell.md#the-menu-five-sections-and-under-them-only-the-open-ones-tabs)
+- [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): its visitors are no logins of the dashboard, and the only people who get a password by email
 
 Oldest first below; where two entries disagree, the newer one stands.
 

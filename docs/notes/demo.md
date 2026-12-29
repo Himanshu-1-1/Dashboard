@@ -1,16 +1,17 @@
 # The demo: made-up data, demo logins and a prospect's own look
 
-Files: `demo/world.js`, `demo/demo-pre.js`, `demo/demo.js`, `demo/demo.css`, `demo/run_world.mjs`, `demo/names.mjs`, `demo/build.mjs`, `demo/guard.mjs`, `demo/deploy.yml`, `demo/package.json`, `scripts/demo_profile.mjs`, `backend/brand.js`, `artifact/brand.js`, `artifact/brand-rules.js`, `artifact/brand.css`
+Files: `demo/world.js`, `demo/demo-pre.js`, `demo/demo.js`, `demo/demo.css`, `demo/run_world.mjs`, `demo/names.mjs`, `demo/build.mjs`, `demo/guard.mjs`, `demo/deploy.yml`, `demo/package.json`, `scripts/demo_profile.mjs`, `backend/brand.js`, `backend/site_logo.js`, `artifact/brand.js`, `artifact/brand-rules.js`, `artifact/brand.css`
 
 Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.test.mjs`, `tests/brand-rules.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 29, 2026)
 
 - A demo login signs in on the live address and is handed one key, to a made-up firm that every site build makes again. No real record is ever sent to it.
 - Its people and companies are invented and checked against every real name in the build. Its counts are near ours on purpose; every dollar figure is hidden.
 - A new tab or card needs a word here: whether it is open, locked (`LOCKED` in `demo.js`) or hidden, and whether its script is left out (`LEFT_OUT` in `build.mjs`).
 - The leak guard (`demo-guard.yml`) fails when a real name, company, domain or team address is in the standalone build, which is published nowhere public.
 - A prospect's name, site or logo never goes into the repository, a test or a commit message.
+- Finding a logo on a website is `backend/site_logo.js`, shared with the free demo ([A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process)), which is another thing: anyone can sign up for it, and it runs apart from this dashboard.
 
 **Also changed by**
 
@@ -169,3 +170,19 @@ No demo login has a brand yet, and no demo login has been signed in with on live
 ## The demo after the review of Dec 27, 2026
 
 **The demo after the review of Dec 27, 2026** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). A prospect sees the same My day, Founder Network views and header. Two things were added to the made-up firm for it (`demo/world.js`): the words of the last message of every Founder Network person nobody has answered, and the week's count of people written to and heard from (`week_done`). Both come from conversations the world already made up, so no name, figure or date changed. `day-list.js` and `week-step.js` are in the demo.
+
+## A logo drawn in the page, or known by what it stands in
+
+**Asked** (Hemang, Dec 29, 2026, about the free demo): "to find the logos on the sites, consider that some logos may be PNGs, JPGs, SVGs, and keep that in mind as well."
+
+The finder moved from `backend/brand.js` into `backend/site_logo.js`, so the Logins screen and the free demo use one set of rules. Every kind of file worked already where the page linked to it. New, for both:
+
+- a logo drawn in the page itself as an SVG, or kept in it as a data address. It is handed over as a picture, where nothing in it can run, and scripts, event handlers and links are taken out of it all the same;
+- a picture that does not call itself a logo but stands in something that does (`<a class="brand">`), as on our own website;
+- the logo a page names in its own description (schema.org);
+- a picture among partners, clients or sponsors is theirs, whatever it calls itself, and is left out;
+- of several, the one that stands first on the page comes first: the one in the header.
+
+A page that never closes its drawings is read once and not over and over (310 ms before, under 1 ms now; the free plan allows 10 ms a request).
+
+**Checked:** `tests/brand.test.mjs`, seven tests on made-up pages. **Not known:** websites that put their logo in as a CSS background or draw the page with scripts still give none, and the page then asks for a file. **Undo:** the new rules are `standsIn`, `drawnLogos` and `describedLogos`; without them the finder is what it was.

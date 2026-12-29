@@ -50,6 +50,9 @@ site/spoke.js
 site/spoke.css
 site/nonzoho.js
 site/nonzoho.css
+site/free-demo.js
+site/free-demo.css
+free-demo/worker/public/
 site/p3check.js
 site/p3check.css
 site/p3quiet.js
