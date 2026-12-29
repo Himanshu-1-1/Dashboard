@@ -97,6 +97,8 @@ site/nav.js
 site/nav.css
 site/rail.js
 site/rail.css
+site/glass.js
+site/glass.css
 site/health.css
 site/*.bin
 site/target.js
