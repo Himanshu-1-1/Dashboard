@@ -122,8 +122,10 @@ test('the bot’s own list of B2B meetings adds the place, and a partner named o
   assert.equal(rule(rows, '104').held.size, 1, 'his entry holds only another guest, and the subject names him');
   assert.deepEqual([rows[2].mode, rows[2].place], ['in_person', 'Cafe on Elm']);
   /* the booking's own copy, with another title and nobody on it, stands on Mack's calendar after the other was cancelled */
-  const two = make({ history: { meetings: [mt('m1', 'info@us.test', 'Canceled: Northwind lunch', at(4), ['a1'], { cancelled: true }), mt('m2', 'mack@us.test', 'Ana Ruiz and Mack Akhani', at(4), ['me'])] }, b2b_cal: [{ Zoho_Id: '100', at: '2026-12-04T15:00:00Z', cancelled: false, cals: 'info,mack', by: 'email', mode: 'online' }] }).rows;
-  assert.deepEqual([two.length, two[0].seen[0].cals, two[0].seen[0].off, two[0].mode], [1, 'info,mack', undefined, 'online']);
+  const two = make({ history: { meetings: [mt('m1', 'info@us.test', 'Canceled: Northwind lunch', at(4), ['a1', 'e1'], { cancelled: true }), mt('m2', 'mack@us.test', 'Ana Ruiz and Mack Akhani', at(4), ['me'])] }, b2b_cal: [{ Zoho_Id: '100', at: '2026-12-04T15:00:00Z', cancelled: false, cals: 'info,mack', by: 'email', mode: 'online' }] }).rows;
+  assert.deepEqual([two.length, two[0].mode], [1, 'online']);
+  assert.deepEqual([...rule(two, '100').held.keys()], ['2026-12-04'], 'hers stands');
+  assert.equal(rule(two, '104').held.size, 0, 'and the other guest was only on the one that was cancelled');
   const off = rule(rows, '101');
   assert.deepEqual([off.held.size, off.off], [0, 1]);
 });

@@ -58,12 +58,13 @@ export function read(raw, { person, match, nowMs, nameOf }) {
     const cals = str(m.cals).split(',').filter(Boolean).sort(); const off = yes(m.cancelled); const mode = m.mode === 'online' || m.mode === 'in_person' ? m.mode : null; const place = mode === 'in_person' ? str(m.place) : '';
     const near = at.get(minute(t)) || [];
     const words = str(nameOf && nameOf(z)).toLowerCase().split(/[^\p{L}']+/u).filter((w) => w.length >= 3);
-    let r = near.find((x) => x.who.includes(z) || x.also.includes(z))
-      || near.find((x) => cals.every((c) => x.cals.includes(c)) && words.some((w) => x.title.toLowerCase().includes(w)));
+    /* the entry they are on, or the one whose subject names them; one cancelled on every calendar says nothing about a second
+       booking for the same hour that stands, so that one gets a record of its own */
+    const theirs = [(x) => x.who.includes(z) || x.also.includes(z), (x) => cals.every((c) => x.cals.includes(c)) && words.some((w) => x.title.toLowerCase().includes(w))];
+    let r = theirs.map((is) => near.find((x) => (off || !x.off) && is(x))).find(Boolean);
     if (!r) { r = { id: `b2b:${z}:${minute(t)}`, src: app, kind: 'meeting', at: t, end: null, who: [], also: [], off, cals, title: '', mode: null, place: '', internal: false, series: false, people: [] }; out.push(r); if (!near.length) at.set(minute(t), near); near.push(r); }
     if (!r.who.includes(z)) { r.who = [...r.who, z]; r.also = r.also.filter((x) => x !== z); }
-    /* a copy under another title, with nobody on its guest list, is in no entry above: it too stands, and is on somebody's calendar */
-    if (!off) r.off = false; r.cals = [...new Set([...r.cals, ...cals])].sort();
+    r.cals = [...new Set([...r.cals, ...cals])].sort(); /* a copy with nobody on its guest list is in no entry above */
     if (!r.mode && mode) r.mode = mode; if (!r.place && place) r.place = place;
   }
   return out;
