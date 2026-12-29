@@ -65,7 +65,9 @@ async function within(env, now, k, max, ms, by = 1) {
   return Number(row && row.n) <= max;
 }
 const tooMany = async (env, now, k, max) => { const row = await env.DB.prepare('SELECT n FROM counts WHERE k = ?1 AND until > ?2').bind(k, now.getTime()).first(); return Boolean(row && Number(row.n) >= max); };
-const networkOf = async (env, now, req) => (await keyed(env, 'network', now.toISOString().slice(0, 10) + '|' + (req.headers.get('cf-connecting-ip') || 'none'))).slice(0, 24);
+/* One connection counts as one: an IPv6 address changes at will within its first four groups, so those are the network. */
+export const networkIn = (ip) => { const s = str(ip).toLowerCase(); if (!s.includes(':')) return s || 'none'; const [a, b] = s.split('::').map((x) => (x ? x.split(':') : [])); return (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':'); };
+const networkOf = async (env, now, req) => (await keyed(env, 'network', now.toISOString().slice(0, 10) + '|' + networkIn(req.headers.get('cf-connecting-ip')))).slice(0, 24);
 
 /* ------------------------------------------------------------------ asking for a demo */
 async function signup(env, now, req, body) {

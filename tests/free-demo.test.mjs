@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import worker, { LIMITS, emailOf, nameOf, newPassword, proofOf } from '../free-demo/worker/worker.js';
+import worker, { LIMITS, emailOf, nameOf, networkIn, newPassword, proofOf } from '../free-demo/worker/worker.js';
 import { forgetToken, letterFor, mailReady } from '../free-demo/worker/mail.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
 
@@ -48,6 +48,7 @@ test('what somebody types is read strictly', () => {
   ['', 'dana', 'dana@', '@x.com', 'dana@localhost', 'da na@x.com', 'dana@x..com', 'dana@x.com, sam@x.com', 'a..b@x.com', '.a@x.com', 'a.@x.com', 'dana@x.com\nbcc: y@x.com', '<dana@x.com>', 'dana@-x.com', 'x'.repeat(120) + '@x.com'].forEach((v) => assert.equal(emailOf(v), '', v));
   assert.equal(nameOf('  Zoë   O’Neil-Smith '), 'Zoë O’Neil-Smith'); assert.equal(nameOf('李 小龙'), '李 小龙');
   assert.equal(nameOf('<b>Win</b> $500 at http://bad.example/x'), 'b Win b at http bad example x', 'nothing that could be a link or markup is left'); assert.equal(nameOf('1234 !!'), ''); assert.ok(nameOf('a'.repeat(300)).length <= 50);
+  assert.deepEqual(['203.0.113.7', '2001:db8:1:2:aaaa:bbbb:cccc:dddd', '2001:0db8:0001:0002::9', '2001:db8::1', '2001:db8:0:0:5::', '::1', ''].map(networkIn), ['203.0.113.7', '2001:db8:1:2', '2001:db8:1:2', '2001:db8:0:0', '2001:db8:0:0', '0:0:0:0', 'none']);
   const seen = new Set(Array.from({ length: 400 }, newPassword)); assert.equal(seen.size, 400); seen.forEach((p) => assert.match(p, /^[A-HJKMNP-Z2-9]{4}(-[A-HJKMNP-Z2-9]{4}){2}$/));
 });
 

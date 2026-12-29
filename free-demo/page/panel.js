@@ -84,7 +84,8 @@
   const meet = async (host) => {
     let got = null; try { got = await LOGO.fromSite(host); } catch (e) { return; }
     if (!got.found.length || S.cfg.logo || S.cfg.site !== host) return;
-    others = got.found; put(Object.assign({}, S.cfg, wear(got.found[0], host), named(host, got.name)), { own: true }); if (!box.hidden) draw();
+    /* it also goes into the steps Undo goes back to, and the panel is drawn again only when nobody is typing in it */
+    others = got.found; const now = Object.assign(wear(got.found[0], host), named(host, got.name)); past = past.map((c) => Object.assign({}, c, now)); put(Object.assign({}, S.cfg, now), { own: true }); if (!box.hidden && part === 'look' && !body.contains(document.activeElement)) draw();
     U.toast(`Your logo and color came from ${host}. Change them under Look.`);
   };
   const lookPart = () => {

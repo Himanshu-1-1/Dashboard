@@ -28,5 +28,9 @@ binding = "DB"
 database_name = "dash-free-demo"
 database_id = "__D1_ID__"
 
+# What the Worker writes itself is logged (an email that did not go out, and why); who asked for what is not.
 [observability]
 enabled = true
+
+[observability.logs]
+invocation_logs = false

@@ -70,23 +70,25 @@
   const lost = (err, again) => paint(h('div', 'cc-gate', h('div', 'cc-gate-card dr-gate', h('h1', null, 'That did not work'), h('p', null, err.message), btn('dr-go', 'Try again', again))), 'lost');
 
   /* ---------------------------------------------------------------- 4. inside, and what is kept */
-  let started = false; let timer = 0; let logoKept = null; let dirty = false; let books = 0; let since = 0; let seen = 0; let trying = false;
+  let started = false; let timer = 0; let logoKept = null; let dirty = false; let books = 0; let since = 0; let seen = 0; let trying = null;
   const seconds = () => { if (since) { seen += Date.now() - since; since = Date.now(); } return Math.round(seen / 1000); };
   const later = (ms) => { dirty = true; clearTimeout(timer); timer = setTimeout(() => keep(false), ms); };
-  async function keep(last) {
-    clearTimeout(timer); if (P.stage !== 'dash' || !NET.has() || (trying && !last)) { if (trying) timer = setTimeout(() => keep(false), 1500); return; }
+  /* one save at a time; `last` is the one a page sends as it is left, which has to be small, so a logo waits for the next */
+  const keep = (last) => { if (last) return send(true); if (!trying) trying = send(false).finally(() => { trying = null; }); else later(1500); return trying; };
+  async function send(last) {
+    clearTimeout(timer); if (P.stage !== 'dash' || !NET.has()) return;
     const secs = seconds(); const logo = S.cfg.logo ? S.cfg.logo.src : null; const body = { secs, changes: window.FD_PANEL.changes(), books };
     if (dirty) { const { logo: mine, ...rest } = S.cfg; body.setup = Object.assign(rest, { tone: mine ? mine.tone : '' }); if (logo !== logoKept && !last) body.logo = logo; } else if (last && secs < 5 && !books) return;
-    const had = { dirty, books, seen }; dirty = false; books = 0; seen = 0; trying = !last;
+    const had = { dirty, books, seen }; dirty = last && logo !== logoKept; books = 0; seen = 0;
     try { await NET.save(body, last); if ('logo' in body) logoKept = logo; window.FD_PANEL.note('Kept with your login'); } catch (err) {
       dirty = dirty || had.dirty; books += had.books; seen += had.seen;
-      if (err.status === 401) { trying = false; NET.forget(); P.msg = err.message; P.link = ''; to('signin'); return; }
+      if (err.status === 401) { NET.forget(); P.msg = err.message; P.link = ''; to('signin'); return; }
       window.FD_PANEL.note(err.code === 'offline' || err.status >= 500 ? 'Not kept yet. Trying again.' : err.message); if (err.code === 'logo') logoKept = logo; else if (err.code === 'offline' || err.status >= 500) timer = setTimeout(() => keep(false), 12000);
-    } finally { trying = false; }
+    }
   }
-  const watch = () => { if (document.visibilityState === 'visible' && P.stage === 'dash') { if (!since) since = Date.now(); } else { if (P.stage === 'dash') keep(true); else seconds(); since = 0; } };
+  const watch = () => { if (document.visibilityState === 'visible' && P.stage === 'dash') { if (!since) since = Date.now(); if (dirty) later(300); } else { if (P.stage === 'dash') keep(true); else seconds(); since = 0; } };
   document.addEventListener('visibilitychange', watch);
-  document.addEventListener('fd-changed', (e) => { if (P.stage === 'dash' && e.detail && e.detail.how !== 'start') later(1200); });
+  document.addEventListener('fd-changed', (e) => { if (P.stage === 'dash' && e.detail && e.detail.how !== 'start') later((S.cfg.logo ? S.cfg.logo.src : null) !== logoKept ? 150 : 1200); });
   document.addEventListener('fd-book', () => { books += 1; if (P.stage === 'dash') keep(true); });
 
   /* the page as the visitor left it, or, the first time, with what their own website says about them */
@@ -111,7 +113,7 @@
     paint(STAGES[stage](), stage); if (!window.matchMedia('(min-width: 900px)').matches && stage !== 'sent') return;
     const f = stage === 'sent' ? door.querySelector('h1') : stage === 'signin' ? door.querySelector(P.link ? 'button[type="submit"]' : P.email ? '#dr-secret' : '#dr-user') : door.querySelector('#dr-name'); if (f) f.focus({ preventScroll: true });
   }
-  document.getElementById('cc-lock').addEventListener('click', async () => { await keep(true); await NET.signout(); P.link = ''; P.logo = null; to('signin'); });
+  document.getElementById('cc-lock').addEventListener('click', async () => { if (trying) await trying; clearTimeout(timer); await (dirty ? keep(false) : keep(true)); await NET.signout(); P.link = ''; P.logo = null; to('signin'); });
   async function boot() {
     const k = (/[#&]k=([A-Za-z0-9_-]{43})(?:&|$)/.exec(window.location.hash) || [])[1] || '';
     if (window.location.hash) { try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* the address keeps it */ } }

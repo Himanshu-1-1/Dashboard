@@ -50,12 +50,12 @@ jobs:
           node-version: '22'
 
       - name: Test it
-        run: node --test tests/free-demo.test.mjs tests/free-demo-page.test.mjs tests/brand.test.mjs
-
-      - name: Build the page
         run: |
           npm ci --prefix demo --ignore-scripts
-          node free-demo/build.mjs free-demo/worker/public
+          node --test tests/free-demo.test.mjs tests/free-demo-page.test.mjs tests/brand.test.mjs
+
+      - name: Build the page
+        run: node free-demo/build.mjs free-demo/worker/public
 
       - name: Find or create the database, and the address
         env:
