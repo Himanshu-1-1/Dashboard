@@ -74,9 +74,10 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
   };
 
   /* ---------- the bot's history ---------- */
-  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p]));
+  const person = new Map(((feed && feed.people) || []).map((p) => [p.id, p])); const items = (feed && feed.items) || [];
   const ours = (pid) => OUR_REL.has((person.get(pid) || {}).rel);
-  const zidOf = (pid) => { const m = match.get(pid); return m ? str(m.zid) : ''; };
+  const partsOf = (it) => (Array.isArray(it.p) ? it.p : []); const senderOf = (it) => (partsOf(it).find((x) => x[1] === 'sender') || [])[0] || '';
+  const said = (it) => A.wrote(it) && A.withThem(it) && !it.crowd && !it.auto;
   const wrote = new Map(); /* contact -> what was said with them, for a note that does not name its app */
   const need = new Set(); const read = []; const filed = new Set();
   for (const row of notes) {
@@ -88,23 +89,40 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
   }
   const boxes = new Map(); /* LinkedIn, by contact and by whose account: what the history has, a day at a time */
   const seen = new Set();
-  for (const it of (feed && feed.items) || []) {
-    if (!A.wrote(it) || !A.withThem(it) || it.crowd || it.auto) continue;
-    const t = Date.parse(it.at); if (!Number.isFinite(t) || t > nowMs) continue;
-    const parts = Array.isArray(it.p) ? it.p : []; const sender = (parts.find((x) => x[1] === 'sender') || [])[0]; if (!sender) continue;
-    const mine = ours(sender); const outside = [...new Set((mine ? parts.map((x) => x[0]).filter((pid) => !ours(pid)) : [sender]).map(zidOf).filter(Boolean))];
-    if (!outside.length) continue;
-    const mail = A.email(it); const k = mail ? 'email' : it.src; const day = ctDay(t);
-    for (const z of outside) if (need.has(z)) { if (!wrote.has(z)) wrote.set(z, []); wrote.get(z).push({ k, day, said: words(it.text) }); }
-    if (mail || (mine && outside.length > GROUP)) continue; /* emails are counted below */
-    const copy = `${sender}|${str(it.at).slice(0, 16)}|${str(it.text).slice(0, 80)}`; if (seen.has(copy)) continue; seen.add(copy); /* two of our phones can hold one group */
-    if (k !== 'linkedin') { for (const z of outside) put(z, k, mine ? 'out' : 'in', day, 1, t); continue; }
-    const box = normName((person.get(mine ? sender : (parts.find(([pid]) => ours(pid)) || [])[0]) || {}).name).split(' ')[0];
-    for (const z of outside) { const key = `${z}|${box}`; if (!boxes.has(key)) boxes.set(key, []); boxes.get(key).push({ side: mine ? 'out' : 'in', day, t }); }
-  }
-  if (feed) {
-    for (const [z, m] of mailSides(feed, match, nowMs, known.size ? known : null).people) {
+  /* what passed between us and other people; `us` says who speaks for us, `zidOf` which contact somebody else is */
+  const hear = (list, us, zidOf) => {
+    for (const it of list) {
+      if (!said(it)) continue;
+      const t = Date.parse(it.at); const sender = senderOf(it); if (!sender || !Number.isFinite(t) || t > nowMs) continue;
+      const mine = us(sender); const others = mine ? [...new Set(partsOf(it).map((x) => x[0]).filter((pid) => !us(pid)))] : [sender];
+      const to = [...new Set(others.map(zidOf).filter(Boolean))]; if (!to.length) continue;
+      const mail = A.email(it); const k = mail ? 'email' : it.src; const day = ctDay(t);
+      for (const z of to) if (need.has(z)) { if (!wrote.has(z)) wrote.set(z, []); wrote.get(z).push({ k, day, said: words(it.text) }); }
+      if (mail || (mine && others.length > GROUP)) continue; /* emails are counted below */
+      const copy = `${sender}|${to.join()}|${str(it.at).slice(0, 16)}|${str(it.text).slice(0, 80)}`; if (seen.has(copy)) continue; seen.add(copy); /* two of our phones can hold one group */
+      if (k !== 'linkedin') { for (const z of to) put(z, k, mine ? 'out' : 'in', day, 1, t); continue; }
+      const box = normName((person.get(mine ? sender : (partsOf(it).find(([pid]) => us(pid)) || [])[0]) || {}).name).split(' ')[0];
+      for (const z of to) { const key = `${z}|${box}`; if (!boxes.has(key)) boxes.set(key, []); boxes.get(key).push({ side: mine ? 'out' : 'in', day, t }); }
+    }
+  };
+  const mails = (view, tie) => {
+    for (const [z, m] of mailSides(view, tie, nowMs, known.size ? known : null).people) {
       put(z, 'email', 'in', m.last_in && ctDay(m.last_in), m.n_in, Date.parse(m.last_in)); put(z, 'email', 'out', m.last_out && ctDay(m.last_out), m.n_out, Date.parse(m.last_out));
+    }
+  };
+  if (feed) {
+    hear(items, ours, (pid) => str((match.get(pid) || {}).zid)); mails(feed, match);
+    /* Some of our own people are contacts too: an employee, an advisor, a partner who works with us. What they tell a client
+       they say for us; what passes among us alone is our conversation with them. */
+    const mates = new Map((feed.people || []).filter((p) => OUR_REL.has(p.rel) && p.zoho_id && known.has(str(p.zoho_id))).map((p) => [p.id, { zid: str(p.zoho_id) }]));
+    const among = !mates.size ? [] : items.filter((it) => {
+      if (!said(it)) return false; const all = new Set(partsOf(it).map((x) => x[0]));
+      return all.size > 1 && [...all].every(ours) && (mates.has(senderOf(it)) || (all.size <= GROUP + 1 && [...all].some((pid) => mates.has(pid))));
+    });
+    if (among.length) {
+      const us = (pid) => ours(pid) && !mates.has(pid);
+      hear(among, us, (pid) => (mates.get(pid) || {}).zid || '');
+      mails({ ...feed, people: feed.people.map((p) => (mates.has(p.id) ? { ...p, rel: 'contact' } : p)), items: among }, mates);
     }
     for (const [z, list] of wrote) { const w = people.get(z) && people.get(z).get('email'); if (w) for (const x of list) if (x.k === 'email') w.days.add(x.day); }
   }
@@ -145,7 +163,7 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
     if (!th || !th.zid || th.internal || crowdThread(th)) continue;
     const z = str(th.zid); const w = talked.get(z) || { in: 0, out: 0, theirs: '', ours: '' };
     w.in += Number(th.theirs_n) || 0; w.theirs = later(w.theirs, dayOf(th.last_theirs) || '');
-    if (!th.group || th.one) { w.out += Number(th.ours_n) || 0; w.ours = later(w.ours, dayOf(th.last_ours) || ''); }
+    if (!th.group || th.one || !Number(th.other_n)) { w.out += Number(th.ours_n) || 0; w.ours = later(w.ours, dayOf(th.last_ours) || ''); }
     talked.set(z, w);
   }
   for (const [z, w] of talked) {

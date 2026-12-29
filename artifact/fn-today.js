@@ -270,7 +270,8 @@
     return m;
   }
 
-  const shotApp = (k) => (k === 'text' ? 'Text message' : k === 'email' ? 'Email' : (k && k !== 'chat' && A.appOf(k).say) || 'Chat screenshot');
+  /* the app of a screenshot that does not name it, in words; '' where the build could not tell */
+  const shotApp = (k) => (k === 'text' ? 'Text message' : k === 'email' ? 'Email' : (k && k !== 'chat' && A.appOf(k).say) || '');
   /* ---------- every real touch with one founder ---------- */
   /* A touch is contact with the person: a meeting held, a recorded call, an email or message either way. A deal, a task or
      a Telegram mention is a record about them and never counts. Each touch says which way it went: `in` (they wrote),
@@ -280,7 +281,7 @@
     const t = [];
     /* a meeting or a call the page's one rule leaves out (a no-show, a booking nothing confirms) is not contact either */
     const metOn = f.met ? new Set(f.met.days) : null;
-    const add = (day, ch, dir, kind, src, at, said) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null, ...(said ? { said } : {}) }); };
+    const add = (day, ch, dir, kind, src, at, said, on) => { if (day && day <= today && !(metOn && (kind === 'meeting' || kind === 'call') && !metOn.has(day))) t.push({ day, ch, dir, kind, src, at: at || null, ...(said ? { said } : {}), ...(on ? { on } : {}) }); };
     for (const a of f.activities || []) {
       if (a.type === 'Meeting' && a.held) add(a.day, a.source === 'Fireflies' ? 'Call' : 'Meeting', 'both', a.source === 'Fireflies' ? 'call' : 'meeting', a.source);
       else if (a.type === 'Recorded call') add(a.day, 'Call', 'both', 'call', 'Fireflies');
@@ -314,9 +315,9 @@
       for (const m of (X.sent && X.sent.get(zid)) || []) add(str(m.day), str(m.channel || 'Other'), 'out', 'msg', 'Marked sent by ' + str(m.by), m.exact ? new Date(m.t).toISOString() : null);
       for (const n of X.notesFor(zid)) {
         if (!n.on) continue;
-        const ch = n.app || shotApp(X.shotOn && X.shotOn.get(str(n.id)));
-        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, ch, 'out', 'msg', 'Conversation note');
-        else if (n.kind === 'theirs') add(n.on, ch, 'in', 'msg', 'Conversation note');
+        const on = n.app ? '' : shotApp(X.shotOn && X.shotOn.get(str(n.id)));
+        if (['sent', 'first', 'followup'].includes(n.kind)) add(n.on, n.app || 'Chat screenshot', 'out', 'msg', 'Conversation note', null, '', on);
+        else if (n.kind === 'theirs') add(n.on, n.app || 'Chat screenshot', 'in', 'msg', 'Conversation note', null, '', on);
       }
     }
     const dms = [f.liDm ? [f.liDm, 'Mack'] : null, f.linkedinConn && f.linkedinConn.dm ? [f.linkedinConn.dm, f.linkedinConn.net || 'Shruti'] : null].filter(Boolean);
@@ -355,7 +356,9 @@
       const k = asked ? keys(asked)[0] : null; const x = k ? byKey.get(k) : null;
       if (x && tms(x) > Date.parse(asked.at)) byKey.set(k, Object.assign({}, x, { at: asked.at }));
     }
-    return [...byKey.values()].sort((a, b) => b.day.localeCompare(a.day) || ((Number.isFinite(tms(b)) ? tms(b) : -1) - (Number.isFinite(tms(a)) ? tms(a) : -1)));
+    /* the app a screenshot was on is put in last: it is what the page calls the touch, and moves no count and no score */
+    return [...byKey.values()].sort((a, b) => b.day.localeCompare(a.day) || ((Number.isFinite(tms(b)) ? tms(b) : -1) - (Number.isFinite(tms(a)) ? tms(a) : -1)))
+      .map((x) => (x.on ? Object.assign({}, x, { ch: x.on }) : x));
   }
 
   function warmthOf(touches, today) {

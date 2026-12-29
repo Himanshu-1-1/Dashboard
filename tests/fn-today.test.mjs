@@ -628,9 +628,10 @@ test('the filter by where we talk leaves the others out of every list, and out o
   assert.deepEqual([none.meetingsAll.length, ids(none.review.people)], [all.meetingsAll.length, ids(all.review.people)], 'the scorecard and what Quality Assurance is handed are everybody’s'); assert.equal(none.rows.length, 0);
 });
 
-test('a screenshot that does not name its app is called by it where the build could tell, and is one touch with the message itself (Dec 30, 2026)', () => {
+test('a screenshot that does not name its app is called by it where the build could tell, and nothing counted moves for it (Dec 30, 2026)', () => {
   const note = (id, on, kind) => ({ id, on, kind, app: null }); const digest = new Map([['1', { last: { whatsapp: { at: '2026-12-03T18:00:00Z', dir: 'inbound' } } }]]);
   const notes = [note('n1', '2026-12-03', 'theirs'), note('n2', '2026-12-04', 'sent'), note('n3', '2026-12-05', 'sent'), note('n4', '2026-12-06', 'sent')];
-  const r = T.readFounder(founder(), X({ digest, notesFor: () => notes, shotOn: new Map([['n1', 'whatsapp'], ['n2', 'text'], ['n3', 'chat']]) }), E, TODAY);
-  assert.deepEqual(r.touches.map((x) => [x.day, x.ch, x.dir]), [['2026-12-06', 'Chat screenshot', 'out'], ['2026-12-05', 'Chat screenshot', 'out'], ['2026-12-04', 'Text message', 'out'], ['2026-12-03', 'WhatsApp', 'in']]);
+  const read = (shotOn) => T.readFounder(founder(), X({ digest, notesFor: () => notes, shotOn }), E, TODAY); const r = read(new Map([['n1', 'whatsapp'], ['n2', 'text'], ['n3', 'chat']])); const was = read(undefined);
+  assert.deepEqual(r.touches.map((x) => [x.day, x.ch, x.dir]), [['2026-12-06', 'Chat screenshot', 'out'], ['2026-12-05', 'Chat screenshot', 'out'], ['2026-12-04', 'Text message', 'out'], ['2026-12-03', 'WhatsApp', 'in'], ['2026-12-03', 'WhatsApp', 'in']]);
+  assert.deepEqual(was.touches.map((x) => x.ch), ['Chat screenshot', 'Chat screenshot', 'Chat screenshot', 'WhatsApp', 'Chat screenshot']); assert.deepEqual([r.warmth, r.owed, r.stage, r.due], [was.warmth, was.owed, was.stage, was.due]);
 });

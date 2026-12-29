@@ -38,6 +38,24 @@ test('what a calendar or a system sent, a community and a mailing are not messag
   assert.deepEqual(of(r, '100').map((w) => [w.k, w.n, w.in]), [['email', 1, 1], ['whatsapp', 1, 1]]);
 });
 
+test('one picture sent to several people in the same minute is a message to each of them, and one to a crowd of outsiders is to nobody', () => {
+  const guests = ['g1', 'g2', 'g3'].map((id) => ({ id, name: `Guest ${id}`, rel: 'unknown' }));
+  const r = talkWays({ match, contacts, nowMs: NOW, feed: { meetings: [], people: [...people, ...guests], items: [
+    item('whatsapp', '2026-11-08T17:00:05Z', 'u1', 'a', ''), item('whatsapp', '2026-11-08T17:00:20Z', 'u1', 'b', ''),
+    item('whatsapp', '2026-12-08T17:00:20Z', 'u1', ['a', 'g1', 'g2', 'g3'], 'Dinner is at seven'), item('whatsapp', '2026-12-09T17:00:20Z', 'u1', ['a', 'g1', 'g2'], 'Running late') ] } });
+  assert.deepEqual(of(r, '100').map((w) => [w.n, w.on]), [[2, '2026-12-09']], 'three from outside is still a conversation, four is not, in Zoho or not'); assert.deepEqual(of(r, '200').map((w) => [w.n, w.on]), [[1, '2026-11-08']]);
+});
+
+test('one of our own people who is a contact too: what passes among us is our conversation with them, what they tell a client is ours', () => {
+  const mate = { id: 'm', name: 'Lee Park', rel: 'internal', zoho_id: '300' }; const more = ['x1', 'x2', 'x3'].map((id) => ({ id, name: `Desk ${id}`, rel: 'internal' }));
+  const r = talkWays({ match, contacts, nowMs: NOW, feed: { meetings: [], people: [...people, mate, ...more], items: [
+    item('whatsapp', '2026-12-20T17:00:00Z', 'u1', 'm', 'Can you take the call?'), item('whatsapp', '2026-12-20T17:04:00Z', 'm', 'u1', 'Yes, joining now'),
+    item('whatsapp', '2026-12-21T17:00:00Z', 'm', ['u1', 'u2', 'x1', 'x2', 'x3'], 'The deck is ready'), item('whatsapp', '2026-12-22T17:00:00Z', 'u1', ['m', 'u2', 'x1', 'x2', 'x3'], 'Thanks everyone'),
+    item('whatsapp', '2026-12-23T17:00:00Z', 'm', ['a', 'u1'], 'Hello Dana, I will send the file'), item('m365_mail', '2026-12-24T17:00:00Z', 'm', 'u1', 'My notes from the call are attached.'), item('m365_mail', '2026-12-24T18:00:00Z', 'u1', 'm', '', { title: 'Accepted: Weekly' }) ] } });
+  assert.deepEqual(of(r, '300'), [{ k: 'email', n: 1, in: 1, on: '2026-12-24', by: 'them' }, { k: 'whatsapp', n: 3, in: 2, on: '2026-12-21', by: 'them' }]);
+  assert.deepEqual(of(r, '100'), [{ k: 'whatsapp', n: 1, in: 0, on: '2026-12-23', by: 'us' }], 'what they told the client we said to the client');
+});
+
 test('LinkedIn is the export up to its day and the history after it, account by account', () => {
   const li = (day, from, to) => item('linkedin', `${day}T17:00:00Z`, from, to, `Said on ${day}`);
   const r = run({
