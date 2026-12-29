@@ -273,6 +273,20 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 @media (max-width: 760px) { .cc-ft-main { grid-template-columns: 1fr; } .cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: normal; } }
 /* their words stand under what to do, beside the name */
 @media (min-width: 761px) { .cc-ft-main:has(> .cc-ft-said) > .cc-ft-top { grid-row: span 2; } .cc-ft-main > .cc-ft-said { grid-column: 2; min-width: 0; align-self: start; } .cc-ft-main:has(> .cc-ft-said) > .cc-ft-what { align-self: end; } }
+/* less room than name, words and buttons need side by side: the buttons go under the words, then everything goes under each other
+   (beside each other the words were left with no width at all and stood one letter to a line) */
+.cc-ft-list { container-type: inline-size; }
+@container (max-width: 1000px) {
+  .cc-ft-item { grid-template-columns: 20px 22px minmax(0, 1fr); align-items: start; }
+  .cc-ft-item .cc-ft-right { grid-column: 3; flex-wrap: wrap; justify-content: flex-end; }
+  .cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: normal; }
+}
+@container (max-width: 640px) {
+  .cc-ft-item .cc-ft-main { grid-template-columns: minmax(0, 1fr); }
+  .cc-ft-item .cc-ft-main > .cc-ft-said { grid-column: 1; }
+  .cc-ft-item .cc-ft-main > .cc-ft-top { flex-wrap: wrap; }
+  .cc-ft-item .cc-ft-right { justify-content: flex-start; }
+}
 @media (prefers-reduced-motion: reduce) { .cc-ft-item { transition: none; } }
 
 /* tables and the shared list pick up the section hue */
