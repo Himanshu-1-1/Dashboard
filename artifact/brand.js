@@ -26,6 +26,8 @@
   const btn = (cls, text, onClick) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
   const str = (v) => (v == null ? '' : String(v));
   const one = (s) => str(s).replace(/\s+/g, ' ').trim();
+  /* what the dashboard is called, as the page itself says it (demo/demo.js reads the same words) */
+  const pageName = () => one((document.querySelector('.cc-head h1') || {}).textContent) || 'Command Center';
   let uid = 0;
 
   const authHeaders = () => { const u = window.CC_USER; if (!u || !u.name || !u.auth) throw new Error('Sign in again to manage logins.'); return { 'x-cc-user': u.name, 'x-cc-auth': u.auth }; };
@@ -137,7 +139,7 @@
         const im = el('img'); im.src = b.logo; im.alt = '';
         plate.append(im); row.append(plate);
       }
-      row.append(el('span', 'cc-brd-mini-title', `${one(b.name) || 'Their company'} Sales Command Center`));
+      row.append(el('span', 'cc-brd-mini-title', `${one(b.name) || 'Their company'} ${pageName()}`));
       const tabs = el('div', 'cc-brd-mini-tabs');
       ['My day', 'B2B', 'Deals'].forEach((t, i) => tabs.append(el('span', i === 0 ? 'cc-brd-mini-tab cc-brd-on' : 'cc-brd-mini-tab', t)));
       const foot = el('div', 'cc-brd-mini-foot');
@@ -193,7 +195,7 @@
       const nWrap = el('div', 'cc-brd-field');
       const nLab = el('label', 'cc-usr-label', 'Company name in their demo'); nLab.htmlFor = `${id}-n`;
       const name = el('input', 'cc-usr-in'); name.type = 'text'; name.id = `${id}-n`; name.maxLength = 60; name.value = b.name; name.autocomplete = 'off';
-      name.addEventListener('input', () => { b.name = name.value; b.dirty = true; body.querySelectorAll('.cc-brd-mini-title').forEach((t) => { t.textContent = `${one(b.name) || 'Their company'} Sales Command Center`; }); });
+      name.addEventListener('input', () => { b.name = name.value; b.dirty = true; body.querySelectorAll('.cc-brd-mini-title').forEach((t) => { t.textContent = `${one(b.name) || 'Their company'} ${pageName()}`; }); });
       nWrap.append(nLab, name);
       const sWrap = el('div', 'cc-brd-field');
       const sLab = el('label', 'cc-usr-label', 'Their website'); sLab.htmlFor = `${id}-s`;

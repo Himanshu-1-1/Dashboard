@@ -4,10 +4,11 @@ Files: `demo/world.js`, `demo/demo-pre.js`, `demo/demo.js`, `demo/demo.css`, `de
 
 Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.test.mjs`, `tests/brand-rules.test.mjs`
 
-**How it stands** (Dec 24, 2026)
+**How it stands** (Dec 29, 2026)
 
 - A demo login signs in on the live address and is handed one key, to a made-up firm that every site build makes again. No real record is ever sent to it.
 - Its people and companies are invented and checked against every real name in the build. Its counts are near ours on purpose; every dollar figure is hidden.
+- The page a prospect sees is the team's page: the same name, header, menu, views and list beside the page. What differs is the data, the tabs that are locked (Sales process, Wishes, Accounting, Legal review, Chief of Staff, and any the login was not given), the two campaigns left out (Medical Courier, Box Byte), the written rules and the dollar figures. See [The demo's header and menu match the team's](#the-demos-header-and-menu-match-the-teams).
 - A new tab or card needs a word here: whether it is open, locked (`LOCKED` in `demo.js`) or hidden, and whether its script is left out (`LEFT_OUT` in `build.mjs`).
 - The leak guard (`demo-guard.yml`) fails when a real name, company, domain or team address is in the standalone build, which is published nowhere public.
 - A prospect's name, site or logo never goes into the repository, a test or a commit message.
@@ -168,3 +169,19 @@ No demo login has a brand yet, and no demo login has been signed in with on live
 ## The demo after the review of Dec 27, 2026
 
 **The demo after the review of Dec 27, 2026** (Hemang, Dec 27, 2026: "Go ahead and do all 7."; branch `calmer`; the review it comes from is [The dashboard as a person uses it, Dec 27, 2026](rounds.md#the-dashboard-as-a-person-uses-it-dec-27-2026)). A prospect sees the same My day, Founder Network views and header. Two things were added to the made-up firm for it (`demo/world.js`): the words of the last message of every Founder Network person nobody has answered, and the week's count of people written to and heard from (`week_done`). Both come from conversations the world already made up, so no name, figure or date changed. `day-list.js` and `week-step.js` are in the demo.
+
+## The demo's header and menu match the team's
+
+Dec 29, 2026. Hemang: "in the actual published website, I would like for the demo to have the ability to be completely similar to the UI that we have (the only change being the data and what they can see)". He had the Claude artifact of the demo open, which is a copy last made on Dec 17 and is not rebuilt by anything.
+
+Compared first, with a team login and a demo login on every tab: the published demo already had the menu of five sections, the list beside the page and the views of the B2B and Founder Network tabs, because it runs the page's own code. What still set it apart:
+
+- **The notice** was a card on top that pushed every tab down by about 80 px. It is now a line in the header where the team reads how fresh the data is ("Demo by True Lean Solutions. Every person, company and message here is made up."), and the walkthrough button stands after Ask AI, where the team has Logins and Activity. A tab begins at the same height as the team's. Under 1,200 px the line stands on top without a box; on a phone the button is beside it.
+- **The name**: the demo said Sales Command Center. `demo.js`, `build.mjs` and the preview on the Logins screen (`brand.js`) now read the name off the page's own heading, so the demo is called what the dashboard is called and a new name is changed in `site/index.html` alone.
+- **Legal review and Wishes** were missing from the menu. They now stand in it, locked, each with a card that says what it does. Nothing of either tool opens; the backend refuses a demo login as before. Medical Courier and Box Byte stay out: they are our own campaigns.
+
+Replaces the banner and the heading of [Public demo for clients](#public-demo-for-clients). Kept as they were: the written rules and the training playbook stay off the page, dollars are hidden, Reload is hidden (there is nothing newer to load), and Logins, Choose tabs and Activity are for the team.
+
+Also in this change, found while looking at both pages in a narrow window: between about 760 and 1,100 px the words in the Founder Network queue were left with no width beside the buttons and stood one letter to a line (a row was 1,440 px tall). The buttons now go under the words, and on a phone everything goes under each other (`fn-today.css`). The figures of Mack's Network ran into each other under 900 px (`network.css`).
+
+Checked: the unit tests; the demo login on the real sign-in and backend code with made-up data (35 checks); the header at 1440, 1200, 1000 and 390 px; the queue at seven widths from 390 to 1440 px, no row over 290 px. Not known: how a prospect with a wide logo and a long company name sees the header under 1,300 px. Undo: revert the merge.
