@@ -51,11 +51,12 @@ test('one of our own people who is a contact too: what passes among us is our co
   const r = talkWays({ match, contacts, nowMs: NOW, feed: { meetings: [], people: [...people, mate, ...more], items: [
     item('whatsapp', '2026-12-20T17:00:00Z', 'u1', 'm', 'Can you take the call?'), item('whatsapp', '2026-12-20T17:04:00Z', 'm', 'u1', 'Yes, joining now'),
     item('whatsapp', '2026-12-21T17:00:00Z', 'm', ['u1', 'u2', 'x1', 'x2', 'x3'], 'The deck is ready'), item('whatsapp', '2026-12-22T17:00:00Z', 'u1', ['m', 'u2', 'x1', 'x2', 'x3'], 'Thanks everyone'),
-    item('whatsapp', '2026-12-23T17:00:00Z', 'm', ['a', 'u1'], 'Hello Dana, I will send the file'), item('m365_mail', '2026-12-24T17:00:00Z', 'm', 'u1', 'My notes from the call are attached.'), item('m365_mail', '2026-12-24T18:00:00Z', 'u1', 'm', '', { title: 'Accepted: Weekly' }) ] } });
-  assert.deepEqual(of(r, '300'), [{ k: 'email', n: 1, in: 1, on: '2026-12-24', by: 'them' }, { k: 'whatsapp', n: 4, in: 3, on: '2026-12-23', by: 'them' }], 'their messages in any chat we are in, our thanks to six people not');
+    item('whatsapp', '2026-12-23T17:00:00Z', 'm', ['a', 'u1'], 'Hello Dana, I will send the file'), item('m365_mail', '2026-12-24T17:00:00Z', 'm', 'u1', 'My notes from the call are attached.'), item('m365_mail', '2026-12-24T18:00:00Z', 'u1', 'm', '', { title: 'Accepted: Weekly' }),
+    item('m365_mail', '2026-12-18T17:00:00Z', 'u1', ['a', 'm'], 'Hello Dana, copying Lee here.'), item('m365_mail', '2026-12-26T17:00:00Z', 'm', 'a', 'Hello Dana, nobody else is on this one.') ] } });
+  assert.deepEqual(of(r, '300'), [{ k: 'email', n: 2, in: 1, on: '2026-12-24', by: 'them' }, { k: 'whatsapp', n: 4, in: 3, on: '2026-12-23', by: 'them' }], 'their messages in any chat we are in, our thanks to six people not');
   const phone = talkWays({ match, contacts, nowMs: NOW, feed: { meetings: [], people: [...people, mate], items: [{ ...item('whatsapp', '2026-12-20T17:00:00Z', 'm', [], 'In a group chat'), dir: 'inbound' }, { ...item('whatsapp', '2026-12-21T17:00:00Z', 'm', 'a', 'From their own phone'), dir: 'outbound' }] } });
   assert.deepEqual(of(phone, '300').map((w) => [w.n, w.on]), [[1, '2026-12-20']]);
-  assert.deepEqual(of(r, '100'), [{ k: 'whatsapp', n: 1, in: 0, on: '2026-12-23', by: 'us' }], 'what they told the client we said to the client');
+  assert.deepEqual(of(r, '100'), [{ k: 'email', n: 2, in: 0, on: '2026-12-26', by: 'us' }, { k: 'whatsapp', n: 1, in: 0, on: '2026-12-23', by: 'us' }], 'what they told the client we said to the client');
 });
 
 test('LinkedIn is the export up to its day and the history after it, account by account', () => {

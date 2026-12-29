@@ -113,18 +113,19 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
   if (feed) {
     hear(items, ours, (pid) => str((match.get(pid) || {}).zid)); mails(feed, match);
     /* Some of our own people are contacts too: an employee, an advisor, a partner who works with us. What they tell a client
-       they say for us, and it counts as ours with that client. With them we talk in what passes among us alone, and in every
-       chat message of theirs that reached one of our phones: a group chat names its writer and seldom the rest. */
+       they say for us, and it counts as ours with that client. With them we talk in the emails one of us and they are both on,
+       in the chats among us alone, and in every chat message of theirs that reached one of our phones: a group chat names its
+       writer and seldom the rest. */
     const mates = new Map((feed.people || []).filter((p) => OUR_REL.has(p.rel) && p.zoho_id && known.has(str(p.zoho_id))).map((p) => [p.id, { zid: str(p.zoho_id) }]));
+    const us = (pid) => ours(pid) && !mates.has(pid); const mate = (pid) => mates.has(pid);
     const among = !mates.size ? [] : items.filter((it) => {
-      if (!said(it)) return false; const theirs = mates.has(senderOf(it)); if (theirs && !A.email(it)) return it.dir !== 'outbound';
-      const all = new Set(partsOf(it).map((x) => x[0]));
-      return all.size > 1 && [...all].every(ours) && (theirs || (all.size <= GROUP + 1 && [...all].some((pid) => mates.has(pid))));
+      if (!said(it)) return false; const from = senderOf(it); const on = [...new Set(partsOf(it).map((x) => x[0]))];
+      if (A.email(it)) return mate(from) ? on.some(us) : us(from) && on.some(mate);
+      return mate(from) ? it.dir !== 'outbound' : us(from) && on.length <= GROUP + 1 && on.every(ours) && on.some(mate);
     });
     if (among.length) {
-      const us = (pid) => ours(pid) && !mates.has(pid);
       hear(among, us, (pid) => (mates.get(pid) || {}).zid || '');
-      mails({ ...feed, people: feed.people.map((p) => (mates.has(p.id) ? { ...p, rel: 'contact' } : p)), items: among }, mates);
+      mails({ ...feed, people: feed.people.map((p) => (mate(p.id) ? { ...p, rel: 'contact' } : p)), items: among }, mates);
     }
     for (const [z, list] of wrote) { const w = people.get(z) && people.get(z).get('email'); if (w) for (const x of list) if (x.k === 'email') w.days.add(x.day); }
   }
