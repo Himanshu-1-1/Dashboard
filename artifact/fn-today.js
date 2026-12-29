@@ -1972,7 +1972,9 @@
     if (!reading && !way) v.append(document.createTextNode(!toGo.length ? `All four goals for this week are met: ${wkN('touched')} people written to, ${wkN('twoWay')} conversations both ways, ${wkN('meetings')} meetings and ${wkN('intros')} introductions.`
       : `${hit ? `${hit} of the 4 goals for this week ${hit === 1 ? 'is' : 'are'} met. ` : ''}Still to go this week: ${say(toGo.map(([k, a, b]) => { const n = WG[k] - wkN(k); return `${n} ${n === 1 ? a : b}`; }))}.`));
     head.append(v);
-    if (CW) head.append(CW.bar({ id: 'ft-ways', people: m.reach.map((r) => r.zid), now: way, only: wayOnly, take: (k, only) => { way = k; wayOnly = Boolean(only); draw(); } }));
+    /* the filter counts the network as the page does: whoever is not marked Founder Network yet is listed and never counted */
+    const reachFN = m.reach.filter((r) => r.f.inFN);
+    if (CW) head.append(CW.bar({ id: 'ft-ways', people: (reachFN.length ? reachFN : m.reach).map((r) => r.zid), now: way, only: wayOnly, take: (k, only) => { way = k; wayOnly = Boolean(only); draw(); } }));
     if (role) { const flt = el('p', 'cc-ft-filter'); flt.append(document.createTextNode(`Only ${RLABEL(selKey || role)}: ${intF(m.rows.length)} of ${intF(total)}. `), btn('cc-go', 'Show everyone', () => setRole(role))); head.append(flt); }
     vb.work.t.textContent = reading ? 'Reading the history' : `${intF(q.owed.length)} owed, ${intF(q.moves.length)} next moves`;
     vb.meetings.t.textContent = `${intF(wkN('meetings'))} held this week, ${intF(m.week.booked.length)} booked`;

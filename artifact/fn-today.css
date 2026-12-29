@@ -389,7 +389,10 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-tally { margin: 4px 0 0; }
 /* People in this view: every row in one scrolling table, so a column sort covers everyone (Hemang, Dec 8, 2026) */
 .cc-ft-listwrap { max-height: 640px; overflow: auto; }
-.cc-ft-listwrap thead th { position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+.cc-ft-listwrap thead th { position: sticky; top: 0; z-index: 1; vertical-align: bottom; }
+/* eleven columns: the platform and its count stand under each other, and the next step keeps room to be read */
+.cc-ft-listwrap td.cc-way { width: 132px; min-width: 124px; }
+.cc-ft-listwrap td:last-child { min-width: 170px; }
 .cc-ft-listwrap td:nth-child(3), .cc-ft-listwrap td:nth-child(8), .cc-ft-listwrap td:nth-child(9):not(.cc-way), .cc-ft-listwrap td.cc-way + td { white-space: nowrap; }
 
 /* ---------- Overview: ring, roles held, fixes; every part is the page filter (Hemang, Dec 8, 2026) ---------- */

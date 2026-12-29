@@ -1,6 +1,6 @@
 /* Where we talk with a person: the column, the same beside a row with no columns, the note in a list and the filter (ways.js) */
 .cc-way { line-height: 1.45; }
-td.cc-way { width: 156px; min-width: 148px; }
+td.cc-way { width: 176px; min-width: 168px; }
 .cc-way-top { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
 .cc-way-app { font-weight: 600; font-size: 12px; line-height: 1.55; padding: 0 8px; border-radius: 999px; white-space: nowrap; color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 9%, transparent); }
 .cc-way-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
