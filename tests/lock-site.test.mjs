@@ -328,6 +328,36 @@ test('someone whose contact was merged away in Zoho stands on the one that was k
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('a list of meetings counts whichever file it came in, and only the one list they make is published (Dec 29, 2026)', async () => {
+  const at = (n) => `${new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)}T17:00:00Z`;
+  const rows = (list) => ({ status: 'success', data: { data: list, info: { count: list.length, more_records: false } } });
+  const build = async (extra) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lockmeet-'));
+    writeFileSync(join(dir, 'data.js'), 'window.__DASH_DATA__ = ' + JSON.stringify({ datasets: {
+      qa_contacts: rows([{ id: '100', Full_Name: 'Ana Reyes', Tag: ['May 2026 - 100 B2B'] }]),
+      b2b_meetings: rows([{ id: 'z1', Who_Id: { id: '100', name: 'Ana Reyes' }, Event_Title: 'Scope', Start_DateTime: at(20), End_DateTime: at(20), Meeting_Status: 'Completed' }]) } }) + ';');
+    writeFileSync(join(dir, 'index.html'), '<script src="data.js"></script>\n');
+    sealTo(join(dir, 'cos.sealed.json'), { datasets: { b2b_cal: [{ Zoho_Id: '100', at: at(8), cancelled: false, cals: 'mack', by: 'email', as_of: at(0), mode: 'online', place: null }] } });
+    extra(dir);
+    const run = await runLock(dir, {});
+    assert.equal(run.status, 0, run.stderr);
+    const l = JSON.parse(readFileSync(join(dir, 'data.lock.json'), 'utf8')); Object.defineProperty(l, 'dir', { value: dir, enumerable: false });
+    const b = await openData(dataKeyFor(ROOT, 1), l);
+    rmSync(dir, { recursive: true, force: true });
+    return b;
+  };
+  /* the daily list of Fireflies' calls is no sealed file but a plain one of its own */
+  const list = [{ Zoho_Id: '100', at: at(4), held: true, minutes: 38, by: 'email', as_of: at(0) }];
+  const plain = (dir) => writeFileSync(join(dir, 'ff.js'), 'window.__FF__ = ' + JSON.stringify({ generated_at: at(0), datasets: { b2b_ff: list } }) + ';');
+  const inSealed = (dir) => sealTo(join(dir, 'ffb.sealed.json'), { datasets: { b2b_ff: list } });
+  for (const how of [plain, inSealed]) {
+    const b = await build(how);
+    assert.deepEqual(b.__SEALED__.datasets.all_meetings.map((m) => [m.at.slice(0, 10), m.seen.map((x) => x.src).join('+'), m.z]).sort(),
+      [[at(20).slice(0, 10), 'zoho', ['100']], [at(8).slice(0, 10), 'outlook', ['100']], [at(4).slice(0, 10), 'fireflies', ['100']]]);
+    for (const file of Object.values(b)) for (const id of ['b2b_cal', 'b2b_ff', 'b2b_meetings']) assert.equal(file && file.datasets && file.datasets[id], undefined, `${id} is not published beside it`);
+  }
+});
+
 /* Round 2 (Dec 11, 2026): the ops job's lists. Everyone's tasks travel in the job's sealed file; the lock step takes
    them out of the whole data and gives each person a part of their own, under a key only their login is handed,
    listed under a name made from that key. */

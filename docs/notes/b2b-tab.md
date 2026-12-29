@@ -26,6 +26,7 @@ Tests: `tests/b2b-work.test.mjs`, `tests/p1move.test.mjs`, `tests/p99check.test.
 - [Dec 21, 2026 calls: Priority 33, a reason to leave 99, the Vendor role, and Platform Providers by need](rounds.md#dec-21-2026-calls-priority-33-a-reason-to-leave-99-the-vendor-role-and-platform-providers-by-need)
 - [The list of the open tab's sections, beside the page](page-shell.md#the-list-of-the-open-tabs-sections-beside-the-page)
 - [A note that says nobody answered is ours](conversation-notes.md#a-note-that-says-nobody-answered-is-ours)
+- [One list of meetings](integration-layer.md#one-list-of-meetings)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

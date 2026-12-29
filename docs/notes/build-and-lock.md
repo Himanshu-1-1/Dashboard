@@ -20,6 +20,7 @@ Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`, `tests/pack-site.test.
 - [Roles, and each login's own part of the data](logins-and-roles.md#roles-and-each-logins-own-part-of-the-data)
 - [What waits for approval, from the feed itself](chief-of-staff-feed.md#what-waits-for-approval-from-the-feed-itself)
 - [Review of the whole app, Dec 16, 2026](rounds.md#review-of-the-whole-app-dec-16-2026)
+- [One list of meetings](integration-layer.md#one-list-of-meetings): what the lock step makes it from, and why a build without it publishes nothing
 
 Oldest first below; where two entries disagree, the newer one stands.
 

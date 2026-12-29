@@ -2,7 +2,7 @@
 // type of data or single style of data").
 //
 // One meeting reaches us as an entry on up to four team calendars, a meeting in Zoho, a recording, a summary of that
-// recording and a note. The page used to get them as twelve lists, and twelve places in the code each put one meeting
+// recording and a note. The page used to get them as fourteen lists, and a dozen of its files each put one meeting
 // together in their own way. Here every app's connector turns what it has into records of one style, and records of the same
 // meeting become one row that keeps each app's own word beside the others:
 //

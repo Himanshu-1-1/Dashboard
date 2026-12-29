@@ -25,6 +25,7 @@ Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mj
 - [Load: only the open tab is drawn, the data is compressed, and a device keeps what it has](build-and-lock.md#load-only-the-open-tab-is-drawn-the-data-is-compressed-and-a-device-keeps-what-it-has)
 - [My day and the phone](my-day-and-tasks.md#my-day-and-the-phone)
 - [Whose login settings are whose](logins-and-roles.md#whose-login-settings-are-whose)
+- [One list of meetings](integration-layer.md#one-list-of-meetings) and [A system between the sources and the dashboard](integration-layer.md#a-system-between-the-sources-and-the-dashboard): Data health names an app whose records could not be read
 
 Oldest first below; where two entries disagree, the newer one stands.
 

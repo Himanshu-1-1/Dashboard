@@ -167,3 +167,13 @@ test('the feed is behind after 26 hours without a push from the laptop', () => {
   const s = run({ build_sources: [{ file: 'cos.sealed.json', sealed_at: iso(30) }] });
   assert.equal(by(s, 'feed').state, 'behind');
 });
+
+test('an app whose records the build could not use is named, with how many and where; one read in full says nothing', () => {
+  const app = (o) => ({ app: 'm365_mail', where: 'history', n: 200, bad: 0, newest: iso(1), ...o });
+  assert.deepEqual(run({ source_apps: [app({}), app({ app: 'outlook', where: 'meetings' })] }).filter((s) => s.key.startsWith('app-')), []);
+  const list = run({ source_apps: [app({ bad: 12, n: 188 }), app({ app: 'fireflies', where: 'meetings', n: 0, bad: 0, failed: true, newest: null })] });
+  const mail = by(list, 'app-history-m365_mail'); const calls = by(list, 'app-meetings-fireflies');
+  assert.deepEqual([mail.label, mail.state, mail.why], ['Outlook: conversations', 'behind', '12 of 200 left out: no date, or nobody named on them']);
+  assert.deepEqual([calls.label, calls.state, calls.why, calls.at], ['Fireflies: meetings', 'behind', 'could not be read in this build', null]);
+  assert.equal(H.summarize(list).text, '2 sources behind');
+});

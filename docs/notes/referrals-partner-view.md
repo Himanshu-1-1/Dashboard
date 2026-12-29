@@ -13,6 +13,7 @@ Files: `artifact/partner-view.js`, `artifact/partner-view.css`
 
 - [Business from Referral Partners](b2b-tab.md#business-from-referral-partners)
 - [Who introduced whom](founder-network.md#who-introduced-whom)
+- [A system between the sources and the dashboard](integration-layer.md#a-system-between-the-sources-and-the-dashboard)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -72,7 +72,7 @@
       const t = Math.min(...on.map((s) => Date.parse(s.at))); const day = ctDay(t);
       if (day < today || day > last) return;
       const whoOf = (s) => (s.z || []).concat(s.also || []);
-      const put = (id, seen, x) => rows.push({ id, t, day, src: [...new Set(seen.map((s) => A.name(s)))], title: m.title ? scrub(m.title) : null, mode: m.mode || null, place: m.place || null,
+      const put = (id, seen, x) => rows.push({ id, t, day, src: [...new Set([...seen].sort((x, y) => (A.held(y) === 'log') - (A.held(x) === 'log')).map((s) => A.name(s)))], title: m.title ? scrub(m.title) : null, mode: m.mode || null, place: m.place || null,
         cals: [...new Set(seen.flatMap((s) => String(s.cals || '').split(',').filter(Boolean)))], z: by.get(id) || null, name: x.name || null, internal: Boolean(m.internal), series: Boolean(m.series), guests: (x.guests || []).filter((g) => g !== x.name), nz: by.has(id) ? null : x.nz || null });
       const ppl = m.people || []; const known = [...new Set(on.flatMap(whoOf))].filter((id) => by.has(id));
       const rest = ppl.filter((x) => !(x.zid && by.has(x.zid)));
