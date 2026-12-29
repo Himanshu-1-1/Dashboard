@@ -10,8 +10,8 @@
    - The chosen section, tab or view sits under a drop that runs to the next one when it is pressed.
    - Everything to read stays on solid cards. CC_LOOK.set('glass', 2) lets the page's color through the cards as well.
 
-   Off unless somebody turns it on; that browser remembers. set('') puts every part back.
-   A self-contained add-on. Undo: drop the two files. */
+   On for everyone since Dec 29, 2026 (Hemang). CC_LOOK.set('') gives one browser the plain page back, every part in its
+   old place, and it remembers. A self-contained add-on. Undo: drop the two files. */
 (() => {
   'use strict';
   if (window.CC_LOOK) return;
@@ -96,37 +96,64 @@
     if (fresh) { d.getBoundingClientRect(); d.classList.remove('gl-now'); }
   };
   let frame = 0;
-  const drops = () => { frame = 0; if (!on) return; TRAYS.forEach(([box, sel]) => shell.querySelectorAll(box).forEach((b) => { if (b.offsetWidth) settle(b, sel); })); measure(); };
+  const drops = () => { frame = 0; if (!on) return; TRAYS.forEach(([box, sel]) => shell.querySelectorAll(box).forEach((b) => { if (!WIDE.matches && menu.contains(b)) { const d = b.querySelector(':scope > .gl-drop'); if (d) d.remove(); } else if (b.offsetWidth) settle(b, sel); })); measure(); }; /* a phone's menu is a page of plain buttons: no drop there */
   const soon = () => { if (!frame) frame = requestAnimationFrame(drops); };
   const watch = new MutationObserver(soon);
-  const trays = typeof ResizeObserver === 'function' ? new ResizeObserver(soon) : null;
+  /* the first time the page has a size it is measured before it is painted: the search is in its row from the start */
+  let seen = false;
+  const trays = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (seen || !top.offsetWidth) soon(); else { seen = true; measure(); soon(); } }) : null;
 
   /* ---------- the menu and the search, riding along ---------- */
   const secs = menu.querySelector('.cc-secs'); const name = head.querySelector('h1'); const lock = document.getElementById('cc-lock');
+  /* The search stands beside the name while there is room for it and for the buttons this login has, else under it. Once
+     the page scrolls it moves up beside the menu; where that leaves no room for it, it stays behind and only the menu rides. */
+  const SEARCH = 250; const ROW = 'cc-look-row-v1'; const born = Date.now(); let beside = 0; let from = 14; let firm = 26;
+  /* some buttons arrive seconds after the page: the room they took last time is kept for them, so nothing jumps when they do */
+  try { beside = Math.min(900, Number(localStorage.getItem(ROW)) || 0); } catch (e) { /* none */ }
   function measure() {
-    if (!WIDE.matches) return; const s = shell.style;
-    s.setProperty('--gl-name', (name ? name.offsetWidth : 0) + 'px'); s.setProperty('--gl-menu', (secs ? secs.offsetWidth : 0) + 'px'); s.setProperty('--gl-lock', (lock && lock.offsetWidth ? lock.offsetWidth + 20 : 0) + 'px');
+    if (!WIDE.matches || !bar.isConnected) return; const s = shell.style; const room = top.offsetWidth; if (!room) return;
+    const nameW = name ? name.offsetWidth + 20 : 0; const menuW = secs ? secs.offsetWidth + 14 : 0; const lockW = lock && lock.offsetWidth ? lock.offsetWidth + 20 : 0;
+    const form = find.querySelector('.cc-fd-form'); const box = form && getComputedStyle(form).display !== 'none' ? SEARCH : 0; const ask = find.querySelector('.cc-ask-open');
+    if (!shell.classList.contains('gl-docked')) {
+      const now = [...find.children].reduce((n, k) => n + (k === form || !k.offsetWidth ? 0 : k.offsetWidth + 10), 0);
+      if (now > beside || (now < beside && Date.now() - born > 12000)) { beside = now; try { localStorage.setItem(ROW, String(now)); } catch (e) { /* private mode */ } }
+    }
+    const stack = nameW + lockW + beside + box > room;
+    shell.classList.toggle('gl-stack', stack); shell.classList.toggle('gl-still', menuW + (ask ? ask.offsetWidth + 10 : 0) + box * 0.68 > room);
+    const at = top.getBoundingClientRect();
+    for (const [k, v] of [['--gl-name', nameW], ['--gl-menu', menuW], ['--gl-lock', lockW], ['--gl-left', at.left + menuW], ['--gl-wide', at.width - menuW]]) s.setProperty(k, v + 'px');
+    /* the menu reaches the search once the page has moved this far (a search in its own row has further to go, so it sets
+       off sooner); from `firm` on both stand still */
+    const end = Math.round(at.bottom + window.scrollY); from = Math.max(14, end + (stack ? -14 : -44)); firm = Math.max(from + 12, end - (stack ? 0 : 50));
+    if (held && !holds()) hold(false);
   }
   let ticking = 0; let slim = false; let turn = 0;
+  /* To the browser a sticky box still stands where it started, so it scrolls the page back there at every letter typed in
+     it. Once the search has come to rest beside the menu it is therefore held there (fixed, in the very same place). */
+  let held = false; let rest = 0;
+  const hold = (v) => { clearTimeout(rest); rest = 0; if (held !== v) { held = v; shell.classList.toggle('gl-held', v); } };
+  const holds = () => on && WIDE.matches && shell.classList.contains('gl-docked') && !shell.classList.contains('gl-still') && window.scrollY > firm;
   const ride = () => {
-    ticking = 0; if (!on) return; const y = Math.max(0, window.scrollY); const docked = shell.classList.contains('gl-docked'); if (docked ? y < 6 : y > 14) shell.classList.toggle('gl-docked', !docked);
+    ticking = 0; if (!on) return; const y = Math.max(0, window.scrollY); const docked = shell.classList.contains('gl-docked'); if (docked ? y < from - 8 : y > from) { shell.classList.toggle('gl-docked', !docked); soon(); }
+    if (!holds()) hold(false); else if (!held && !rest) rest = setTimeout(() => hold(holds()), 650);
     /* reading on puts the second row of the menu away; turning back, or reaching for the menu, brings it out again */
-    if (slim ? y < turn - 36 || y < 140 : y > turn + 48 && y > 180) { slim = !slim; turn = y; shell.classList.toggle('gl-slim', slim); } else turn = slim ? Math.max(turn, y) : Math.min(turn, y);
+    if (slim ? y < turn - 36 || y < from + 126 : y > turn + 48 && y > from + 166) { slim = !slim; turn = y; shell.classList.toggle('gl-slim', slim); } else turn = slim ? Math.max(turn, y) : Math.min(turn, y);
   };
-  const scrolled = () => { if (!ticking) ticking = requestAnimationFrame(ride); };
+  const scrolled = () => { shell.classList.add('gl-live'); if (!ticking) ticking = requestAnimationFrame(ride); };
+  const keyed = (e) => { if ((e.key === '/' || e.key === 'k') && holds()) hold(true); }; /* the keys that go to the search (search.js) */
   /* the light on a glass follows the pointer */
   let lit = null; let glow = 0; let where = null;
   const light = () => { glow = 0; if (!where) return; const g = where.target.closest ? where.target.closest('.gl-bar .cc-secs, .gl-bar .cc-tabgroup, .gl-dock .cc-fd-row') : null; if (lit && lit !== g) lit.style.removeProperty('--gl-x'); lit = g; if (!g) return; const r = g.getBoundingClientRect(); g.style.setProperty('--gl-x', Math.round(where.clientX - r.left) + 'px'); };
   const pointed = (e) => { if (e.pointerType !== 'mouse') return; where = e; if (!glow) glow = requestAnimationFrame(light); };
 
   /* ---------- a panel that opens on top ---------- */
-  const pane = (d) => (d.matches('.cc-fx-drawer') ? null : d.matches('.cc-nz-dlg, .cc-demo-dlg') ? d : d.firstElementChild);
+  const pane = (d) => (d.matches('.cc-fx-drawer') ? null : d.matches('.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg') ? d : d.firstElementChild);
   const panels = new MutationObserver((list) => list.forEach(({ target: d }) => { if (d.nodeName !== 'DIALOG') return; if (d.open) lens(pane(d), { edge: 22, bend: 46, blur: 7, split: 0 }); else [...lenses.keys()].filter((e) => d.contains(e) || !e.isConnected).forEach(unlens); }));
 
   /* ---------- on and off ---------- */
   const place = () => {
     if (!on) return;
-    if (WIDE.matches) { if (!bar.isConnected) grid.before(veil, dock, top, bar); move(head, top); move(find, dock); move(menu, bar); } else { back(menu); back(find); back(head); [veil, dock, top, bar].forEach((n) => n.remove()); }
+    if (WIDE.matches) { if (!bar.isConnected) grid.before(veil, top, dock, bar); move(head, top); move(find, dock); move(menu, bar); } else { hold(false); back(menu); back(find); back(head); [veil, dock, top, bar].forEach((n) => n.remove()); }
     drops(); ride();
   };
   const enter = (much) => {
@@ -134,25 +161,24 @@
     document.body.append(defs); place();
     const row = find.querySelector('.cc-fd-row');
     lens(secs, { edge: 17, bend: 46, blur: 2.3, split: 0.09 }); menu.querySelectorAll('.cc-tabgroup').forEach((g) => lens(g, { edge: 14, bend: 38, blur: 2.3, split: 0.09 })); if (row) lens(row, { edge: 16, bend: 44, blur: 2.3, split: 0.09 });
-    watch.observe(shell, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-current', 'hidden'] });
+    watch.observe(shell, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-current', 'hidden'] }); watch.observe(find, { childList: true });
     panels.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
     if (trays) { trays.observe(shell); trays.observe(menu); trays.observe(find); }
-    window.addEventListener('scroll', scrolled, { passive: true }); document.addEventListener('pointermove', pointed, { passive: true }); WIDE.addEventListener('change', place);
+    window.addEventListener('scroll', scrolled, { passive: true }); window.addEventListener('resize', soon); document.addEventListener('keydown', keyed, true); document.addEventListener('pointermove', pointed, { passive: true }); WIDE.addEventListener('change', place);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
   };
   const leave = () => {
-    if (!on) return; on = false; delete root.dataset.look; delete root.dataset.glass;
-    watch.disconnect(); panels.disconnect(); if (trays) trays.disconnect(); window.removeEventListener('scroll', scrolled); document.removeEventListener('pointermove', pointed); WIDE.removeEventListener('change', place);
+    if (!on) return; on = false; hold(false); delete root.dataset.look; delete root.dataset.glass;
+    watch.disconnect(); panels.disconnect(); if (trays) trays.disconnect(); window.removeEventListener('scroll', scrolled); window.removeEventListener('resize', soon); document.removeEventListener('keydown', keyed, true); document.removeEventListener('pointermove', pointed); WIDE.removeEventListener('change', place);
     [...lenses.keys()].forEach(unlens); shell.querySelectorAll('.gl-drop').forEach((d) => d.remove());
-    back(menu); back(find); back(head); [veil, dock, top, bar, defs].forEach((n) => n.remove()); shell.classList.remove('gl-docked', 'gl-slim'); slim = false; turn = 0; ['--gl-name', '--gl-menu', '--gl-lock'].forEach((k) => shell.style.removeProperty(k)); if (lit) lit.style.removeProperty('--gl-x');
+    back(menu); back(find); back(head); [veil, dock, top, bar, defs].forEach((n) => n.remove()); shell.classList.remove('gl-docked', 'gl-slim', 'gl-stack', 'gl-still', 'gl-live'); slim = false; turn = 0; ['--gl-name', '--gl-menu', '--gl-lock', '--gl-left', '--gl-wide'].forEach((k) => shell.style.removeProperty(k)); if (lit) lit.style.removeProperty('--gl-x');
   };
   const set = (look, much) => {
     const n = String(much) === '2' ? '2' : '1'; if (look === 'glass') enter(n); else leave();
-    try { if (look === 'glass') localStorage.setItem(KEY, 'glass' + n); else localStorage.removeItem(KEY); } catch (e) { /* private mode: it lasts the visit */ }
+    try { localStorage.setItem(KEY, look === 'glass' ? 'glass' + n : 'plain'); } catch (e) { /* private mode: it lasts the visit */ }
     window.dispatchEvent(new CustomEvent('cc-look'));
   };
   window.CC_LOOK = { set, get: () => (on ? 'glass' + root.dataset.glass : '') };
   let kept = ''; try { kept = localStorage.getItem(KEY) || ''; } catch (e) { /* none */ }
-  const first = kept || root.dataset.lookstart || '';
-  if (/^glass/.test(first)) enter(first.endsWith('2') ? '2' : '1');
+  if (kept !== 'plain') enter(kept === 'glass2' ? '2' : '1');
 })();

@@ -16,7 +16,9 @@ Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mj
 - GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
 - `fast-dates.js` runs before every other script and keeps one date formatter per language and set of options. Without it every date on the page builds a new one, which was half of all the time the page stood still.
 - What is out of sight is not worked out: a tab that is closed, and the classic Founder Network views while Founder Network Today is on screen.
-- A glass look for the menu, the search, the buttons and the panels is written and off (`glass.js`, `glass.css`): see [A glass look for what floats above the page](#a-glass-look-for-what-floats-above-the-page).
+- The menu, the search, the buttons and the panels that open on top are glass, for everyone since Dec 29, 2026 (`glass.js`, `glass.css`): see [A glass look for what floats above the page](#a-glass-look-for-what-floats-above-the-page). They are added over the plain page, which is whole underneath: write a new card or button for the plain page, then look at it in both.
+- From 761 px up the head, the search and the menu stand in front of `#top`, not in it. Reach them by their ids (`#cc-find`, `#cc-tabs`, `#cc-lock`), never by a path through `.cc`. What brings a section into view keeps clear of the menu by `scroll-padding-top`.
+- A new panel is one child of an empty `dialog`. One made of several parts goes in the short lists of dialogs that are their own panel, in `glass.css` and in `pane()` of `glass.js`.
 
 **Also changed by**
 
@@ -244,21 +246,28 @@ Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from t
 
 ## A glass look for what floats above the page
 
-**A glass look for what floats above the page** (Hemang, Dec 29, 2026: "the Apple view that you created is like too much Apple now. So I want something in the middle where like it is similar to what we have currently, but like the liquid glass feel is what I was going for"; branch `glass-look`, on top of `demo-parity`). It is off until somebody turns it on: the live page is as it was. The full Apple-like look it answers stands on the branch `apple-look` and is not merged.
+**A glass look for what floats above the page** (Hemang, Dec 29, 2026: "the Apple view that you created is like too much Apple now. So I want something in the middle where like it is similar to what we have currently, but like the liquid glass feel is what I was going for"). He saw it as a preview on made-up data and said the same day: "also on the glass look. Go ahead and push it to prod". It is on for everyone, in the lighter of its two strengths. The full Apple-like look it answers stands on the branch `apple-look` and is not merged.
 
 *What stays*: the layout, the paper colors, both typefaces, every word and number. Text is on solid cards, as before.
 
 *What is glass*: the menu and its second row, the search box and its list, the buttons, the list beside the page, Work / Meetings / Numbers, and every panel that opens on top.
 
-- **They stay in sight.** From 761 px up the menu rides along at the top of the window with the search beside it; today both scroll away. Reading on puts the second row away, turning back or reaching for the menu brings it out.
+- **They stay in sight.** From 761 px up the menu rides along at the top of the window with the search beside it; before, both scrolled away. Reading on puts the second row away, turning back or reaching for the menu brings it out.
+- **The search has a row of its own** under the name when the buttons a login has leave it less than 250 px beside it (`measure()`); a login with Logins, Choose tabs and Activity needs a window of about 1,350 px for one row. Some of those buttons arrive seconds after the page, so the room they took last time is kept for them (`cc-look-row-v1`, a width in pixels) and nothing jumps when they come. Where the menu leaves no room beside it, up to about 860 px, the search stays behind and only the menu rides.
 - **The bend.** `lens()` in `glass.js` draws, once per size, a picture that says how far a thick edge turns the light at each pixel (Snell's law through a rounded edge), and an SVG filter moves what is behind the glass by it. Chrome and Edge do this; Safari and Firefox get the same glass with a plain blur.
-- **The drop** under what is chosen runs to the next one; its leading side is faster than the one that follows.
-- `data-glass="2"` ("More glass") lets the page's color through the cards as well.
+- **The drop** under what is chosen runs to the next one; its leading side is faster than the one that follows. A phone's menu is a page of plain buttons and has none.
+- `data-glass="2"` ("More glass") lets the page's color through the cards as well. Nobody has it on.
 
-*How it is put on and taken off*: `CC_LOOK.set('glass', 1)`, `set('glass', 2)`, `set('')`; that browser remembers (`cc-look-v1`, never anything about a person). It moves three parts of the page (the head, the search, the menu) in front of `#top` and puts each back in its place. Every rule of `glass.css` stands under `:root[data-look="glass"]`, and a test holds it to that. `rail.js` reads how much of the top of the window is taken from `scroll-padding-top` instead of a fixed 20 px.
+*Why the search is held* (`hold()`): to the browser a sticky box still stands where it started, so it scrolls the page back there at every letter typed in it. Typing three letters moved the page 270 px. Once the search has come to rest beside the menu it is `fixed` in the very same place instead; the two pictures are identical to the pixel.
 
-*Checked* on made-up data: every tab at 1440, 1024, 820 and 390 px (nothing scrolls sideways, nothing starts under the menu), the panels, the search list, the keyboard's place, no error; today's look comes back the same (at most one pixel of the picture differs). Readability was measured, not judged: 5,415 pieces of text against today's look in light and dark, and the menu over everything that passes under it at 242 places, lowest contrast 4.98 to 1 in light and 4.75 in dark. The first dark version fell to 3.25 on the chosen tab and was darkened.
+*How it is taken off*: `CC_LOOK.set('')` in the browser's console gives that browser the plain page, and it remembers (`cc-look-v1`); `set('glass', 1)` or `set('glass', 2)` puts it back. For everyone: the last line of `glass.js`. It moves three parts of the page (the head, the search, the menu) in front of `#top` and puts each back in its place; on the sign-in screen, which hides only `.cc`, its own rule hides them. Every rule of `glass.css` stands under `:root[data-look="glass"]`, and a test holds it to that. `rail.js` reads how much of the top of the window is taken from `scroll-padding-top` instead of a fixed 20 px.
 
-*Not known*: how it feels on an old laptop with many windows open; it was not run on the live data, in Safari or in Firefox. Whether it replaces today's look for everyone or each login chooses is Hemang's to say, and there is no button for it in the page yet.
+*Checked* before it was shown, on the made-up demo: every tab at 1440, 1024, 820 and 390 px (nothing scrolls sideways, nothing starts under the menu), the panels, the search list, the keyboard's place, no error; the plain page comes back the same (at most one pixel of the picture differs). Readability was measured, not judged: 5,415 pieces of text against the plain page in light and dark, and the menu over everything that passes under it at 242 places, lowest contrast 4.98 to 1 in light and 4.75 in dark. The first dark version fell to 3.25 on the chosen tab and was darkened.
 
-**Undo**: take `glass.css` and `glass.js` out of `site/index.html`, the `cp` line of `refresh.yml` and `.gitignore`, and drop the two files.
+*Found on the full page before it went live*, none of it to be seen in the demo, which has fewer buttons and panels: the search squeezed to 117 px at a window of 1200 and under the name at 820; the page moving while somebody typed; the data-health panel, made of two parts, with glass on its head only; the chosen tab blank in a phone's menu; the menu on the sign-in screen.
+
+PENDING-CHECKED
+
+*Not known*: how it feels on an old laptop with many windows open, and in Safari and Firefox, where it was not run.
+
+**Undo**: take `glass.css` and `glass.js` out of `site/index.html`, the `cp` line of `refresh.yml` and `.gitignore`, and drop the two files. The plain page is what is left.

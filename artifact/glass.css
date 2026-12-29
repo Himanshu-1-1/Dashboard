@@ -1,5 +1,5 @@
-/* The glass look (artifact/glass.js). Everything stands under data-look="glass" on the root, so the file changes nothing
-   until the look is chosen. The page keeps its own colors, typefaces and layout; what floats above it is glass.
+/* The glass look (artifact/glass.js). Everything stands under data-look="glass" on the root, so the plain page is whole
+   underneath and comes back when that mark is taken off. The page keeps its own colors, typefaces and layout; what floats above it is glass.
    data-glass="2" lets the page's color through the cards as well. */
 :root[data-look="glass"] {
   --cds-radius: 14px;
@@ -7,7 +7,7 @@
   --gl-a: rgba(247, 212, 172, .5); --gl-b: rgba(180, 211, 227, .52); --gl-c: rgba(194, 216, 188, .46); --gl-d: rgba(226, 203, 221, .42);
   --color-border-line: rgba(62, 50, 28, .2);
   --gl-ink: 62, 50, 28;
-  --gl-fill: rgba(255, 254, 250, .52); --gl-fill-2: rgba(255, 254, 250, .74); --gl-pane: rgba(246, 243, 235, .74);
+  --gl-fill: rgba(255, 254, 250, .52); --gl-fill-2: rgba(255, 254, 250, .74); --gl-pane: rgba(246, 243, 235, .8);
   --gl-card: rgba(254, 254, 252, .9); --gl-well: rgba(var(--gl-ink), .07); --gl-line: rgba(var(--gl-ink), .17);
   --gl-hi: rgba(255, 255, 255, .98); --gl-hi-2: rgba(255, 255, 255, .72); --gl-haze: rgba(255, 255, 255, .42); --gl-drop: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(255, 254, 250, .76));
   --gl-prism: conic-gradient(from 300deg, rgba(255, 255, 255, .95), rgba(150, 214, 255, .55) 9%, rgba(255, 255, 255, .3) 22%, rgba(255, 198, 154, .38) 38%, rgba(255, 255, 255, .95) 50%, rgba(206, 180, 255, .42) 60%, rgba(255, 255, 255, .3) 74%, rgba(170, 235, 210, .34) 88%, rgba(255, 255, 255, .95));
@@ -47,23 +47,30 @@
   }
 
   /* ---------- the menu and the search: they ride along ---------- */
+  /* they stand outside the page's root, which is what the sign-in screen hides */
+  body.cc-locked :is(.gl-veil, .gl-dock, .gl-top, .gl-bar) { display: none; }
   .gl-top { position: relative; display: flex; align-items: center; min-height: 42px; }
   .gl-top .cc-head { position: static; display: flex; align-items: center; justify-content: space-between; width: 100%; }
   .gl-top h1 { margin: 0; max-width: 20rem; font-size: 22px; white-space: nowrap; }
   .gl-top .cc-lockbtn { position: static; }
-  .gl-top .cc-meta { position: absolute; right: 0; top: 56px; max-width: calc(100% - 34rem); margin: 0; padding: 0; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-top .cc-meta { position: absolute; right: 0; top: 56px; max-width: calc(100% - var(--gl-menu, 484px) - 6px); margin: 0; padding: 0; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-veil { position: sticky; z-index: 30; top: -1px; height: 0; pointer-events: none; }
   .gl-veil::before { content: ""; position: absolute; inset: 0 -32px auto; height: 104px; background: linear-gradient(180deg, color-mix(in srgb, var(--gl-paper) 62%, transparent), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); opacity: 0; transition: opacity .3s; }
   .gl-docked .gl-veil::before { opacity: 1; } .gl-slim .gl-veil::before { height: 66px; }
 
-  .gl-dock { position: sticky; z-index: 46; top: 10px; height: 42px; margin: 0 var(--gl-lock, 0px) -42px calc(var(--gl-name, 280px) + 20px); pointer-events: none; transition: margin .5s var(--gl-spring); }
+  .gl-dock { position: sticky; z-index: 46; top: 10px; height: 42px; margin: -42px var(--gl-lock, 0px) 0 var(--gl-name, 300px); pointer-events: none; }
+  .gl-live .gl-dock { transition: margin-left .5s var(--gl-spring), margin-right .5s var(--gl-spring); }
   .gl-dock > .cc-find { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 10px; height: 42px; }
   .gl-dock .cc-find > * { pointer-events: auto; }
   .gl-dock .cc-find > button, .gl-dock .cc-find > a { flex: none; }
   .gl-dock .cc-fd-form { flex: 1 1 18rem; min-width: 0; max-width: 42rem; margin-right: auto; }
-  .gl-docked .gl-dock { margin-left: calc(var(--gl-menu, 470px) + 14px); margin-right: 0; }
-  .gl-docked .gl-dock .cc-fd-form { flex: 0 1 21rem; margin: 0; }
-  .gl-docked .gl-dock .cc-find > :is(#cc-usr-open, #cc-act-open, .cc-nav-open, .cc-demo-book) { display: none; }
+  /* a login with many buttons, or a narrow window: the search has a row of its own under the name, as on the plain page */
+  .gl-stack .gl-dock { margin: 8px 0 0; } .gl-stack .gl-top .cc-meta { top: 106px; }
+  .gl-still .gl-dock { position: relative; top: auto; }
+  .gl-docked:not(.gl-still) .gl-dock { margin-left: var(--gl-menu, 484px); margin-right: 0; }
+  .gl-docked:not(.gl-still) .gl-dock .cc-fd-form { flex: 0 1 21rem; margin: 0; }
+  .gl-held .gl-dock > .cc-find { position: fixed; top: 10px; left: var(--gl-left); width: var(--gl-wide); }
+  .gl-docked:not(.gl-still) .gl-dock .cc-find > :is(#cc-usr-open, #cc-act-open, .cc-nav-open, .cc-demo-book) { display: none; }
 
   .gl-bar { position: sticky; z-index: 44; top: 10px; margin: 14px 0 16px; pointer-events: none; }
   .gl-bar .cc-tabs { display: grid; justify-items: start; gap: 7px; border: 0; }
@@ -71,7 +78,7 @@
     position: relative; pointer-events: auto; margin: 0; flex-wrap: nowrap; gap: 0; padding: 4px; border-radius: 999px; background: var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift);
     -webkit-backdrop-filter: blur(7px) saturate(1.7); backdrop-filter: var(--gl-lens, blur(7px)) saturate(1.7);
   }
-  .gl-bar .cc-tabgroup { max-width: 100%; overflow-x: auto; scrollbar-width: none; transform-origin: 40px 0; transition: opacity .2s, transform .4s var(--gl-spring); }
+  .gl-bar .cc-tabgroup { box-sizing: border-box; max-width: 100%; overflow-x: auto; scrollbar-width: none; transform-origin: 40px 0; transition: opacity .2s, transform .4s var(--gl-spring); }
   .gl-slim .gl-bar:not(:hover, :has(:focus-visible)) .cc-tabgroup { opacity: 0; visibility: hidden; transform: translateY(-18px) scale(.94); transition: opacity .2s .12s, transform .3s .12s var(--gl-out), visibility 0s .34s; }
   .gl-bar :is(.cc-secs, .cc-tabgroup)::after { content: ""; position: absolute; z-index: 0; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(130px 60px at var(--gl-x, -200px) 0, var(--gl-hi-2), transparent 72%); opacity: .8; }
   .gl-bar :is(.cc-sec, .cc-tab) { position: relative; z-index: 1; margin: 0; border: 0; border-radius: 999px; background: none; white-space: nowrap; color: color-mix(in srgb, var(--color-fg) 78%, transparent); transition: color .2s, transform .35s var(--gl-spring); }
@@ -110,7 +117,7 @@
   .cc-go.cc-soft { box-shadow: none; background: none; }
 
   /* ---------- cards: solid enough to read, with an edge that takes the light ---------- */
-  :is(.cc-card, .cc-ft-card, .cc-ft-head, #ft-next, .cc-md-hero, .cc-demo-lockcard) { border-color: transparent; border-radius: 18px; background-color: var(--gl-card); box-shadow: inset 1px 1px 0 var(--gl-hi), inset -1px -1px 0 var(--gl-hi-2), 0 0 0 .5px var(--gl-line), 0 1px 2px rgba(var(--gl-ink), .05), 0 18px 40px -26px rgba(var(--gl-ink), .34); }
+  :is(.cc-card, .cc-ft-card, .cc-ft-head, #ft-next, .cc-md-hero, .cc-gate-card, .cc-demo-banner, .cc-demo-lockcard) { border-color: transparent; border-radius: 18px; background-color: var(--gl-card); box-shadow: inset 1px 1px 0 var(--gl-hi), inset -1px -1px 0 var(--gl-hi-2), 0 0 0 .5px var(--gl-line), 0 1px 2px rgba(var(--gl-ink), .05), 0 18px 40px -26px rgba(var(--gl-ink), .34); }
 
   /* ---------- one of several ---------- */
   .cc-bw-bar { position: relative; gap: 0; padding: 4px; border: 0; border-radius: 20px; background: var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift); overflow: visible; }
@@ -132,11 +139,12 @@
 
   /* ---------- what opens on top ---------- */
   dialog::backdrop { background: rgba(var(--gl-ink), .24); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  /* most panels are the one child of an empty dialog, and scroll themselves; two are the dialog; one is a drawer at the right */
+  /* most panels are the one child of an empty dialog, and scroll themselves; three are the dialog; one is a drawer at the right */
   dialog[open] { border-radius: 28px; animation: gl-open .5s var(--gl-spring); }
   dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer) { overflow: visible; }
-  :is(dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer) > :first-child, dialog[open]:is(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer)) { box-sizing: border-box; border: 0; border-radius: 28px; background: var(--gl-pane); box-shadow: var(--gl-rim), var(--gl-lift-2); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: var(--gl-lens, blur(18px)) saturate(1.8); }
+  :is(dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child, dialog[open]:is(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer)) { box-sizing: border-box; border: 0; border-radius: 28px; background: var(--gl-pane); box-shadow: var(--gl-rim), var(--gl-lift-2); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: var(--gl-lens, blur(18px)) saturate(1.8); }
   dialog.cc-fx-drawer[open] { border-radius: 28px 0 0 28px; }
+  .cc-health-dlg > * { border: 0; background: none; } .cc-health-dlg .cc-health-body { box-sizing: border-box; border-radius: 0 0 28px 28px; }
   dialog[open]::backdrop { animation: gl-fade .25s ease-out; }
   /* a person's name stays while their record scrolls under it: the ground behind it comes with the first pixels of scroll */
   .cc-fd-panel { --gl-pad: var(--cds-pad-lg); } .cc-fd-head { background: none; }
@@ -147,15 +155,16 @@
   @media (min-width: 761px) and (max-width: 1199px) { .cc-health { top: auto; right: auto; bottom: 14px; left: 14px; border-color: transparent; background: var(--gl-fill-2); box-shadow: var(--gl-rim), var(--gl-lift); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); } }
 
   /* ---------- a phone: the bar on top is glass ---------- */
+  @media (min-width: 761px) and (max-width: 900px) { .gl-bar .cc-tab { padding-inline: 9px; font-size: 13px; } }
   @media (max-width: 760px) {
     scroll-padding-top: 72px;
     .cc-fd-panel { --gl-pad: var(--cds-pad-md); }
     .cc-head { border-bottom: 0; background: var(--gl-pane); box-shadow: 0 .5px 0 var(--gl-line), 0 10px 24px -18px rgba(var(--gl-ink), .5); -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); }
     .cc-menubtn { border-color: transparent; background: linear-gradient(180deg, var(--gl-fill-2), var(--gl-fill)); box-shadow: var(--gl-rim), 0 0 0 .5px var(--gl-line), 0 4px 12px -6px rgba(var(--gl-ink), .35); }
     .cc-fd-row { background: var(--gl-fill-2); box-shadow: var(--gl-rim), var(--gl-lift); }
-    dialog[open]:not(.cc-fx-drawer), dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer) > :first-child { border-radius: 24px; } dialog.cc-fx-drawer[open] { border-radius: 0; }
+    dialog[open]:not(.cc-fx-drawer), dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child { border-radius: 24px; } dialog.cc-fx-drawer[open] { border-radius: 0; }
   }
-  @media (prefers-reduced-motion: reduce) { .gl-drop, .gl-dock, .gl-veil::before, .gl-bar .cc-tabgroup, :is(.cc-go, .cc-chip, .cc-do, .cc-ask-open, .cc-sec, .cc-tab) { transition: none !important; } dialog[open], dialog[open]::backdrop { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .gl-drop, .gl-live .gl-dock, .gl-veil::before, .gl-bar .cc-tabgroup, :is(.cc-go, .cc-chip, .cc-do, .cc-ask-open, .cc-sec, .cc-tab) { transition: none !important; } dialog[open], dialog[open]::backdrop { animation: none; } }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); --gl-card: var(--color-panel); }
   @media (prefers-contrast: more) { --gl-line: var(--color-fg); }
   @media (forced-colors: active) { .gl-drop { border: 2px solid Highlight; } }
