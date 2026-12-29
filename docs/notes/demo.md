@@ -17,6 +17,7 @@ Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.te
 - [Logins](logins-and-roles.md#logins)
 - [The menu: five sections, and under them only the open one's tabs](page-shell.md#the-menu-five-sections-and-under-them-only-the-open-ones-tabs)
 - [The list of the open tab's sections, beside the page](page-shell.md#the-list-of-the-open-tabs-sections-beside-the-page)
+- [A glass look for what floats above the page](page-shell.md#a-glass-look-for-what-floats-above-the-page): how a prospect's color shows in it
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -1,10 +1,10 @@
 # The page itself: menu, tables, icons, colors, freshness
 
-Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`, `artifact/fast-dates.js`
+Files: `artifact/nav.js`, `artifact/nav.css`, `artifact/rail.js`, `artifact/rail.css`, `artifact/glass.js`, `artifact/glass.css`, `artifact/health.js`, `artifact/health.css`, `artifact/rowlinks.js`, `artifact/rowlinks.css`, `artifact/fast-dates.js`
 
-Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mjs`
+Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mjs`, `tests/glass.test.mjs`
 
-**How it stands** (Dec 27, 2026)
+**How it stands** (Dec 29, 2026)
 
 - The menu has five sections: My day, Campaigns, People, Business and legal, Data. Only the open one's tabs show. A new tab goes into one of the `.cc-tabgroup` blocks of `site/index.html`.
 - On a window of 1200 px or more the open tab's sections are listed left of the page, always in sight (`rail.js`). It reads them from the page, so a new card shows by its own heading. A shorter name, or an empty one to leave a card out, goes in `NAMES`, and in `PLACE` (`b2b-work.js`) for the B2B tab.
@@ -16,6 +16,9 @@ Tests: `tests/health.test.mjs`, `tests/rail.test.mjs`, `tests/fast-dates.test.mj
 - GitHub Pages serves scripts from a cache for up to ten minutes after a deploy; the Reload dashboard button gets past it.
 - `fast-dates.js` runs before every other script and keeps one date formatter per language and set of options. Without it every date on the page builds a new one, which was half of all the time the page stood still.
 - What is out of sight is not worked out: a tab that is closed, and the classic Founder Network views while Founder Network Today is on screen.
+- The menu, the search, the buttons and the panels that open on top are glass, for everyone since Dec 29, 2026 (`glass.js`, `glass.css`): see [A glass look for what floats above the page](#a-glass-look-for-what-floats-above-the-page). They are added over the plain page, which is whole underneath: write a new card or button for the plain page, then look at it in both.
+- From 761 px up the head, the search and the menu stand in front of `#top`, not in it. Reach them by their ids (`#cc-find`, `#cc-tabs`, `#cc-lock`), never by a path through `.cc`. What brings a section into view keeps clear of the menu by `scroll-padding-top`.
+- A new panel is one child of an empty `dialog`. One made of several parts goes in the short lists of dialogs that are their own panel, in `glass.css` and in `pane()` of `glass.js`.
 
 **Also changed by**
 
@@ -240,3 +243,35 @@ Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from t
 *Checked*: every tab on made-up data, light and dark, at 390, 1000 and 1440 px; the branch on the live data at 1280, 1366, 1440 and 1536 px, looking only: no error on any of the 20 tabs, nothing wider than the screen, no figure cut off.
 
 **Undo**: in the styles of `site/index.html`, the `min-width: 761px` block that starts "On a wide screen the name, the search and the sign-out stand on one line" for the header; in `backlog` of the same file, the last word of each row (`pool`, `warn`, `bad`) for the red.
+
+## A glass look for what floats above the page
+
+**A glass look for what floats above the page** (Hemang, Dec 29, 2026: "the Apple view that you created is like too much Apple now. So I want something in the middle where like it is similar to what we have currently, but like the liquid glass feel is what I was going for"). He saw it as a preview on made-up data and said the same day: "also on the glass look. Go ahead and push it to prod". It is on for everyone, in the lighter of its two strengths. The full Apple-like look it answers stands on the branch `apple-look` and is not merged.
+
+*What stays*: the layout, the paper colors, both typefaces, every word and number. Text is on solid cards, as before.
+
+*What is glass*: the menu and its second row, the search box and its list, the buttons, the list beside the page, Work / Meetings / Numbers, and every panel that opens on top.
+
+- **They stay in sight.** From 761 px up the menu rides along at the top of the window with the search beside it; before, both scrolled away. Reading on puts the second row away, turning back or reaching for the menu brings it out.
+- **The search has a row of its own** under the name when the buttons a login has leave it less than 250 px beside it (`measure()`); a login with Logins, Choose tabs and Activity needs a window of about 1,350 px for one row. Some of those buttons arrive seconds after the page, so the room they took last time is kept for them (`cc-look-row-v1`, a width in pixels) and nothing jumps when they come. Where the menu leaves no room beside it, up to about 860 px, the search stays behind and only the menu rides.
+- **The bend.** `lens()` in `glass.js` draws, once per size, a picture that says how far a thick edge turns the light at each pixel (Snell's law through a rounded edge), and an SVG filter moves what is behind the glass by it. Chrome and Edge do this; Safari and Firefox get the same glass with a plain blur.
+- **The drop** under what is chosen runs to the next one; its leading side is faster than the one that follows. A phone's menu is a page of plain buttons and has none.
+- `data-glass="2"` ("More glass") lets the page's color through the cards as well. Nobody has it on.
+
+*Why the search is held* (`hold()`): to the browser a sticky box still stands where it started, so it scrolls the page back there at every letter typed in it. Typing three letters moved the page 270 px. Once the search has come to rest beside the menu it is `fixed` in the very same place instead; the two pictures are identical to the pixel.
+
+*How it is taken off*: `CC_LOOK.set('')` in the browser's console gives that browser the plain page, and it remembers (`cc-look-v1`); `set('glass', 1)` or `set('glass', 2)` puts it back. For everyone: the last line of `glass.js`. It moves three parts of the page (the head, the search, the menu) in front of `#top` and puts each back in its place; on the sign-in screen, which hides only `.cc`, its own rule hides them. Every rule of `glass.css` stands under `:root[data-look="glass"]`, and a test holds it to that. `rail.js` reads how much of the top of the window is taken from `scroll-padding-top` instead of a fixed 20 px.
+
+*Checked* before it was shown, on the made-up demo: every tab at 1440, 1024, 820 and 390 px (nothing scrolls sideways, nothing starts under the menu), the panels, the search list, the keyboard's place, no error; the plain page comes back the same (at most one pixel of the picture differs). Readability was measured, not judged: 5,415 pieces of text against the plain page in light and dark, and the menu over everything that passes under it at 242 places, lowest contrast 4.98 to 1 in light and 4.75 in dark. The first dark version fell to 3.25 on the chosen tab and was darkened.
+
+*Found on the full page before it went live*, none of it to be seen in the demo, which has fewer buttons and panels: the search squeezed to 117 px at a window of 1200 and under the name at 820; the page moving while somebody typed; the data-health panel, made of two parts, with glass on its head only; the chosen tab blank in a phone's menu; the menu on the sign-in screen.
+
+*A slow computer gets simpler glass.* While the page moves its frames are timed; where half of ninety take longer than 40 ms the bend goes, and if that was not it the blur goes too (`data-calm` on the root). That browser remembers for two weeks and then tries again (`cc-look-calm-v1`). A new bend is only drawn once the page has rested for a fifth of a second: drawn while scrolling it cost one frame of 85 ms on the live B2B tab.
+
+*A demo under a prospect's own color* wears it on the chosen section, the main button and the bar at the very top, with the logo before the name.
+
+*Checked on the full page*: every suite of the page on made-up data, in the glass look. Two stopped on the look itself, one that read a button's flat color and one that pressed Logins on a scrolled page, where it is put away; both pass since they allow for it, and the few others that fail do so on the plain page too. Then on the live data with Hemang's login, looking only: all 20 tabs at 1440, 1180, 1024, 820 and 390 px in light and dark, no error, nothing sideways. A frame while scrolling took 6.2 to 6.8 ms against 6.1 on the plain page, on a screen that draws 165 a second, and the longest was 19 ms.
+
+*Not known*: how it feels on an old laptop with many windows open, and in Safari and Firefox, where it was not run.
+
+**Undo**: take `glass.css` and `glass.js` out of `site/index.html`, the `cp` line of `refresh.yml` and `.gitignore`, and drop the two files. The plain page is what is left.

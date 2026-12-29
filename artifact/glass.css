@@ -1,0 +1,189 @@
+/* The glass look (artifact/glass.js). Everything stands under data-look="glass" on the root, so the plain page is whole
+   underneath and comes back when that mark is taken off. The page keeps its own colors, typefaces and layout; what floats above it is glass.
+   data-glass="2" lets the page's color through the cards as well. */
+:root[data-look="glass"] {
+  --cds-radius: 14px;
+  --gl-paper: #e9e6dd;
+  --gl-a: rgba(247, 212, 172, .5); --gl-b: rgba(180, 211, 227, .52); --gl-c: rgba(194, 216, 188, .46); --gl-d: rgba(226, 203, 221, .42);
+  --color-border-line: rgba(62, 50, 28, .2);
+  --gl-ink: 62, 50, 28;
+  --gl-fill: rgba(255, 254, 250, .52); --gl-fill-2: rgba(255, 254, 250, .74); --gl-pane: rgba(246, 243, 235, .8);
+  --gl-card: rgba(254, 254, 252, .9); --gl-well: rgba(var(--gl-ink), .07); --gl-line: rgba(var(--gl-ink), .17);
+  --gl-hi: rgba(255, 255, 255, .98); --gl-hi-2: rgba(255, 255, 255, .72); --gl-haze: rgba(255, 255, 255, .42); --gl-drop: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(255, 254, 250, .76));
+  --gl-prism: conic-gradient(from 300deg, rgba(255, 255, 255, .95), rgba(150, 214, 255, .55) 9%, rgba(255, 255, 255, .3) 22%, rgba(255, 198, 154, .38) 38%, rgba(255, 255, 255, .95) 50%, rgba(206, 180, 255, .42) 60%, rgba(255, 255, 255, .3) 74%, rgba(170, 235, 210, .34) 88%, rgba(255, 255, 255, .95));
+  --gl-rim: inset 1px 1px .6px var(--gl-hi), inset -1px -1px .6px var(--gl-hi-2), inset 0 0 11px var(--gl-haze);
+  --gl-lift: 0 0 0 .5px var(--gl-line), 0 1px 2px rgba(var(--gl-ink), .08), 0 10px 26px -10px rgba(var(--gl-ink), .3);
+  --gl-lift-2: 0 0 0 .5px var(--gl-line), 0 2px 6px rgba(var(--gl-ink), .08), 0 30px 80px -20px rgba(var(--gl-ink), .45);
+  --gl-dark: linear-gradient(180deg, #47433b, #14130f 62%); --gl-dark-on: #fff;
+  --gl-dark-rim: inset 1px 1px .6px rgba(255, 255, 255, .5), inset -1px -1px .6px rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .2), 0 6px 16px -6px rgba(0, 0, 0, .5);
+  --gl-out: cubic-bezier(.2, .8, .2, 1);
+  --gl-spring: linear(0, .012 1.6%, .05 3.4%, .19 7.6%, .52 15.4%, .72 21%, .87 27%, .965 33%, 1.012 38%, 1.034 43%, 1.036 48%, 1.012 61%, 1.001 72%, .998 84%, 1);
+  scroll-padding-top: 112px;
+}
+@media (prefers-color-scheme: dark) { :root[data-look="glass"]:not([data-theme="light"]) {
+  --gl-paper: #131312; --color-border-line: rgba(255, 255, 255, .13); --gl-a: rgba(98, 68, 36, .34); --gl-b: rgba(28, 78, 96, .46); --gl-c: rgba(40, 74, 48, .4); --gl-d: rgba(84, 48, 92, .36); --gl-ink: 0, 0, 0;
+  --gl-fill: rgba(46, 45, 42, .7); --gl-fill-2: rgba(74, 72, 66, .72); --gl-pane: rgba(34, 34, 31, .8); --gl-card: rgba(29, 29, 27, .88); --gl-well: rgba(255, 255, 255, .06); --gl-line: rgba(0, 0, 0, .55);
+  --gl-hi: rgba(255, 255, 255, .34); --gl-hi-2: rgba(255, 255, 255, .15); --gl-haze: rgba(255, 255, 255, .05); --gl-drop: linear-gradient(180deg, rgba(120, 118, 110, .62), rgba(84, 82, 76, .5));
+  --gl-prism: conic-gradient(from 300deg, rgba(255, 255, 255, .5), rgba(120, 200, 255, .42) 9%, rgba(255, 255, 255, .1) 22%, rgba(255, 170, 110, .3) 38%, rgba(255, 255, 255, .42) 50%, rgba(186, 146, 255, .36) 60%, rgba(255, 255, 255, .08) 74%, rgba(110, 225, 170, .3) 88%, rgba(255, 255, 255, .5));
+  --gl-dark: linear-gradient(180deg, #fff, #dcdad2); --gl-dark-on: #111; --gl-dark-rim: inset 1px 1px .6px #fff, 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px -6px rgba(0, 0, 0, .7);
+} }
+:root[data-look="glass"][data-theme="dark"] {
+  --gl-paper: #131312; --color-border-line: rgba(255, 255, 255, .13); --gl-a: rgba(98, 68, 36, .34); --gl-b: rgba(28, 78, 96, .46); --gl-c: rgba(40, 74, 48, .4); --gl-d: rgba(84, 48, 92, .36); --gl-ink: 0, 0, 0;
+  --gl-fill: rgba(46, 45, 42, .7); --gl-fill-2: rgba(74, 72, 66, .72); --gl-pane: rgba(34, 34, 31, .8); --gl-card: rgba(29, 29, 27, .88); --gl-well: rgba(255, 255, 255, .06); --gl-line: rgba(0, 0, 0, .55);
+  --gl-hi: rgba(255, 255, 255, .34); --gl-hi-2: rgba(255, 255, 255, .15); --gl-haze: rgba(255, 255, 255, .05); --gl-drop: linear-gradient(180deg, rgba(120, 118, 110, .62), rgba(84, 82, 76, .5));
+  --gl-prism: conic-gradient(from 300deg, rgba(255, 255, 255, .5), rgba(120, 200, 255, .42) 9%, rgba(255, 255, 255, .1) 22%, rgba(255, 170, 110, .3) 38%, rgba(255, 255, 255, .42) 50%, rgba(186, 146, 255, .36) 60%, rgba(255, 255, 255, .08) 74%, rgba(110, 225, 170, .3) 88%, rgba(255, 255, 255, .5));
+  --gl-dark: linear-gradient(180deg, #fff, #dcdad2); --gl-dark-on: #111; --gl-dark-rim: inset 1px 1px .6px #fff, 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px -6px rgba(0, 0, 0, .7);
+}
+:root[data-look="glass"][data-glass="2"] { --gl-card: rgba(255, 255, 253, .56); --gl-a: rgba(250, 200, 146, .78); --gl-b: rgba(160, 204, 226, .78); --gl-c: rgba(176, 212, 168, .7); --gl-d: rgba(224, 188, 220, .66); }
+@media (prefers-color-scheme: dark) { :root[data-look="glass"][data-glass="2"]:not([data-theme="light"]) { --gl-card: rgba(38, 38, 35, .56); --gl-a: rgba(134, 88, 38, .44); --gl-b: rgba(28, 98, 124, .56); --gl-c: rgba(44, 96, 58, .48); --gl-d: rgba(108, 54, 120, .46); } }
+:root[data-look="glass"][data-glass="2"][data-theme="dark"] { --gl-card: rgba(38, 38, 35, .56); --gl-a: rgba(134, 88, 38, .44); --gl-b: rgba(28, 98, 124, .56); --gl-c: rgba(44, 96, 58, .48); --gl-d: rgba(108, 54, 120, .46); }
+
+:root[data-look="glass"] {
+  /* ---------- the page: the same paper, with a little of the day's light on it for the glass to catch ---------- */
+  body { background: var(--gl-paper); }
+  &::before {
+    content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none;
+    background: radial-gradient(60vw 52vh at 6% 0%, var(--gl-a), transparent 70%), radial-gradient(56vw 60vh at 98% 8%, var(--gl-b), transparent 72%), radial-gradient(58vw 56vh at 0% 100%, var(--gl-c), transparent 70%), radial-gradient(60vw 60vh at 100% 100%, var(--gl-d), transparent 72%);
+  }
+
+  /* ---------- the menu and the search: they ride along ---------- */
+  /* they stand outside the page's root, which is what the sign-in screen hides */
+  body.cc-locked :is(.gl-veil, .gl-dock, .gl-top, .gl-bar) { display: none; }
+  .gl-top { position: relative; display: flex; align-items: center; min-height: 42px; }
+  .gl-top .cc-head { position: static; display: flex; align-items: center; justify-content: space-between; width: 100%; }
+  .gl-top h1 { margin: 0; max-width: 20rem; font-size: 22px; white-space: nowrap; }
+  .gl-top .cc-lockbtn { position: static; }
+  .gl-top .cc-demo-brandrow { flex: none; flex-wrap: nowrap; padding-right: 0; }
+  .gl-top .cc-demo-brandrow h1 { max-width: 15rem; font-size: 18px; line-height: 1.15; white-space: normal; }
+  .gl-top .cc-meta { position: absolute; right: 0; top: 56px; max-width: calc(100% - var(--gl-menu, 484px) - 6px); margin: 0; padding: 0; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-veil { position: sticky; z-index: 30; top: -1px; height: 0; pointer-events: none; }
+  .gl-veil::before { content: ""; position: absolute; inset: 0 -32px auto; height: 104px; background: linear-gradient(180deg, color-mix(in srgb, var(--gl-paper) 62%, transparent), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); opacity: 0; transition: opacity .3s; }
+  .gl-docked .gl-veil::before { opacity: 1; } .gl-slim .gl-veil::before { height: 66px; }
+
+  .gl-dock { position: sticky; z-index: 46; top: 10px; height: 42px; margin: -42px var(--gl-lock, 0px) 0 var(--gl-name, 300px); pointer-events: none; }
+  .gl-live .gl-dock { transition: margin-left .5s var(--gl-spring), margin-right .5s var(--gl-spring); }
+  .gl-dock > .cc-find { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 10px; height: 42px; }
+  .gl-dock .cc-find > * { pointer-events: auto; }
+  .gl-dock .cc-find > button, .gl-dock .cc-find > a { flex: none; }
+  .gl-dock .cc-fd-form { flex: 1 1 18rem; min-width: 0; max-width: 42rem; margin-right: auto; }
+  /* a login with many buttons, or a narrow window: the search has a row of its own under the name, as on the plain page */
+  .gl-stack .gl-dock { margin: 8px 0 0; } .gl-stack .gl-top .cc-meta { top: 106px; }
+  .gl-still .gl-dock { position: relative; top: auto; }
+  .gl-docked:not(.gl-still) .gl-dock { margin-left: var(--gl-menu, 484px); margin-right: 0; }
+  .gl-docked:not(.gl-still) .gl-dock .cc-fd-form { flex: 0 1 21rem; margin: 0; }
+  .gl-held .gl-dock > .cc-find { position: fixed; top: 10px; left: var(--gl-left); width: var(--gl-wide); }
+  .gl-docked:not(.gl-still) .gl-dock .cc-find > :is(#cc-usr-open, #cc-act-open, .cc-nav-open, .cc-demo-book) { display: none; }
+
+  .gl-bar { position: sticky; z-index: 44; top: 10px; margin: 14px 0 16px; pointer-events: none; }
+  .gl-bar .cc-tabs { display: grid; justify-items: start; gap: 7px; border: 0; }
+  .gl-bar :is(.cc-secs, .cc-tabgroup) {
+    position: relative; pointer-events: auto; margin: 0; flex-wrap: nowrap; gap: 0; padding: 4px; border-radius: 999px; background: var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift);
+    -webkit-backdrop-filter: blur(7px) saturate(1.7); backdrop-filter: var(--gl-lens, blur(7px)) saturate(1.7);
+  }
+  .gl-bar .cc-tabgroup { box-sizing: border-box; max-width: 100%; overflow-x: auto; scrollbar-width: none; transform-origin: 40px 0; transition: opacity .2s, transform .4s var(--gl-spring); }
+  .gl-slim .gl-bar:not(:hover, :has(:focus-visible)) .cc-tabgroup { opacity: 0; visibility: hidden; transform: translateY(-18px) scale(.94); transition: opacity .2s .12s, transform .3s .12s var(--gl-out), visibility 0s .34s; }
+  .gl-bar :is(.cc-secs, .cc-tabgroup)::after { content: ""; position: absolute; z-index: 0; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(130px 60px at var(--gl-x, -200px) 0, var(--gl-hi-2), transparent 72%); opacity: .8; }
+  .gl-bar :is(.cc-sec, .cc-tab) { position: relative; z-index: 1; margin: 0; border: 0; border-radius: 999px; background: none; white-space: nowrap; color: color-mix(in srgb, var(--color-fg) 78%, transparent); transition: color .2s, transform .35s var(--gl-spring); }
+  .gl-bar .cc-sec { padding: 7px 16px; } .gl-bar .cc-tab { padding: 5px 13px; font-size: 13.5px; } .gl-bar .cc-tab::before { display: none; }
+  .gl-bar :is(.cc-sec, .cc-tab):hover { color: var(--color-fg); }
+  .gl-bar :is(.cc-sec[aria-current="true"], .cc-tab[aria-selected="true"]) { color: var(--color-fg); font-weight: 500; }
+  .gl-bar :is(.cc-sec, .cc-tab):active { transform: scale(.955); }
+
+  /* a thick edge splits the light a little */
+  :is(.gl-bar :is(.cc-secs, .cc-tabgroup), .cc-fd-pop, .cc-rail:not([hidden], .cc-rail-shut))::before, .gl-dock .cc-fd-row::after, dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer)::after { content: ""; position: absolute; z-index: 3; inset: 0; padding: 1.4px; border-radius: inherit; pointer-events: none; background: var(--gl-prism); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+
+  /* the drop: the leading side runs ahead, the other one follows */
+  .gl-drop { position: absolute; z-index: 0; border-radius: 999px; pointer-events: none; background: var(--gl-drop); box-shadow: inset 1px 1px .6px var(--gl-hi), inset -1px -1px .6px var(--gl-hi-2), inset 0 -7px 10px -9px rgba(var(--gl-ink), .3), 0 0 0 .5px var(--gl-line), 0 3px 10px -3px rgba(var(--gl-ink), .32); transition: left .24s var(--gl-out), right .52s var(--gl-spring), top .3s var(--gl-out), height .3s var(--gl-out); }
+  .gl-drop.gl-right { transition: left .52s var(--gl-spring), right .24s var(--gl-out), top .3s var(--gl-out), height .3s var(--gl-out); }
+  .gl-drop.gl-now { transition: none; }
+
+  .cc-fd-row { border-radius: 999px; }
+  .gl-dock .cc-fd-row { height: 42px; }
+  .gl-dock .cc-fd-row::before { content: ""; position: absolute; z-index: 0; inset: 0; border-radius: inherit; background: radial-gradient(130px 60px at var(--gl-x, -200px) 0, var(--gl-hi-2), transparent 72%), var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift); -webkit-backdrop-filter: blur(7px) saturate(1.7); backdrop-filter: var(--gl-lens, blur(7px)) saturate(1.7); }
+  .cc-fd-input { position: relative; z-index: 1; border-color: transparent; background: transparent; box-shadow: none; }
+  .cc-fd-input:hover { border-color: transparent; } .cc-fd-icon, .cc-fd-kbd { z-index: 2; } .cc-fd-kbd { background: var(--gl-well); border-color: transparent; }
+  .cc-fd-input:focus { outline: 2px solid var(--color-fg); outline-offset: -1px; box-shadow: none; }
+  .cc-fd-pop { top: calc(100% + 8px); border: 0; border-radius: 20px; background: var(--gl-pane); box-shadow: var(--gl-rim), var(--gl-lift-2); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8); }
+  .cc-fd-hits { padding: 6px; } .cc-fd-hit { border-left: 0; border-radius: 14px; padding: 8px 12px; } .cc-fd-hit.cc-fd-on { background: var(--gl-fill-2); box-shadow: inset 1px 1px .6px var(--gl-hi), 0 0 0 .5px var(--gl-line); }
+
+  /* ---------- buttons ---------- */
+  :is(.cc-ask-open, .cc-do-first, .cc-do-first:hover, .cc-demo-cta, .cc-pv-open, .cc-nav-go, .cc-ask-send, .cc-fd-copy, .cc-qa-mergebtn, .cc-lg-go, .cc-gate-card button), :is(.cc-dy-now > .cc-dy-acts, .cc-ws-now .cc-ws-acts) > .cc-do, .cc-chip[aria-pressed="true"]:not(.cc-ft-root .cc-chip, .cc-fx-root .cc-chip) { border-color: transparent; background: var(--gl-dark); color: var(--gl-dark-on); box-shadow: var(--gl-dark-rim); }
+  :is(.cc-ask-open, .cc-demo-cta, .cc-ask-send, .cc-pv-open) { border-radius: 999px; }
+  :is(.cc-ask-open, .cc-do-first, .cc-demo-cta, .cc-ask-send, .cc-pv-open):hover { filter: brightness(1.22); }
+  :is(.cc-go, .cc-chip, .cc-do, .cc-usr-open, .cc-act-open, .cc-nav-open, .cc-demo-book, .cc-ms-toggle, .cc-zc-fix, .cc-health-close, .cc-demo-ghost, .cc-spk-step, .cc-lockbtn, .cc-usr-btn, .cc-fd-go, .cc-mn-copy, .cc-ask-go, .cc-b2-sop, .cc-up-toggle, .cc-mt3-more, .cc-rw-flag, .cc-ft-ovreset, .cc-ft-exp, .cc-ft-sug):not(.cc-soft, .cc-do-first, .cc-mn-addz, [aria-pressed="true"]) {
+    border-color: transparent; background: linear-gradient(180deg, var(--gl-fill-2), var(--gl-fill)); box-shadow: inset 1px 1px .6px var(--gl-hi), inset -1px -1px .6px var(--gl-hi-2), 0 0 0 .5px var(--gl-line), 0 1px 2px rgba(var(--gl-ink), .1), 0 4px 10px -5px rgba(var(--gl-ink), .28);
+  }
+  :is(.cc-go, .cc-chip, .cc-do, .cc-usr-open, .cc-act-open, .cc-nav-open, .cc-demo-book, .cc-ms-toggle, .cc-lockbtn, .cc-fd-go):not(.cc-soft, .cc-do-first, .cc-mn-addz, [aria-pressed="true"]):hover { border-color: transparent; background: linear-gradient(180deg, var(--gl-hi), var(--gl-fill-2)); color: var(--color-fg); }
+  :is(.cc-go, .cc-chip, .cc-do, .cc-usr-open, .cc-act-open, .cc-nav-open, .cc-demo-book, .cc-demo-cta, .cc-ask-open, .cc-ask-send, .cc-ms-toggle, .cc-lockbtn, .cc-fd-go, .cc-pv-open, .cc-spk-step) { transition: transform .4s var(--gl-spring), box-shadow .2s, background .2s, filter .2s; }
+  :is(.cc-go, .cc-chip, .cc-do, .cc-usr-open, .cc-act-open, .cc-nav-open, .cc-demo-book, .cc-demo-cta, .cc-ask-open, .cc-ask-send, .cc-ms-toggle, .cc-lockbtn, .cc-fd-go, .cc-pv-open, .cc-spk-step):active { transform: scale(.95); }
+  .cc-go.cc-soft { box-shadow: none; background: none; }
+
+  /* ---------- cards: solid enough to read, with an edge that takes the light ---------- */
+  :is(.cc-card, .cc-ft-card, .cc-ft-head, #ft-next, .cc-md-hero, .cc-gate-card, .cc-demo-banner, .cc-demo-lockcard) { border-color: transparent; border-radius: 18px; background-color: var(--gl-card); box-shadow: inset 1px 1px 0 var(--gl-hi), inset -1px -1px 0 var(--gl-hi-2), 0 0 0 .5px var(--gl-line), 0 1px 2px rgba(var(--gl-ink), .05), 0 18px 40px -26px rgba(var(--gl-ink), .34); }
+
+  /* ---------- one of several ---------- */
+  .cc-bw-bar { position: relative; gap: 0; padding: 4px; border: 0; border-radius: 20px; background: var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift); overflow: visible; }
+  .cc-bw-view { position: relative; z-index: 1; border: 0; border-radius: 16px; }
+  .cc-bw-view[aria-selected="true"] { background: none; box-shadow: none; }
+  .cc-bw-bar > .gl-drop { border-radius: 16px; }
+
+  /* ---------- fields and wells ---------- */
+  .cc :is(.cc-tg-fig, .cc-dkpi, .cc-kpi, .cc-na-tile, .cc-b2-mstat, .cc-b2-scorefact, .cc-c90-stat, .cc-mn-stat, .cc-res-cap, .cc-res-browse, .cc-b2-tpl, .cc-ic-ask) { border-radius: 12px; }
+  .cc :is(.cc-tg-fig, .cc-res-browse) { background: var(--gl-well); border-color: transparent; }
+  :is(.cc, dialog) :is(input:not([type]), input[type="text"], input[type="search"], input[type="date"], input[type="number"], input[type="email"], input[type="url"], input[type="password"], select, textarea):not(.cc-fd-input) { border-color: var(--gl-line); border-radius: 10px; background-color: color-mix(in srgb, var(--color-panel) 60%, transparent); box-shadow: inset 0 1px 2.5px rgba(var(--gl-ink), .1); }
+  :is(.cc, dialog) textarea { border-radius: 12px; }
+  /* a head that stays while its own list scrolls needs a ground; any other lets the card show */
+  .cc :is(th, thead tr) { background-color: transparent; } .cc :is(.cc-scroll, .cc-ft-listwrap, .cc-wi-wrap) thead th { background-color: var(--color-panel); }
+
+  /* ---------- the list beside the page ---------- */
+  .cc-rail:not([hidden], .cc-rail-shut) { box-sizing: border-box; top: 14px; width: calc(var(--rail-w) + 16px); margin-left: -6px; padding: 8px 8px 10px 14px; border-radius: 20px; background: var(--gl-fill); box-shadow: var(--gl-rim), var(--gl-lift); }
+  .cc-rail-list { border-left-color: var(--gl-line); }
+
+  /* ---------- what opens on top ---------- */
+  dialog::backdrop { background: rgba(var(--gl-ink), .24); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* most panels are the one child of an empty dialog, and scroll themselves; three are the dialog; one is a drawer at the right */
+  dialog[open] { border-radius: 28px; animation: gl-open .5s var(--gl-spring); }
+  dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-fx-drawer) { overflow: visible; }
+  :is(dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child, dialog[open]:is(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer)) { box-sizing: border-box; border: 0; border-radius: 28px; background: var(--gl-pane); box-shadow: var(--gl-rim), var(--gl-lift-2); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: var(--gl-lens, blur(18px)) saturate(1.8); }
+  dialog.cc-fx-drawer[open] { border-radius: 28px 0 0 28px; }
+  /* a full scroll bar would stand square in the round corners */
+  :is(dialog[open], dialog[open] > :first-child, .cc-health-body) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--color-fg) 32%, transparent) transparent; }
+  .cc-health-dlg > * { border: 0; background: none; } .cc-health-dlg .cc-health-body { box-sizing: border-box; border-radius: 0 0 28px 28px; }
+  dialog[open]::backdrop { animation: gl-fade .25s ease-out; }
+  /* a person's name stays while their record scrolls under it: the ground behind it comes with the first pixels of scroll */
+  .cc-fd-panel { --gl-pad: var(--cds-pad-lg); } .cc-fd-head { background: none; }
+  .cc-fd-head::before { content: ""; position: absolute; z-index: -1; inset: calc(var(--gl-pad) * -1) calc(var(--gl-pad) * -1) -16px; pointer-events: none; background: color-mix(in srgb, var(--gl-paper) 78%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent); mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+  @supports (animation-timeline: scroll()) { .cc-fd-head::before { animation: gl-fade linear both; animation-timeline: scroll(nearest); animation-range: 0 36px; } }
+
+  /* how current the data is: under the list beside the page, else in the corner the menu leaves free */
+  @media (min-width: 761px) and (max-width: 1199px) { .cc-health { top: auto; right: auto; bottom: 14px; left: 14px; border-color: transparent; background: var(--gl-fill-2); box-shadow: var(--gl-rim), var(--gl-lift); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); } }
+
+  /* a demo opened under a prospect's own color (demo/demo.css): the chosen section, tab and view and the main button wear it */
+  body.cc-brand-color {
+    :is(.cc-secs, .cc-tabgroup, .cc-bw-bar) > .gl-drop { box-shadow: inset 0 0 0 1.5px var(--brand), 0 3px 10px -3px rgba(var(--gl-ink), .32); }
+    .cc-secs > .gl-drop { background: var(--brand); } .gl-bar .cc-sec[aria-current="true"] { color: var(--brand-ink); }
+    :is(.cc-demo-cta, .cc-ask-open) { background: var(--brand); color: var(--brand-ink); }
+    .cc-demo-banner:not(#_) { border-left: 4px solid var(--brand); }
+  }
+
+  /* ---------- a phone: the bar on top is glass ---------- */
+  @media (min-width: 761px) and (max-width: 900px) { .gl-bar .cc-tab { padding-inline: 9px; font-size: 13px; } }
+  @media (max-width: 760px) {
+    scroll-padding-top: 72px;
+    .cc-fd-panel { --gl-pad: var(--cds-pad-md); }
+    .cc-head { border-bottom: 0; background: var(--gl-pane); box-shadow: 0 .5px 0 var(--gl-line), 0 10px 24px -18px rgba(var(--gl-ink), .5); -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); }
+    .cc-menubtn { border-color: transparent; background: linear-gradient(180deg, var(--gl-fill-2), var(--gl-fill)); box-shadow: var(--gl-rim), 0 0 0 .5px var(--gl-line), 0 4px 12px -6px rgba(var(--gl-ink), .35); }
+    .cc-fd-row { background: var(--gl-fill-2); box-shadow: var(--gl-rim), var(--gl-lift); }
+    dialog[open]:not(.cc-fx-drawer), dialog[open]:not(.cc-nz-dlg, .cc-demo-dlg, .cc-health-dlg, .cc-fx-drawer) > :first-child { border-radius: 24px; } dialog.cc-fx-drawer[open] { border-radius: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .gl-drop, .gl-live .gl-dock, .gl-veil::before, .gl-bar .cc-tabgroup, :is(.cc-go, .cc-chip, .cc-do, .cc-ask-open, .cc-sec, .cc-tab) { transition: none !important; } dialog[open], dialog[open]::backdrop { animation: none; } }
+  /* a computer that could not keep up (glass.js): solid, with nothing to work out behind it */
+  &[data-calm="2"] { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); }
+  &[data-calm="2"] :is(.gl-bar :is(.cc-secs, .cc-tabgroup), .cc-fd-pop, .cc-health, .cc-head, dialog, dialog > :first-child), &[data-calm="2"] :is(.gl-dock .cc-fd-row, .cc-fd-head)::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); --gl-card: var(--color-panel); }
+  @media (prefers-contrast: more) { --gl-line: var(--color-fg); }
+  @media (forced-colors: active) { .gl-drop { border: 2px solid Highlight; } }
+  @media print { .gl-veil, .gl-dock, .gl-bar { display: none; } &::before { display: none; } }
+}
+@keyframes gl-open { from { opacity: 0; transform: translateY(12px) scale(.955); } }
+@keyframes gl-fade { from { opacity: 0; } }
