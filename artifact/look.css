@@ -360,7 +360,9 @@
   .cc-res-skill { border: 0; background: var(--lk-gray); }
   .cc-b2-soplink, .cc-sop-btn { border: 0; }
 
-  .cc-demo-banner { margin: 0; padding: 8px 8px 8px 16px; border: 0; border-radius: 14px; background: var(--lk-gray); font-size: 13px; }
+  /* the demo's notice keeps its own button: the bar on top holds the search and Ask AI, no more */
+  .cc-demo-book { display: none; } .cc-demo-banner .cc-demo-cta { display: inline-flex; }
+  .cc-demo-banner { display: flex; justify-content: space-between; margin: 0; padding: 8px 8px 8px 16px; border: 0; border-radius: 14px; background: var(--lk-gray); font-size: 13px; }
   .cc-demo-banner .cc-demo-cta { min-height: 30px; padding: 0 14px; font-size: 13px; }
   .lk-side .cc-demo-banner { flex: none; display: grid; gap: 10px; margin: 6px 0 4px; padding: 12px; background: color-mix(in oklab, var(--color-panel) 78%, transparent); font-size: 12px; line-height: 1.4; color: var(--color-fg-muted); }
   .lk-side .cc-demo-banner b { color: var(--color-fg); }
