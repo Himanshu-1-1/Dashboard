@@ -43,6 +43,9 @@
 // Dec 23, 2026 (Hemang): cos_pending, what still waits for approval in the bot (conversation notes, and new contacts
 // from the LinkedIn inbox), so the dashboard counts it as it stands and not from a snapshot taken by hand. Off until
 // "publish_pending": true. The team's own names moved to "team_names" in the config, so this file names nobody.
+// Dec 29, 2026 (Hemang): LinkedIn. b2b_coverage gives the day each inbox was read through, and counts notes not filed yet
+// in `unfiled` instead of holding the day back; each LinkedIn chat's text names its inbox ("Account: ..."), as
+// scripts/cos_note_contract.md asks; and an "add them?" card that opens with the person's headline is read too.
 // Node 24 standard library only (node:sqlite).
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes, constants } from 'node:crypto';
@@ -251,10 +254,11 @@ function buildCoverage(all, has) {
     const accounts = new Set(['mack', 'shruti', ...all('SELECT DISTINCT account FROM linkedin_dm_runs').map((r) => String(r.account))]);
     for (const account of [...accounts].filter((a) => /^[a-z]+$/.test(a)).sort()) {
       const last = all("SELECT started_at FROM linkedin_dm_runs WHERE account = ? AND status IN ('logged', 'nothing_new') ORDER BY started_at DESC LIMIT 1", account)[0];
-      let through = last ? dayBefore(ctDay(last.started_at)) : null;
-      const open = oldestOpen((r) => r.source === 'linkedin' && r.ref === `linkedin-dm:${account}`);
-      if (through && open) through = minDay(through, dayBefore(open));
-      rows.push({ source: 'linkedin', account, through });
+      /* The day the inbox was read through. One unanswered "who is this" used to hold it back for days while the
+         inbox was read every day, so notes not filed yet are counted beside the day and no longer move it. */
+      const through = last ? dayBefore(ctDay(last.started_at)) : null;
+      const unfiledHere = unfiled.filter((r) => r.source === 'linkedin' && r.ref === `linkedin-dm:${account}`).length;
+      rows.push({ source: 'linkedin', account, through, unfiled: unfiledHere });
     }
   }
   /* Screenshots are read as they arrive: done through yesterday unless a note from an earlier day is still open. */
@@ -267,8 +271,9 @@ function buildCoverage(all, has) {
 function checkCoverageRows(rows) {
   for (const r of rows) {
     const keys = Object.keys(r).sort().join(',');
-    if (keys !== 'account,source,through') return `b2b_coverage has unexpected fields "${keys}"`;
+    if (keys !== (r.source === 'linkedin' ? 'account,source,through,unfiled' : 'account,source,through')) return `b2b_coverage has unexpected fields "${keys}"`;
     if (!COVERAGE_SOURCES.has(r.source)) return `b2b_coverage has an unexpected source "${r.source}"`;
+    if (r.source === 'linkedin' && !(Number.isInteger(r.unfiled) && r.unfiled >= 0)) return 'b2b_coverage: unfiled is not a count';
     if (typeof r.account !== 'string' || !/^[a-z]+$/.test(r.account)) return `b2b_coverage has a bad account "${r.account}"`;
     if (r.through !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(r.through))) return `b2b_coverage has a bad day "${r.through}"`;
   }
@@ -691,6 +696,9 @@ function buildB2bCal(all, people, byEmail, prospects, boxes) {
 const CHAT_SOURCES = new Set(['telegram', 'whatsapp']);
 const SOURCE_NAME = { telegram: 'Telegram', whatsapp: 'WhatsApp', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording', calendar: 'Meeting' };
 
+/* A LinkedIn chat's text, with a line under the first saying whose inbox "Me" is (scripts/li_chat.mjs reads it). */
+const liLabeled = (text, ref) => { const a = /^linkedin-dm:([a-z]+)$/.exec(String(ref || '')); return a && /^Chat with:/.test(String(text || '')) && !/\nAccount: /.test(text) ? text.replace(/\n|$/, `\nAccount: ${a[1][0].toUpperCase()}${a[1].slice(1)}$&`) : text; };
+
 function build(db) {
   const all = (sql, ...p) => db.prepare(sql).all(...p);
   const people = new Map(all('SELECT p.id, p.display_name, p.role_title, p.relationship, p.seniority, p.zoho_contact_id, p.zoho_lead_id, p.memory_file, o.name AS org, o.domain AS org_domain, o.zoho_account_id FROM people p LEFT JOIN organizations o ON o.id = p.org_id').map((r) => [r.id, r]));
@@ -928,6 +936,10 @@ function build(db) {
     if (pendBad) throw new Error(pendBad);
   } catch (err) { pend = { rows: null, note: `not built: ${String((err && err.message) || err).split('\n')[0]}` }; }
 
+  /* After the digest, whose one-line gist is no place for the label. */
+  const liRef = new Map(kept.filter((r) => r.source === 'linkedin').map((r) => [r.id, r.channel_ref]));
+  items.forEach((it) => { if (it.src === 'linkedin' && it.text) it.text = liLabeled(it.text, liRef.get(it.id)); });
+
   const bySource = {};
   items.forEach((it) => { bySource[it.src] = (bySource[it.src] || 0) + 1; });
   return {
@@ -979,7 +991,7 @@ function buildPending(rows) {
       continue;
     }
     if (!p || p.module !== 'Contacts') { skip('neither a note nor a contact'); continue; }
-    const m = /^In (.{1,40}?)'s LinkedIn messages\.\s*Last message\s+(\d{1,2}:\d{2}\s?[AP]M|[A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?)\s*:\s*(.*)$/.exec(pnLine(d.Description));
+    const m = /^(?:LinkedIn headline: .*?\. )?In (\p{L}{1,40})'s LinkedIn messages\.\s*Last message\s+(\d{1,2}:\d{2}\s?[AP]M|[A-Z][a-z]{2}\s+\d{1,2}(?:,\s*\d{4})?)\s*:\s*(.*)$/u.exec(pnLine(d.Description));
     const said = m && /^([^:]{1,60}):\s+(.+)$/.exec(m[3]); const first = pnWords(d.First_Name); const name = pnWords(`${first} ${pnWords(d.Last_Name)}`);
     const text = said ? pnWords(said[2]).slice(0, 600).trim() : '';
     if (!text || !name) { skip('no message in the inbox shape'); continue; }
@@ -1043,6 +1055,8 @@ const PUBLISH_NZ = config.publish_non_zoho === true;
 const nzNameKey = (s) => String(s || '').split(',')[0].replace(/\([^)]*\)/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
   .split(' ').filter((w) => !NAME_SUFFIXES.has(w)).join(' ');
+/* whose inbox an "add them?" card came from; the card may open with the person's LinkedIn headline */
+const nzInbox = (desc) => { const m = /(?:^|\. )In (\p{L}+)'s LinkedIn messages\./u.exec(String(desc || '')); return m ? m[1].toLowerCase() : ''; };
 const nzSlug = (u) => { const m = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(String(u || '')); return m ? decodeURIComponent(m[1]).toLowerCase() : ''; };
 const nzEmail = (v) => { const s = String(v || '').trim().toLowerCase(); return /^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(s) ? s : ''; };
 const nzDomain = (v) => { const s = String(v || '').trim().toLowerCase(); const at = s.lastIndexOf('@'); const d = at >= 0 ? s.slice(at + 1) : s; return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) ? d : ''; };
@@ -1170,8 +1184,7 @@ function buildNonZoho(all) {
     const d = (jparse(a.payload_json, {}) || {}).data || {};
     const name = [d.First_Name, d.Last_Name].filter(Boolean).join(' ');
     const desc = String(d.Description || '');
-    const acct = /^In (\w+)/.exec(desc);
-    const account = acct ? (/^mack/i.test(acct[1]) ? 'mack' : /^shruti/i.test(acct[1]) ? 'shruti' : acct[1].toLowerCase()) : '';
+    const account = nzInbox(desc);
     const snip = /Last message [^:]*?(?:\d{1,2}:\d{2} [AP]M)?:\s*(.*)$/s.exec(desc);
     const text0 = snip ? snip[1] : '';
     const out = /^You:\s*/.test(text0);
