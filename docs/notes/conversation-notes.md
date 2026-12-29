@@ -19,6 +19,7 @@ Tests: `tests/notes-engine.test.mjs`
 - [Lists that settle themselves](follow-up-lists.md#lists-that-settle-themselves)
 - [Whose move it is, and their words](follow-up-lists.md#whose-move-it-is-and-their-words)
 - [Live check in Chrome, Dec 9, 2026](rounds.md#live-check-in-chrome-dec-9-2026)
+- [Where we talk: the count, the column and the filter](where-we-talk.md#where-we-talk-the-count-the-column-and-the-filter): which app a chat screenshot came from, for a note that does not say
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -9,7 +9,7 @@
 
 .cc-ft-bar { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .cc-ft-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ft-accent); color: var(--ft-accent); }
-.cc-ft-body { display: grid; gap: 18px; }
+.cc-ft-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } /* a list wider than the window scrolls in its card and never widens the page */
 .cc-ft-head { display: grid; gap: 8px; }
 .cc-ft-head h2 { margin: 0; font-size: 22px; font-weight: var(--cds-font-weight-medium); letter-spacing: -0.01em; }
 .cc-ft-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -103,7 +103,7 @@
 .cc-ft-empty { color: var(--color-fg-muted); font-size: 13px; }
 
 /* the shared list */
-.cc-ft-drill { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--ft-line); border-radius: 8px; background: var(--ft-soft); }
+.cc-ft-drill { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 16px; border: 1px solid var(--ft-line); border-radius: 8px; background: var(--ft-soft); }
 .cc-ft-drillhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .cc-ft-drillhead h4 { margin: 0; font-size: 14px; color: var(--color-fg); }
 
@@ -406,7 +406,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
   --ft-r-none: var(--color-warn); --ft-r-prio: color-mix(in oklab, var(--color-warn) 60%, var(--color-bad));
   --ft-r-notfn: color-mix(in oklab, var(--color-fg) 22%, var(--color-panel));
 }
-.cc-ft-ov { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid var(--ft-line); border-radius: 12px; background: var(--color-panel); }
+.cc-ft-ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 18px; border: 1px solid var(--ft-line); border-radius: 12px; background: var(--color-panel); }
 .cc-ft-ovhead { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; justify-content: space-between; }
 .cc-ft-ovhead h3 { margin: 0; font-size: 16px; font-weight: 650; }
 .cc-ft-ovhead .cc-ft-sub { margin: 2px 0 0; }

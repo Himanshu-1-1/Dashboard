@@ -21,6 +21,7 @@ Tests: `tests/follow-rank.test.mjs`, `tests/missed.test.mjs`, `tests/feed-derive
 - [The bot's history in one shape](chief-of-staff-feed.md#the-bots-history-in-one-shape)
 - [Their words, once](chief-of-staff-feed.md#their-words-once)
 - [One list of meetings](integration-layer.md#one-list-of-meetings)
+- [Where we talk, on the Founder Network tab](founder-network.md#where-we-talk-on-the-founder-network-tab): Possibly missed takes that tab's column and filter (`card('fn', …)` in `missed.js`)
 
 Oldest first below; where two entries disagree, the newer one stands.
 

@@ -4,7 +4,7 @@ Files: `artifact/fn-today.js`, `artifact/fn-today.css`, `artifact/fn-engine.js`,
 
 Tests: `tests/fn-today.test.mjs`, `tests/fn-engine.test.mjs`
 
-**How it stands** (Dec 27, 2026)
+**How it stands** (Dec 30, 2026)
 
 - The tab opens on Founder Network Today (`fn-today.js`), which has the B2B tab's three views: Work, Meetings and Numbers. A new card needs its id in `PLACE` there; a test holds that. The older views (`fn.js`) are behind its Show the classic views button and are drawn only when it is pressed (Dec 26, 2026, [Kept dates, notes read once, and closed views not drawn](page-shell.md#kept-dates-notes-read-once-and-closed-views-not-drawn)); both run on `fn-engine.js`.
 - Someone is in the Founder Network when their Relationship Type in Zoho holds Founder Network: people the core team vouches for, so the page says people, not founders.
@@ -13,6 +13,7 @@ Tests: `tests/fn-today.test.mjs`, `tests/fn-engine.test.mjs`
 - Priority means what Hemang set on Dec 18, 2026: 5 no business talked yet, 3 talked about business but no meeting or less interested, 1 interested or helping us. The rules of Dec 6 and Dec 8 below are history.
 - The scorecard runs from Aug 17, 2026 to Jan 31, 2027 (`DEFAULTS` in `fn-engine.js`). The weekly goals of 40, 15, 8 and 2 are starting assumptions.
 - Whether a reply is owed comes from `waitingOn` in `follow-rank.js`, and meetings held from `met_days`; neither is worked out here.
+- Wherever this tab names a contact it says on which platform we talk with them and how much, and the Where we talk filter under the head keeps only the people of one platform on every card. A new list of people here needs both (`wayHead`, `wayCell` or `wayNote` in `fn-today.js`); the counting is [Where we talk: the count, the column and the filter](where-we-talk.md#where-we-talk-the-count-the-column-and-the-filter).
 
 **Also changed by**
 
@@ -332,3 +333,24 @@ On the live page (Chrome, signed in as Himanshu, nothing changed) the list went 
 *Checked*: unit tests; the page on made-up data at laptop, tablet and phone width, light and dark; the branch on the live data, looking only.
 
 **Undo**: `arrange()` and the block of styles headed "the three views" in `artifact/fn-today.css`; every card then shows in one column again.
+
+## Where we talk, on the Founder Network tab
+
+**Where we talk, on the Founder Network tab** (Hemang, Dec 30, 2026: "So like that, you can create that column in our founder network. For every section, like for every section which we have contacts, we can see this column."; branch `where-we-talk`; what is counted and how is in [Where we talk: the count, the column and the filter](where-we-talk.md#where-we-talk-the-count-the-column-and-the-filter)).
+
+*Where it is*:
+
+- **A column** in every list a number opens, the people behind a slice or a bar, clients, possible deals, suggested people, who we followed up with that day (a table now) and Possibly missed. The two spreadsheets have the platform and a number for each.
+- **Beside the row** in Today's queue, and **a line** in Do this next.
+- **A small note beside the name** in follow-ups missed, who is with Shruti, platform providers, agreements, introductions and needs that already have a deal, and under the name in the classic views.
+- Not in who introduced whom, a web that also names people outside the network, and not for Telegram names nobody has matched to a contact.
+
+*The filter* works together with the scope and the role, and every list and number of people on the tab follows it. What is not about a list of people keeps its own count or steps aside while it is on: the scope's own numbers and what Mack's review hands to Quality Assurance do not change, and the week's goals, the clients' goal of 200, the Telegram names and the needs with nobody in Zoho are not shown. A tick in the queue is never dropped because the filter hides its row. Its numbers count as the page counts: somebody tagged or named but not marked Founder Network yet is listed and never counted.
+
+*Last contact says the platform of a screenshot* where the count could tell it, in place of Chat screenshot. Only the word changes, at the very end of `touchesOf`: warmth, stage, who owes whom and when somebody is due stay as they were, and a test holds that.
+
+*Found on the way, and repaired*: on a tablet and a phone the rows of Today's queue were unreadable. What somebody wrote stood one letter under another and the buttons ran off the edge. A row is now laid out by the room its list has (`.cc-ft-list` in `artifact/fn-today.css`, steps at 520, 760 and 1,040 px) and not by the width of the window. On made-up data the card went from 5,996 to 2,535 px on a phone and from 4,991 to 1,713 px on a tablet. The people behind a slice also widened the whole page on a tablet (1,043 px in a window of 834); that list now scrolls inside its card (`minmax(0, 1fr)` on `.cc-ft-body`, `.cc-ft-ov` and `.cc-ft-drill`).
+
+*Checked*: unit tests; every button of the filter, the sort, the lists and the spreadsheet on made-up data, at laptop, tablet and phone width, light and dark; the page suites on both sides; the branch on the live data, looking only. There Everyone is 445 people: LinkedIn 298, WhatsApp 64, Email 74, Text or other chat 65, Met or called 73, No contact yet 107. For 12 of the 64 WhatsApp is the only place we have written. A press on the filter takes under 0.3 seconds. Without the list the tab is the same as before in every number, and with it nothing that is owed, due or warm moved.
+
+**Undo**: as in the other entry. The queue's layout is the block of `.cc-ft-list` in `artifact/fn-today.css` and stands on its own.
