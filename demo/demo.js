@@ -1,5 +1,6 @@
 /* Campaign Command Center demo, last script on the page. It frames the live dashboard as a demo:
-   - a banner saying the data is made up, with the button to book a walkthrough;
+   - a line saying the data is made up and the button to book a walkthrough, in the header where the team reads how
+     fresh its data is and has its own buttons, so the page begins where the team's does;
    - generic names for the tools behind the data (CRM, professional network, messaging app, call recorder, mailbox,
      AI) and a made-up team, applied to what the page shows, never to the data;
    - tabs that show the most are open; a few are locked behind a card that explains them; two that only make sense
@@ -13,16 +14,21 @@
   const BOOK_URL = 'https://techtranspire.zohobookings.com/#/4733816000000230048';
   const FIRM = 'True Lean Solutions';
   const DEMO_FIRM = 'Brightwater Technology';
+  /* The demo is called what the dashboard is called, read off the page: a new name is changed in site/index.html alone
+     (Hemang, Dec 29, 2026: "completely similar to the UI that we have (the only change being the data and what they can see)"). */
+  const NAME = ((document.querySelector('.cc-head h1') || {}).textContent || '').trim() || 'Command Center';
   /* Tabs: open, locked behind a card, or hidden. Everything not named here is open. */
   /* On the live dashboard (a demo login, site/index.html startDemo) the page's own code and words are the real ones,
      so what the standalone build changes before it ships is done here on screen instead: the team's names, the
      written rules, the campaigns that are not part of the demo. LIVE.tabs is the tabs the login was given on the
      Logins screen: those are open, every other tab shows as locked. */
   const LIVE = window.__DEMO_LIVE__ && typeof window.__DEMO_LIVE__ === 'object' ? window.__DEMO_LIVE__ : null;
-  const HIDDEN = new Set(['mc', 'bb', 'legal', 'ws']);
+  const HIDDEN = new Set(['mc', 'bb']);
   const LOCKED = {
     acct: { title: 'Accounting', what: 'Invoices to raise each month from signed work and logged hours, payroll matched to the time clock, and a month-end checklist your accountant ticks off.' },
     cos: { title: 'AI assistant history', what: 'Every email, message, call and calendar entry with a contact in one searchable history, with the commitments your team made along the way.' },
+    legal: { title: 'Legal review', what: 'An agreement scored in minutes, with what is risky, what to ask for and the words to ask for it in, and a history of every agreement with who has to sign next.' },
+    ws: { title: 'Wishes', what: 'Who to send a holiday or birthday wish to, in order, each message already written from the last conversation with that person.' },
     gaps: { title: 'Sales process', what: 'Each campaign as one line from first touch to a closed deal: the stage holding it back, what to do about it with sourced guidance, and your recorded calls checked against a rubric.' },
   };
   /* What each tab is, for the card a locked one shows. */
@@ -179,7 +185,7 @@
       else m.addedNodes.forEach(queue);
     });
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
-  document.title = 'Sales Command Center · Demo';
+  document.title = NAME + ' · Demo';
 
   /* ---------------------------------------------------------------- banner, toast and the walkthrough card */
   /* What a prospect did that the team wants to know (the activity log, for a demo login on the live dashboard): the
@@ -191,8 +197,11 @@
   banner.setAttribute('role', 'region');
   banner.setAttribute('aria-label', 'About this demo');
   const bannerText = el('p', 'cc-demo-banner-text');
-  bannerText.append(el('b', null, brandName ? 'Demo for ' + brandName + '. ' : 'Demo. '), document.createTextNode('Every person, company and message here is made up. Built by ' + FIRM + ' for sales teams; dates in Central time.'));
-  banner.append(bannerText, book('cc-demo-cta'));
+  const saysDemo = () => [el('b', null, brandName ? `Demo for ${brandName}, by ${FIRM}.` : `Demo by ${FIRM}.`), document.createTextNode(' Every person, company and message here is made up.')];
+  bannerText.append(...saysDemo());
+  banner.append(bannerText, book('cc-demo-cta', 'Book a walkthrough'));
+  /* the same two things in the header, from 1,200 px up: demo.css shows one or the other */
+  const note = el('span', 'cc-demo-note'); note.dataset.demoKeep = ''; note.append(...saysDemo());
   const rights = el('p', 'cc-demo-rights', '© ' + new Date().getFullYear() + ' Akhani LLC d/b/a ' + FIRM + '. All rights reserved. This demo is for evaluation only; no license is granted to copy its design, workflows or code.');
   rights.dataset.demoKeep = '';
   const toastBox = el('div', 'cc-demo-toast');
@@ -222,7 +231,7 @@
   /* ---------------------------------------------------------------- tabs: open, locked, hidden */
   const wrapTabOk = () => {
     const base = window.CC_TAB_OK;
-    window.CC_TAB_OK = (id) => !HIDDEN.has(id) && (typeof base === 'function' ? base(id) : true);
+    window.CC_TAB_OK = (id) => !HIDDEN.has(id) && (Boolean(LOCKED[id]) || (typeof base === 'function' ? base(id) : true));
   };
   wrapTabOk();
   const lockTabs = () => {
@@ -230,6 +239,11 @@
     document.querySelectorAll('.cc-tab[data-tab]').forEach((b) => {
       const id = b.dataset.tab;
       if (HIDDEN.has(id)) b.hidden = true;
+      else if (LOCKED[id] && !b.dataset.stay) {
+        /* a tab the page shows only to those with the right to it (Legal review asks the backend first) keeps its place in the menu */
+        b.dataset.stay = ''; b.hidden = false;
+        new MutationObserver(() => { if (b.hidden) b.hidden = false; }).observe(b, { attributes: true, attributeFilter: ['hidden'] });
+      }
       if (LOCKED[id] && !b.querySelector('.cc-demo-lock')) {
         const l = el('span', 'cc-demo-lock'); l.setAttribute('aria-hidden', 'true'); l.textContent = '🔒';
         b.append(l);
@@ -422,7 +436,7 @@
   /* ---------------------------------------------------------------- the prospect's own look */
   const applyBrand = (h1) => {
     if (!BRAND) return;
-    if (h1 && brandName) { h1.textContent = brandName + ' Sales Command Center'; h1.title = h1.textContent; h1.dataset.demoKeep = ''; }
+    if (h1 && brandName) { h1.textContent = brandName + ' ' + NAME; h1.title = h1.textContent; h1.dataset.demoKeep = ''; }
     /* the logo is a PNG the manager's browser drew (backend/brand.js keeps nothing else), shown as a picture only */
     if (h1 && typeof BRAND.logo === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(BRAND.logo) && !document.querySelector('.cc-demo-brandrow')) {
       const row = el('div', 'cc-demo-brandrow'); row.dataset.demoKeep = '';
@@ -449,12 +463,13 @@
   const start = () => {
     const shell = document.querySelector('.cc-shell') || document.body;
     shell.prepend(banner);
+    const meta = document.querySelector('.cc-head .cc-meta'); if (meta) meta.prepend(note);
+    const find = document.getElementById('cc-find'); if (find) find.append(book('cc-demo-book', 'Book a walkthrough'));
     document.body.append(toastBox, dlg);
     const out = document.getElementById('cc-lock');
     if (out && !LIVE) out.hidden = true;
     lockTabs();
     const h1 = document.querySelector('.cc-head h1');
-    if (h1) h1.textContent = 'Sales Command Center';
     applyBrand(h1);
     shell.append(rights);
     hush(document.body);

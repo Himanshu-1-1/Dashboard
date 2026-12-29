@@ -1,6 +1,21 @@
 /* Campaign Command Center demo: the banner, the locked-tab card, the walkthrough dialog and the toast.
    Only the page's own tokens, so light and dark follow the dashboard. */
-.cc-demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin: 0 0 var(--cds-gap-md, 16px); padding: 10px 14px; border: 1px solid var(--color-border-line); border-radius: 10px; background: var(--color-panel); color: var(--color-fg); font-size: 14px; line-height: 1.45; }
+.cc-demo-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; padding: 8px 0; color: var(--color-fg); font-size: 13px; line-height: 1.45; }
+/* From 1,200 px the header has room for both: the line stands before how fresh the data is, the button after Ask AI, where
+   the team has its own. Under that the line goes on top; the button stays in the header until a phone, where the search
+   has its row to itself. */
+.cc-demo-note { margin-right: 10px; color: var(--color-fg); }
+.cc-demo-note + #cc-refreshed { display: none; }
+.cc-demo-note b { font-weight: 600; }
+.cc-demo-book { flex: none; appearance: none; font: inherit; font-size: 14px; font-weight: var(--cds-font-weight-medium, 500); line-height: 1.5; white-space: nowrap; text-decoration: none; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); }
+.cc-demo-book:hover { border-color: var(--color-fg); }
+.cc-demo-book:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.cc-find:has(> .cc-demo-book) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cc-find:has(> .cc-demo-book) > .cc-fd-form { flex: 1 1 18rem; }
+@media (min-width: 1200px) { .cc-demo-banner { display: none; } }
+@media (max-width: 1199px) { .cc-demo-note { display: none; } .cc-demo-note + #cc-refreshed { display: inline; } }
+@media (min-width: 761px) { .cc-demo-banner .cc-demo-cta { display: none; } }
+@media (max-width: 760px) { .cc-find > .cc-demo-book { display: none; } .cc-demo-banner { justify-content: space-between; margin: 0; padding: 10px 0; } .cc-demo-banner .cc-demo-cta { min-height: 40px; } }
 .cc-demo-banner-text { margin: 0; max-width: 78ch; }
 .cc-demo-banner-text b { font-weight: 600; }
 .cc-demo-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--color-fg); color: var(--color-bg); font-weight: 600; font-size: 14px; text-decoration: none; white-space: nowrap; }
@@ -48,8 +63,8 @@ body.cc-brand-color { --brand: var(--brand-l); --brand-ink: var(--brand-l-ink); 
 body.cc-brand-color::before { content: ""; position: fixed; inset: 0 0 auto 0; height: 4px; background: var(--brand); z-index: 60; pointer-events: none; }
 body.cc-brand-color .cc-tab[aria-selected="true"] { border-bottom-color: var(--brand); }
 body.cc-brand-color .cc-demo-cta, body.cc-brand-color .cc-ask-open { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
-body.cc-brand-color .cc-demo-banner { border-left: 4px solid var(--brand); }
-body.cc-brand-color .cc-demo-banner-text b { color: var(--brand-text); }
+body.cc-brand-color .cc-demo-book { color: var(--brand-text); }
+body.cc-brand-color :is(.cc-demo-banner-text, .cc-demo-note) b { color: var(--brand-text); }
 body.cc-brand-color .cc-tab:focus-visible, body.cc-brand-color .cc-demo-cta:focus-visible, body.cc-brand-color .cc-ask-open:focus-visible { outline-color: var(--brand-text); }
 body.cc-brand-color .cc-shell a:hover { text-decoration-color: var(--brand); }
 @media (max-width: 640px) { .cc-demo-brandrow { padding-right: 0; } .cc-demo-logo { height: 28px; } }

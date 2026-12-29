@@ -76,7 +76,7 @@ DATA_TAGS.forEach((f, i) => {
 if (!html.includes('window.__DEMO_USER__')) fail('site/index.html no longer signs in the demo login (gateOrLoad).');
 if (!html.includes('</body>')) fail('site/index.html has no </body>.');
 html = html.replace('</body>', '<link rel="stylesheet" href="demo.css">\n<script src="demo.js"></script>\n</body>');
-html = html.replace(/<title>[^<]*<\/title>/, '<title>Sales Command Center · Demo</title>');
+html = html.replace(/<title>([^<]*)<\/title>/, '<title>$1 · Demo</title>');
 html = html.replace(/<meta name="robots"[^>]*>\n?/, '');
 html = html.replace('<head>', '<head>\n<meta name="robots" content="noindex">');
 
@@ -109,7 +109,10 @@ const silence = (startsWith, tag) => {
 
 // Hidden tabs keep their structure, for the page's scripts that draw into it, but none of their words, and an
 // unnamed button, so nothing in the page's markup describes them.
-const HIDDEN_TABS = ['mc', 'bb', 'legal', 'ws'];
+const HIDDEN_TABS = ['mc', 'bb'];
+// Two tabs stand in the menu, locked: their names stay, what is written in them goes.
+const SILENT_TABS = ['legal', 'ws'];
+SILENT_TABS.forEach((id) => silence(`<section class="cc-page" id="${id}"`, 'section'));
 HIDDEN_TABS.forEach((id) => {
   silence(`<section class="cc-page" id="${id}"`, 'section');
   const btn = new RegExp(`(<button[^>]*data-tab="${id}"[^>]*>)[\\s\\S]*?(</button>)`);
@@ -126,7 +129,7 @@ html = html.replace(" Medical Courier's backlog is on its own tab.", '');
 
 /* ------------------------------------------------------------------ scripts and styles, minified and renamed */
 // The list beside the page keeps short names for every tab's sections: those of the tabs the demo hides or locks go.
-const UNNAMED = [...HIDDEN_TABS, 'gaps', 'acct', 'cos'];
+const UNNAMED = [...HIDDEN_TABS, ...SILENT_TABS, 'gaps', 'acct', 'cos'];
 const unname = (text) => {
   const t = UNNAMED.reduce((x, id) => x.replace(new RegExp(`^    ${id}: \\{[^\\n]*\\},\\n`, 'm'), ''), text);
   if (t === text || new RegExp(`^ *(${UNNAMED.join('|')}): \\{`, 'm').test(t)) fail('artifact/rail.js no longer keeps the names of a tab on one line.');
