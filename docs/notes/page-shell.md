@@ -266,7 +266,11 @@ Undo: take the `fast-dates.js` tag out of `site/index.html` (and its name from t
 
 *Found on the full page before it went live*, none of it to be seen in the demo, which has fewer buttons and panels: the search squeezed to 117 px at a window of 1200 and under the name at 820; the page moving while somebody typed; the data-health panel, made of two parts, with glass on its head only; the chosen tab blank in a phone's menu; the menu on the sign-in screen.
 
-PENDING-CHECKED
+*A slow computer gets simpler glass.* While the page moves its frames are timed; where half of ninety take longer than 40 ms the bend goes, and if that was not it the blur goes too (`data-calm` on the root). That browser remembers for two weeks and then tries again (`cc-look-calm-v1`). A new bend is only drawn once the page has rested for a fifth of a second: drawn while scrolling it cost one frame of 85 ms on the live B2B tab.
+
+*A demo under a prospect's own color* wears it on the chosen section, the main button and the bar at the very top, with the logo before the name.
+
+*Checked on the full page*: every suite of the page on made-up data, in the glass look. Two stopped on the look itself, one that read a button's flat color and one that pressed Logins on a scrolled page, where it is put away; both pass since they allow for it, and the few others that fail do so on the plain page too. Then on the live data with Hemang's login, looking only: all 20 tabs at 1440, 1180, 1024, 820 and 390 px in light and dark, no error, nothing sideways. A frame while scrolling took 6.2 to 6.8 ms against 6.1 on the plain page, on a screen that draws 165 a second, and the longest was 19 ms.
 
 *Not known*: how it feels on an old laptop with many windows open, and in Safari and Firefox, where it was not run.
 
