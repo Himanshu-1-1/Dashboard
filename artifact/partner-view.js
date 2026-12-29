@@ -303,28 +303,19 @@
   const okData = (id) => { const d = dash.data(id); return d && d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
   const instant = (v) => { if (!v) return NaN; const s = String(v); return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T17:00:00Z' : s); };
   const clipTo = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
-  const DIGEST_SRC = { m365_mail: 'Email', fireflies: 'Call', telegram: 'Telegram', whatsapp: 'WhatsApp' };
   const touchIndex = () => {
     const now = Date.now();
     const add = (m, id, v) => { if (!id) return; const k = String(id); if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
     const last = new Map();
     const next = new Map();
-    okData('meetings').forEach((m) => {
-      const t = instant(m.Start_DateTime);
-      if (!m.Who_Id_id || Number.isNaN(t)) return;
-      if (t > now) add(next, m.Who_Id_id, { t, src: 'Zoho' });
-      else add(last, m.Who_Id_id, { t, ch: 'Meeting', gist: m.Event_Title && !/no contact linked/i.test(m.Event_Title) ? m.Event_Title : 'Meeting in Zoho' });
-    });
-    okData('b2b_cal').forEach((m) => {
-      const t = instant(m.at);
-      if (!m.Zoho_Id || m.cancelled || Number.isNaN(t)) return;
-      if (t > now) add(next, m.Zoho_Id, { t, src: 'Outlook' });
-      else add(last, m.Zoho_Id, { t, ch: 'Meeting', gist: 'On the team calendar' });
-    });
-    okData('ff_summaries').forEach((f) => {
-      const t = instant(f.at);
-      if (f.zid && !Number.isNaN(t) && t <= now) add(last, f.zid, { t, ch: 'Call', gist: f.title || 'Recorded call' });
-    });
+    /* the page's one list of meetings: every calendar, Zoho and the recordings (meetings.js) */
+    const A = window.CC_APPS;
+    if (window.CC_MEETINGS) window.CC_MEETINGS.byPerson(okData('all_meetings')).forEach((list, id) => list.forEach((x) => {
+      const how = A.held(x.s); if (!how || x.s.off || (how !== 'log' && !x.on && x.t <= now)) return;
+      if (x.t > now) { if (how !== 'recording') add(next, id, { t: x.t, src: A.name(x.s) }); return; }
+      const title = x.s.title || x.m.title;
+      add(last, id, how === 'recording' ? { t: x.t, ch: 'Call', gist: title || 'Recorded call' } : { t: x.t, ch: 'Meeting', gist: title || (how === 'log' ? 'Meeting in Zoho' : 'On the team calendar') });
+    }));
     okData('b2b_mail_people').forEach((m) => {
       [[m.last_in, 'from them'], [m.last_out, 'from us']].forEach(([at, who]) => {
         const t = instant(at);
@@ -332,13 +323,13 @@
       });
     });
     okData('cos_digest').forEach((c) => {
-      const srcs = Object.entries(c.last || {}).filter(([k, v]) => DIGEST_SRC[k] && v && v.at);
+      const srcs = Object.entries(c.last || {}).filter(([k, v]) => window.CC_APPS.talk(k) && v && v.at);
       srcs.forEach(([k, v]) => {
         const t = instant(v.at);
         if (Number.isNaN(t)) return;
         /* The digest's one line describes its newest non-Zoho conversation, so it is the gist only for that source. */
         const newest = srcs.every(([, w]) => instant(w.at) <= t);
-        add(last, c.zoho_id, { t, ch: DIGEST_SRC[k], gist: newest && c.line ? c.line.replace(/^\S+ \d{4}-\d{2}-\d{2},\s*/, '') : (v.dir === 'inbound' ? 'From them' : v.dir === 'outbound' ? 'From us' : '') });
+        add(last, c.zoho_id, { t, ch: A.say(k), gist: newest && c.line ? c.line.replace(/^\S+ \d{4}-\d{2}-\d{2},\s*/, '') : (v.dir === 'inbound' ? 'From them' : v.dir === 'outbound' ? 'From us' : '') });
       });
     });
     const eng = window.CC_NOTES;
@@ -355,20 +346,17 @@
         }
         const pid = pvFeed.state === 'ok' ? pvFeed.byZoho.get(k) : null;
         if (pid) {
-          (pvFeed.meets.get(pid) || []).forEach((m) => { const t = instant(m.at); if (!m.cancelled && t <= now) c.push({ t, ch: 'Meeting', gist: m.title || 'On the team calendar' }); });
           (pvFeed.items.get(pid) || []).forEach((it) => {
-            if (!FEED_SRC[it.src]) return;
+            if (!A.talk(it)) return;
             const who = it.dir === 'inbound' ? 'From them: ' : it.dir === 'outbound' ? 'From us: ' : '';
-            c.push({ t: instant(it.at), ch: FEED_SRC[it.src], gist: who + String(it.sum || it.text || '').replace(/\s+/g, ' ').trim() });
+            c.push({ t: instant(it.at), ch: A.say(it), gist: who + String(it.sum || it.text || '').replace(/\s+/g, ' ').trim() });
           });
         }
         return c.filter((x) => !Number.isNaN(x.t)).sort((a, b) => b.t - a.t)[0] || null;
       },
       next: (id) => {
         const seen = new Set();
-        const pid = pvFeed.state === 'ok' ? pvFeed.byZoho.get(String(id)) : null;
-        const fut = pid ? (pvFeed.meets.get(pid) || []).filter((m) => !m.cancelled && instant(m.at) > now).map((m) => ({ t: instant(m.at), src: 'Outlook' })) : [];
-        const list = (next.get(String(id)) || []).concat(fut).sort((a, b) => a.t - b.t).filter((x) => {
+        const list = (next.get(String(id)) || []).slice().sort((a, b) => a.t - b.t).filter((x) => {
           const key = Math.round(x.t / 6e4);
           if (seen.has(key)) { return false; }
           seen.add(key);
@@ -378,18 +366,16 @@
       },
     };
   };
-  /* The Chief of Staff feed holds the team Outlook calendars, Fireflies calls, email and chats for every person the bot
-     knows, not only B2B prospects (b2b_cal and ff_summaries cover B2B, and ff_summaries needs an email address on the
-     Zoho record, which most introduced people lack). It is the 10 MB lazy part, so it is fetched once, the first time
-     an Introduced By table is drawn, and the table is redrawn when it lands. Public site only. */
-  const pvFeed = { state: 'idle', byZoho: new Map(), meets: new Map(), items: new Map() };
+  /* The Chief of Staff feed holds the email, chats and calls of every person the bot knows. It is the 10 MB lazy part, so it
+     is fetched once, the first time an Introduced By table is drawn, and the table is redrawn when it lands. Public site
+     only. */
+  const pvFeed = { state: 'idle', byZoho: new Map(), items: new Map() };
   const loadPvFeed = () => {
     if (pvFeed.state !== 'idle' || typeof window.CC_LAZY !== 'function') return;
     pvFeed.state = 'loading';
     window.CC_LAZY('cos_feed').then((f) => {
       const push = (map, k, v) => { if (!k) return; if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
       (f.people || []).forEach((x) => { if (x.zoho_id) pvFeed.byZoho.set(String(x.zoho_id), x.id); });
-      (f.meetings || []).forEach((m) => [...new Set(m.p || [])].forEach((pid) => push(pvFeed.meets, pid, m)));
       (f.items || []).forEach((it) => {
         const seen = new Set();
         (it.p || []).forEach((e) => { const pid = Array.isArray(e) ? e[0] : e; if (!seen.has(pid)) { seen.add(pid); push(pvFeed.items, pid, it); } });
@@ -398,7 +384,6 @@
       pvFeed.state = 'ok';
     }).catch(() => { pvFeed.state = 'failed'; }).then(() => { if (st.open && ui) renderBody(ui); });
   };
-  const FEED_SRC = { m365_mail: 'Email', fireflies: 'Call', telegram: 'Telegram', whatsapp: 'WhatsApp' };
   const ctDayF = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });
   const ctAtF = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) + ' CT';
   const lastCell = (x) => {

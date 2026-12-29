@@ -24,10 +24,13 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { makeClaude } from './claude_api.mjs';
 import { ENV, arg, fail, openFolder, sha, str, warn } from './coach_lib.mjs';
-import { matchPeople, OUR_REL, scrub } from './feed_derive.mjs';
-import { openFeed } from './open_feed.mjs';
+import { scrub } from '../integration/common.mjs';
+import { matchPeople, OUR_REL } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
 
-const G = createRequire(import.meta.url)('../artifact/gaps-rules.js');
+const require = createRequire(import.meta.url);
+const G = require('../artifact/gaps-rules.js');
+const A = require('../artifact/apps.js'); /* what each app brings, and what it is called */
 const MODEL = ENV.CALL_SCORES_MODEL || ENV.DEAL_SIGNALS_MODEL || 'claude-sonnet-5-5';
 const MAX_CALLS = Number(ENV.CALL_SCORES_MAX_CALLS || 30); /* newest first; a backlog carries over */
 const CALL_DAYS = Number(ENV.CALL_SCORES_DAYS || 60);
@@ -66,7 +69,7 @@ const firstName = (n) => str(n).trim().split(/\s+/)[0] || '';
 const ourNames = [...new Set((feed.people || []).filter((p) => OUR_REL.has(p.rel)).map((p) => firstName(p.name)).filter((n) => n.length >= 2))];
 const cand = [];
 for (const it of feed.items || []) {
-  if (it.src !== 'fireflies') continue;
+  if (!A.call(it)) continue;
   const day = G.ctDay(it.at);
   if (!day || day < cutDay || day > today) continue;
   const text = str(it.text);

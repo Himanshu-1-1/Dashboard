@@ -12,12 +12,12 @@
 //    profile agreed in 26, none disagreed, and 63 more sat at the same company. Nobody is guessed between two.
 //
 // 2. A second record. The bot can hold someone under their name and again under an address a booking used. The build ties
-//    both to one contact (feed_derive.mjs, matchPeople), but the pages that open the history itself read one record per
+//    both to one contact (matchPeople in match.mjs), but the pages that open the history itself read one record per
 //    contact, so half of it was missing from their brief. Everything a second record took part in moves to the first.
 //
 // A history that is right already comes back as the same object, so running this twice changes nothing.
 import { readFileSync } from 'node:fs';
-import { EMAIL_FIELDS, OUR_REL, emailsOf, isEmail, matchPeople, normName } from './feed_derive.mjs';
+import { EMAIL_FIELDS, OUR_REL, emailsOf, isEmail, matchPeople, normName } from './match.mjs';
 
 const str = (v) => (v == null ? '' : String(v));
 const digits = (v) => { const d = str(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };

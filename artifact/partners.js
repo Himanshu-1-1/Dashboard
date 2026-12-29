@@ -58,6 +58,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dataOf = (id) => { try { return dash.data(id) || { status: 'loading' }; } catch (err) { return { status: 'error' }; } };
   const rowsOf = (id) => { const d = dataOf(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const A = window.CC_APPS; /* what each app brings and what it is called */
   const has = (id) => dataOf(id).status === 'ok' && rowsOf(id).length > 0;
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
   const blank = (v) => v == null || v === '' || v === 'null' || (Array.isArray(v) && !v.length);
@@ -90,7 +91,7 @@
   const KIND = new Map(KINDS.map((k) => [k.key, k]));
 
   /* ---------- the model, rebuilt when a source changes ---------- */
-  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel', 'fn_drafts', 'introductions'];
+  const SOURCES = ['account_caps', 'qa_contact_rows', 'deals_tagged', 'agreements', 'all_meetings', 'ff_summaries', 'contact_notes', 'res_people', 'acct_intel', 'fn_drafts', 'introductions'];
   let model = null;
   let built = null;
   const sig = () => SOURCES.map((id) => { const d = dataOf(id); return d.status + ':' + (Array.isArray(d.data) ? d.data.length : 0); }).join('|');
@@ -138,12 +139,12 @@
       if (a && !a.agreements.some((x) => x.key === g.key)) a.agreements.push(g);
     });
     const now = Date.now();
-    rowsOf('meetings').forEach((m) => {
-      const a = m.Who_Id_id && contactAcc.get(String(m.Who_Id_id));
-      if (!a) return;
-      const t = Date.parse(m.Start_DateTime);
-      if (!Number.isFinite(t)) return;
-      a.meetings.push({ t, title: m.Event_Title || 'Meeting', who: m.Who_Id || null, status: m.Meeting_Status || null, future: t > now });
+    /* booked or held with their people, from the page's one list of meetings: the calendars and Zoho */
+    rowsOf('all_meetings').forEach((m) => {
+      const on = m.seen.filter((x) => (A.held(x) === 'calendar' && !x.off) || A.held(x) === 'log');
+      const with_ = new Map(); new Set(on.flatMap((x) => x.z.concat(x.also || []))).forEach((id) => { const a = contactAcc.get(id); if (a) with_.set(a, (with_.get(a) || []).concat(a.people.find((p) => String(p.id) === id).name)); });
+      const t = Date.parse(m.at); const log = on.every((x) => A.held(x) === 'log') ? on[0] : null; /* what Zoho says counts for something only where no calendar has it */
+      with_.forEach((who, a) => a.meetings.push({ t, title: m.title || 'Meeting', who: who.join(', '), status: log && !log.done ? log.state || null : null, future: t > now }));
     });
     const callSeen = new Map();
     rowsOf('ff_summaries').forEach((c) => {
@@ -508,7 +509,6 @@
   };
 
   /* ---------- their messages from the Chief of Staff feed ---------- */
-  const FEED_SRC = { m365_mail: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp', fireflies: 'Call' };
   const FEED_SHOW = 25;
   /* Calendar replies and booking confirmations say nothing about the company and carry addresses; left out. */
   const NOISE = /^(?:accepted|tentative|declined|canceled|cancelled|updated invitation|invitation|new booking|booking (?:confirmed|cancelled|canceled|rescheduled))\b/i;
@@ -524,7 +524,7 @@
       const pids = new Map();
       (F.people || []).forEach((p) => { if (String(p.zoho_account || '') === a.id || (p.zoho_id && ids.has(String(p.zoho_id)))) pids.set(p.id, p.name); });
       if (!pids.size) { box.append(el('p', 'cc-pt-muted', 'The Chief of Staff bot has no one from this company.')); return; }
-      const items = F.items.filter((it) => FEED_SRC[it.src] && !NOISE.test(String(it.title || '')) && !/^\s*Customer Info\b/i.test(String(it.text || '')) && (it.p || []).some(([pid]) => pids.has(pid)) && !(it.src === 'fireflies' && a.calls.length))
+      const items = F.items.filter((it) => A.talk(it) && !NOISE.test(String(it.title || '')) && !/^\s*Customer Info\b/i.test(String(it.text || '')) && (it.p || []).some(([pid]) => pids.has(pid)) && !(A.call(it) && a.calls.length))
         .sort((x, y) => String(y.at).localeCompare(String(x.at)));
       if (!items.length) { box.append(el('p', 'cc-pt-muted', 'No email or chat with their people in the feed.')); return; }
       const nameOf = new Map((F.people || []).map((p) => [p.id, p.name]));
@@ -546,9 +546,9 @@
             li.append(more);
           }
         }
-        const meta = el('small', 'cc-pt-meta', [FEED_SRC[it.src], sender ? (theirs ? 'from ' : 'from our side, ') + (nameOf.get(sender) || '') : null, it.chat || null, dayF(it.at)].filter(Boolean).join(' · '));
+        const meta = el('small', 'cc-pt-meta', [A.say(it), sender ? (theirs ? 'from ' : 'from our side, ') + (nameOf.get(sender) || '') : null, it.chat || null, dayF(it.at)].filter(Boolean).join(' · '));
         const url = safeUrl(it.link);
-        if (url) { meta.append(' · '); meta.append(link(it.src === 'm365_mail' ? 'Open in Outlook' : 'Open', url)); }
+        if (url) { meta.append(' · '); meta.append(link(A.open(it), url)); }
         li.append(meta);
         ul.append(li);
       });
@@ -683,7 +683,7 @@
 
     /* 4. Calls */
     if (a.calls.length || a.meetings.length) {
-      const cs = section('Calls and meetings', `${intF(a.calls.length)} recorded ${a.calls.length === 1 ? 'call' : 'calls'} with Fireflies’ own summary, and ${intF(a.meetings.length)} Zoho ${a.meetings.length === 1 ? 'meeting' : 'meetings'} since Aug 17, 2026.`);
+      const cs = section('Calls and meetings', `${intF(a.calls.length)} recorded ${a.calls.length === 1 ? 'call' : 'calls'} with Fireflies’ own summary, and ${intF(a.meetings.length)} ${a.meetings.length === 1 ? 'meeting' : 'meetings'} on the team calendars or in Zoho.`);
       const next = a.meetings.filter((x) => x.future).sort((x, y) => x.t - y.t)[0];
       if (next) cs.append(el('p', 'cc-pt-next', `Next: ${next.title}, ${dayF(next.t)}${next.who ? ' with ' + next.who : ''}.`));
       a.calls.forEach((c) => {
@@ -699,7 +699,7 @@
       const past = a.meetings.filter((x) => !x.future).slice(0, 12);
       if (past.length) {
         const ul = el('ul', 'cc-pt-mtgs');
-        past.forEach((x) => ul.append(el('li', null, `${dayF(x.t)}: ${x.title}${x.who ? ' (' + x.who + ')' : ''}${x.status && x.status !== 'Completed' ? ' · ' + x.status + ' in Zoho' : ''}`)));
+        past.forEach((x) => ul.append(el('li', null, `${dayF(x.t)}: ${x.title}${x.who ? ' (' + x.who + ')' : ''}${x.status ? ' · ' + x.status + ' in Zoho' : ''}`)));
         cs.append(ul);
       }
       profileBox.append(cs);

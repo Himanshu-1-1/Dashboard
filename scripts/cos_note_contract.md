@@ -183,7 +183,7 @@ The dashboard already reads all four (`parseExact` in `artifact/notes-engine.js`
 ### LinkedIn chats in the feed: whose account it was (asked for Dec 23, 2026)
 
 A LinkedIn chat reaches the dashboard's feed as one block ("Chat with: ... Me: ...") filed as sent by the other person. The
-dashboard takes it apart one message at a time (`scripts/li_chat.mjs`), but "Me" does not say whether it is Mack's inbox or
+dashboard takes it apart one message at a time (`integration/connectors/linkedin.mjs`), but "Me" does not say whether it is Mack's inbox or
 Shruti's, and the times carry no time zone. One line at the top of the block would settle both, for example
 `Account: Shruti (times in Asia/Kolkata)`. Until then the account is worked out from the notes, and stays open for a few.
 

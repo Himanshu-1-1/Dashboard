@@ -19,8 +19,8 @@
   /* Fewer notes than feed conversations at a time: each one carries a paragraph of narrative. */
   const NOTE_PAGE = 5;
   const QUIET_DAYS = 30;
-  const SRC = { telegram: 'Telegram', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', m365_mail: 'Email', fireflies: 'Call', zoho_activity: 'Zoho', recording: 'Recording' };
-  const SRC_ORDER = ['telegram', 'whatsapp', 'linkedin', 'm365_mail', 'fireflies', 'zoho_activity', 'recording'];
+  const A = window.CC_APPS; /* what each app brings and what it is called */
+  const sayOf = (it) => A.say(it) || it.src;
   const CAMP = { rp: 'B2B', icp: 'ICP', fn: 'Founder Network', mc: 'Medical Courier', none: '' };
   /* someone in the B2B campaign who is also Founder Network is labelled as both (Hemang, Dec 10, 2026) */
   const campText = (r) => { const c = (r && r.camps) || []; return c.includes('rp') && c.includes('fn') ? 'B2B and Founder Network' : CAMP[r && r.camp] || ''; };
@@ -206,7 +206,7 @@
   /* where ask.js puts Write one now: for someone nobody has written to today, or under a message that is out of date */
   const writeSlot = (id, line, again) => { const s = el('div', 'cc-ask-slot'); s.dataset.writeZid = String(id); if (again) s.dataset.writeAgain = '1'; s.append(line); return s; };
   let feedMsg = '';
-  const feedIndex = { byZoho: new Map(), items: new Map(), commits: new Map(), notes: new Map(), meets: new Map() };
+  const feedIndex = { byZoho: new Map(), items: new Map(), commits: new Map(), notes: new Map() };
   const indexFeed = () => {
     (feed.people || []).forEach((p) => { if (p.zoho_id) feedIndex.byZoho.set(String(p.zoho_id), p); });
     const push = (map, k, v) => { if (!k) return; if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
@@ -217,7 +217,6 @@
     });
     (feed.commitments || []).forEach((c) => { [c.owner, c.who].forEach((pid) => push(feedIndex.commits, pid, c)); });
     (feed.partner_notes || []).forEach((n) => push(feedIndex.notes, n.pid, n));
-    (feed.meetings || []).forEach((m) => (m.p || []).forEach((pid) => push(feedIndex.meets, pid, m)));
   };
   const loadFeed = () => {
     if (feedState !== 'idle') return Promise.resolve();
@@ -267,33 +266,15 @@
     b.timeline = timelineFor(id);
     b.digest = okRows('cos_digest').find((c) => String(c.zoho_id) === id) || null;
 
-    /* Meetings, one Central-time day each. Without the shared list, the Zoho Events list and the feed's calendar and calls
-       are put together here. */
+    /* Meetings, one Central-time day each. */
     const held = new Map();
-    const mark = (iso, src) => { const d = ctDay(iso); if (!d) return; const h = held.get(d) || { day: d, srcs: new Set() }; h.srcs.add(src); held.set(d, h); };
-    let next = null;
-    const keepNext = (iso) => { if (iso && (!next || iso < next)) next = iso; };
-    const now = new Date().toISOString();
     /* the page's one list of meetings held, for everyone in Zoho (met_days, b2b-today.js; Dec 24, 2026) */
-    const shared = b.mtg || (typeof window.CC_MET === 'function' ? window.CC_MET(id) : null);
-    if (shared) {
-      (shared.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
-      next = shared.next || null;
-    } else {
-      okRows('meetings').filter((m) => String(m.Who_Id_id || '') === id).forEach((m) => {
-        if (!m.Start_DateTime) return;
-        if (m.Start_DateTime > now) keepNext(m.Start_DateTime); else mark(m.Start_DateTime, 'Zoho');
-      });
-      const p = feedIndex.byZoho.get(id);
-      if (p) {
-        (feedIndex.meets.get(p.id) || []).forEach((m) => { if (m.cancelled) return; if (m.at > now) keepNext(m.at); else mark(m.at, 'Outlook'); });
-        (feedIndex.items.get(p.id) || []).forEach((it) => { if (it.src === 'fireflies') mark(it.at, 'Fireflies'); });
-      }
-    }
+    const shared = b.mtg || (typeof window.CC_MET === 'function' ? window.CC_MET(id) : null) || {};
+    (shared.sources || []).forEach((s) => { const h = { day: s.day, srcs: new Set() }; if (s.zoho) h.srcs.add('Zoho'); if (s.outlook) h.srcs.add('Outlook'); if (s.fireflies) h.srcs.add('Fireflies'); held.set(s.day, h); });
     b.days = [...held.values()].sort((x, y) => x.day.localeCompare(y.day));
     b.n = b.days.length;
     b.last = b.n ? b.days[b.n - 1].day : null;
-    b.next = next;
+    b.next = shared.next || null;
     b.since = b.last ? Math.round((dayMs(todayCT()) - dayMs(b.last)) / 864e5) : null;
 
     /* The conversation history and everything the bot holds on them. */
@@ -303,7 +284,7 @@
     b.commits = p ? (feedIndex.commits.get(p.id) || []).slice().sort((x, y) => (x.status === 'open' ? 0 : 1) - (y.status === 'open' ? 0 : 1) || String(y.upd || y.at).localeCompare(String(x.upd || x.at))) : [];
     b.notes = p ? (feedIndex.notes.get(p.id) || []).slice().sort((x, y) => String(y.at).localeCompare(String(x.at))) : [];
     b.openCommits = b.commits.filter((c) => c.status === 'open');
-    b.lastCall = b.items.find((it) => it.src === 'fireflies' && (it.sum || it.text)) || null;
+    b.lastCall = b.items.find((it) => A.call(it) && (it.sum || it.text)) || null;
     /* Who wrote an item is its sender, never the mailbox direction: our own email lands as "inbound" in every other
        team mailbox it was sent to (Aaron Alaniz, Dec 7, 2026: Hemang's Dec 3 email read as Aaron writing to us). */
     const ourIds = new Set(feed && feed.people ? feed.people.filter((x) => /^(self|internal)$/.test(String(x.rel || ''))).map((x) => x.id) : []);
@@ -312,11 +293,11 @@
     b.fromUs = (it) => ourIds.has(senderOf(it));
     /* An email with no text kept is a meeting response or an attachment-only send ("Accepted: TT & Aaron sync",
        checked in Outlook Dec 7, 2026): contact, but nothing to answer. Nor is a notice a system sent, or what was said to
-       a whole community group (feed_tidy.mjs). */
-    const says = (it) => !it.auto && !it.crowd && !(it.src === 'm365_mail' && !String(it.text || '').trim());
-    b.lastIn = b.items.find((it) => it.src !== 'zoho_activity' && b.fromThem(it) && says(it)) || null;
-    b.lastOut = b.items.find((it) => it.src !== 'zoho_activity' && it.src !== 'fireflies' && b.fromUs(it)) || null;
-    const mails = b.items.filter((it) => it.src === 'm365_mail');
+       a whole community group (integration/kinds/message.mjs). */
+    const says = (it) => !it.auto && !it.crowd && !(A.email(it) && !String(it.text || '').trim());
+    b.lastIn = b.items.find((it) => A.talk(it) && b.fromThem(it) && says(it)) || null;
+    b.lastOut = b.items.find((it) => A.wrote(it) && b.fromUs(it)) || null;
+    const mails = b.items.filter(A.email);
     b.mailIn = mails.find((it) => b.fromThem(it) && says(it)) || mails.find(b.fromThem) || null;
     b.mailOut = mails.find(b.fromUs) || null;
     b.lastAny = b.items[0] || null;
@@ -352,8 +333,8 @@
         const V = window.CC_MEET_VOID;
         [[tc.held, {}], [tc.call, { fireflies: true }]].forEach(([at, how]) => { const t = F.ms(at); if (Number.isFinite(t) && !(V && V(b.id, F.ctDay(t), how))) settled.push({ t }); });
       }
-      if (!touch.length) b.items.filter((it) => SRC[it.src] && it.src !== 'zoho_activity' && it.src !== 'fireflies').slice(0, 40).forEach((it) => {
-        if (b.fromThem(it)) { if (says(it)) put(theirs, it.at, SRC[it.src], it.src === 'm365_mail' ? {} : { text: it.text }); } else if (b.fromUs(it) && !it.crowd) put(ours, it.at, SRC[it.src]);
+      if (!touch.length) b.items.filter(A.wrote).slice(0, 40).forEach((it) => {
+        if (b.fromThem(it)) { if (says(it)) put(theirs, it.at, A.say(it), A.email(it) ? {} : { text: it.text }); } else if (b.fromUs(it) && !it.crowd) put(ours, it.at, A.say(it));
       });
       if (b.li) { put(ours, b.li.last_out, 'LinkedIn'); put(theirs, b.li.last_in, 'LinkedIn', b.li.reviewed ? { need: b.li.reply_needed, upto: F.ms(b.li.as_of), note: b.li.note } : {}); }
       marked.forEach((m) => put(ours, m.exact ? m.t : m.day, m.channel));
@@ -645,7 +626,7 @@
     const a = el('article', 'cc-fd-item');
     a.dataset.src = it.src;
     const h = el('header', 'cc-fd-ihead');
-    h.append(el('span', 'cc-fd-src cc-fd-src-' + it.src, SRC[it.src] || it.src));
+    h.append(el('span', 'cc-fd-src cc-fd-src-' + it.src, sayOf(it)));
     const t = el('time', 'cc-fd-when', atF(it.at)); t.dateTime = it.at || '';
     h.append(t);
     const from = it.from && feed ? (feed.people || []).find((p) => p.id === it.from) : null;
@@ -655,7 +636,7 @@
     if (it.title) a.append(el('p', 'cc-fd-ititle', it.title));
     if (it.sum) {
       const s = el('div', 'cc-fd-sum');
-      s.append(el('span', 'cc-fd-lab', it.src === 'fireflies' ? 'Call summary' : 'Summary'), el('p', null, it.sum));
+      s.append(el('span', 'cc-fd-lab', A.call(it) ? 'Call summary' : 'Summary'), el('p', null, it.sum));
       if (Array.isArray(it.dec) && it.dec.length) {
         const ul = el('ul', 'cc-fd-dec');
         it.dec.forEach((d) => ul.append(el('li', null, typeof d === 'string' ? d : (d && (d.text || d.decision)) || '')));
@@ -671,7 +652,7 @@
     });
     if (!it.text && !it.sum && !(it.img || []).length) a.append(el('p', 'cc-fd-dim', it.kind ? `No text (${String(it.kind).replace(/_/g, ' ')})` : 'No text'));
     const url = safeUrl(it.link);
-    if (url) { const l = el('a', 'cc-fd-link', it.src === 'm365_mail' ? 'Open in Outlook' : it.src === 'fireflies' ? 'Open in Fireflies' : 'Open the source'); l.href = url; l.target = '_blank'; l.rel = 'noopener'; a.append(l); }
+    if (url) { const l = el('a', 'cc-fd-link', A.open(it)); l.href = url; l.target = '_blank'; l.rel = 'noopener'; a.append(l); }
     return a;
   };
 
@@ -689,10 +670,10 @@
   const lastContactOf = (b) => {
     const c = [];
     if (b.note && b.note.on) { const n0 = b.timeline && b.timeline[0]; const lab = n0 && NE() && NE().channelLabel ? NE().channelLabel(n0) : null; c.push({ at: b.note.on + 'T12:00:00Z', ch: lab || null }); }
-    if (b.lastIn) c.push({ at: b.lastIn.at, ch: SRC[b.lastIn.src] || b.lastIn.src, dir: 'inbound' });
-    if (b.lastOut) c.push({ at: b.lastOut.at, ch: SRC[b.lastOut.src] || b.lastOut.src, dir: 'outbound' });
+    if (b.lastIn) c.push({ at: b.lastIn.at, ch: sayOf(b.lastIn), dir: 'inbound' });
+    if (b.lastOut) c.push({ at: b.lastOut.at, ch: sayOf(b.lastOut), dir: 'outbound' });
     /* The digest's direction follows the mailbox, not the sender, so it is used only until the full history loads. */
-    if (!b.items.length && b.digest && b.digest.last) SRC_ORDER.forEach((k) => { const x = b.digest.last[k]; if (x && x.at && k !== 'zoho_activity' && k !== 'm365_mail') c.push({ at: x.at, ch: SRC[k], dir: x.dir }); });
+    if (!b.items.length && b.digest && b.digest.last) Object.entries(b.digest.last).forEach(([k, x]) => { if (x && x.at && (A.message(k) || A.call(k))) c.push({ at: x.at, ch: A.say(k), dir: x.dir }); });
     if (b.mail) { if (b.mail.last_in) c.push({ at: b.mail.last_in, ch: 'Email', dir: 'inbound' }); if (b.mail.last_out) c.push({ at: b.mail.last_out, ch: 'Email', dir: 'outbound' }); }
     if (b.li && b.li.last_in) c.push({ at: b.li.last_in, ch: 'LinkedIn', dir: 'inbound' });
     if (b.li && b.li.last_out) c.push({ at: b.li.last_out, ch: 'LinkedIn', dir: 'outbound' });
@@ -806,8 +787,8 @@
       kv(facts, plural(b.deals.length, 'Deal'), box);
     }
     if (b.digest) {
-      const last = SRC_ORDER.filter((s) => b.digest.last && b.digest.last[s]).sort((x, y) => String(b.digest.last[y].at).localeCompare(String(b.digest.last[x].at)));
-      kv(facts, 'Conversations', `${plural(b.digest.n, 'message')} on record${last.length ? `, latest ${last.map((s) => `${SRC[s]} ${dayF(b.digest.last[s].at)}`).join(', ')}` : ''}`);
+      const last = Object.keys(b.digest.last || {}).filter((s) => b.digest.last[s]).sort((x, y) => String(b.digest.last[y].at).localeCompare(String(b.digest.last[x].at)));
+      kv(facts, 'Conversations', `${plural(b.digest.n, 'message')} on record${last.length ? `, latest ${last.map((s) => `${A.say(s) || s} ${dayF(b.digest.last[s].at)}`).join(', ')}` : ''}`);
     }
     more.push(facts);
 
@@ -1081,7 +1062,7 @@
     const srcs = [
       ['Zoho CRM', ok('qa_contact_rows')],
       ['Team Outlook mail', Boolean(b.mail)],
-      ['Team calendars', Boolean(b.mtg && b.mtg.cal_checked)],
+      ['Team calendars', b.days.some((d) => d.srcs.has('Outlook'))],
       ['Fireflies calls', b.days.some((d) => d.srcs.has('Fireflies'))],
       ['Partner meeting brief', Boolean(b.brief)],
       ['Conversation notes', Boolean(b.timeline && b.timeline.length)],

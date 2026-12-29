@@ -461,7 +461,7 @@
      nothing beside it but pieces of their other names, their first name with nothing after it but a piece of the rest, or
      their initials. "john.rivers" is not John Marsh and "john.marsh" is not Jane Marsh: until Dec 23, 2026 a first name
      alone was enough, and two colleagues who share one were read as one person. The one copy of the rule, for the build
-     (scripts/feed_derive.mjs, sameAsContact) and for Meetings today and coming up (upcoming.js). */
+     (integration/match.mjs, sameAsContact) and for Meetings today and coming up (upcoming.js). */
   const letters = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '');
   /* `left` is made of the openings of these names, in their order: "dmar" of Dana Marie */
   const pieces = (left, names) => !left || names.some((w, i) => {

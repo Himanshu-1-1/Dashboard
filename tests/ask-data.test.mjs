@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { LISTS, LOOKUPS, LOOK_MAX } from '../backend/lookups.js';
+import { allMeetings } from '../integration/meetings.mjs';
 
 const require = createRequire(import.meta.url);
 const { create, tidy, blank, termsOf, SET } = require('../artifact/ask-data.js');
@@ -72,7 +73,6 @@ const DATA = {
     { key: 'b|1', ff: 'ffB', zid: PAT, at: '2026-09-02T17:00:00Z', title: 'First call', mins: 30, summary: 'Introductions and scope.', actions: '' },
   ],
   mtg_people: [{ id: PAT, name: 'Patrice Lindqvist', assigned: 'Mack', priority: '1', n: 2, last: '2026-11-12', next: '2026-12-29T16:00:00Z', sources: [] }, { id: OLD, n: 1, last: '2026-05-04', next: null, sources: [] }],
-  meetings: [{ id: 'zm1', Who_Id_id: DEE, Who_Id: 'Dorothea Quillby', Event_Title: 'Scoping', Start_DateTime: '2026-12-15T16:00:00Z', Meeting_Status: 'Scheduled' }],
   deals_tagged: [
     { id: 'd1', deal: 'Northfen reporting', deal_type: 'Fixed Bid', kind: 'Client', stage: 'Proposals', account: 'Northfen Supply', account_id: NORTH, contact: 'Patrice Lindqvist', contact_id: PAT, amount: 0, created: '2026-11-15', updated: '2026-12-02', next_step: 'Send the price' },
     { id: 'd2', deal: 'Contessa portal', deal_type: 'SaaS', kind: 'Client', stage: 'Closed Lost', account: 'Contessa Labs', account_id: CONT, contact: 'Dorothea Quillby', contact_id: DEE, amount: 9000, created: '2026-03-15', updated: '2026-04-02', loss_reason: 'No budget' },
@@ -92,6 +92,9 @@ const DATA = {
   mn_rows: [{ k: 4, name: 'Gwendolyn Aske', position: 'Partner', company: 'Aske Advisory', url: 'https://www.linkedin.com/in/gaske', connected: '2021-02-03', fit: 'A', type: 'consultant', why: 'Advises owners', zoho_id: null }, { k: 5, name: 'Patrice Lindqvist', zoho_id: PAT }],
   c90: [{ from: '2026-11-01', to: '2027-01-31', revenue: 5200, openValue: 9000, openCount: 2, target: { revenue: 82500 }, tracks: [{ label: 'Referral Business', revenue: 5200, openValue: 9000, openCount: 1, closed: 1, target: { revenue: 60000, closed: 3 } }] }],
 };
+/* the one list of meetings, made from the calendars and calls above as the build makes it */
+DATA.all_meetings = allMeetings({ history: FEED, ff_summaries: DATA.ff_summaries, contact_notes: DATA.contact_notes, meetings: [{ id: 'zm1', Who_Id: { id: DEE, name: 'Dorothea Quillby' }, Event_Title: 'Scoping', Start_DateTime: '2026-12-15T16:00:00Z', Meeting_Status: 'Scheduled' }] },
+  { contacts: DATA.qa_contact_rows.map((r) => ({ id: r.id, Full_Name: r.name, Account_Name: { id: r.account_id, name: r.account } })), nowMs: NOW }).rows;
 const NONZOHO = { aaaabbbbccccdddd: [{ at: '2026-12-22T10:00:00Z', dir: 'in', account: 'mack', text: 'Happy to talk about the quarry billing.' }] };
 const make = (over = {}) => create({
   rows: (id) => (over.data && id in over.data ? over.data[id] : DATA[id]) || [],
@@ -175,7 +178,7 @@ test('blank: the screen and the lists lose addresses and numbers, and keep every
 });
 
 test('the tidied history: an answer to an invitation is said only when a person wrote in it, and our half of a WhatsApp chat is said once', async () => {
-  const { tidyFeed } = await import('../scripts/feed_tidy.mjs');
+  const { tidyFeed } = await import('../integration/kinds.mjs');
   const item = (id, at, p, o) => ({ id, src: 'm365_mail', at, title: 'x', text: '', p, ...o });
   const raw = { ...FEED, meetings: [...FEED.meetings, { id: 'g9', at: '2027-01-08T16:00:00Z', title: 'Yard walk', p: [['p1', 'to']] }], items: [
     item('a3', '2026-12-23T12:00:00Z', [['p1', 'from'], ['m1', 'to']], { title: 'Automatic reply: Rollout plan', text: 'I am on a boat until Monday.' }),

@@ -1,10 +1,11 @@
-/* One record per person in the bot's history, on a contact that still exists (scripts/one_person.mjs), and the one way every
-   reader opens that history (scripts/open_feed.mjs). Made-up people, addresses and ids only. */
+/* One record per person in the bot's history, on a contact that still exists (integration/people.mjs), and the one way every
+   reader opens that history (integration/open.mjs). Made-up people, addresses and ids only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { knownMerges, listRule, namedIn, onePerson, onePersonLine, repoint, repointRows, survivors } from '../scripts/one_person.mjs';
-import { openFeed } from '../scripts/open_feed.mjs';
-import { matchPeople, touchAll } from '../scripts/feed_derive.mjs';
+import { knownMerges, listRule, namedIn, onePerson, onePersonLine, repoint, repointRows, survivors } from '../integration/people.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { matchPeople } from '../integration/match.mjs';
+import { touchAll } from '../scripts/feed_derive.mjs';
 import { idHash, teamOf } from '../scripts/ops_rules.mjs';
 
 const contact = (id, name, more = {}) => { const w = name.split(' '); return { id, Full_Name: name, First_Name: w[0], Last_Name: w.slice(1).join(' '), ...more }; };

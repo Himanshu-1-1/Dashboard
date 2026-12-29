@@ -107,7 +107,8 @@
      message counts and the direction of each is known. Telegram in the bot is the team's own chats, so a founder named
      there in full is a mention: a signal that the team is thinking about them, never contact. */
   const OUR_REL = new Set(['internal', 'self']);
-  const FEED_CH = { m365_mail: ['Email', 'email'], whatsapp: ['WhatsApp', 'msg'], telegram: ['Telegram', 'msg'], linkedin: ['LinkedIn', 'msg'], fireflies: ['Call', 'call'] };
+  const A = root.CC_APPS || require('./apps.js'); /* what each app brings and what it is called */
+  const TOUCH = { email: 'email', message: 'msg', call: 'call' };
   const normName = (v) => str(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\([^)]*\)/g, ' ').split(',')[0]
     .replace(/[^a-z' -]/g, ' ').replace(/\s+/g, ' ').trim();
   /* normName reads a text up to its first comma outside brackets. With no bracket before that comma the rest changes
@@ -152,30 +153,31 @@
     let newest = null;
     for (const it of feed.items) {
       if (wantItems.has(it.id)) itemById.set(it.id, it);
-      const ch = FEED_CH[it.src]; if (!ch) continue;
+      const how = TOUCH[A.kindOf(it)]; if (!how) continue;
+      const ch = A.say(it);
       const day = dayOf(it.at); if (!day) continue;
       if (!newest || day > newest) newest = day;
-      if (it.crowd) continue; /* a community group (feed_tidy.mjs): what is said there is said to nobody in particular */
+      if (it.crowd) continue; /* a community group (integration/kinds/message.mjs): what is said there is said to nobody in particular */
       const parts = Array.isArray(it.p) ? it.p : [];
       const mine = parts.map(([pid, role]) => [zOf(pid), role]).filter((x) => x[0]);
       if (mine.length) {
         const sender = parts.find((x) => x[1] === 'sender');
         const fromUs = sender ? ours(sender[0]) : false;
         for (const [zid, role] of mine) {
-          if (it.src === 'fireflies') push(touches, zid, { day, ch: ch[0], dir: 'both', kind: 'call', src: 'Fireflies' });
+          if (how === 'call') push(touches, zid, { day, ch, dir: 'both', kind: 'call', src: A.name(it) });
           else if (role === 'sender') {
             /* an accepted invitation, an automatic reply or a file with no words is contact, nothing to answer */
-            const quiet = it.auto || (it.src === 'm365_mail' && !String(it.text || '').trim());
+            const quiet = it.auto || (how === 'email' && !String(it.text || '').trim());
             /* in a chat, a thank-you, a wish or a picture with no words is contact and nothing to answer (an email's words
                are read by the build, without its signature) */
-            const ack = !quiet && it.src !== 'm365_mail' && Boolean(FR() && FR().isAck(it.text));
-            push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : ch[1], src: 'Chief of Staff', said: quiet || ack || ch[1] !== 'msg' ? '' : it.text });
+            const ack = !quiet && how !== 'email' && Boolean(FR() && FR().isAck(it.text));
+            push(touches, zid, { day, at: it.at || null, ch, dir: quiet ? 'both' : 'in', kind: quiet ? 'response' : ack ? 'ack' : how, src: 'Chief of Staff', said: quiet || ack || how !== 'msg' ? '' : it.text });
           }
-          else if (fromUs) push(touches, zid, { day, at: it.at || null, ch: ch[0], dir: 'out', kind: ch[1], src: 'Chief of Staff' });
+          else if (fromUs) push(touches, zid, { day, at: it.at || null, ch, dir: 'out', kind: how, src: 'Chief of Staff' });
         }
         continue;
       }
-      if ((it.src === 'telegram' || it.src === 'whatsapp') && it.text && byLast.size) {
+      if (A.inside(it) && it.text && byLast.size) { /* our own people talk there: a founder can be spoken of */
         const words = normName(headOf(it.text)).split(/[^a-z']+/);
         const seen = new Set();
         for (let i = 1; i < words.length; i += 1) {
@@ -185,7 +187,7 @@
         /* a message naming four or more founders is a list (a roster, an attendee dump), not a conversation about one */
         if (seen.size && seen.size < 4) {
           const text = plain(it.text).slice(0, 160);
-          for (const z of seen) push(mentions, z, { day, src: ch[0], text });
+          for (const z of seen) push(mentions, z, { day, src: ch, text });
         }
       }
     }
@@ -283,14 +285,13 @@
     }
     if (zid) {
       const dg = X.digest.get(zid);
-      const CH = { m365_mail: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp' };
       /* The digest's direction follows the mailbox, not the sender (our own email reads as inbound in every other team
          mailbox), so once the full history is loaded it decides and the digest is not read (Aaron Alaniz, Dec 7, 2026). */
       if (dg && dg.last && !(X.feed && X.feed.loaded)) {
         for (const [k, v] of Object.entries(dg.last)) {
           if (!v || !v.at) continue;
-          if (k === 'fireflies') add(ctDay(v.at), 'Call', 'both', 'call', 'Fireflies');
-          else if (CH[k]) add(ctDay(v.at), CH[k], v.dir === 'inbound' ? 'in' : 'out', k === 'm365_mail' ? 'email' : 'msg', 'Chief of Staff', v.at);
+          if (A.call(k)) add(ctDay(v.at), A.say(k), 'both', 'call', A.name(k));
+          else if (A.wrote(k)) add(ctDay(v.at), A.say(k), v.dir === 'inbound' ? 'in' : 'out', A.email(k) ? 'email' : 'msg', 'Chief of Staff', v.at);
         }
       }
       for (const r of X.ff.get(zid) || []) add(ctDay(r.at), 'Call', 'both', 'call', 'Fireflies');

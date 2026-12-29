@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calAll, calInPerson, callDays, callSolo, correctMail, ctDay, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, matchPeople, meetDays, meetTitleSet, rowsOf, showName, speakersOf, touchAll, weekTally } from '../scripts/feed_derive.mjs';
-import { tidyFeed } from '../scripts/feed_tidy.mjs';
+import { ctDay, rowsOf } from '../integration/common.mjs';
+import { speakersOf } from '../integration/kinds/call.mjs';
+import { matchPeople, showName } from '../integration/match.mjs';
+import { tidyFeed } from '../integration/kinds.mjs';
+import { callDays, callSolo, correctMail, deriveAll, isAutoMail, isNoticeMail, mailDays, mailSides, meetTitleSet, touchAll, weekTally } from '../scripts/feed_derive.mjs';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const at = (d, h = '15:00') => `2026-12-${String(d).padStart(2, '0')}T${h}:00.000Z`;
@@ -58,57 +61,6 @@ test('matchPeople: a second record with no company is tied by a phone or a mailb
   assert.deepEqual(m.get('k7'), { zid: '200', by: 'domain' }, 'a second mailbox at the firm of a record tied above');
   assert.deepEqual(m.get('n1'), { zid: '202', by: 'domain' }, 'a domain that spells the company Zoho has');
   for (const k of ['k3', 'k4', 'k5', 'k6', 'k8', 'k9', 'k10', 'n2']) assert.equal(m.has(k), false, k);
-});
-
-test('meetDays: one row a person a day for past calendar meetings, whatever mailbox and whatever campaign', () => {
-  const mt = (id, box, title, when, p, extra = {}) => Object.assign({ id, box, title, at: when, p, external: true }, extra);
-  const feed = { people, meetings: [
-    mt('m1', 'mack@us.test', 'Check in', at(3), ['a1', 'a2']),
-    mt('m2', 'info@us.test', 'Canceled: Check in', at(3), ['a1'], { cancelled: true }),
-    mt('m3', 'mack@us.test', 'Second call', at(3, '20:00'), ['a1']),
-    mt('m4', 'mack@us.test', 'Canceled: Lunch', at(4), ['e1'], { cancelled: true }),
-    mt('m5', 'hemang@us.test', 'Canceled: Lunch', at(4), ['e1'], { cancelled: true }),
-    mt('m6', 'mack@us.test', 'Town hall', at(5), ['e1', 'g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6']),
-    mt('m7', 'mack@us.test', 'Next week', at(17), ['e1']),
-    mt('m8', 'mack@us.test', 'Not in Zoho', at(6), ['r1']),
-    mt('m9', 'mack@us.test', 'Team only', at(6, '16:00'), ['tm']),
-  ] };
-  const rows = meetDays(feed, matchPeople(feed, contacts), NOW);
-  assert.deepEqual(rows.map((r) => [r.zid, r.day]), [['100', '2026-12-03']], 'one of the two copies stands, the second call that day is the same day, and the person the bot holds twice counts once');
-  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'cals', 'day', 'zid'], 'never a title, a place or a name');
-  assert.ok(/mack/.test(rows[0].cals));
-  assert.deepEqual(deriveAll(feed, contacts, NOW).meet_days.length, 1);
-});
-
-test('calAll: one row a meeting, copies joined, cancelled only when every copy is, titles only with a Contact on it', () => {
-  const feed = { people, meetings: [
-    { id: 'm1', box: 'mack@us.test', title: 'Northwind check in', at: at(10), end: at(10, '15:30'), p: ['a2', 'r1'], external: true },
-    { id: 'm2', box: 'info@us.test', title: 'Canceled: Northwind check in', at: at(10), end: at(10, '15:30'), p: ['a2', 'r1'], external: true, cancelled: true },
-    { id: 'm3', box: 'mack@us.test', title: 'Northwind check in', at: at(3), p: ['a1'], external: true },
-    { id: 'm4', box: 'mack@us.test', title: 'Northwind check in', at: '2026-11-26T15:00:00.000Z', p: ['a1'], external: true },
-    { id: 'm5', box: 'mack@us.test', title: 'Canceled: Lunch', at: at(11), p: ['e1'], external: true, cancelled: true },
-    { id: 'm6', box: 'mack@us.test', title: 'Internal: Sales review', at: at(11, '14:00'), p: ['r1'], external: true },
-    { id: 'm7', box: 'mack@us.test', title: 'In Person: coffee', at: at(12), p: ['r1'], external: true },
-    { id: 'm8', box: 'mack@us.test', title: 'Holiday party', at: at(12, '23:00'), p: Array.from({ length: 9 }, (_, i) => 'g' + i), external: true },
-    { id: 'm9', box: 'mack@us.test', title: 'Team only', at: at(11, '16:00'), p: ['tm'], external: true },
-    { id: 'm0', box: 'mack@us.test', title: 'Far away', at: '2027-02-01T15:00:00.000Z', p: ['a1'], external: true },
-  ] };
-  const rows = calAll(feed, matchPeople(feed, contacts), NOW);
-  const by = Object.fromEntries(rows.map((r) => [r.k, r]));
-  assert.equal(rows.filter((r) => r.at === at(10) + '' || r.at.startsWith('2026-12-10')).length, 1, 'two mailbox copies are one meeting');
-  const m1 = rows.find((r) => r.at.startsWith('2026-12-10'));
-  assert.deepEqual(m1.cals, ['info', 'mack']);
-  assert.equal(m1.series, true, 'the same title on three days is a recurring call');
-  assert.equal(m1.title, 'Northwind check in');
-  assert.deepEqual(m1.people.map((p) => [p.zid, p.name, p.lead]), [['100', 'Ana at northwind.test', false], [null, 'Ravi Kumar', false]]);
-  assert.equal(by.m5, undefined, 'cancelled on every copy');
-  assert.equal(by.m6.internal, true);
-  assert.equal(by.m6.title, null, 'no Contact on it, so no title leaves');
-  assert.equal(by.m7.mode, 'in_person');
-  assert.equal(by.m8.n, 9);
-  assert.equal(by.m8.people.length, 8);
-  assert.equal(by.m9, undefined, 'nobody from outside');
-  assert.equal(by.m0, undefined, 'outside the window');
 });
 
 test('touchAll: who wrote last, calls, meetings and promises, never a group thread or a wordless email', () => {
@@ -258,7 +210,6 @@ test('the tidied history says who we answered: a reply the bot filed under anoth
 
 test('deriveAll and the small helpers', () => {
   const d = deriveAll({ people, items: [], meetings: [], commitments: [] }, contacts, NOW);
-  assert.deepEqual(d.cal_all, []);
   assert.deepEqual(d.touch_all, []);
   assert.equal(d.matched.email, 2);
   assert.equal(showName({ name: 'dana.toll@northquay.test' }), 'Dana Toll at northquay.test', 'the last name is what tells two Danas apart');
@@ -290,11 +241,6 @@ test('the bot\u2019s second copy of a person, under an address, is the same pers
   assert.deepEqual(m.get('a2'), { zid: '1', by: 'alias' });
   assert.deepEqual(m.get('b2'), { zid: '2', by: 'alias' });
   for (const k of ['c', 'd', 'e', 'f', 'h']) assert.equal(m.has(k), false, k);
-  /* and the meeting then lists the person once */
-  const cal = calAll(feed, m, Date.parse('2026-12-10T12:00:00Z'));
-  const m1 = cal.find((c) => c.k === 'm1');
-  assert.equal(m1.people.filter((x) => x.zid === '1').length, 1);
-  assert.equal(m1.people.length, 3);
 });
 
 test('callSolo: a short recording with one voice that is not the guest is a day nobody came', () => {
@@ -373,7 +319,6 @@ test('callDays: a recorded call counts for everyone on it the build can match, w
   assert.deepEqual(rows.map((r) => `${r.zid}|${r.day}|${r.mins}`), ['101|2026-12-05|12', '100|2026-12-08|45']);
   assert.equal(rows[1].at, at(8, '17:00'), 'the earliest call that day');
   assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'day', 'mins', 'zid'], 'ids, a day and minutes only');
-  assert.equal(deriveAll(feed, contacts, NOW).call_days.length, 2, 'the build writes it with the other lists');
 });
 
 test('matchPeople: an additional email on the Contact is theirs too', () => {
@@ -383,18 +328,6 @@ test('matchPeople: an additional email on the Contact is theirs too', () => {
   const m = matchPeople({ people: ps }, cs);
   assert.deepEqual(m.get('h1'), { zid: '200', by: 'email' });
   assert.deepEqual(m.get('h2'), { zid: '200', by: 'email' });
-});
-
-test('calInPerson: the title says where people met, whatever link the invite carries', () => {
-  const feed = { people, meetings: [
-    { id: 'm1', box: 'mack@x.test', title: 'In Person meeting with Northwind and our team', at: at(14, '19:00'), p: ['a1', 'r1'] },
-    { id: 'm2', box: 'info@x.test', title: 'In Person meeting with Northwind and our team', at: at(14, '19:00'), p: ['a1'], cancelled: true },
-    { id: 'm3', box: 'mack@x.test', title: 'In-person lunch with Bo', at: at(12, '18:00'), p: ['b1'], cancelled: true },
-    { id: 'm4', box: 'mack@x.test', title: 'Intro call with Eli (not in person)', at: at(11, '18:00'), p: ['e1'] },
-    { id: 'm5', box: 'mack@x.test', title: 'Weekly sync with Eli', at: at(10, '18:00'), p: ['e1'] },
-  ] };
-  const rows = calInPerson(feed, matchPeople({ people }, contacts));
-  assert.deepEqual(rows, [{ zid: '100', day: '2026-12-14' }], 'one copy still standing keeps it; a cancelled one and a title that says otherwise do not');
 });
 
 test('mailDays: a worded email from our side to at most three outside people, by Central-time day', () => {

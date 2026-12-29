@@ -31,6 +31,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dataOf = (id) => { try { return (window.dash && window.dash.data(id)) || { status: 'loading' }; } catch (err) { return { status: 'error' }; } };
   const rowsOf = (id) => { const d = dataOf(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const A = window.CC_APPS; /* what each app brings and what it is called */
   const intF = (n) => Number(n || 0).toLocaleString('en-US');
   const fmtUsd = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n || 0);
   const dayF = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && s !== '0000-00-00' ? new Date(String(s).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : null);
@@ -83,28 +84,22 @@
   const warmIndex = () => {
     const byZ = new Map();
     const z = (id) => { const k = String(id); if (!byZ.has(k)) byZ.set(k, { held: new Set(), lastHeld: null, next: null, calls: 0, lastCall: null, mailIn: 0, mailOut: 0, lastMail: null, mailBy: null, chat: null, chatSrc: null, notes: 0, lastNote: null, signed: null }); return byZ.get(k); };
-    const ctDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); };
-    const now = Date.now();
-    /* everyone's meetings by the page's one rule (met_days); the B2B list and raw Zoho meetings only where it is missing */
-    const shared = rowsOf('met_days');
-    (shared.length ? shared : rowsOf('mtg_people')).forEach((m) => {
+    /* everyone's meetings by the page's one rule */
+    rowsOf('met_days').forEach((m) => {
       const w = z(m.id);
       (m.sources || []).forEach((x) => { if (x.day) { w.held.add(x.day); w.lastHeld = newest(w.lastHeld, x.day); } });
       if (m.next) w.next = m.next;
     });
-    if (!shared.length) rowsOf('meetings').forEach((m) => {
-      if (!m.Who_Id_id || !m.Start_DateTime) return;
-      const t = Date.parse(m.Start_DateTime);
-      const w = z(m.Who_Id_id);
-      if (t > now) { if (!w.next || t < Date.parse(w.next)) w.next = m.Start_DateTime; } else { const d = ctDay(m.Start_DateTime); w.held.add(d); w.lastHeld = newest(w.lastHeld, d); }
-    });
-    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const w = z(f.zid); w.calls += 1; w.lastCall = newest(w.lastCall, f.at); const d = ctDay(f.at); if (d && !shared.length) { w.held.add(d); w.lastHeld = newest(w.lastHeld, d); } });
+    rowsOf('ff_summaries').forEach((f) => { if (!f.zid) return; const w = z(f.zid); w.calls += 1; w.lastCall = newest(w.lastCall, f.at); });
     rowsOf('b2b_mail_people').forEach((m) => { const w = z(m.id); w.mailIn = Number(m.n_in) || 0; w.mailOut = Number(m.n_out) || 0; w.lastMail = newest(m.last_in, m.last_out); w.mailBy = m.last_out_by || null; });
     rowsOf('cos_digest').forEach((c) => {
-      const w = z(c.zoho_id); const l = c.last || {};
-      if (l.m365_mail && l.m365_mail.at) { w.lastMail = newest(w.lastMail, l.m365_mail.at); if (l.m365_mail.dir === 'inbound') w.mailIn = Math.max(w.mailIn, 1); }
-      ['telegram', 'whatsapp'].forEach((k) => { if (l[k] && l[k].at && (!w.chat || Date.parse(l[k].at) > Date.parse(w.chat))) { w.chat = l[k].at; w.chatSrc = k === 'telegram' ? 'Telegram' : 'WhatsApp'; } });
-      if (l.fireflies && l.fireflies.at) { w.calls = Math.max(w.calls, 1); w.lastCall = newest(w.lastCall, l.fireflies.at); }
+      const w = z(c.zoho_id);
+      Object.entries(c.last || {}).forEach(([k, v]) => {
+        if (!v || !v.at) return;
+        if (A.email(k)) { w.lastMail = newest(w.lastMail, v.at); if (v.dir === 'inbound') w.mailIn = Math.max(w.mailIn, 1); }
+        else if (A.call(k)) { w.calls = Math.max(w.calls, 1); w.lastCall = newest(w.lastCall, v.at); }
+        else if (A.message(k) && k !== 'linkedin' && (!w.chat || Date.parse(v.at) > Date.parse(w.chat))) { w.chat = v.at; w.chatSrc = A.say(k); } /* LinkedIn counts by itself, from the exports below */
+      });
     });
     rowsOf('contact_notes').forEach((n) => { if (!n.Parent_Id_id || !/^conversation note:/i.test(n.Note_Title || '')) return; const w = z(n.Parent_Id_id); w.notes += 1; w.lastNote = newest(w.lastNote, n.Created_Time); });
     rowsOf('agreements').forEach((a) => { if (a.contact_id && a.state === 'Signed' && /referral/i.test(a.kind || '')) z(a.contact_id).signed = a.completed || true; });
@@ -161,12 +156,12 @@
       (F.people || []).forEach((x) => { if (x.zoho_id) pz.set(x.id, String(x.zoho_id)); });
       const byZ = new Map();
       (F.items || []).forEach((it) => {
-        if (!['m365_mail', 'telegram', 'whatsapp'].includes(it.src)) return;
+        if (!A.wrote(it)) return;
         const sender = it.from || ((it.p || []).find((e) => Array.isArray(e) && (e[1] === 'from' || e[1] === 'sender')) || [])[0];
         const zid = sender && pz.get(sender);
         if (!zid) return;
         if (!byZ.has(zid)) byZ.set(zid, []);
-        byZ.get(zid).push({ at: it.at, src: it.src === 'm365_mail' ? 'email' : it.src === 'telegram' ? 'Telegram' : 'WhatsApp', text: String(it.text || '') });
+        byZ.get(zid).push({ at: it.at, src: A.email(it) ? 'email' : A.say(it), text: String(it.text || '') });
       });
       feedState.byZ = byZ;
       feedState.state = 'ok';

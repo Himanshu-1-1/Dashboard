@@ -31,8 +31,9 @@ import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import * as R from './ops_rules.mjs';
 import { makeClaude } from './claude_api.mjs';
-import { normCo, rowsOf } from './feed_derive.mjs';
-import { openFeed } from './open_feed.mjs';
+import { rowsOf } from '../integration/common.mjs';
+import { normCo } from '../integration/match.mjs';
+import { openFeed } from '../integration/open.mjs';
 import { systemPrompt, userMessage, LEGAL } from '../backend/legal.js';
 import { dataRootFrom, jobAuthOf } from './lock_kdf.mjs';
 
@@ -95,7 +96,7 @@ for (const f of readdirSync(inDir).filter((x) => x.endsWith('.sealed.json'))) {
   let opened;
   try { opened = openSealed(join(inDir, f)); } catch (err) { warn(`${f} could not be opened (${err.message}); it is left out.`); continue; }
   if (opened.lazy && opened.lazy.cos_feed) {
-    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (scripts/open_feed.mjs) */
+    /* in one shape before anything reads it: one record per person, one item per LinkedIn message, one way to say who wrote (integration/open.mjs) */
     const r = openFeed(JSON.parse(gunzipSync(Buffer.from(opened.lazy.cos_feed, 'base64')).toString('utf8')), { contacts: contacts, notes: notes, nonZoho: (opened.datasets || {}).non_zoho_people });
     feed = r.feed;
   }

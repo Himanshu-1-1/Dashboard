@@ -1,5 +1,5 @@
 {
-  "about": "Contacts merged in Zoho, as [the contact that is gone, the contact that was kept]. Record ids only. Read by scripts/one_person.mjs, so what the bot holds on the first shows on the second. Add a pair whenever a merge is made through the connector; a pair does nothing while its first contact still exists.",
+  "about": "Contacts merged in Zoho, as [the contact that is gone, the contact that was kept]. Record ids only. Read by integration/people.mjs, so what the bot holds on the first shows on the second. Add a pair whenever a merge is made through the connector; a pair does nothing while its first contact still exists.",
   "pairs": [
     ["6988700000009718001", "6988700000008105076"],
     ["6988700000008579001", "6988700000008543003"],

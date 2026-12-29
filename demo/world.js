@@ -248,8 +248,6 @@
 
   /* ---------------------------------------------------------------- meetings (Zoho Events, team calendars, recordings) */
   const events = [];
-  const cal = [];
-  const ff = [];
   const ffSum = [];
   const VENUES = ['Coffee near Legacy West, Plano', 'Their office, Las Colinas', 'Lunch in Uptown Dallas', 'Their office, Fort Worth'];
   const mkMeeting = (p, t, o) => {
@@ -258,12 +256,10 @@
     const inPerson = o.inPerson != null ? o.inPerson : chance(0.18);
     const status = o.status || (past ? (chance(0.86) ? 'Completed' : null) : 'Scheduled');
     const ev = { id: nid(61), p, t, title: o.title || `${pick(['Partner call', 'Intro call', 'Catch-up', 'Referral planning'])}: ${p.full}`, status, inPerson, venue: inPerson ? pick(VENUES) : null, mins: pick([30, 30, 45, 25, 60]), owner: o.owner || p.assigned || 'Mack' };
+    ev.cal = p.b2b && ['1', '99', '3'].includes(p.priority); ev.off = Boolean(o.cancelled); /* on a team calendar */
     events.push(ev);
-    if (p.b2b && (p.priority === '1' || p.priority === '99' || p.priority === '3')) cal.push({ Zoho_Id: p.id, at: iso(t), cancelled: Boolean(o.cancelled), cals: ev.owner === 'Shruti' ? 'shruti' : 'mack,info', by: 'email', as_of: TODAY, mode: inPerson ? 'in_person' : 'online', place: inPerson ? ev.venue : null });
     if (past && !inPerson && status === 'Completed' && !o.cancelled) {
-      const fid = 'DEMO' + String(events.length).padStart(5, '0') + 'FF';
-      ff.push({ Zoho_Id: p.id, at: iso(t), mins: ev.mins, held: true, by: 'email', ff: fid });
-      ev.ff = fid;
+      ev.ff = 'DEMO' + String(events.length).padStart(5, '0') + 'FF';
     }
     p.meetings += past && status === 'Completed' ? 1 : 0;
     return ev;
@@ -586,7 +582,6 @@
   D.referral_links = data(deals.filter((d) => isClientDeal(d) && d.refBy).map((d) => ({ id: d.id, Deal_Name: d.name, Stage: d.stage, Account_Name: d.account ? lk(d.account.name, d.account.id) : null, Referred_By_Contact: lk(d.refBy.full, d.refBy.id), Referred_By_Account: d.refBy.acct ? lk(d.refBy.acct.name, d.refBy.acct.id) : null })));
   D.partner_agreements = data(deals.filter((d) => /Referral Partner/.test(d.type.join(' '))).map((d) => ({ id: d.id, Deal_Name: d.name, Stage: d.stage, Contact_Name: lk(d.contact.full, d.contact.id), Account_Name: lk(d.account.name, d.account.id) })));
   D.boxbyte_contacts = data([]);
-  D.b2b_meetings = data(events.filter((e) => e.p.b2b).map((e) => ({ id: e.id, Who_Id: lk(e.p.full, e.p.id), Start_DateTime: zIso(e.t), End_DateTime: zIso(e.t + e.mins * 60000), Meeting_Status: e.status })));
   D.meetings = data(events.filter((e) => e.t >= atCT('2026-08-17', 0, 0)).map(evRow));
   D.contact_notes = data(notes);
   D.introductions = data(introRows.map((p) => ({ id: p.id, Full_Name: p.full, Account_Name: accLk(p), Title: p.title, Email: p.email, Phone: null, LinkedIn: p.linkedin || null, Relationship_Type: relOf(p), Tag: tagsOf(p), Priority: p.priority, Introduced_By_Contact: lk(p.introBy.full, p.introBy.id), Created_Time: zIso(p.created) })));
@@ -597,8 +592,6 @@
   const S = {};
   S.courier_sends = [];
   S.courier_file = [];
-  S.b2b_cal = cal;
-  S.b2b_ff = ff.map(({ ff: _f, ...r }) => r);
   S.ff_summaries = ffSum;
   S.wa_threads = [];
   /* email with partners: counts and dates only */
@@ -656,13 +649,21 @@
   }));
   S.missed_read = [{ kind_row: 'run', at: iso(NOW - 6 * 36e5), read: 12, pending: 0 }];
 
-  /* meetings for everyone on the team calendars, and the last contact with each person (worked out from the feed in
-     the live build) */
-  const upAll = events.filter((e) => e.t >= NOW - 3 * 864e5 && e.t <= NOW + 14 * 864e5);
-  S.cal_all = upAll.map((e, i) => ({ k: 'm' + i, at: iso(e.t), end: iso(e.t + e.mins * 60000), cals: [e.owner === 'Shruti' ? 'shruti' : 'mack'], internal: false, series: false, mode: e.inPerson ? 'in_person' : null, title: e.title, n: 1, people: [{ zid: e.p.id, by: 'email', pid: 'pz' + e.p.id.slice(-5), name: e.p.full, org: e.p.acct ? e.p.acct.name : '', rel: 'partner', lead: false }] }));
-  /* a weekly internal call with one outside guest, and a guest who is not in the CRM yet */
+  /* every meeting once, in the one style the live build writes (integration/meetings.mjs): what the team calendar, the CRM and
+     the call recorder each say of it */
+  const near = (t) => t >= NOW - 3 * 864e5 && t <= NOW + 14 * 864e5;
+  S.all_meetings = events.slice().sort((a, b) => a.t - b.t).map((e) => {
+    const at = iso(e.t); const z = [e.p.id]; const where = Object.assign({ mode: e.inPerson ? 'in_person' : 'online' }, e.venue ? { place: e.venue } : {});
+    const seen = [];
+    if (e.cal || near(e.t)) seen.push(Object.assign({ src: 'outlook', at, z, cals: e.owner === 'Shruti' ? 'shruti' : 'info,mack' }, e.off ? { off: true } : {}, where));
+    seen.push(Object.assign({ src: 'zoho', at, z, id: e.id }, e.status ? { state: e.status } : {}, e.status === 'Completed' ? { done: true } : {}, { title: e.title }, where));
+    if (e.ff) seen.push({ src: 'fireflies', at, z, mins: e.mins, ff: e.ff, title: e.title });
+    return Object.assign({ id: 'm' + e.id.slice(-9), at, end: iso(e.t + e.mins * 60000), title: e.title }, where, { z },
+      near(e.t) ? { people: [{ zid: e.p.id, by: 'email', pid: 'pz' + e.p.id.slice(-5), name: e.p.full, org: e.p.acct ? e.p.acct.name : '', rel: 'partner', lead: false }], n: 1 } : {}, { seen });
+  });
+  /* a weekly internal call with one outside guest, who is not in the CRM yet */
   const guestDay = isWork(TODAY) ? TODAY : futureDays[0];
-  S.cal_all.push({ k: 'mx1', at: iso(atCT(guestDay, 15, 30)), end: iso(atCT(guestDay, 16, 0)), cals: ['mack', 'hemang'], internal: true, series: true, mode: null, title: 'Weekly delivery check-in', n: 1, people: [{ zid: null, by: null, pid: 'pguest1', name: 'Rosalie Fairbanks', org: 'Lanternfield Software', rel: 'partner', lead: false }] });
+  S.all_meetings.push({ id: 'mguest1', at: iso(atCT(guestDay, 15, 30)), end: iso(atCT(guestDay, 16, 0)), internal: true, series: true, z: [], people: [{ zid: null, by: null, pid: 'pguest1', name: 'Rosalie Fairbanks', org: 'Lanternfield Software', rel: 'partner', lead: false }], n: 1, seen: [{ src: 'outlook', at: iso(atCT(guestDay, 15, 30)), z: [], cals: 'hemang,mack' }] });
   /* what they wrote last, with the words: every reply still open, and the newest one of a Founder Network person nobody has
      written to since */
   const lastReply = new Map(); replies.forEach((r) => { if (!lastReply.has(r.p.id) || lastReply.get(r.p.id).at < r.at) lastReply.set(r.p.id, r); });

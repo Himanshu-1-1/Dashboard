@@ -10,7 +10,10 @@
    the same way on every build, so the demo shows numbers near the real ones and never the exact ones. Pure: no file,
    no network, no clock but the `now` it is given. */
 
+import { createRequire } from 'node:module';
 import { rowsOf } from './data_parts.mjs';
+
+const M = createRequire(import.meta.url)('../artifact/meetings.js');
 
 const B2B_TAG = 'May 2026 - 100 B2B';
 const ICP_TAG = '2026ICP';
@@ -143,17 +146,15 @@ export function demoProfile(dash, sealed, nowMs) {
     if (!held.has(id)) held.set(id, new Set());
     held.get(id).add(day);
   };
-  srows('b2b_cal').forEach((r) => { if (!r || r.at == null || r.cancelled) return; const id = str(r.Zoho_Id); const t = when(r.at); if (t != null) calDays.add(id + '|' + ctDay(t)); note(id, t, true); });
-  srows('b2b_ff').forEach((r) => { if (!r || !r.held) return; const id = str(r.Zoho_Id); const t = when(r.at); if (t != null) calDays.add(id + '|' + ctDay(t)); note(id, t, true); });
   let unmarked = 0;
-  rows('b2b_meetings').forEach((r) => {
-    const id = idOf(r && r.Who_Id); const t = when(r && r.Start_DateTime);
-    const done = clean(r && r.Meeting_Status) === 'Completed';
-    note(id, t, done);
-    if (t != null && t < now && t > now - 30 * 864e5 && !done && b2bById.has(id) && !calDays.has(id + '|' + ctDay(t))) unmarked += 1;
+  const all = srows('all_meetings');
+  b2bById.forEach((r, id) => {
+    const f = M.factsOf(all, id);
+    for (const x of f.cal.concat(f.rec)) if (x.on && !x.s.off) { calDays.add(id + '|' + ctDay(x.t)); note(id, x.t, true); }
+    for (const x of f.log) { note(id, x.t, Boolean(x.s.done)); if (x.t < now && x.t > now - 30 * 864e5 && !x.s.done && !calDays.has(id + '|' + ctDay(x.t))) unmarked += 1; }
   });
   const depth = (r) => Math.min(4, (held.get(str(r.id)) || new Set()).size);
-  if (held.size || rows('b2b_meetings').length) {
+  if (all.length) {
     zero(/^(p1_met|p3_met$|mtg_)/);
     b2b.filter((r) => prKey(r) === '1' && r.DO_NOT_CONTACT !== true).forEach((r) => add('p1_met' + depth(r)));
     add('p3_met', b2b.filter((r) => prKey(r) === '3' && depth(r) > 0).length);

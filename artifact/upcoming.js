@@ -1,13 +1,9 @@
 /* Meetings today and coming up (Shruti, Dec 9, 2026 Sales Engine call: one place on the dashboard to see what is
    booked, so nobody has to go back to the calendar, with each name opening what to talk about). Public site only.
 
-   What: every meeting from the start of today (Central time) through the next AHEAD_DAYS = 7 days that the page can
-   tie to a Zoho contact, one row per person per meeting, grouped by day:
-     - a Zoho Meeting linked to a contact (dataset `meetings`), whoever they are;
-     - an uncancelled meeting on a team Outlook calendar: dataset `cal_all`, worked out at each build from the Chief
-       of Staff feed for everyone (scripts/feed_derive.mjs; Hemang, Dec 10, 2026, after a Founder Network client and a
-       partner the bot had not linked to his Contact were both missing), and the older `b2b_cal` for B2B partners.
-   The same meeting seen in both (same person, starts within 15 minutes) is one row naming both sources. A meeting
+   What: every meeting from the start of today (Central time) through the next AHEAD_DAYS = 7 days that Zoho or a team
+   calendar holds and nobody cancelled, one row per person per meeting, grouped by day, from the page's one list of
+   meetings (dataset `all_meetings`, integration/meetings.mjs), where a meeting seen in both is already one. A meeting
    earlier today stays on the list, marked, until the day ends. Someone on a team calendar who is not a Zoho Contact
    gets a row by name marked Not in Zoho (more than three such people on one meeting are one row with their count).
    An internal call with an outside guest says so and names who is joining; a recurring call is marked. Chips:
@@ -24,7 +20,7 @@
   window.CC_UPCOMING = true;
 
   const AHEAD_DAYS = 7;
-  const MERGE_MS = 15 * 60 * 1000;
+  const MERGE_MS = 15 * 60 * 1000; /* the same minute, near enough, for one person held under two records */
   const CT = 'America/Chicago';
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const dataOf = (id) => { try { const d = window.dash.data(id); return d.status === 'ok' ? d.data || [] : null; } catch (err) { return null; } };
@@ -62,50 +58,30 @@
 
   const build = () => {
     const people = dataOf('qa_contact_rows');
-    const zoho = dataOf('meetings');
-    if (!people || !zoho) return null;
+    const list = dataOf('all_meetings'); const A = window.CC_APPS;
+    if (!people || !list || !A) return null;
     const by = new Map(people.map((r) => [String(r.id), r]));
     const now = Date.now();
     const today = ctDay(now);
     const last = addDays(today, AHEAD_DAYS);
     const rows = [];
-    const put = (id, t, src, x) => {
-      if (!id || !Number.isFinite(t)) return;
-      const day = ctDay(t);
+    list.forEach((m) => {
+      /* the calendars and Zoho say what is booked; a recording says what was held */
+      const on = m.seen.filter((s) => (A.held(s) === 'calendar' && !s.off) || A.held(s) === 'log');
+      if (!on.length) return;
+      const t = Math.min(...on.map((s) => Date.parse(s.at))); const day = ctDay(t);
       if (day < today || day > last) return;
-      id = String(id);
-      let r = rows.find((q) => q.id === id && Math.abs(q.t - t) <= MERGE_MS);
-      if (!r) { r = { id, t, day, src: [], title: null, mode: null, place: null, cals: [], z: by.get(id) || null, name: x.name || null, internal: false, series: false, guests: [], nz: null }; rows.push(r); }
-      if (x.internal) r.internal = true;
-      if (x.series) r.series = true;
-      if (x.nz && !r.z) r.nz = x.nz;
-      (x.guests || []).forEach((g) => { if (g && g !== r.name && !r.guests.includes(g)) r.guests.push(g); });
-      if (!r.src.includes(src)) r.src.push(src);
-      if (x.title && !r.title) r.title = x.title;
-      if (x.mode && !r.mode) r.mode = x.mode;
-      if (x.place && !r.place) r.place = x.place;
-      (x.cals || []).forEach((c) => { if (c && !r.cals.includes(c)) r.cals.push(c); });
-      if (t < r.t) r.t = t;
-    };
-    zoho.forEach((m) => put(m.Who_Id_id, Date.parse(m.Start_DateTime), 'Zoho', { name: m.Who_Id || null, title: m.Event_Title ? scrub(m.Event_Title) : null, mode: m.Meet_Mode || null, place: m.Venue || null }));
-    (dataOf('b2b_cal') || []).forEach((r) => {
-      if (!r.at || r.cancelled === true || r.cancelled === 'true') return;
-      put(r.Zoho_Id, Date.parse(r.at), 'Outlook', { mode: r.mode === 'online' || r.mode === 'in_person' ? r.mode : null, place: r.mode === 'in_person' ? r.place || null : null, cals: String(r.cals || '').split(',') });
-    });
-    /* every meeting with someone from outside on a team calendar, worked out at the build from the bot's calendar */
-    (dataOf('cal_all') || []).forEach((c) => {
-      const t = Date.parse(c.at);
-      const ppl = Array.isArray(c.people) ? c.people : [];
-      const cals = Array.isArray(c.cals) ? c.cals : [];
-      const base = { mode: c.mode === 'in_person' || c.mode === 'online' ? c.mode : null, cals, internal: Boolean(c.internal), series: Boolean(c.series) };
-      const names = ppl.map((x) => (x.zid && by.get(String(x.zid)) ? by.get(String(x.zid)).name : x.name)).filter(Boolean);
-      const known = ppl.filter((x) => x.zid && by.has(String(x.zid)));
-      const rest = ppl.filter((x) => !(x.zid && by.has(String(x.zid))));
-      known.forEach((x) => put(String(x.zid), t, 'Outlook', Object.assign({ title: c.title || null, guests: names }, base)));
-      const extra = Math.max(0, Number(c.n || ppl.length) - ppl.length);
+      const whoOf = (s) => (s.z || []).concat(s.also || []);
+      const put = (id, seen, x) => rows.push({ id, t, day, src: [...new Set(seen.map((s) => A.name(s)))], title: m.title ? scrub(m.title) : null, mode: m.mode || null, place: m.place || null,
+        cals: [...new Set(seen.flatMap((s) => String(s.cals || '').split(',').filter(Boolean)))], z: by.get(id) || null, name: x.name || null, internal: Boolean(m.internal), series: Boolean(m.series), guests: (x.guests || []).filter((g) => g !== x.name), nz: by.has(id) ? null : x.nz || null });
+      const ppl = m.people || []; const known = [...new Set(on.flatMap(whoOf))].filter((id) => by.has(id));
+      const rest = ppl.filter((x) => !(x.zid && by.has(x.zid)));
+      const names = [...known.map((id) => by.get(id).name), ...rest.map((x) => x.name)].filter(Boolean);
+      known.forEach((id) => put(id, on.filter((s) => whoOf(s).includes(id)), { name: by.get(id).name, guests: names }));
+      const extra = Math.max(0, Number(m.n || ppl.length) - ppl.length); const cals = on.filter((s) => A.held(s) === 'calendar');
       if (rest.length + extra > 3) {
-        if (!known.length) put('g:' + c.k, t, 'Outlook', Object.assign({ name: `${intF(rest.length + extra)} people from outside`, nz: { group: true, n: rest.length + extra } }, base));
-      } else rest.forEach((x) => put('p:' + x.pid, t, 'Outlook', Object.assign({ name: x.name, guests: names, nz: { org: x.org || null, rel: x.rel || null, lead: Boolean(x.lead) } }, base)));
+        if (!known.length) put('g:' + m.id, cals, { name: `${intF(rest.length + extra)} people from outside`, nz: { group: true, n: rest.length + extra } });
+      } else rest.forEach((x) => put('p:' + x.pid, cals, { name: x.name, guests: names, nz: { org: x.org || null, rel: x.rel || null, lead: Boolean(x.lead) } }));
     });
     const briefs = new Set((dataOf('b2b_briefs') || []).map((b) => String(b.zoho_id || '')));
     rows.forEach((r) => {
@@ -124,11 +100,9 @@
       r.past = r.t < now;
       r.brief = briefs.has(r.id);
       r.mb = Boolean(MB() && MB().has(r.id));
-      /* Outlook puts a Teams link on every invite, so the calendar says online even for a meeting across a table. A
-         title that says in person wins: this row's own Zoho title, or the title the brief job read on the team
-         calendars (this card never sees an Outlook subject), when the brief is for this same meeting. */
+      /* in person when the brief written for this same meeting says so (a title that says it is read at the build) */
       const bm = r.mb ? (MB().get(r.id) || {}).meeting : null;
-      if (saysInPerson(r.title) || (bm && bm.mode === 'in_person' && Math.abs(Date.parse(bm.at) - r.t) <= MERGE_MS)) r.mode = 'in_person';
+      if (bm && bm.mode === 'in_person' && Math.abs(Date.parse(bm.at) - r.t) <= MERGE_MS) r.mode = 'in_person';
     });
     /* Two Zoho Contacts with the same name on the same meeting are one person held twice (a booking made a second
        record): one row, on the record that carries a campaign, an owner or a Priority, and it says so. */
@@ -152,7 +126,7 @@
     });
     /* The bot's second copy of someone, under the address a booking used ("Klieber at 3s-success.com"), on the same
        meeting as their own Zoho row: the same person when the address is at that Contact's company and its mailbox
-       name reads as theirs (the rule of scripts/feed_derive.mjs, sameAsContact, for meetings the feed lists apart; the
+       name reads as theirs (the rule of integration/match.mjs, sameAsContact, for meetings the feed lists apart; the
        name rule itself has one copy, mailboxReads in follow-rank.js). */
     const an = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '');
     const FREE = /^(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|pm|zoho|gmx|mail)\./i;
@@ -200,11 +174,8 @@
     t.title = r.nz && r.nz.group ? 'Nobody on this meeting is a Zoho Contact' : 'On a team calendar, but not a Zoho Contact. Add them in Zoho to get the next step, the history and a full brief.';
     return t;
   };
-  const IN_PERSON_RE = /\bin[\s-]person\b/i;
-  const NOT_IN_PERSON_RE = /\b(?:not|no longer|instead of)\s+in[\s-]person\b|\b(?:online|virtual|remote|zoom|teams|google meet|webex|video call|phone call)\b/i;
-  const saysInPerson = (title) => IN_PERSON_RE.test(String(title || '')) && !NOT_IN_PERSON_RE.test(String(title || ''));
   const whereOf = (r) => (r.mode === 'online' ? 'Online' : r.mode === 'in_person' ? 'In person' + (r.place ? ', ' + scrub(r.place) : '') : 'Not said');
-  const seenOf = (r) => r.src.map((s) => (s === 'Outlook' && r.cals.length ? 'Outlook (' + r.cals.map((c) => c + '@').join(', ') + ')' : s)).join(', ');
+  const seenOf = (r) => r.src.map((s) => (s !== 'Zoho' && r.cals.length ? s + ' (' + r.cals.map((c) => c + '@').join(', ') + ')' : s)).join(', ');
 
   /* My day (myday.js) lists today's meetings from the same rows. */
   window.CC_UPCOMING = { build: () => build(), whereOf: (r) => whereOf(r), seenOf: (r) => seenOf(r) };

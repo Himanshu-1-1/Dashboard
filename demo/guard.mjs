@@ -61,7 +61,7 @@ dl('qa_accounts').forEach((r) => { addC(r.Account_Name); addD(r.Website); });
 (S.mack_network || []).concat(S.shruti_network || []).forEach((r) => { addP(r.first + ' ' + r.last); addC(r.company); });
 (S.res_people || []).forEach((r) => { if (r.n) addP(r.n); if (r.c) addC(r.c); });
 (S.res_candidates || []).forEach((r) => addP(r.n));
-(S.cal_all || []).forEach((m) => (m.people || []).forEach((p) => { addP(p.name); addC(p.org); }));
+(S.all_meetings || []).forEach((m) => (m.people || []).forEach((p) => { addP(p.name); addC(p.org); }));
 (S.touch_all || []).forEach((t) => { addP(t.name); addC(t.org); });
 ((W.__DEMO_FEED__ || {}).people || []).forEach((p) => addP(p.name));
 // the team's own names are shown as the made-up team in the demo, and are not checked here

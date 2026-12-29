@@ -90,7 +90,7 @@
     coverage: 'Zoho: coverage', about: 'Zoho: description', cert: 'Zoho: certifications', sourcing: 'Zoho: sourcing model',
     told: 'What they told us', li: 'LinkedIn',
   };
-  const SRC_OF_HEARD = { call: 'call', email: 'email', WhatsApp: 'whatsapp', Telegram: 'telegram', 'their website': 'site' };
+  const SRC_OF_HEARD = { call: 'call', email: 'email', WhatsApp: 'whatsapp', Telegram: 'telegram', LinkedIn: 'li', 'their website': 'site' };
   const line = (src, text, at) => { const t = squash(text); return t ? { src, text: t, at: at || null } : null; };
   const sentences = (t) => squash(t).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/).map((x) => x.trim()).filter((x) => x.length >= 12);
 

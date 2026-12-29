@@ -174,10 +174,10 @@ const feedOf = (tweak) => {
   const items = [];
   for (let i = 0; i < 1300; i += 1) {
     const month = ['2026-12', '2026-11', '2026-10', '2025-03', '2024-07', '2023-01'][Math.min(5, Math.floor(i / 220))];
-    items.push({ id: 'i' + i, at: `${month}-${String(28 - (i % 20)).padStart(2, '0')}T10:00:00Z`, text: 'synthetic ' + i + (i === 5 ? tweak : '') });
+    items.push({ id: 'i' + i, src: 'telegram', kind: 'message', at: `${month}-${String(28 - (i % 20)).padStart(2, '0')}T10:00:00Z`, text: 'synthetic ' + i + (i === 5 ? tweak : '') });
   }
   items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  items.push({ id: 'undated', at: '', text: 'no date' });
+  items.push({ id: 'undated', src: 'telegram', kind: 'message', at: '', text: 'no date' });
   return { v: 1, built_at: '2026-12-09T14:00:00Z', people: [{ id: 'p1' }], items, commitments: [], meetings: [] };
 };
 const lockFeed = async (tweak) => {
@@ -202,13 +202,14 @@ test('the feed is cut by month, comes back whole and in order, and says when it 
   assert.deepEqual(bundle.__SEALED__.datasets.build_sources, [{ file: 'cos.sealed.json', sealed_at: '2026-12-09T14:05:00Z', datasets: ['y'], lazy: ['cos_feed'] }]);
   const entry = bundle.__LAZY__.cos_feed;
   assert.equal(entry.split, 'items');
-  assert.deepEqual(entry.parts.map((x) => x.key), ['2026-12', '2026-11', '2026-10', '2025-03', '2024', '2023', '0000'], 'newest first, years before 2025, undated last');
+  assert.deepEqual(entry.parts.map((x) => x.key), ['2026-12', '2026-11', '2026-10', '2025-03', '2024', '2023'], 'newest first, years before 2025');
   const head = await openFile(raw, dir, entry.head);
   assert.deepEqual(head.items, []);
   assert.deepEqual(head.people, [{ id: 'p1' }]);
   const back = [];
   for (const part of entry.parts) back.push(...await openFile(raw, dir, part));
-  assert.deepEqual(back, feed.items, 'every item, in the order the feed had them');
+  assert.deepEqual(back, feed.items.slice(0, -1), 'every item, in the order the feed had them, but the one with no time');
+  assert.match(run.stdout, /1 without an id, an app or a time were left out/);
   assert.ok(!existsSync(join(dir, 'cos.sealed.json')), 'the sealed file is not published');
   rmSync(dir, { recursive: true, force: true });
 });
@@ -218,7 +219,7 @@ test('a change in one month renames only that month’s file', async () => {
   const b = await lockFeed(' edited');
   const names = (x) => readdirSync(x.dir).filter((f) => /^cos_feed/.test(f)).sort();
   const na = names(a); const nb = names(b);
-  assert.equal(na.length, 8);
+  assert.equal(na.length, 7);
   const changed = na.filter((f) => !nb.includes(f));
   assert.equal(changed.length, 1);
   assert.match(changed[0], /^cos_feed-2026-12\./, 'item 5 is a December item');

@@ -41,13 +41,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SIGNIN, dataKeyFor, dataRootFrom, partKeyFor, rootIdOf, tasksIdOf } from './lock_kdf.mjs';
-import { correctMail, deriveAll, mailSides, rowsOf } from './feed_derive.mjs';
+import { rowsOf } from '../integration/common.mjs';
+import { digestLines } from '../integration/connectors/linkedin.mjs';
+import { matchPeople } from '../integration/match.mjs';
+import { allMeetings, meetingsLine } from '../integration/meetings.mjs';
+import { openFeed } from '../integration/open.mjs';
+import { knownMerges, namedIn, repoint, survivors } from '../integration/people.mjs';
+import { correctMail, deriveAll, mailSides } from './feed_derive.mjs';
 import { wishDays } from './wish_days.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
-import { digestLines } from './li_chat.mjs';
-import { openFeed } from './open_feed.mjs';
-import { knownMerges, namedIn, repoint, survivors } from './one_person.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
 import { demoProfile, profileIsSafe } from './demo_profile.mjs';
 import { runWorld, worldNames, personKey, companyKey, holdShift } from '../demo/run_world.mjs';
@@ -122,7 +125,7 @@ for (const name of FILES) {
 }
 
 const sealedFiles = readdirSync(dir).filter((f) => f.endsWith('.sealed.json'));
-if (sealedFiles.length) {
+{ /* with no sealed file at all the lists worked out below still come from Zoho */
   const sealed = {};
   const lazy = {};
   const appendParts = {};
@@ -173,15 +176,16 @@ if (sealedFiles.length) {
   const zoho = (bundle.__DASH_DATA__ && bundle.__DASH_DATA__.datasets) || {};
   const contacts = ['qa_contacts', 'qa_contacts_2', 'qa_contacts_3', 'qa_contacts_4'].flatMap((id) => rowsOf(zoho[id]));
   /* The bot's history is put in one shape before anything counts who wrote and before the page gets it (Dec 23, 2026;
-     scripts/open_feed.mjs): one record per person, on a contact that still exists; a LinkedIn chat one message at a time;
+     integration/open.mjs): one record per person, on a contact that still exists; a LinkedIn chat one message at a time;
      every item naming who sent it and whom it went to. A contact merged away in Zoho goes on being named by the bot and by
      the lists kept by contact id, so those are pointed at the one that was kept, feed or no feed. */
-  let gone = null; let moved = new Map(); let history = null;
+  let gone = null; let moved = new Map(); let history = null; const read = []; /* what each app brought, for the page's list of sources */
+  const brought = (where, by) => Object.entries(by).forEach(([app, b]) => read.push({ app, where, n: b.n, bad: b.bad, ...(b.failed ? { failed: true } : {}), newest: b.newest ? new Date(b.newest).toISOString() : null }));
   if (lazy.cos_feed) {
     try { history = JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8')); } catch (err) { console.log(`::warning::the bot's history could not be read (${err.message}); it goes out as it came.`); }
     if (history) {
       const r = openFeed(history, { contacts, notes: rowsOf(zoho.contact_notes), nonZoho: sealed.non_zoho_people, named: namedIn(sealed) });
-      gone = r.gone; moved = r.moved;
+      gone = r.gone; moved = r.moved; brought('history', r.apps);
       if (r.feed !== history) { history = r.feed; lazy.cos_feed = gzipSync(Buffer.from(JSON.stringify(history), 'utf8'), { level: 6 }); }
     }
   }
@@ -196,21 +200,15 @@ if (sealedFiles.length) {
   } catch (err) {
     console.log(`::warning::the lists kept by contact could not be checked for merged contacts (${err.message}); they go out as they came.`);
   }
-  /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who is on the team calendars and who
-     wrote last, for every Zoho Contact and for people not in Zoho, so no page has to download the feed to know. */
-  if (lazy.cos_feed && !sealed.cal_all && !sealed.touch_all) {
+  /* Small lists worked out from the Chief of Staff feed (scripts/feed_derive.mjs): who wrote last, for every Zoho Contact and
+     for people not in Zoho, so no page has to download the feed to know. */
+  const match = history ? matchPeople(history, contacts) : new Map();
+  if (history && !sealed.touch_all) {
     try {
-      const feedObj = history || JSON.parse(gunzipSync(lazy.cos_feed).toString('utf8'));
-      const d = deriveAll(feedObj, contacts, Date.now());
-      sealed.cal_all = d.cal_all;
+      const feedObj = history;
+      const d = deriveAll(feedObj, contacts, Date.now(), match);
       sealed.touch_all = d.touch_all;
-      /* Dec 17, 2026: days nobody joined a recorded call, meetings a title says were in person, and the days we emailed someone */
-      sealed.call_solo = d.call_solo;
-      /* Dec 17, 2026: the days a call with someone was recorded, by this build's own match of people */
-      sealed.call_days = d.call_days;
-      /* Dec 24, 2026: the days a team-calendar meeting was held with anyone in Zoho, so every tab counts meetings the same way */
-      sealed.meet_days = d.meet_days;
-      sealed.cal_inperson = d.cal_inperson;
+      /* Dec 17, 2026: the days we emailed someone */
       sealed.mail_days = d.mail_days;
       /* Dec 27, 2026: how many people each of us wrote to and heard from, this week and last, for the top of My day */
       sealed.week_done = d.week_done;
@@ -218,23 +216,41 @@ if (sealedFiles.length) {
       sealed.feed_ties = d.feed_ties;
       /* Dec 24, 2026: who has wished whom and when, for the Wishes tab (days only, never the words) */
       try {
-        sealed.wish_days = wishDays(feedObj, d.match, { notes: rowsOf(zoho.contact_notes), contacts });
+        sealed.wish_days = wishDays(feedObj, match, { notes: rowsOf(zoho.contact_notes), contacts });
         console.log(`Wishes: ${sealed.wish_days.length} days on which a wish was exchanged with ${new Set(sealed.wish_days.map((r) => r.z)).size} contacts.`);
       } catch (err) { console.log(`::warning::the wishes already exchanged could not be worked out (${err.message}); the Wishes tab goes out without them.`); }
       /* Dec 23, 2026: the feed's email counts, without the mail a calendar or a system sent in someone's name */
       if (Array.isArray(sealed.b2b_mail)) {
         const b2b = new Set(contacts.filter((c) => [].concat(c.Tag || []).some((t) => String((t && t.name) || t) === B2B_TAG)).map((c) => String(c.id)));
         for (const r of sealed.b2b_mail) b2b.add(String(r.Zoho_Id));
-        const c = correctMail(sealed.b2b_mail, sealed.b2b_mail_weeks, mailSides(feedObj, d.match, Date.now(), b2b));
+        const c = correctMail(sealed.b2b_mail, sealed.b2b_mail_weeks, mailSides(feedObj, match, Date.now(), b2b));
         sealed.b2b_mail = c.rows;
         if (Array.isArray(sealed.b2b_mail_weeks)) sealed.b2b_mail_weeks = c.weeks;
         console.log(`Email with B2B prospects: ${c.changed} of ${c.rows.length} rows had an invitation, an answer to one or a notice as their last email and now carry the last real one.`);
       }
-      console.log(`Worked out from the feed: ${d.cal_all.length} calendar meetings and ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}); ${d.call_solo.length} person-days with only a one-sided short recording, ${d.call_days.length} person-days with a recorded call, ${d.meet_days.length} with a calendar meeting, ${d.cal_inperson.length} in person by title, ${d.mail_days.length} person-days we emailed.`);
+      console.log(`Worked out from the feed: ${d.touch_all.length} people with recent contact (${contacts.length} Zoho contacts; matched by ${JSON.stringify(d.matched)}) and ${d.mail_days.length} person-days with an email from us.`);
     } catch (err) {
-      console.log(`::warning::the calendar and last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
+      console.log(`::warning::the last-contact lists could not be worked out from the feed (${err.message}); the site goes out without them.`);
     }
   }
+  /* Every meeting, once, whichever apps saw it (Hemang, Dec 29, 2026; integration/meetings.mjs): the calendars and recordings
+     in the bot's history, its own list for the B2B partners, Zoho's three lists, Fireflies' summaries, the calls imported by
+     hand and the notes. The page reads meetings here and nowhere else, so a list that cannot be made stops the build: without
+     it everybody we have met would stand as someone to ask for a first meeting. The lists it was made of and nothing on the
+     page reads leave the data. */
+  /* a list as the page would have read it: the sealed one, or the plain file's (ff.js, cal.js) where that one is empty */
+  const plain = Object.values(bundle).map((b) => (b && b.datasets) || {});
+  const listOf = (id) => [sealed, ...plain].map((d) => d[id]).find((l) => Array.isArray(l) && l.length) || [];
+  if (!sealed.all_meetings) {
+    try {
+      const made = allMeetings({ history: history || {}, b2b_cal: listOf('b2b_cal'), b2b_ff: listOf('b2b_ff'), ff_summaries: sealed.ff_summaries, fn_ff_meetings: sealed.fn_ff_meetings, fn_ff_links: sealed.fn_ff_links,
+        meetings: rowsOf(zoho.meetings), b2b_meetings: rowsOf(zoho.b2b_meetings), fn_events: rowsOf(zoho.fn_events), contact_notes: [...rowsOf(zoho.contact_notes), ...rowsOf(sealed.cos_pending)] }, { contacts, match });
+      sealed.all_meetings = made.rows; brought('meetings', made.brought);
+      console.log(meetingsLine(made));
+    } catch (err) { fail(`The one list of meetings could not be made (${err.message}). Nothing was published.`); }
+  }
+  if (read.length && !sealed.source_apps) sealed.source_apps = read;
+  for (const d of [sealed, ...plain]) for (const id of ['b2b_cal', 'b2b_ff', 'b2b_meetings']) delete d[id];
   /* Box Byte's meetings (scripts/bb_meet.mjs): Outlook and Fireflies from the feed, Zoho Meetings and Fireflies
      summaries, matched to Box Byte's outreach records. Works without the feed too, from Zoho and the summaries. */
   if (Array.isArray(sealed.bb_track) && !sealed.bb_meet) {

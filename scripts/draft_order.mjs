@@ -15,7 +15,7 @@
 // Whether a reply is owed, the score and who is held or resting come from artifact/follow-rank.js, the same rules the
 // dashboard's lists use, so the people at the top of those lists are the people a message is written for.
 import { createRequire } from 'node:module';
-import { ctDay } from './feed_derive.mjs';
+import { ctDay } from '../integration/common.mjs';
 
 const F = createRequire(import.meta.url)('../artifact/follow-rank.js');
 const DAY = 864e5; const H = 36e5;

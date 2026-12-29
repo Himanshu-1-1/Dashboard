@@ -199,7 +199,7 @@ NOT_IN_PERSON_TITLE = re.compile(r"\b(?:not|no longer|instead of)\s+in[\s-]perso
 
 
 def says_in_person(title):
-    """The meeting's own title says people met in a room (the same rule as scripts/feed_derive.mjs)."""
+    """The meeting's own title says people met in a room (the same rule as integration/kinds/meeting.mjs)."""
     t = str(title or "")
     return bool(IN_PERSON_TITLE.search(t)) and not NOT_IN_PERSON_TITLE.search(t)
 
@@ -492,7 +492,7 @@ def brief_queries(back_days=400, task_days=180):
     return {
         "brief_people": {"sql": "select Full_Name, First_Name, Last_Name, Title, Account_Name, Relationship_Type, Contact_Types, Tag, Priority, DO_NOT_CONTACT, Assigned, LinkedIn, LI_Connect from Contacts where id is not null order by id asc", "paged": True},
         # Addresses, read apart from brief_people and used only to tell which Contact a calendar guest is
-        # (scripts/feed_derive.mjs matchPeople). They never go into a record, a prompt or a published row.
+        # (integration/match.mjs). They never go into a record, a prompt or a published row.
         "brief_emails": {"sql": "select Email, Personal_Email, Additional_Email_1, Additional_Email_2 from Contacts where (((Email is not null) or (Personal_Email is not null)) or ((Additional_Email_1 is not null) or (Additional_Email_2 is not null))) order by id asc", "paged": True},
         "brief_events": person_events(back_days),
         "brief_tasks": person_tasks(task_days),
