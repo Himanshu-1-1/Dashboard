@@ -52,7 +52,9 @@ test('one of our own people who is a contact too: what passes among us is our co
     item('whatsapp', '2026-12-20T17:00:00Z', 'u1', 'm', 'Can you take the call?'), item('whatsapp', '2026-12-20T17:04:00Z', 'm', 'u1', 'Yes, joining now'),
     item('whatsapp', '2026-12-21T17:00:00Z', 'm', ['u1', 'u2', 'x1', 'x2', 'x3'], 'The deck is ready'), item('whatsapp', '2026-12-22T17:00:00Z', 'u1', ['m', 'u2', 'x1', 'x2', 'x3'], 'Thanks everyone'),
     item('whatsapp', '2026-12-23T17:00:00Z', 'm', ['a', 'u1'], 'Hello Dana, I will send the file'), item('m365_mail', '2026-12-24T17:00:00Z', 'm', 'u1', 'My notes from the call are attached.'), item('m365_mail', '2026-12-24T18:00:00Z', 'u1', 'm', '', { title: 'Accepted: Weekly' }) ] } });
-  assert.deepEqual(of(r, '300'), [{ k: 'email', n: 1, in: 1, on: '2026-12-24', by: 'them' }, { k: 'whatsapp', n: 3, in: 2, on: '2026-12-21', by: 'them' }]);
+  assert.deepEqual(of(r, '300'), [{ k: 'email', n: 1, in: 1, on: '2026-12-24', by: 'them' }, { k: 'whatsapp', n: 4, in: 3, on: '2026-12-23', by: 'them' }], 'their messages in any chat we are in, our thanks to six people not');
+  const phone = talkWays({ match, contacts, nowMs: NOW, feed: { meetings: [], people: [...people, mate], items: [{ ...item('whatsapp', '2026-12-20T17:00:00Z', 'm', [], 'In a group chat'), dir: 'inbound' }, { ...item('whatsapp', '2026-12-21T17:00:00Z', 'm', 'a', 'From their own phone'), dir: 'outbound' }] } });
+  assert.deepEqual(of(phone, '300').map((w) => [w.n, w.on]), [[1, '2026-12-20']]);
   assert.deepEqual(of(r, '100'), [{ k: 'whatsapp', n: 1, in: 0, on: '2026-12-23', by: 'us' }], 'what they told the client we said to the client');
 });
 
@@ -97,7 +99,7 @@ test('a note on LinkedIn adds nothing to an export that covers its day, and stan
 });
 
 test('the old Outlook search speaks only for people the history holds no mail with, and somebody gone from Zoho has no row', () => {
-  const r = run({ outlook: [{ key: '100', email_count: 7, last_email: '2026-10-02' }, { key: '200', email_count: 40, last_email: '2026-10-02' }, { key: '999', email_count: 3, last_email: '2026-10-02' }], feed: { items: [item('m365_mail', '2026-12-20T17:00:00Z', 'b', 'u1')] } });
-  assert.deepEqual(r.rows, [{ id: '100', ways: [{ k: 'email', n: 7, on: '2026-10-02' }] }, { id: '200', ways: [{ k: 'email', n: 1, in: 1, on: '2026-12-20', by: 'them' }] }]);
+  const r = run({ outlook: [{ key: '100', email_count: 7, last_email: '2026-10-02' }, { key: '200', email_count: 40, last_email: '2026-10-02' }, { key: '999', email_count: 3, last_email: '2026-10-02' }, { key: 'Lee Park', email_count: 2, last_email: '2026-10-03' }], feed: { items: [item('m365_mail', '2026-12-20T17:00:00Z', 'b', 'u1')] } });
+  assert.deepEqual(r.rows, [{ id: '100', ways: [{ k: 'email', n: 7, on: '2026-10-02' }] }, { id: '200', ways: [{ k: 'email', n: 1, in: 1, on: '2026-12-20', by: 'them' }] }, { id: '300', ways: [{ k: 'email', n: 2, on: '2026-10-03' }] }]);
   assert.deepEqual(talkWays({ contacts, nowMs: NOW }).rows, [], 'no history, no lists, no rows');
 });

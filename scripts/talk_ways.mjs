@@ -113,11 +113,13 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
   if (feed) {
     hear(items, ours, (pid) => str((match.get(pid) || {}).zid)); mails(feed, match);
     /* Some of our own people are contacts too: an employee, an advisor, a partner who works with us. What they tell a client
-       they say for us; what passes among us alone is our conversation with them. */
+       they say for us, and it counts as ours with that client. With them we talk in what passes among us alone, and in every
+       chat message of theirs that reached one of our phones: a group chat names its writer and seldom the rest. */
     const mates = new Map((feed.people || []).filter((p) => OUR_REL.has(p.rel) && p.zoho_id && known.has(str(p.zoho_id))).map((p) => [p.id, { zid: str(p.zoho_id) }]));
     const among = !mates.size ? [] : items.filter((it) => {
-      if (!said(it)) return false; const all = new Set(partsOf(it).map((x) => x[0]));
-      return all.size > 1 && [...all].every(ours) && (mates.has(senderOf(it)) || (all.size <= GROUP + 1 && [...all].some((pid) => mates.has(pid))));
+      if (!said(it)) return false; const theirs = mates.has(senderOf(it)); if (theirs && !A.email(it)) return it.dir !== 'outbound';
+      const all = new Set(partsOf(it).map((x) => x[0]));
+      return all.size > 1 && [...all].every(ours) && (theirs || (all.size <= GROUP + 1 && [...all].some((pid) => mates.has(pid))));
     });
     if (among.length) {
       const us = (pid) => ours(pid) && !mates.has(pid);
@@ -197,8 +199,9 @@ export function talkWays({ feed = null, match = new Map(), contacts = [], notes 
   }
 
   /* ---------- the Outlook search of October 2026: how many, not whose, for people the history holds no mail with ---------- */
+  const named1 = new Map(); for (const c of contacts) { const k = normName(c.Full_Name); if (k.includes(' ')) named1.set(k, named1.has(k) ? '' : str(c.id)); } /* a row can go by a full name: one contact's, or nobody's */
   for (const r of outlook) {
-    const z = str(r && r.key); const n = Number(r && r.email_count) || 0; const day = dayOf(r && r.last_email);
+    const key = str(r && r.key); const z = !key || known.has(key) || !known.size ? key : named1.get(normName(key)) || key; const n = Number(r && r.email_count) || 0; const day = dayOf(r && r.last_email);
     if (!n || !day || day > today || (known.size && !known.has(z)) || (people.get(z) && people.get(z).has('email'))) continue;
     Object.assign(way(z, 'email'), { any: n, ours: day });
   }
