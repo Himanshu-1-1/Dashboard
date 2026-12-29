@@ -65,7 +65,7 @@
     return { held, list: [...held.values()].sort((a, b) => a.t - b.t), next: ahead.length ? Math.min(...ahead) : null, off: f.cal.filter((x) => x.on && x.s.off && x.t <= now).length,
       log: { done: [...done.values()], open: open.filter((x) => !done.has(minute(x.t))), all: open } };
   }
-  /* "zoho id|day" for every day whose only recordings with somebody say that nobody from outside came; and for every day a
+  /* "zoho id|day" for every day whose only recordings with somebody say that they did not come; and for every day a
      note says a meeting with them was missed or moved */
   function rulesOut(rows, day) {
     const rec = new Map(); const missed = new Set();
@@ -74,7 +74,7 @@
       const k = z + '|' + day(x.t);
       if (!what) { if (x.s.missed) missed.add(k); return; }
       if (!x.s.call) return; /* only a recording whose transcript was read can say who was on it */
-      const r = rec.get(k) || { n: 0, solo: 0 }; r.n += 1; if (x.s.solo) r.solo += 1; rec.set(k, r);
+      const r = rec.get(k) || { n: 0, solo: 0 }; r.n += 1; if ((x.s.solo || NONE).includes(z)) r.solo += 1; rec.set(k, r);
     }));
     return { solo: new Set([...rec].filter(([, r]) => r.solo === r.n).map(([k]) => k)), missed };
   }

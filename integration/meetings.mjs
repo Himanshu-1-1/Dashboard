@@ -10,7 +10,7 @@
 //   seen: { src, at, z: [for whom this app's word counts], also: [on it, not counted], ... }
 //     a calendar   cals (whose), off (every copy cancelled)
 //     Zoho         id, state, done (marked Completed), title, mode, place
-//     a recording  mins, solo (nobody from outside came), ff (Fireflies' own id), call (its record in the bot's history), title
+//     a recording  mins, solo: [who did not come, by what is said on it], ff (Fireflies' own id), call (its record in the bot's history), title
 //     a note       id, missed (it says the meeting was missed or moved)
 //
 // What counts as a meeting held is not decided here: a meeting booked for three o'clock is held at four, and a teammate can
@@ -101,7 +101,7 @@ export function allMeetings(raw, { contacts = [], match, nowMs = Date.now(), con
       if (p.also && p.also.length) s.also = p.also; if (p.fn && p.fn.length) s.fn = p.fn;
       if (A.held(p) === 'calendar') { s.cals = p.cals.join(','); if (p.off) s.off = true; }
       if (A.held(p) === 'log') { s.id = p.id; if (p.state) s.state = p.state; if (p.done) s.done = true; }
-      if (A.held(p) === 'recording') { if (p.mins != null) s.mins = p.mins; if (p.solo) s.solo = true; if (p.ff) s.ff = p.ff; if (p.call) s.call = p.call; }
+      if (A.held(p) === 'recording') { if (p.mins != null) s.mins = p.mins; if (p.solo && p.solo.length) s.solo = p.solo; if (p.ff) s.ff = p.ff; if (p.call) s.call = p.call; }
       if (A.held(p) !== 'calendar' && p.title && z.length) s.title = scrub(p.title).slice(0, 120);
       if (p.mode) s.mode = p.mode; if (p.place) s.place = p.place;
       return s;

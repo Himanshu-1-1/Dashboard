@@ -11,8 +11,12 @@
 // enough, with one exception that has stood since then: where `b2b_ff` has a row for somebody that day, held or not, it
 // decides over the history. Somebody who was on a recording it is not held for is under `also`, and somebody only the list
 // imported by hand puts on one is under `fn` too: those have counted for everyone but the B2B partners.
+//
+// `solo` names the people it says did not come. The transcript is judged by the guests the history knows, and the lists can put
+// somebody else on the same recording, a former colleague who was talking on it included, so each of them is checked against
+// the voices by name.
 import { ctDay, str } from '../common.mjs';
-import { CALL_MIN_HELD, readCall } from '../kinds/call.mjs';
+import { CALL_MIN_HELD, heardOn, readCall } from '../kinds/call.mjs';
 
 export const app = 'fireflies';
 export const takes = ['history.items', 'ff_summaries', 'b2b_ff', 'fn_ff_meetings', 'fn_ff_links'];
@@ -22,7 +26,7 @@ const words = (v) => str(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(
 const yes = (v) => v === true || v === 'true';
 const long = (mins) => !(Number(mins) > 0 && Number(mins) < CALL_MIN_HELD); /* with no length known, a call Fireflies summarized counts */
 
-export function read(raw, { person, match, isCall }) {
+export function read(raw, { person, match, isCall, nameOf }) {
   const out = [];
   const find = (t, title) => { const w = words(title); let best = null; for (const r of out) { const gap = Math.abs(r.at - t); if ((gap <= NEAR || (gap <= SAME_TITLE && w && words(r.title) === w)) && (!best || gap < Math.abs(best.at - t))) best = r; } return best; };
   const put = (r, z, held) => { if (!z) return; if (held) { if (!r.who.includes(z)) r.who.push(z); r.also = r.also.filter((x) => x !== z); } else if (!r.who.includes(z) && !r.also.includes(z)) r.also.push(z); };
@@ -35,7 +39,7 @@ export function read(raw, { person, match, isCall }) {
     if (!isCall(it)) continue;
     const t = Date.parse(it.at); if (!Number.isFinite(t)) continue;
     const c = readCall(it, person); if (!c.guests.length) continue;
-    const r = make(str(it.id), t, it.title, c.mins); r.call = r.id; r.solo = c.solo; if (it.src !== app) r.src = it.src;
+    const r = make(str(it.id), t, it.title, c.mins); r.call = r.id; if (c.solo) r.nobody = c.voices; if (it.src !== app) r.src = it.src;
     const day = ctDay(t);
     for (const pid of c.guests) { const m = match.get(pid); if (m) put(r, str(m.zid), c.held && !listed.has(`${m.zid}|${day}`)); }
   }
@@ -58,5 +62,6 @@ export function read(raw, { person, match, isCall }) {
     put(r, z, counted);
     if (!counted && !(Number(m.minutes) < CALL_MIN_HELD)) (r.fn = r.fn || []).push(z);
   }
+  for (const r of out) if (r.nobody) r.solo = [...r.who, ...r.also].filter((z) => !heardOn(r.nobody, nameOf(z)));
   return out;
 }

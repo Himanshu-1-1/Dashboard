@@ -121,6 +121,9 @@ test('the bot’s own list of B2B meetings adds the place, and a partner named o
   assert.deepEqual(rows.map((r) => [r.at, r.z]), [['2026-12-02T16:00:00Z', ['101']], ['2026-12-04T15:00:00Z', ['104']], ['2026-12-04T18:00:00Z', ['100']]], 'a partner checked with nothing found is no meeting');
   assert.equal(rule(rows, '104').held.size, 1, 'his entry holds only another guest, and the subject names him');
   assert.deepEqual([rows[2].mode, rows[2].place], ['in_person', 'Cafe on Elm']);
+  /* the booking's own copy, with another title and nobody on it, stands on Mack's calendar after the other was cancelled */
+  const two = make({ history: { meetings: [mt('m1', 'info@us.test', 'Canceled: Northwind lunch', at(4), ['a1'], { cancelled: true }), mt('m2', 'mack@us.test', 'Ana Ruiz and Mack Akhani', at(4), ['me'])] }, b2b_cal: [{ Zoho_Id: '100', at: '2026-12-04T15:00:00Z', cancelled: false, cals: 'info,mack', by: 'email', mode: 'online' }] }).rows;
+  assert.deepEqual([two.length, two[0].seen[0].cals, two[0].seen[0].off, two[0].mode], [1, 'info,mack', undefined, 'online']);
   const off = rule(rows, '101');
   assert.deepEqual([off.held.size, off.off], [0, 1]);
 });
@@ -179,6 +182,12 @@ test('a day nobody came, a day a note says was missed, and what the team said', 
   const gone = (z) => (day, h) => (h.zoho ? false : out.solo.has(`${z}|${day}`) || (!h.fireflies && out.missed.has(`${z}|${day}`)));
   assert.deepEqual([...rule(rows, '104', { gone: gone('104') }).held.keys()], ['2026-12-08']);
   assert.equal(rule(rows, '100', { gone: gone('100') }).held.size, 0);
+  assert.deepEqual(rows.find((r) => r.at.startsWith('2026-12-07')).seen.find((s) => s.src === 'fireflies').solo, ['104']);
+  /* Fireflies' own list can put more people on a recording than the history knows: one whose voice is on it was there */
+  const more = make({ history: { items: [rec('f1', 'Planning', at(7), 30, ['e1', 'me'], 'Mack Akhani: Eli never joined.\nBo Chen: Then let us plan without him.', { sum: 'Eli Stone did not join the call. Mack and Bo planned the week.' })] },
+    ff_summaries: ['100', '101', '104'].map((z) => ({ key: 'x|' + z, zid: z, ff: 'x', at: at(7), title: 'Planning', mins: 30 })) }).rows;
+  assert.deepEqual(more[0].seen[0].solo.sort(), ['100', '104'], 'Bo spoke; nobody else from outside did');
+  assert.deepEqual([...M.rulesOut(more, ctDay).solo].sort(), ['100|2026-12-07', '104|2026-12-07']);
   /* another recording with somebody on it that day settles it */
   const two = make({ history: { items: [rec('f1', 'Intro', at(7, '15:01'), 9, ['e1', 'me'], alone), rec('f2', 'Intro again', at(7, '18:00'), 20, ['e1', 'me'], talk.replaceAll('Ana Ruiz', 'Eli Stone'))] } });
   assert.equal(M.rulesOut(two.rows, ctDay).solo.size, 0);

@@ -62,6 +62,8 @@ export function read(raw, { person, match, nowMs, nameOf }) {
       || near.find((x) => cals.every((c) => x.cals.includes(c)) && words.some((w) => x.title.toLowerCase().includes(w)));
     if (!r) { r = { id: `b2b:${z}:${minute(t)}`, src: app, kind: 'meeting', at: t, end: null, who: [], also: [], off, cals, title: '', mode: null, place: '', internal: false, series: false, people: [] }; out.push(r); if (!near.length) at.set(minute(t), near); near.push(r); }
     if (!r.who.includes(z)) { r.who = [...r.who, z]; r.also = r.also.filter((x) => x !== z); }
+    /* a copy under another title, with nobody on its guest list, is in no entry above: it too stands, and is on somebody's calendar */
+    if (!off) r.off = false; r.cals = [...new Set([...r.cals, ...cals])].sort();
     if (!r.mode && mode) r.mode = mode; if (!r.place && place) r.place = place;
   }
   return out;

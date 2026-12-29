@@ -55,13 +55,16 @@ const EXCLUDED = ['asinpa.com'];
 /* someone who belongs to an excluded company: every address the bot holds for them is at that domain */
 export const isExcluded = (p) => { const e = emailsOf(p); return e.length > 0 && e.every((a) => EXCLUDED.some((d) => a.endsWith('@' + d))); };
 
-/* One recording read once: { guests, mins, empty, solo, held }.
+/* Whether somebody is one of the voices named on a recording: a word of their name of three letters or more is enough. */
+export const heardOn = (voices, name) => { const own = new Set(normName(name).split(' ').filter((w) => w.length >= 3)); return voices.some((v) => v.split(' ').some((w) => own.has(w))); };
+
+/* One recording read once: { guests, mins, voices, empty, solo, held }.
      solo   only our side is on it, by its one voice or by what the summary says;
      held   five minutes or more with one to six people from outside, somebody came, and nobody from an excluded company. */
 export function readCall(it, person) {
-  const guests = guestsOf(it, person); const mins = callMinutes(it);
-  if (!guests.length) return { guests, mins, empty: false, solo: false, held: false };
+  const guests = guestsOf(it, person); const mins = callMinutes(it); const voices = guests.length ? speakersOf(it.text).speakers : [];
+  if (!guests.length) return { guests, mins, voices, empty: false, solo: false, held: false };
   const said = saidEmpty(it, guests, person); const oneVoice = (mins || 0) < SOLO_MAX_MIN && oneVoiceOf(it, guests, person);
   const out = (Array.isArray(it.p) ? it.p : []).some((x) => person.has(x[0]) && isExcluded(person.get(x[0])));
-  return { guests, mins, empty: said || oneVoice, solo: said || (oneVoice && mins > 0), held: !said && !oneVoice && !out && guests.length <= MAX_GUESTS && mins != null && mins >= CALL_MIN_HELD };
+  return { guests, mins, voices, empty: said || oneVoice, solo: said || (oneVoice && mins > 0), held: !said && !oneVoice && !out && guests.length <= MAX_GUESTS && mins != null && mins >= CALL_MIN_HELD };
 }
