@@ -41,7 +41,7 @@
 :root[data-look="glass"] {
   /* ---------- the page: the same paper, with a little of the day's light on it for the glass to catch ---------- */
   body { background: var(--gl-paper); }
-  body::before {
+  &::before {
     content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none;
     background: radial-gradient(60vw 52vh at 6% 0%, var(--gl-a), transparent 70%), radial-gradient(56vw 60vh at 98% 8%, var(--gl-b), transparent 72%), radial-gradient(58vw 56vh at 0% 100%, var(--gl-c), transparent 70%), radial-gradient(60vw 60vh at 100% 100%, var(--gl-d), transparent 72%);
   }
@@ -53,6 +53,8 @@
   .gl-top .cc-head { position: static; display: flex; align-items: center; justify-content: space-between; width: 100%; }
   .gl-top h1 { margin: 0; max-width: 20rem; font-size: 22px; white-space: nowrap; }
   .gl-top .cc-lockbtn { position: static; }
+  .gl-top .cc-demo-brandrow { flex: none; flex-wrap: nowrap; padding-right: 0; }
+  .gl-top .cc-demo-brandrow h1 { max-width: 15rem; font-size: 18px; line-height: 1.15; white-space: normal; }
   .gl-top .cc-meta { position: absolute; right: 0; top: 56px; max-width: calc(100% - var(--gl-menu, 484px) - 6px); margin: 0; padding: 0; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-veil { position: sticky; z-index: 30; top: -1px; height: 0; pointer-events: none; }
   .gl-veil::before { content: ""; position: absolute; inset: 0 -32px auto; height: 104px; background: linear-gradient(180deg, color-mix(in srgb, var(--gl-paper) 62%, transparent), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent); opacity: 0; transition: opacity .3s; }
@@ -156,6 +158,14 @@
   /* how current the data is: under the list beside the page, else in the corner the menu leaves free */
   @media (min-width: 761px) and (max-width: 1199px) { .cc-health { top: auto; right: auto; bottom: 14px; left: 14px; border-color: transparent; background: var(--gl-fill-2); box-shadow: var(--gl-rim), var(--gl-lift); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); } }
 
+  /* a demo opened under a prospect's own color (demo/demo.css): the chosen section, tab and view and the main button wear it */
+  body.cc-brand-color {
+    :is(.cc-secs, .cc-tabgroup, .cc-bw-bar) > .gl-drop { box-shadow: inset 0 0 0 1.5px var(--brand), 0 3px 10px -3px rgba(var(--gl-ink), .32); }
+    .cc-secs > .gl-drop { background: var(--brand); } .gl-bar .cc-sec[aria-current="true"] { color: var(--brand-ink); }
+    :is(.cc-demo-cta, .cc-ask-open) { background: var(--brand); color: var(--brand-ink); }
+    .cc-demo-banner:not(#_) { border-left: 4px solid var(--brand); }
+  }
+
   /* ---------- a phone: the bar on top is glass ---------- */
   @media (min-width: 761px) and (max-width: 900px) { .gl-bar .cc-tab { padding-inline: 9px; font-size: 13px; } }
   @media (max-width: 760px) {
@@ -173,7 +183,7 @@
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { --gl-fill: var(--color-panel); --gl-fill-2: var(--color-panel); --gl-pane: var(--color-panel); --gl-card: var(--color-panel); }
   @media (prefers-contrast: more) { --gl-line: var(--color-fg); }
   @media (forced-colors: active) { .gl-drop { border: 2px solid Highlight; } }
-  @media print { .gl-veil, .gl-dock, .gl-bar { display: none; } body::before { display: none; } }
+  @media print { .gl-veil, .gl-dock, .gl-bar { display: none; } &::before { display: none; } }
 }
 @keyframes gl-open { from { opacity: 0; transform: translateY(12px) scale(.955); } }
 @keyframes gl-fade { from { opacity: 0; } }

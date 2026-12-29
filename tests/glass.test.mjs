@@ -30,3 +30,19 @@ test('what the glass look asks for by name is there', () => {
   const asked = new Set([...css.matchAll(/var\((--gl-[\w-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...asked].filter((name) => !made.has(name)), []);
 });
+
+test('the panels that are the dialog itself are the same ones in the script and in the styles', () => {
+  const js = readFileSync(new URL('../artifact/glass.js', import.meta.url), 'utf8');
+  const names = (text) => [...text.matchAll(/\.(cc-[\w-]+)/g)].map((m) => m[1]).filter((n) => n !== 'cc-fx-drawer').sort();
+  const script = names(js.match(/const pane = [^\n]*/)[0]); /* the drawer at the right stands beside them in both */
+  assert.ok(script.length >= 3);
+  for (const m of css.matchAll(/> :first-child, dialog\[open\]:is\(([^)]*)\)/g)) assert.deepEqual(names(m[1]), script);
+  assert.equal([...css.matchAll(/> :first-child, dialog\[open\]:is\(/g)].length, 1);
+});
+
+test('on the sign-in screen the parts that stand in front of the page are hidden', () => {
+  const js = readFileSync(new URL('../artifact/glass.js', import.meta.url), 'utf8');
+  const made = [...js.matchAll(/el\('div', '(gl-[\w-]+)'\)/g)].map((m) => '.' + m[1]).sort();
+  assert.ok(made.length >= 4);
+  assert.deepEqual(css.match(/body\.cc-locked :is\(([^)]*)\) \{ display: none; \}/)[1].split(', ').sort(), made);
+});

@@ -113,7 +113,8 @@
   try { beside = Math.min(900, Number(localStorage.getItem(ROW)) || 0); } catch (e) { /* none */ }
   function measure() {
     if (!WIDE.matches || !bar.isConnected) return; const room = top.offsetWidth; if (!room) return;
-    const nameW = name ? name.offsetWidth + 20 : 0; const menuW = secs ? secs.offsetWidth + 14 : 0; const lockW = lock && lock.offsetWidth ? lock.offsetWidth + 20 : 0;
+    const box0 = name && (name.closest('.cc-demo-brandrow') || name); /* in a branded demo the logo stands before the name */
+    const nameW = box0 ? box0.offsetWidth + 20 : 0; const menuW = secs ? secs.offsetWidth + 14 : 0; const lockW = lock && lock.offsetWidth ? lock.offsetWidth + 20 : 0;
     const form = find.querySelector('.cc-fd-form'); const box = form && getComputedStyle(form).display !== 'none' ? SEARCH : 0; const ask = find.querySelector('.cc-ask-open');
     if (!shell.classList.contains('gl-docked')) {
       const now = [...find.children].reduce((n, k) => n + (k === form || !k.offsetWidth ? 0 : k.offsetWidth + 10), 0);
