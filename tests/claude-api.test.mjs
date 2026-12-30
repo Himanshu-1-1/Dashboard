@@ -174,7 +174,7 @@ test('out of credit and at the monthly limit are told apart, and nothing else is
 /* The deploy check knows the backend that cannot pay from the backend that is broken by these words. When they were
    reworded without it, a good deploy was marked as failed (Dec 24, 2026). */
 test('the deploy check still knows the answer of an account that cannot pay', () => {
-  const yml = readFileSync(new URL('../.github/workflows/backend.yml', import.meta.url), 'utf8');
+  const yml = readFileSync(new URL('../jobs/backend.yml', import.meta.url), 'utf8');
   const known = new RegExp((/grep -qE '([^']+)' "\$RUNNER_TEMP\/ping\.json"/.exec(yml) || [])[1] || '^$');
   for (const m of ['Your credit balance is too low to access the Anthropic API.', 'You have reached your specified API usage limits.']) assert.match(unpaid({ error: { message: m } }), known, m);
   assert.doesNotMatch('The Claude API key was refused. Tell Hemang.', known); assert.doesNotMatch('Claude is busy right now. Try again in a minute.', known);

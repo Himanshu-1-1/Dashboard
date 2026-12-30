@@ -1,17 +1,19 @@
 # The build: from Zoho and the sealed branches to the locked site
 
-Files: `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/seal_key.pub.pem`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, `site/index.html`
+Files: `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/seal_key.pub.pem`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, `site/index.html`, `jobs/refresh.yml`, `jobs/public-readme.md`, `scripts/job_files.mjs`, `scripts/job_step.mjs`, `scripts/start_jobs.mjs`, `scripts/preview_page.mjs`
 
-Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`, `tests/pack-site.test.mjs`
+Tests: `tests/lock-site.test.mjs`, `tests/seal.test.mjs`, `tests/pack-site.test.mjs`, `tests/job-files.test.mjs` (`tests/quiet.mjs` is how the jobs print a test run)
 
-**How it stands** (Dec 26, 2026)
+**How it stands** (Dec 30, 2026)
 
 - The order: `fetch_zoho.py` writes the Zoho data, the workflow fetches every snapshot branch in one request and copies in what they carry, `lock_site.mjs` opens the sealed files, works out the lists made at build time and locks everything, `pack_site.mjs` joins the page's scripts and stylesheets, and Pages publishes it. No readable data file is ever deployed.
 - A new sealed source needs its branch name in the `want` list, in the loop and in the leftover check of `refresh.yml`, its dataset in `DS_DEFAULTS` (`site/index.html`), and a line in Data health.
 - The page opens with one script and one stylesheet. The single files are published beside them and are what a page falls back on, so both have to work: `fail` in either step means slower, never broken.
 - The data is published twice: in one piece, and list by list (`d-*.bin`), so a device downloads only the lists that changed since its last visit.
 - The backend has to know the key before the site can be locked, so a site build that follows a backend change can take ten minutes longer.
-- A push to `main` deploys. Making the repository private takes the site down until its owner turns Pages back on.
+- The code, these notes and their history are in the private repository `True-Lean-Solutions/dashboard-code`. The public `True-Lean-Solutions/dashboard` holds the job files, the sealed branches and the secrets, runs the jobs and serves the page, because GitHub does both for free only from a public repository. See [The code in a private repository, the jobs in a public one](#the-code-in-a-private-repository-the-jobs-in-a-public-one).
+- A push to `main` here deploys: `start-jobs.yml` starts the site build there, and any other job whose files changed.
+- What a job does is written in `jobs/`. Its public copy is written by `scripts/job_files.mjs` and never by hand, and a job whose public copy is out of step stops at once.
 - Branches are deleted by hand on GitHub; a Claude session cannot.
 
 **Also changed by**
@@ -55,7 +57,7 @@ A dataset must carry rows unless it is passed as `name?=file.json` (Dec 12, 2026
 
 ## refresh.yml: when the site is rebuilt
 
-`.github/workflows/refresh.yml`: runs the fetch at 12:30 UTC (6:00 PM IST), **every hour at :17** (Hemang, Dec 4, 2026), on push to `main` and on demand, then deploys `site/` with `actions/deploy-pages`.
+`jobs/refresh.yml`: runs the fetch at 12:30 UTC (6:00 PM IST), **every hour at :17** (Hemang, Dec 4, 2026), on push to `main` and on demand, then deploys `site/` with `actions/deploy-pages`.
 Until Dec 4 the only hourly trigger was the laptop feed's dispatch, which runs only while the laptop is awake and skips hours whose feed content did not change, so a Zoho edit could wait hours to reach the site (Dec 4: no build between 06:36 and 09:36 UTC); GitHub also starts the daily cron hours late (Dec 3 at 15:14, Dec 1 at 02:56 the next day).
 
 **Missing conversation notes are usually the bot's approval queue, not the fetch**: on Dec 4, 2026 the fetch matched Zoho row for row (Contacts 6,394, B2B-tagged 905, notes 432, B2B events 237, Priority History 1,195) while 87 conversation notes (68 of them about Dec 3) and 65 new Contacts sat `pending` in the bot's `approvals` table, which is why Who we spoke with read 0 for Dec 3.
@@ -166,3 +168,44 @@ The page suites give the same on the joined page with the data in pieces as on `
 
 **For whoever adds a script**: it is one closed function with nothing declared at its top level, because joining hides such a name from the other scripts; the step refuses it and the site goes out file by file. `tests/pack-site.test.mjs` also fails when a script the page names is not on the `cp` line of `refresh.yml` or not in `.gitignore`.
 Undo, each apart from the others: take the step "Join the page's scripts and stylesheets" out of `refresh.yml`; call nothing in place of `inPieces()`; take out the call of `askEarly`.
+
+## The code in a private repository, the jobs in a public one
+
+**The code in a private repository, the jobs in a public one** (Hemang, Dec 30, 2026: "Can you go ahead with the move", "And by the move I mean changing to like private repository"; on Dec 29 he had asked for the repository to be private and under the True Lean Solutions GitHub, "so that it shows tls.github.io", for a subdomain of the True Lean Solutions domain, and "Whatever we deploy it to, it needs to be free"; built on branch `private-repo`).
+
+**Where the move stands**: both repositories were made on Dec 30, 2026, and this branch is what goes into the private one. Until the switch below is done, the old repository `Himanshu-1-1/Dashboard` runs everything, and this branch must never be merged into its `main`: it takes the job files out of `.github/workflows`, so every job there would stop.
+
+**Why not one private repository.** On a free plan GitHub serves a page only from a public repository, and a private one has 2,000 job minutes a month. Ours used 316 billed minutes on Dec 28, 2026 (site build 201, daily review 28, hourly scan 27, TimeStation 26, demo guard 15, meeting briefs 15, backend 3, LinkedIn 1), which is about 9,000 a month. When the old repository was private for 38 minutes on Dec 24, the site was down until its owner turned Pages back on. Another host (Vercel, Cloudflare Pages) would serve the page for free, but the jobs would still need the minutes.
+
+**What is where**
+- `True-Lean-Solutions/dashboard-code`, private: all of this. It runs one small workflow of its own, `.github/workflows/start-jobs.yml`, about a minute a push.
+- `True-Lean-Solutions/dashboard`, public: `.github/workflows/*.yml` and a README, written from here; the `*-snapshot` branches the jobs and the laptop hand on data with; the secrets; Pages, at `https://true-lean-solutions.github.io/dashboard/`.
+- What anybody can still see: the page's own scripts and stylesheets, as with any website, the first names in its texts included; when each job runs, for how long, which keys it is handed by name, and its log, which prints counts; the sealed data. Not the remarks, the notes, the history, the backend, the fetching or what the jobs ask Claude.
+- What was in the old public repository until now may have been read or copied. It had no forks and no stars.
+
+**How a job runs.** The public file checks out its own repository, then the code with the key `CODE_TOKEN` into `.code`, copies the code over it, and runs `job_files.mjs --same`, which stops the job when the public file is not the one this code writes. From there each step is `job_step.mjs <file> <number>`: the command is read from `jobs/<file>` and run as GitHub would run it, in the same folder, with the same environment and the step's own exit code. `BUILD_SHA` is the commit of the code, and the deploy checks compare with that.
+The key is not left on the runner (`persist-credentials: false`, and the code's `.git` is removed), and the public checkout is told to leave every file it does not know alone, so no step can commit the code there by mistake. What the jobs push they commit in folders of their own, file by file.
+
+**What starts a job**: its own schedule in the public repository, the backend's timer (`REFRESH_REPO` in `backend/wrangler.toml`), another job, and a push to `main` here through `start_jobs.mjs`, by the `push: paths` a job names in `jobs/`. Once a week `start-jobs.yml` also turns every job on again: GitHub switches a public repository's scheduled jobs off after 60 days without activity, and nobody has to push there for months now. A job somebody turned off by hand stays off.
+
+**To change a job**: change `jobs/<file>`, run `node scripts/job_files.mjs <a clone of the public repository>`, push that clone, then push here. A step takes what it needs in `env`; `${{ }}` inside a command is refused, and so is a job without a plain `- uses: actions/checkout@v4` before its first step. A log names a step by its number: `node scripts/job_files.mjs --steps refresh.yml` says which is which.
+
+**The page goes out without its remarks.** The files published one by one had carried every comment in them, some of them quoting us or naming a teammate. Since this change they and the joined ones lose comments, white space and the names used inside a file (`reducer`, `scripts/pack_site.mjs`). What one script shares with another is on `window` and keeps its name, so an error in the console names the shared function and not the local one.
+
+**Test runs in a job print counts** (`tests/quiet.mjs`), and only of a failed test its name and what was wrong: the logs are public and the tests' names say what we built.
+
+**Looking at a branch on the live data**: `node scripts/preview_page.mjs` puts the branch's page, without data or remarks, on the `preview` branch of the public repository, which no job reads and Pages does not serve. Until now a browser could read any branch of the public code.
+
+**The key.** One fine-grained GitHub token made by Hemang, owner True-Lean-Solutions, for the two repositories only: Actions read and write, Contents read. It is `CODE_TOKEN` in both repositories and `REFRESH_GH_TOKEN` in the public one, and it ends a year after it was made. Without it no job has code and nothing is published; the site keeps its last copy.
+
+**The switch**, each step with Hemang's yes, the old site up until the end:
+1. `CODE_TOKEN` saved in the old repository, then the secrets copied to the public repository by one job on a branch of the old one, which prints their names and never a value. After it, the token's right to write secrets is taken away.
+2. This branch pushed as `main` of `dashboard-code`, with the other branches.
+3. A trial: only `refresh.yml` in the public repository, the snapshot branches copied, Pages set to GitHub Actions, the new address allowed in the backend; one build, compared with the old site.
+4. All job files in, the branches copied again, the backend deployed from there, the jobs taken out of the old `main`, the feed on the laptop and the three Claude scheduled tasks pointed at the new repository.
+5. The team told the new address. Everyone signs in once more, because a browser keeps a session by address.
+6. The old repository made private, by its owner.
+
+**Undo**, until step 6: the old repository still runs once its job files are back on `main`. After it: make it public again, set Pages to GitHub Actions, and copy the newer snapshot branches back.
+
+**Checked before the switch**: every step of all ten jobs against a real YAML reader (72 steps, the same command, folder, condition, keys and settings); every job run on stand-ins of the two repositories with the real sealed branches, up to the first step that needs a key; the page suites on the page as it now goes out. Not known until the trial: how the token behaves in the organization, and what the second checkout adds to a build.

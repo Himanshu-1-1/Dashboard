@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File C:\cos-dashboard-feed\cos_feed_setup.ps1
 #
 # Expects cos_feed.mjs, cos_feed_run.vbs and seal_key.pub.pem in the same folder. Checks Node 24+, git and the gh login
-# (with push access to Himanshu-1-1/Dashboard), runs one dry build against C:\chief-of-staff\data\cos.db (read-only), then
+# (with push access to True-Lean-Solutions/dashboard), runs one dry build against C:\chief-of-staff\data\cos.db (read-only), then
 # registers the scheduled task "CoS dashboard feed": every hour while you're signed in, hidden, one run at a time.
 # Remove it with: Unregister-ScheduledTask -TaskName 'CoS dashboard feed' -Confirm:$false
 $ErrorActionPreference = 'Stop'
@@ -29,8 +29,8 @@ if ($major -lt 24) { throw "Node $major found at $node; the feed needs Node 24 o
 # Through cmd so Windows PowerShell doesn't turn gh's stderr into a terminating error.
 cmd /c "gh auth status >nul 2>&1"
 if ($LASTEXITCODE -ne 0) { throw 'gh is not signed in. Run: gh auth login' }
-$push = (cmd /c "gh api repos/Himanshu-1-1/Dashboard --jq .permissions.push 2>nul")
-if ($push -ne 'true') { throw 'The gh account signed in here cannot push to Himanshu-1-1/Dashboard.' }
+$push = (cmd /c "gh api repos/True-Lean-Solutions/dashboard --jq .permissions.push 2>nul")
+if ($push -ne 'true') { throw 'The gh account signed in here cannot push to True-Lean-Solutions/dashboard.' }
 
 if (-not (Test-Path 'C:\chief-of-staff\data\cos.db')) { throw 'C:\chief-of-staff\data\cos.db not found. Set "db" in cos_feed.config.json next to the script.' }
 

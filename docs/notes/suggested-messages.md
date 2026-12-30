@@ -26,7 +26,7 @@ Oldest first below; where two entries disagree, the newer one stands.
 
 ## Suggested messages on Founder Network Today
 
-**Suggested messages on Founder Network Today** (Hemang, Dec 7, 2026; `scripts/fn_drafts.mjs`, a step of `.github/workflows/deal-signals.yml` after the deal review, `continue-on-error` so neither blocks the other).
+**Suggested messages on Founder Network Today** (Hemang, Dec 7, 2026; `scripts/fn_drafts.mjs`, a step of `jobs/deal-signals.yml` after the deal review, `continue-on-error` so neither blocks the other).
 Once a day Claude reads everything on record with each Founder Network person the queue can show (not B2B-tagged, not Priority 9/11, not DNC): Chief of Staff feed email, WhatsApp, Telegram, LinkedIn and Fireflies calls they took part in (who wrote each, by sender; an email with no text is skipped), `ff_summaries`, the bot's conversation notes (LinkedIn messages word for word since Dec 2), Zoho meeting descriptions, Mack's reviewed `li_dm` and Shruti's reviewed `dm` (status and note only), and their deals; newest first, 24,000 characters a person.
 Every queue row was Hemang's choice.
 

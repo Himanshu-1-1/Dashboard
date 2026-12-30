@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/cf-check.yml', 'scripts/claude_plan.mjs']
+    paths: ['jobs/cf-check.yml', 'scripts/claude_plan.mjs']
 
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       ASK_KEY: ${{ secrets.ASK_ANTHROPIC_API_KEY }}
     steps:
+      - uses: actions/checkout@v4
       - name: Secrets present
         run: |
           set -u
@@ -72,6 +73,7 @@ jobs:
       ZW_REFRESH: ${{ secrets.ZOHO_WRITE_REFRESH_TOKEN }}
       ZOHO_ACCOUNTS_URL: ${{ vars.ZOHO_ACCOUNTS_URL }}
     steps:
+      - uses: actions/checkout@v4
       - name: Personal logins secret
         run: |
           set -u

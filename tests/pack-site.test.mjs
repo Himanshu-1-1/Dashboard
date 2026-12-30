@@ -2,11 +2,12 @@
    taking the white space out is that program's work, and joining is this one's. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { pack, scriptRun, styleOrder, wrap } from '../scripts/pack_site.mjs';
+import { pack, reduceFiles, scriptRun, styleOrder, wrap } from '../scripts/pack_site.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const same = (t) => t;
@@ -73,6 +74,20 @@ test('when the joined script does not arrive, the page loads them one by one, as
   assert.match(m.html, /function ccStyles\(l\)\{\["base\.css","b\.css","a\.css","last\.css"\]/);
 });
 
+test('no remark of ours goes out: not in the page, not in the joined files, not in what stands in for them', () => {
+  const less = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  const m = pack(PAGE, { read, js: less, css: less });
+  assert.doesNotMatch(m.html + Object.values(m.files).join('\n'), /\/\* |a word for whoever/);
+  assert.deepEqual(open(m.html, FILES).layer, ['markup', 'one', 'between', 'two', 'three']);
+  const dir = mkdtempSync(join(tmpdir(), 'less-'));
+  try {
+    for (const [f, t] of Object.entries({ 'one.js': '/* why */ go();', 'a.css': '/* why */ b { top: 0; }', 'index.html': '/* the page */', 'data.lock.json': '{"a":"/* data */"}' })) writeFileSync(join(dir, f), t);
+    assert.equal(reduceFiles(dir, () => less), 2);
+    const now = (f) => readFileSync(join(dir, f), 'utf8');
+    assert.deepEqual([now('one.js'), now('a.css'), now('index.html'), now('data.lock.json')], ['go();\n', 'b { top: 0; }\n', '/* the page */', '{"a":"/* data */"}'], 'the page and the data are not its business');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the stylesheets keep the order that decides which rule wins, and the page keeps its shape', () => {
   assert.deepEqual(styleOrder(PAGE), ['base.css', 'b.css', 'a.css', 'last.css'], 'one named twice counts where it is named last');
   const m = pack(PAGE, { read, js: same, css: same });
@@ -101,6 +116,6 @@ test('the dashboard’s own page can be joined, with every script and stylesheet
   assert.equal(m.scripts, own.length - 1 + 1, 'all but the one in the head, and the lines written between two of them');
   assert.equal([...m.html.matchAll(/<(?:script src|link rel="stylesheet" href)="(?!https:)/g)].length, 2);
   /* the four places a new script goes: the build copies each one in */
-  const build = readFileSync(join(ROOT, '.github', 'workflows', 'refresh.yml'), 'utf8'); const kept = readFileSync(join(ROOT, '.gitignore'), 'utf8');
+  const build = readFileSync(join(ROOT, 'jobs', 'refresh.yml'), 'utf8'); const kept = readFileSync(join(ROOT, '.gitignore'), 'utf8');
   for (const f of [...own, ...styleOrder(html)]) { assert.ok(build.includes(`artifact/${f} `), `${f} is on the cp line of refresh.yml`); assert.ok(kept.includes(`site/${f}\n`), `${f} is in .gitignore`); }
 });

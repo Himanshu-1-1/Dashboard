@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Daily review of what Founder Network people said, for needs we could turn into client deals (the Possible deals card on
-// Founder Network Today). Runs in .github/workflows/deal-signals.yml, never on a laptop and never in the page.
+// Founder Network Today). Runs in jobs/deal-signals.yml, never on a laptop and never in the page.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/deal_signals.mjs --zoho review.json --in sealed/ --out out/
 //

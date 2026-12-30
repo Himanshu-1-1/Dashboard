@@ -21,6 +21,7 @@ Tests: `tests/one-person.test.mjs`, `tests/li-chat.test.mjs`, `tests/feed-tidy.t
 - [People we talk with who are not in Zoho](who-we-spoke-with.md#people-we-talk-with-who-are-not-in-zoho)
 - [Meetings for everyone, and Possibly missed](follow-up-lists.md#meetings-for-everyone-and-possibly-missed)
 - [Sales Engine call, Dec 16, 2026: the first round of fixes](rounds.md#sales-engine-call-dec-16-2026-the-first-round-of-fixes)
+- [The code in a private repository, the jobs in a public one](build-and-lock.md#the-code-in-a-private-repository-the-jobs-in-a-public-one): the feed pushes its sealed branches to the public repository, or to `repo` in the laptop's config
 
 Oldest first below; where two entries disagree, the newer one stands.
 

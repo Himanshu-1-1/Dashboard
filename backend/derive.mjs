@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Works out what the dashboard's backend needs, from the MAIL_KEY secret (see scripts/lock_kdf.mjs). Run by
-// .github/workflows/backend.yml; prints nothing secret.
+// jobs/backend.yml; prints nothing secret.
 //
 //   MAIL_KEY=... ASK_ANTHROPIC_API_KEY=... [DASH_PASSCODE=...] node backend/derive.mjs secrets <out.json>
 //       writes DATA_ROOT, ANTHROPIC_API_KEY and, while the shared passcode is set, TEAM_VHASH for
 //       `wrangler secret bulk`, plus the ZOHO_WRITE_ secrets and REFRESH_GH_TOKEN when they are set, and BUILD (the
-//       commit, from GITHUB_SHA) for the deploy check
+//       commit of the code, from BUILD_SHA) for the deploy check
 //   MAIL_KEY=... [M365_TENANT_ID=... M365_CLIENT_ID=... M365_CLIENT_SECRET=...] node backend/derive.mjs free-demo <out.json>
 //       writes what the free demo's own Worker needs (free-demo/worker): a key of its own, worked out one way from
 //       MAIL_KEY so nothing can be worked back from it, and the Microsoft 365 app that sends its one email when it is set
@@ -22,6 +22,9 @@ import { dataRootFrom, deployAuthOf, rootIdOf, verifierOf, vhashOf } from '../sc
 
 const fail = (m) => { console.error('::error::' + m); process.exit(1); };
 const MIN = 16;
+/* Which commit of the code a deploy carries. The jobs run in the public repository, whose own commit seldom changes, so they
+   say the code's in BUILD_SHA (scripts/job_files.mjs). */
+const BUILD = process.env.BUILD_SHA || process.env.GITHUB_SHA || '';
 const NAME_RE = /^[A-Za-z][A-Za-z .'-]{0,39}$/;
 /* What each person may do when their login is carried over, by first name (Hemang, Dec 11, 2026). Anyone else looks
    only, and every login sees every tab, until a manager changes it on the Logins screen. */
@@ -62,7 +65,7 @@ if (cmd === 'secrets') {
   if (process.env.REFRESH_GH_TOKEN) out.REFRESH_GH_TOKEN = process.env.REFRESH_GH_TOKEN;
   /* The commit being deployed, reported by /health so the deploy check waits until this version is the one answering.
      It goes in with the secrets because they are set last: the version that ends up live always carries it. */
-  if (process.env.GITHUB_SHA) out.BUILD = process.env.GITHUB_SHA;
+  if (BUILD) out.BUILD = BUILD;
   writeFileSync(arg, JSON.stringify(out));
   console.log(`Wrote the backend secrets file. Shared passcode: ${team ? 'set' : 'not set'}. Zoho changes: ${have.length ? 'on' : 'off'}. Rebuild after a change: ${out.REFRESH_GH_TOKEN ? 'on' : 'off'}.`);
 } else if (cmd === 'free-demo') {
@@ -72,7 +75,7 @@ if (cmd === 'secrets') {
   const have = mail.filter((k) => (process.env[k] || '').trim());
   if (have.length && have.length < mail.length) fail('Set all three M365_ secrets or none: missing ' + mail.filter((k) => !have.includes(k)).join(', ') + '.');
   for (const k of have) out[k] = process.env[k].trim();
-  if (process.env.GITHUB_SHA) out.BUILD = process.env.GITHUB_SHA;
+  if (BUILD) out.BUILD = BUILD;
   writeFileSync(arg, JSON.stringify(out));
   console.log(`Wrote the free demo's secrets file. Email: ${have.length ? 'on' : 'off, so sign-up stays closed'}.`);
 } else if (cmd === 'deploy-auth') {

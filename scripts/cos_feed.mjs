@@ -57,7 +57,6 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = 'Himanshu-1-1/Dashboard';
 const BRANCH = 'cos-snapshot';
 const FF_BRANCH = 'ff-snapshot';
 const INBOX_BRANCH = 'inbox-snapshot';
@@ -70,6 +69,8 @@ const flag = (name) => args.includes(name);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : dflt; };
 const CONFIG_PATH = resolve(opt('--config', join(HERE, 'cos_feed.config.json')));
 const config = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) : {};
+/* Where the sealed branches go and the site build is started: the public repository the jobs run in (Dec 30, 2026). */
+const REPO = /^[\w.-]+\/[\w.-]+$/.test(config.repo || '') ? config.repo : 'True-Lean-Solutions/dashboard';
 const DB_PATH = resolve(opt('--db', config.db || 'C:\\chief-of-staff\\data\\cos.db'));
 const MEM_ROOT = resolve(opt('--memories', config.memories || join(dirname(dirname(DB_PATH)), 'memories')));
 const KEY_PATH = resolve(opt('--key', config.key || join(HERE, 'seal_key.pub.pem')));

@@ -100,7 +100,7 @@ const bundle = {};
 let lazyParts = {};
 /* Each person's own task list (the ops job's ops_tasks): never in the whole data, only in that person's own part. */
 let opsTasks = null;
-/* Payroll (Dec 15, 2026): TimeStation (timestation.sealed.json, .github/workflows/timestation.yml) and the accounting
+/* Payroll (Dec 15, 2026): TimeStation (timestation.sealed.json, jobs/timestation.yml) and the accounting
    sheet's pay terms and payments (pay.sealed.json). Never in the whole data: only in the payroll part, whose key the
    backend hands only to logins that see the Accounting tab (backend/scope.js payOf). */
 const PAY_DS = ['ts_depts', 'ts_people', 'ts_hours', 'ts_run', 'pay_terms', 'pay_paid', 'pay_import'];

@@ -10,7 +10,7 @@
 //     labels; when the transcript has none, those two items are not judged;
 //   - the score is the share of judged items met, out of 10, and needs at least four judged items;
 //   - an internal, delivery or other call is labeled and never scored.
-// Runs in .github/workflows/deal-signals.yml, never on a laptop and never in the page.
+// Runs in jobs/deal-signals.yml, never on a laptop and never in the page.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/call_scores.mjs --zoho review.json --in sealed/ --out out/
 //

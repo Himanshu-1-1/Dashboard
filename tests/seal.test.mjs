@@ -49,7 +49,7 @@ test('the ops scan seals every list it writes as one that may be empty, and the 
   assert.ok(block, 'the scan still builds its lists in one object');
   const lists = [...block[1].matchAll(/^\s*([a-z_]+):/gm)].map((m) => m[1]);
   assert.ok(lists.length >= 5, `found ${lists.join(', ')}`);
-  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'ops-scan.yml'), 'utf8');
+  const wf = readFileSync(join(ROOT, 'jobs', 'ops-scan.yml'), 'utf8');
   for (const k of lists) assert.ok(wf.includes(`"${k}?=$out/${k}.json"`), `${k} goes in as ${k}?=, quoted`);
   assert.ok(wf.includes('ops_run="$out/ops_run.json"'));
   assert.ok(wf.includes('ops_state="$out/ops_state.json"'));

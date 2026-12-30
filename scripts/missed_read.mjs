@@ -6,7 +6,7 @@
 // For each it asks Claude two things: is this someone our team would want to answer or follow up with for business (a
 // job applicant, a newsletter, a group announcement or a cold pitch is not), and what is still open with them, each with a
 // sentence copied from the record. A sentence that is not in the record is dropped. Runs in
-// .github/workflows/deal-signals.yml, never on a laptop and never in the page.
+// jobs/deal-signals.yml, never on a laptop and never in the page.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/missed_read.mjs --zoho review.json --in sealed/ --out out/
 //

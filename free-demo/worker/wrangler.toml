@@ -1,5 +1,5 @@
 # The free demo: its page and its own small backend, apart from the team's dashboard. Deployed by
-# .github/workflows/free-demo.yml, which builds the page into public/ and fills in the database id and the address.
+# jobs/free-demo.yml, which builds the page into public/ and fills in the database id and the address.
 name = "free-demo"
 main = "worker.js"
 compatibility_date = "2025-09-01"

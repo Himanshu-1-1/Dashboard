@@ -5,7 +5,7 @@
 // last told them, why they are coming, how to open, what to lead with, what to validate, the ask, a good outcome, what
 // needs attention first), the detailed brief, and the action items from earlier conversations, scored. Shown on B2B
 // Today's Meetings today and coming up card and at the top of the contact brief (artifact/meetbrief.js). Runs in
-// .github/workflows/meeting-briefs.yml, never on a laptop and never in the page (the page cannot hold an API key).
+// jobs/meeting-briefs.yml, never on a laptop and never in the page (the page cannot hold an API key).
 //
 // No part of a brief has a word limit (Hemang, Dec 23, 2026). Until then the instructions gave nearly every part a
 // number of words and the code cut what ran over, so a brief stopped at a sentence or two whatever was on record. Now

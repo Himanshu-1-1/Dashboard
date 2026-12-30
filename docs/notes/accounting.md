@@ -1,6 +1,6 @@
 # Accounting, invoices, payroll and TimeStation
 
-Files: `artifact/accounting.js`, `artifact/accounting.css`, `artifact/invoices.js`, `artifact/payroll.js`, `artifact/payroll-rules.js`, `artifact/payroll.css`, `artifact/roleday.js`, `artifact/roleday.css`, `backend/acct.js`, `scripts/timestation.mjs`
+Files: `artifact/accounting.js`, `artifact/accounting.css`, `artifact/invoices.js`, `artifact/payroll.js`, `artifact/payroll-rules.js`, `artifact/payroll.css`, `artifact/roleday.js`, `artifact/roleday.css`, `backend/acct.js`, `scripts/timestation.mjs`, `jobs/timestation.yml`
 
 Tests: `tests/payroll.test.mjs`, `tests/roleday.test.mjs`
 
@@ -67,7 +67,7 @@ Its two counts (hands-on people, of them we talk to) are buttons (Hemang, Dec 9,
 **Payroll and TimeStation** (Hemang, Dec 15, 2026; built on branch `payroll-preview`).
 His answers that day: pay comes from TimeStation for people paid by the hour and from the accounting sheet for the rest; **Mack agreed to pay amounts on the dashboard** (this lifts the Dec 7 rule for this card only; the finance mail scan still drops payroll mail); everyone with access to Accounting sees it, and Shruti is taken off the Accounting tab; client billing shows hours only, no amounts; a project is assigned once its client deal is Closed or later; a project is not visible on TimeStation when its client has no department there or a person on it has not logged hours; every signed project counts; payroll is by calendar month; the 2026 sheet is the source for now (after January the team decides between new sheets and Zoho Books).
 
-**TimeStation** (`scripts/timestation.mjs`, `.github/workflows/timestation.yml`, hourly at :05, Node 22, secret `TIMESTATION_API_KEY`): GET only on `https://api.mytimestation.com/v1.2` (Basic auth with the key): departments, employees, each employee's departments, and each employee's shifts from Jan 1, 2026 (one query each; a full answer of 2,000 is asked again by month); about 2 requests per person per run against TimeStation's 5,000 a day.
+**TimeStation** (`scripts/timestation.mjs`, `jobs/timestation.yml`, hourly at :05, Node 22, secret `TIMESTATION_API_KEY`): GET only on `https://api.mytimestation.com/v1.2` (Basic auth with the key): departments, employees, each employee's departments, and each employee's shifts from Jan 1, 2026 (one query each; a full answer of 2,000 is asked again by month); about 2 requests per person per run against TimeStation's 5,000 a day.
 Whitelisted out: `ts_depts` `{id, name, type}`, `ts_people` `{id, name, title, primary, rate, depts: [{id, rate, primary}]}` and `ts_hours` `{e, d, day, min, n, open}` (minutes per person, department and Central-time day the shift started; an open shift counts what TimeStation reports so far), `ts_run` `{at, ok, from, to, calls}`; never a PIN, card number, QR code, email, custom field, GPS location or device.
 Sealed as `timestation.sealed.json` on the orphan `timestation-snapshot` branch with `content.mac` (an HMAC of the content under `MAIL_KEY`, never a plain hash) so the site build is started only when the hours changed; when TimeStation can't be read nothing is pushed and the last copy stands.
 

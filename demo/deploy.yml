@@ -1,6 +1,7 @@
 # Copy of the workflow that lives in the tls-dashboard-demo repo as .github/workflows/deploy.yml.
 # It publishes the demo from the newest commit of the Dashboard repo that the leak guard passed (demo-guard.yml),
-# once a day and on demand. It needs no secret: the Dashboard repo is public.
+# once a day and on demand. Not in use (the demo is a login of the dashboard itself since Dec 16, 2026). Since the code is
+# private (Dec 30, 2026) it would need a CODE_TOKEN secret of its own, and the commit the guard passed is the code's.
 name: Publish the demo
 
 on:
@@ -26,13 +27,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(gh api "repos/Himanshu-1-1/Dashboard/actions/workflows/demo-guard.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+          ok=$(gh api "repos/True-Lean-Solutions/dashboard/actions/workflows/demo-guard.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
+          sha=main; [ -n "$ok" ] && [ "$ok" != "null" ] || sha=""
           if [ -z "$sha" ] || [ "$sha" = "null" ]; then echo "::error::No passed leak-guard run on the Dashboard repo yet."; exit 1; fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Publishing the demo from $sha"
       - uses: actions/checkout@v4
         with:
-          repository: Himanshu-1-1/Dashboard
+          repository: True-Lean-Solutions/dashboard-code
+          token: ${{ secrets.CODE_TOKEN }}
           ref: ${{ steps.guarded.outputs.sha }}
           path: src
       - uses: actions/setup-node@v4

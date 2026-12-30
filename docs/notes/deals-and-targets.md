@@ -77,7 +77,7 @@ The private Claude Dashboard gets it on its next upload of `files/campaign90.js`
 
 ## Possible deals from a daily review
 
-**Possible deals from a daily review** (Hemang, Dec 7, 2026; `scripts/deal_signals.mjs`, `.github/workflows/deal-signals.yml`).
+**Possible deals from a daily review** (Hemang, Dec 7, 2026; `scripts/deal_signals.mjs`, `jobs/deal-signals.yml`).
 Supersedes the Dec 7 rule (a Client role with no deal, or `BUY_RE` words in a note): Client in Relationship Type marks someone we are aiming at and needs no deal, while Referral Partner needs a Reseller/ Referral Partner deal and Platform Provider a Platform Provider Agreement deal, any stage, on them or their company, else a Fix in Zoho item with Create deal (`rolesOf` fixes `b2bdeal`, `platformdeal`).
 A possible deal is a need a Founder Network person (not DNC, not Priority 9 or 11) voiced or implied in the last 90 days, found once a day (10:41 UTC) by Claude through the Anthropic API (`ANTHROPIC_API_KEY` secret, plus `ANTHROPIC_WORKSPACE_ID` when the key is not scoped to a workspace, Hemang's choice over a laptop task or a passcode in a task; model `DEAL_SIGNALS_MODEL` repo variable, default `claude-sonnet-5-5`; at most `DEAL_SIGNALS_MAX_CALLS` = 150 model calls a run, newest first, a backlog carrying over).
 Sources: Fireflies calls in the Chief of Staff feed (transcript and summary) and `ff_summaries`; their own emails and messages in the feed (only what they sent); the team's Telegram or WhatsApp naming them in full (fewer than four named); the bot's conversation notes; descriptions of Zoho meetings linked to them (`fetch_zoho.py --set review`: `fn_people`, `review_deals`, `fn_meeting_notes`, `contact_notes`).

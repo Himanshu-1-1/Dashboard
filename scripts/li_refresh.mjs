@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Brings every LinkedIn list up to a new pair of data exports, inside GitHub Actions (.github/workflows/li-refresh.yml,
+// Brings every LinkedIn list up to a new pair of data exports, inside GitHub Actions (jobs/li-refresh.yml,
 // started by hand). The exports themselves never come here: what they say, and what a person decided while reading them,
 // arrives sealed as liexport.sealed.json on the liexport-snapshot branch (scripts/li_pack.py). The current lists are
 // opened with MAIL_KEY, merged by the rules in scripts/li_refresh_rules.mjs, checked, and written to --out for the

@@ -15,7 +15,7 @@ on:
       - 'scripts/lock_kdf.mjs'
       - 'scripts/draft_check.mjs'
       - 'scripts/mail_words.mjs'
-      - '.github/workflows/backend.yml'
+      - 'jobs/backend.yml'
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           node-version: '22'
 
       - name: Test the backend
-        run: node --test tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs tests/claude-api.test.mjs tests/draft-check.test.mjs tests/free-demo-list.test.mjs
+        run: node --test --test-reporter=./tests/quiet.mjs tests/ask-worker.test.mjs tests/logins.test.mjs tests/zoho-changes.test.mjs tests/marks.test.mjs tests/prefs.test.mjs tests/activity.test.mjs tests/legal.test.mjs tests/roles.test.mjs tests/round2-backend.test.mjs tests/boxbyte-backend.test.mjs tests/boxbyte-part.test.mjs tests/timer.test.mjs tests/demo-login.test.mjs tests/brand.test.mjs tests/learn-backend.test.mjs tests/ask-data.test.mjs tests/claude-api.test.mjs tests/draft-check.test.mjs tests/free-demo-list.test.mjs
 
       - name: Find or create the databases
         run: |
@@ -123,10 +123,10 @@ jobs:
           # A new version takes a few seconds to reach every edge; until it does, an older one answers without the
           # newest routes. Wait for the one this run deployed.
           for i in $(seq 1 24); do
-            echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" && break
+            echo "$health" | grep -q "\"build\":\"${BUILD_SHA:-$GITHUB_SHA}\"" && break
             sleep 5; health=$(curl -fsS --max-time 20 "$ASK_URL/health" || true)
           done
-          echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
+          echo "$health" | grep -q "\"build\":\"${BUILD_SHA:-$GITHUB_SHA}\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
           echo "Health: $health"
           echo "$health" | grep -q '"db":true' || { echo "::error::The Worker cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The Worker has no Claude API key."; exit 1; }

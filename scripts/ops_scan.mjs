@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The hourly ops job (Round 2, Hemang, Dec 11, 2026). Runs in .github/workflows/ops-scan.yml, never on a laptop and
+// The hourly ops job (Round 2, Hemang, Dec 11, 2026). Runs in jobs/ops-scan.yml, never on a laptop and
 // never in the page. It reads what the team's own lists need and Zoho does not hold:
 //
 //   tasks     for each teammate in scripts/ops_team.json (the Marketing, Legal and Accounting people): their WhatsApp

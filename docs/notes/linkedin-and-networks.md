@@ -1,6 +1,6 @@
 # LinkedIn exports, reviewed conversations and the two networks
 
-Files: `scripts/li_pack.py`, `scripts/li_refresh.mjs`, `scripts/li_refresh_rules.mjs`, `scripts/li_review_task.md`, `scripts/li_export.py`, `artifact/network.js`, `artifact/network.css`
+Files: `scripts/li_pack.py`, `scripts/li_refresh.mjs`, `scripts/li_refresh_rules.mjs`, `scripts/li_review_task.md`, `scripts/li_export.py`, `artifact/network.js`, `artifact/network.css`, `jobs/li-refresh.yml`
 
 Tests: `tests/li-refresh.test.mjs`
 

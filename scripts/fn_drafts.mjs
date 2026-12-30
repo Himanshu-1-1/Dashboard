@@ -55,7 +55,7 @@
 //   - A message never says again what our side already sent that person, nor in the same words what goes to someone else.
 //   Anyone else gets one when a teammate asks for it on the dashboard (backend/worker.js, kind `write`).
 //
-// Runs in .github/workflows/deal-signals.yml after the deal review, never on a laptop and never in the page.
+// Runs in jobs/deal-signals.yml after the deal review, never on a laptop and never in the page.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/fn_drafts.mjs --zoho review.json --in sealed/ --out out/
 //

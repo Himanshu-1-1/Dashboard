@@ -21,7 +21,7 @@
 // cos.sealed.json (the bot's history), drafts.sealed.json (who talks with them, on which channel, where things stand) and
 // wishes.sealed.json (the last run). Output: wish_drafts.json, a run row and one row a person and occasion; nothing is
 // written when no occasion is near. The workflow seals it onto the orphan wishes-snapshot branch. Runs in
-// .github/workflows/deal-signals.yml, never on a laptop and never in the page. Node standard library only.
+// jobs/deal-signals.yml, never on a laptop and never in the page. Node standard library only.
 import { constants, createDecipheriv, createPrivateKey, privateDecrypt } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

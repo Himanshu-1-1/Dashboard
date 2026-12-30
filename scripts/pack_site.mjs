@@ -17,13 +17,13 @@
 //   index.html       names the two, asks for them at the top, and has the white space and comments taken out of what is
 //                    written in the page itself.
 //
-// Nothing else changes. The files stay in the folder one by one: a page that cannot get the joined ones (an old copy of
-// the page just after a build, say) loads them instead. Sources stay as they are; only white space and comments go, so
-// an error in the console still names what it is about.
+// The files stay in the folder one by one: a page that cannot get the joined ones (an old copy of the page just after a
+// build, say) loads them instead. Anyone can open the address, and the code is private since Dec 30, 2026, so what goes
+// out, joined or one by one, has lost its remarks and the names used inside it. Sources stay as they are.
 //
-// When anything here fails, the site goes out as it was before this step, file by file, with a warning.
+// When joining fails, the site goes out file by file, with a warning; when esbuild is not there, as it was before this step.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,7 +87,7 @@ export function pack(html, { read, js, css, backend = '' }) {
   const files = { [`app.${id}.js`]: code, [`app.${cssId}.css`]: cssText + '\n' };
 
   /* in place of the run: the joined file, and the same scripts one by one when it did not arrive whole */
-  const apart = run.items.map((it) => (it.file ? `<script src="${it.file}"></script>` : `<script>${it.code}</script>`)).join('');
+  const apart = run.items.map((it) => (it.file ? `<script src="${it.file}"></script>` : `<script>${js(it.code, 'an inline script')}</script>`)).join('');
   let out = `${html.slice(0, run.start)}<script src="app.${id}.js"></script>\n<script>window.CC_PACKED||document.write(${inPage(apart)})</script>${html.slice(run.end)}`;
 
   /* The first stylesheet's place takes the joined one. Every other tag stays as an empty one, because rules such as
@@ -117,13 +117,26 @@ export function pack(html, { read, js, css, backend = '' }) {
   return { html: out, files, scripts: run.items.length, styles: styles.length };
 }
 
+/* What takes the remarks, the white space and, in a script, the names used inside it out of a file. What one script shares
+   with another is on `window` and keeps its name. */
+export function reducer() {
+  const esbuild = createRequire(join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'package.json'))('esbuild');
+  return (loader) => (text) => esbuild.transformSync(text, { loader, minifyWhitespace: true, minifyIdentifiers: loader === 'js', legalComments: 'none', charset: 'utf8' }).code.trim();
+}
+
+/* The page's own files, one by one, as they may go out. */
+export function reduceFiles(dir, less) {
+  const names = readdirSync(dir).filter((f) => /^[\w-]+\.(?:js|css)$/.test(f));
+  for (const f of names) { const p = join(dir, f); writeFileSync(p, less(f.endsWith('.js') ? 'js' : 'css')(readFileSync(p, 'utf8')) + '\n'); }
+  return names.length;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2];
   if (!dir) { console.error('usage: node scripts/pack_site.mjs <site folder>'); process.exit(1); }
+  let less = null;
   try {
-    const at = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo');
-    const esbuild = createRequire(join(at, 'package.json'))('esbuild');
-    const less = (loader) => (text) => esbuild.transformSync(text, { loader, minifyWhitespace: true, legalComments: 'none', charset: 'utf8' }).code.trim();
+    less = reducer();
     const page = join(dir, 'index.html');
     const before = readFileSync(page, 'utf8');
     const read = (f) => { const p = join(dir, f); if (!existsSync(p)) throw new Error(`the page names ${f}, which is not in ${dir}`); return readFileSync(p, 'utf8'); };
@@ -136,5 +149,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`Joined ${made.scripts} scripts and ${made.styles} stylesheets: ${Object.entries(made.files).map(([n, t]) => `${n} (${Math.round(t.length / 1024)} KB)`).join(', ')}; index.html ${Math.round(before.length / 1024)} to ${Math.round(made.html.length / 1024)} KB.`);
   } catch (err) {
     console.log(`::warning::The page's files were not joined (${String((err && err.message) || err).split('\n')[0]}); the site goes out with them one by one, which is slower to open.`);
+  }
+  if (less) {
+    try { console.log(`${reduceFiles(dir, less)} single files go out without remarks.`); } catch (err) { console.log(`::warning::The single files go out with their remarks (${String((err && err.message) || err).split('\n')[0]}).`); }
   }
 }

@@ -2,7 +2,9 @@
 
 The sales and operations dashboard of True Lean Solutions and TechTranspire (both Akhani LLC, Dallas-Fort Worth). The team signs in to see who to contact next in each campaign (B2B partners, the Founder Network, ICP prospects, Medical Courier, Box Byte), their meetings, deals, invoices and agreements, and can make a few confirmed changes to Zoho CRM from it.
 
-It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and nearly 30 other sources, and published encrypted, with a small Cloudflare Worker behind it for logins, changes to Zoho and Ask Claude. The repository is public.
+It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and nearly 30 other sources, and published encrypted, with a small Cloudflare Worker behind it for logins, changes to Zoho and Ask Claude.
+
+The code is here, in the private repository `True-Lean-Solutions/dashboard-code`. A small public one beside it, `True-Lean-Solutions/dashboard`, runs the jobs and serves the page, because GitHub does both for free only there. Anybody can read that one: its job files (written from `jobs/` here), its logs, its sealed `*-snapshot` branches and the page.
 
 **This file is the short version. What was decided, when, why and in whose words is in `docs/notes/`, one file per area: read the file for your area in the table below before changing anything in it.**
 
@@ -19,9 +21,10 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - Fetch data: `python3 scripts/fetch_zoho.py` (needs `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`)
 - Serve locally: `python3 -m http.server --directory site 8000`
 - Run the unit tests: `node --test tests/*.test.mjs`
-- See a branch on the live data without deploying it, looking only: push the branch, open any plain file of the live site in a browser signed in to the dashboard (`…/Dashboard/rowlinks.css`, so no script of the site runs), fetch `site/index.html` and each `artifact/` file of that commit from `raw.githubusercontent.com`, take out the plaintext data script tags, point the other `src` and `href` values at blob URLs of what was fetched, and `document.write` it. The session on that device opens the data. Press nothing that saves: the backend is the real one. A dataset the lock step works out itself is missing until a build carries it.
+- See a branch on the live data without deploying it, looking only: `npm ci --prefix demo --ignore-scripts`, then `node scripts/preview_page.mjs` puts its page, with no data and no remarks, on the `preview` branch of the public repository and prints the commit. Open any plain file of the live site in a browser signed in to the dashboard (`…/dashboard/rowlinks.css`, so no script of the site runs), fetch `index.html` and each file it names from `raw.githubusercontent.com/True-Lean-Solutions/dashboard/<commit>/`, take out the plaintext data script tags, point the other `src` and `href` values at blob URLs of what was fetched, and `document.write` it. The session on that device opens the data. Press nothing that saves: the backend is the real one. A dataset the lock step works out itself is missing until a build carries it.
 - Read the notes on one subject: `grep -rn '^## ' docs/notes` lists every entry; "see <title>" in a note means the entry with that heading.
-- Start a job by hand: `gh workflow run refresh.yml -R Himanshu-1-1/Dashboard --ref main` (the names are below), then `gh run watch`.
+- Start a job by hand: `gh workflow run refresh.yml -R True-Lean-Solutions/dashboard --ref main` (the names are below), then `gh run watch`.
+- After changing a file in `jobs/`: `node scripts/job_files.mjs <a clone of the public repository>`, push that clone, then push here; a job whose public file is not the one written from the code stops at once. `node scripts/job_files.mjs --steps refresh.yml` says which number in a log is which step.
 - Join the page's files as the build does: `npm ci --prefix demo --ignore-scripts`, then `node scripts/pack_site.mjs <a copy of site/ with artifact/ copied in and the data locked>`.
 - Build the standalone demo: `npm ci --prefix demo`, then `node demo/build.mjs <a folder outside the repository>`.
 - Build the free demo's page: the same install, then `node free-demo/build.mjs <a folder>`.
@@ -39,9 +42,10 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 | `free-demo/` | A page anyone can sign up on to try a made-up dashboard on their own sales process, with a Worker and a database of its own. It is no part of the dashboard. |
 | `tests/` | `node --test`, on made-up data only. |
 | `docs/notes/` | The project record, by area. |
-| `.github/workflows/` | The jobs below. |
+| `jobs/` | The jobs below as they are written: when each runs, what it is handed and what its steps do. |
+| `.github/workflows/` | `start-jobs.yml`, the one workflow of this repository: it starts the jobs a push to `main` calls for. |
 
-| Workflow | When | What it does |
+| Job | When | What it does |
 |---|---|---|
 | `refresh.yml` | Hourly, every push to `main`, and when another job asks | Pulls Zoho, adds the snapshot branches, locks and publishes the site |
 | `backend.yml` | A push to `main` that touches `backend/` | Tests and deploys the Worker, then checks it |
@@ -84,8 +88,8 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 | [chief-of-staff-feed.md](docs/notes/chief-of-staff-feed.md) (37 KB) | The bot's history (email, chats, calls, calendars): how it reaches the dashboard and is put in order before anything reads it | `scripts/cos_feed.mjs`, `feed_derive.mjs`, `mail_words.mjs`, `scrub_rules.mjs`, `artifact/cos.js` |
 | [zoho-changes.md](docs/notes/zoho-changes.md) (13 KB) | Anything the dashboard writes to Zoho, and the buttons that ask for it | `backend/zoho.js`, `backend/newcontact.js`, `artifact/zoho-change.js` |
 | [logins-and-roles.md](docs/notes/logins-and-roles.md) (34 KB) | Who can sign in, what each login may see and do, the keys, the Logins screen, the activity log | `backend/logins.js`, `scope.js`, `activity.js`, `prefs.js`, `artifact/users.js`, `artifact/activity.js`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs` |
-| [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (23 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `.github/workflows/` |
-| [build-and-lock.md](docs/notes/build-and-lock.md) (23 KB) | Fetching, sealing, locking and publishing the data, and the page's data layer | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, the data layer of `site/index.html`, `refresh.yml` |
+| [claude-and-jobs.md](docs/notes/claude-and-jobs.md) (23 KB) | Anything that calls Claude, a model or its price, a job's schedule, running out of credit | `scripts/claude_*.mjs`, `backend/models.js`, `backend/timer.js`, `jobs/` |
+| [build-and-lock.md](docs/notes/build-and-lock.md) (23 KB) | Fetching, sealing, locking and publishing the data, the page's data layer, and how the private code and the public jobs work together | `scripts/fetch_zoho.py`, `scripts/seal.mjs`, `scripts/lock_site.mjs`, `scripts/pack_site.mjs`, `scripts/job_*.mjs`, `scripts/start_jobs.mjs`, the data layer of `site/index.html`, `jobs/` |
 | [page-shell.md](docs/notes/page-shell.md) (34 KB) | What every tab shares: the menu, the list of sections beside the page, tables, colors, freshness, and what makes the page slow | `artifact/nav.js`, `rail.js`, `glass.js`, `health.js`, `rowlinks.js`, `fast-dates.js`, the styles of `site/index.html` |
 | [demo.md](docs/notes/demo.md) (34 KB) | Anything a prospect may see | `demo/`, `scripts/demo_profile.mjs`, `artifact/brand*.js`, `backend/brand.js`, `backend/site_logo.js` |
 | [free-demo.md](docs/notes/free-demo.md) (14 KB) | The free demo anyone can sign up for, its one email and the Microsoft 365 app behind it, and the team's list of who signed up | `free-demo/`, `free-demo.yml`, `backend/freedemo.js`, `artifact/free-demo.js` |
@@ -96,7 +100,7 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - Work on a preview branch. **A push to `main` deploys**, and so does a merge: it needs Hemang's yes, asked for in so many words. Pushing any other branch publishes nothing.
 - Every change adds an entry to the notes file of its area (not here): the date, what was asked in the words it was asked in, the rule that was built, what it replaces, what was checked, what is not known, and how to undo it. Update **How it stands** at the top of that file when a rule changes. This file changes only when something here stops being true, and stays under 40,000 characters.
 - Say what a change will cost before making it when it has Claude write things again.
-- No real person, company, message or agreement in the repository, a test, a commit message or a note's example: it is public. Refer to people by role.
+- No real person, company, message or agreement in the repository, a test, a commit message or a note's example, private as it is: more people may be given it one day, and the page and the job logs are public. Refer to people by role.
 - Undoing is part of the design: most cards are a script and a stylesheet that can be dropped from `refresh.yml` and `site/index.html`.
 
 ## Conventions
@@ -118,7 +122,7 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - Compare times with `Date.parse`, never as text: Zoho's offsets move with daylight saving.
 
 **The page**
-- A new script for the page goes in four places: the `cp` line of `refresh.yml`, `.gitignore`, a tag in `site/index.html`, and `LEFT_OUT` in `demo/build.mjs` if a prospect should not get it. It is one closed function that declares nothing at its top level, or it cannot be joined with the others.
+- A new script for the page goes in four places: the `cp` line of `jobs/refresh.yml`, `.gitignore`, a tag in `site/index.html`, and `LEFT_OUT` in `demo/build.mjs` if a prospect should not get it. It is one closed function that declares nothing at its top level, or it cannot be joined with the others.
 - Never build a date or number formatter inside a function that runs for every row.
 - Pass the tab's id to `dash.onData(fn, tab)` so it draws only while its tab is open. What one tab publishes for another needs an entry in `TAB_NEEDS`.
 - A new section on the B2B tab needs its id and a short name in `PLACE` (`artifact/b2b-work.js`), and one on the Founder Network tab its id in `PLACE` (`artifact/fn-today.js`). On every other tab the list beside the page (`artifact/rail.js`) finds a new card by its heading. A link to a section goes through `CC_REVEAL(id)`.
@@ -135,7 +139,9 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 
 ## Hard constraints
 
-- Never commit `site/data.js`, `site/boxbyte.js`, `site/courier.js`, `site/research.js` or any Zoho credentials to `main`. The `courier-snapshot` branch (orphan, single commit, force-pushed) never carries email addresses, phone numbers or people's names. The `boxbyte-snapshot` branch (orphan, single commit, force-pushed) holds the Box Byte batch file; it never carries LinkedIn/Sales Navigator URLs or review notes. The `research-snapshot` branch (orphan, single commit, force-pushed) carries only public professional details (name, title, company, LinkedIn profile, source); never emails, phone numbers or addresses. Secrets live in GitHub Actions secrets only. The `data-snapshot` branch (Oct 13, 2026) was a stopgap from before the lock and held a readable `data.js`; the site build no longer falls back to it and the branch was deleted in GitHub (both Dec 16, 2026). Never put readable data on any branch again, as a stopgap or otherwise: with no Zoho secrets the build fails and the site keeps its last copy.
+The `*-snapshot` branches below are in the public repository, where anybody can read them: each entry says what its branch may carry.
+
+- Never commit `site/data.js`, `site/boxbyte.js`, `site/courier.js`, `site/research.js` or any Zoho credentials to `main`. The `courier-snapshot` branch (orphan, single commit, force-pushed) never carries email addresses, phone numbers or people's names. The `boxbyte-snapshot` branch (orphan, single commit, force-pushed) holds the Box Byte batch file; it never carries LinkedIn/Sales Navigator URLs or review notes. The `research-snapshot` branch (orphan, single commit, force-pushed) carries only public professional details (name, title, company, LinkedIn profile, source); never emails, phone numbers or addresses. Secrets live in GitHub Actions secrets only. The `data-snapshot` branch (Oct 13, 2026) was a stopgap from before the lock and held a readable `data.js`; the site build no longer falls back to it and the branch was deleted in GitHub (both Dec 16, 2026). Never put readable data on any branch of either repository again, as a stopgap or otherwise: with no Zoho secrets the build fails and the site keeps its last copy.
 - Meetings with no linked contact are published without titles (`redact_unlinked_meetings`); the calendar includes personal events.
 - The Zoho client is read-only (`ZohoCRM.coql.READ,ZohoCRM.modules.READ`). Don't add write scopes. The only write connection is the backend's own (`ZOHO_WRITE_` secrets), used by `backend/zoho.js` for the named change kinds and by `backend/boxbyte.js` for Box Byte's leads (new contacts with their companies, edits to contacts tagged BoxByte, notes); it has no delete scope and is never used from the page, a workflow step or a script.
 - The `shruti-snapshot` branch (orphan, single commit, force-pushed) carries only `shruti.sealed.json`.
@@ -162,7 +168,7 @@ It is a static page on GitHub Pages, rebuilt at least every hour from Zoho and n
 - The `sheet-snapshot` branch (orphan, single commit) carries only `sheet.sealed.json`, the 90-day sheet's Follow up B2B names through Dec 4, 2026 and its New B2B Partners Introduced names through Dec 1, 2026; they name people, so they never travel in plaintext.
 - The `cos-snapshot` branch (orphan, single commit, force-pushed hourly from Hemang's laptop) carries only `cos.sealed.json`. The Chief of Staff feed never travels in plaintext, never includes what the bot labels personal or family, and never changes anything in `C:\chief-of-staff`.
 - The `lidm-snapshot` branch (orphan, single commit, force-pushed) carries only `lidm.sealed.json`; LinkedIn message text never leaves the scratch folder, and the reviewed notes travel only sealed.
-- The `mail-snapshot`, `linkedin-snapshot` and `p3-snapshot` branches (orphan, single commit, force-pushed) carry only Zoho contact IDs, dates, counts, flags and our own mailbox names: never names, email addresses, LinkedIn URLs, subjects or message text. The repo is public, so anything else private travels sealed or not at all.
+- The `mail-snapshot`, `linkedin-snapshot` and `p3-snapshot` branches (orphan, single commit, force-pushed) carry only Zoho contact IDs, dates, counts, flags and our own mailbox names: never names, email addresses, LinkedIn URLs, subjects or message text. That repository is public, so anything else private travels sealed or not at all.
 - A demo login (role Demo) is handed only the demo part's key: a made-up firm built by the site build from counts of the real data, never a real record, name or amount. The counts and the real names used to keep the made-up names clear of them stay inside the build and are never written to the part, a log line or a branch. A demo login reaches the real backend only to sign in, check its session, sign out, send its visit tally and read its own look (the logo, company name and accent a manager set for it); never Zoho, never the Anthropic API.
 - The free demo (`free-demo/`) is open to strangers, so nothing of ours is within its reach: its Worker has no key to the data, no Zoho connection, no Claude key and no way into the dashboard's database, and its page is never served from the dashboard's own address, where it could read a teammate's sign-in. It keeps a visitor's name, email address, setup, logo and visits, shows them only to logins that hold all the data, and never writes them to Zoho by itself. Its page names nobody of ours, no client and no sales method.
 - A demo login's look is set only by a login that manages logins. The backend reads only the public website a manager typed, over https, never an address inside a network, and keeps the logo only as a PNG the manager's browser drew. A prospect's name, site or logo never goes into the repo, a test fixture, a commit message or this file.

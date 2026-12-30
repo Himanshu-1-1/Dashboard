@@ -3,7 +3,7 @@
    Dec 23, 2026), so an answer can run to paragraphs and lists and is drawn that way; the most important thing comes
    first in each, for whoever has two minutes. The heading said The 3-minute brief until then.
 
-   The briefs are dataset `meet_briefs`, written by scripts/meeting_briefs.mjs in .github/workflows/meeting-briefs.yml
+   The briefs are dataset `meet_briefs`, written by scripts/meeting_briefs.mjs in jobs/meeting-briefs.yml
    (Claude, from everything on record with the person, plus a web lookup of their company) for everyone with a meeting
    booked from two days back through the next seven. This file only shows them, in two places:
      - at the top of the contact brief (search.js), for a person who has one;

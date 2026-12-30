@@ -1,6 +1,6 @@
 # Calls to Claude, their cost, and the timer that starts the jobs
 
-Files: `scripts/claude_api.mjs`, `scripts/claude_plan.mjs`, `backend/models.js`, `backend/timer.js`
+Files: `scripts/claude_api.mjs`, `scripts/claude_plan.mjs`, `backend/models.js`, `backend/timer.js`, `jobs/deal-signals.yml`
 
 Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.test.mjs`
 
@@ -11,7 +11,8 @@ Tests: `tests/claude-api.test.mjs`, `tests/claude-plan.test.mjs`, `tests/timer.t
 - A prompt version (`PROMPT_V`, `MERGE_V`) that goes up has everything written again. Say what that costs before doing it: a normal day is about $5, a rewrite of everyone $13 to $25 or more.
 - The jobs write through Hemang's Claude Ultra plan first, and API credit is kept for what only it can pay for: Ask Claude, Legal review, Write one now and web searches ("The Claude plan first" below). The secret `CLAUDE_CODE_OAUTH_TOKEN` is set since Dec 24, 2026 and lasts a year: a new one is due before Dec 24, 2027. The repository variable `CLAUDE_FIRST=api` puts credit first again.
 - By hand, `deal-signals.yml` runs one `part` alone (messages, deals, missed, calls) and, like `ops-scan.yml`, takes as much of the Claude plan as it gives `until` a set time. See The daily jobs by hand.
-- Cloudflare's timer (`backend/timer.js`) starts the jobs, because GitHub starts scheduled runs late or not at all. It needs the token in `REFRESH_GH_TOKEN`, which ends on Dec 14, 2027.
+- Cloudflare's timer (`backend/timer.js`) starts the jobs, because GitHub starts scheduled runs late or not at all. It needs the token in `REFRESH_GH_TOKEN`.
+- The jobs run in the public repository and are written in `jobs/` here. What that means for changing one, and the token they need, is in [The code in a private repository, the jobs in a public one](build-and-lock.md#the-code-in-a-private-repository-the-jobs-in-a-public-one). Their logs are public: counts only.
 
 **Also changed by**
 
@@ -125,7 +126,7 @@ The share each run has of the plan (80 answers for messages) is right for a sche
 - **A run from a branch writes to the same place as `main`.** The branch had read some histories better and written those messages again; the daily run on `main` two hours later read them the old way, took the messages for out of date and wrote 46 of them again by the old rules, and one person the branch had found was off the list.
   So a branch that changes how a history is read is merged before the next 4:15 PM IST run, or the messages are run once more after the merge.
 
-*Started like this:* `gh workflow run deal-signals.yml -R Himanshu-1-1/Dashboard --ref main -f part=messages -f until=2026-12-24T08:56:30Z`
+*Started like this:* `gh workflow run deal-signals.yml -R True-Lean-Solutions/dashboard --ref main -f part=messages -f until=2026-12-24T08:56:30Z`
 
 **What ran that afternoon**, all on the plan, with nothing left waiting and nothing failed: the hourly scan's 50 pieces, briefs for the 15 people with a meeting from Dec 22 to 31 (14 written), 99 people read for missed follow-ups, 394 records in the deal review, 5 calls scored, and the messages (see [Everyone's message written in one afternoon](suggested-messages.md#everyones-message-written-in-one-afternoon)).
 The largest run, 1,019 answers in nine minutes with 7.8 million tokens read, never met the plan's limit, so the 80 answers a day the messages have on `main` are a choice and not what the plan allows.

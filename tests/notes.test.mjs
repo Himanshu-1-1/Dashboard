@@ -43,7 +43,7 @@ test('every pointer from one notes file to another finds its entry', () => {
 
 test('every file of the page, the jobs, the backend and the demo has a notes file that covers it', () => {
   const covered = new Set([...notes.values()].flatMap((t) => (t.split('\n').find((l) => l.startsWith('Files: ')) || '').match(/`[^`]+`/g) || []).map((x) => x.slice(1, -1)));
-  const code = ['artifact', 'integration', 'integration/kinds', 'integration/connectors', 'scripts', 'backend', 'demo', 'free-demo', 'free-demo/page', 'free-demo/worker'].flatMap((d) => readdirSync(join(root, d), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => `${d}/${e.name}`))
+  const code = ['artifact', 'jobs', 'integration', 'integration/kinds', 'integration/connectors', 'scripts', 'backend', 'demo', 'free-demo', 'free-demo/page', 'free-demo/worker'].flatMap((d) => readdirSync(join(root, d), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => `${d}/${e.name}`))
     .filter((p) => !/package-lock\.json$|\.pyc$|\.DS_Store$/.test(p));
   assert.deepEqual(code.filter((p) => !covered.has(p)), [], 'add it to the Files line of the notes file it belongs to');
   assert.deepEqual([...covered].filter((p) => !/^(site|\.github)\//.test(p) && !code.includes(p)), [], 'named in docs/notes but no longer in the repository');

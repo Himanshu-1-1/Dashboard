@@ -47,7 +47,7 @@ The connection is the secrets `ZOHO_WRITE_CLIENT_ID`, `ZOHO_WRITE_CLIENT_SECRET`
 
 **The dashboard's own Zoho client (`fetch_zoho.py`) stays read-only.**
 With the optional secret `REFRESH_GH_TOKEN` (a GitHub token allowed to start workflows on this repo) a change asks GitHub to run `refresh.yml`, at most once every `REFRESH_MIN_GAP` = 5 minutes, a later change inside the gap being picked up by the next `GET /changes`; without it the site catches up on the hourly build.
-`.github/workflows/cf-check.yml` reports whether `DASH_USERS` parses and whether the Zoho write token refreshes, with its scopes, and prints no value.
+`jobs/cf-check.yml` reports whether `DASH_USERS` parses and whether the Zoho write token refreshes, with its scopes, and prints no value.
 A multi-select is written whole, so for `contact_roles` a value Zoho holds that is outside the list (Vendor, say) is kept as it is and only the listed values change.
 Tests: `tests/zoho-changes.test.mjs` (13, a fake Zoho and a fake GitHub; 212 pass).
 

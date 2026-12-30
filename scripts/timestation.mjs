@@ -6,7 +6,7 @@
      node scripts/timestation.mjs <out dir>
 
    Needs TIMESTATION_API_KEY (Settings, API Keys in TimeStation). Writes ts_people.json, ts_depts.json, ts_hours.json
-   and ts_run.json into <out dir>, for .github/workflows/timestation.yml to seal. Without the key, or when TimeStation
+   and ts_run.json into <out dir>, for jobs/timestation.yml to seal. Without the key, or when TimeStation
    does not answer, it writes only the run row saying why, so the page tells "not read" apart from "no hours".
 
    What leaves TimeStation, field by field (cleanEmployee, cleanDept, hoursOf): employee id, name, title, primary

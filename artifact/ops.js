@@ -1,5 +1,5 @@
 /* Round 2 (Hemang, Dec 11, 2026): each person's own work, gathered every hour by the ops job (scripts/ops_scan.mjs,
-   .github/workflows/ops-scan.yml) and drawn here.
+   jobs/ops-scan.yml) and drawn here.
 
    My day, "Your tasks": a login's own tasks (dataset my_tasks, only ever in that person's own part of the data, opened
    with a key only their login is handed): Jira issues assigned to them, what their WhatsApp chats say they have to do,

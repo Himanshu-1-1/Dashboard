@@ -26,7 +26,7 @@ on:
       - 'artifact/day-list.css'
       - 'artifact/myday.css'
       - 'artifact/meetbrief.css'
-      - '.github/workflows/free-demo.yml'
+      - 'jobs/free-demo.yml'
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
       - name: Test it
         run: |
           npm ci --prefix demo --ignore-scripts
-          node --test tests/free-demo.test.mjs tests/free-demo-page.test.mjs tests/brand.test.mjs
+          node --test --test-reporter=./tests/quiet.mjs tests/free-demo.test.mjs tests/free-demo-page.test.mjs tests/brand.test.mjs
 
       - name: Build the page
         run: node free-demo/build.mjs free-demo/worker/public
@@ -104,11 +104,11 @@ jobs:
           health=""
           for i in $(seq 1 60); do
             health=$(curl -fsS --max-time 20 "$DEMO_URL/health" 2>/dev/null || true)
-            echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" && break
+            echo "$health" | grep -q "\"build\":\"${BUILD_SHA:-$GITHUB_SHA}\"" && break
             sleep 10
           done
           echo "Health: $health"
-          echo "$health" | grep -q "\"build\":\"$GITHUB_SHA\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
+          echo "$health" | grep -q "\"build\":\"${BUILD_SHA:-$GITHUB_SHA}\"" || { echo "::error::The version this run deployed is not the one answering."; exit 1; }
           echo "$health" | grep -q '"db":true' || { echo "::error::The free demo cannot reach its database."; exit 1; }
           echo "$health" | grep -q '"key":true' || { echo "::error::The free demo has no key."; exit 1; }
           # In an address's first minutes some of Cloudflare's servers do not know the Worker yet and answer 404 themselves

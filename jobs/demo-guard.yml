@@ -9,7 +9,7 @@ name: Demo leak guard
 on:
   push:
     branches: [main, demo-preview]
-    paths: ['demo/**', 'site/index.html', 'artifact/**', '.github/workflows/demo-guard.yml']
+    paths: ['demo/**', 'site/index.html', 'artifact/**', 'jobs/demo-guard.yml']
   schedule:
     - cron: '5 13 * * *'
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
       - name: Install the demo's build tool
         run: npm ci --prefix demo --no-audit --no-fund
       - name: Test the made-up world
-        run: node --test tests/demo-world.test.mjs
+        run: node --test --test-reporter=./tests/quiet.mjs tests/demo-world.test.mjs
       - name: Build the demo
         run: node demo/build.mjs demo-out
       - name: Pull the real CRM onto the runner

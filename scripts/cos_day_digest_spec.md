@@ -32,7 +32,7 @@ Message next: 12 people. Top 3: Jo Bell, Max Orr, Di Chen
 90-day target: $5,200 of $82,500 closed, 37 working days left
 Partner meetings this week: 4 held, 2 booked of 15
 
-Open My day: https://himanshu-1-1.github.io/Dashboard/#myday
+Open My day: https://true-lean-solutions.github.io/dashboard/#myday
 ```
 
 Rules for the text:

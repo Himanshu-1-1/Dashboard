@@ -1,6 +1,6 @@
 # The demo: made-up data, demo logins and a prospect's own look
 
-Files: `demo/world.js`, `demo/demo-pre.js`, `demo/demo.js`, `demo/demo.css`, `demo/run_world.mjs`, `demo/names.mjs`, `demo/build.mjs`, `demo/guard.mjs`, `demo/deploy.yml`, `demo/package.json`, `scripts/demo_profile.mjs`, `backend/brand.js`, `backend/site_logo.js`, `artifact/brand.js`, `artifact/brand-rules.js`, `artifact/brand.css`
+Files: `demo/world.js`, `demo/demo-pre.js`, `demo/demo.js`, `demo/demo.css`, `demo/run_world.mjs`, `demo/names.mjs`, `demo/build.mjs`, `demo/guard.mjs`, `demo/deploy.yml`, `demo/package.json`, `scripts/demo_profile.mjs`, `backend/brand.js`, `backend/site_logo.js`, `artifact/brand.js`, `artifact/brand-rules.js`, `artifact/brand.css`, `jobs/demo-guard.yml`
 
 Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.test.mjs`, `tests/brand-rules.test.mjs`
 
@@ -21,6 +21,7 @@ Tests: `tests/demo-world.test.mjs`, `tests/demo-login.test.mjs`, `tests/brand.te
 - [A glass look for what floats above the page](page-shell.md#a-glass-look-for-what-floats-above-the-page): how a prospect's color shows in it
 - [One list of meetings](integration-layer.md#one-list-of-meetings): the made-up firm writes its meetings in the live style, and a test compares the two
 - [Where we talk: the count, the column and the filter](where-we-talk.md#where-we-talk-the-count-the-column-and-the-filter): some of the made-up Founder Network talk with us on WhatsApp or by text, told from their id so that nothing else in the firm moves
+- [The code in a private repository, the jobs in a public one](build-and-lock.md#the-code-in-a-private-repository-the-jobs-in-a-public-one): what the entries below leave open about a private repository and an address that names it
 
 Oldest first below; where two entries disagree, the newer one stands.
 
@@ -51,7 +52,7 @@ The reload button and the Medical Courier overview card are hidden; the heading 
 
 **The AI with no model** (`window.__DEMO_ASK__`): the suggested questions on each tab are answered from the page's own data (who is waiting on us from `CC_NOTES.actionItems`, partners going quiet from `mtg_people`, this week's meetings from `mt3_meetings`, stale deals, missing amounts, closest to signing); a question about one person reads their notes, meetings and mail; a message revision is shorter, warmer, more formal or ends on a question; Find a resource's AI search reads the request with the page's own engine (`CC_SMART.localIntent`) and ranks the shortlist from the record lines it sends, so every pick cites lines on the page; anything else gets the line that the full build answers anything.
 
-*Leak guard* (`demo/guard.mjs`, `.github/workflows/demo-guard.yml`: push to main touching `demo/`, `artifact/` or index.html, daily at 13:05 UTC, by hand): builds the demo, pulls the real CRM onto the runner, runs `world.js` in a sandbox and fails when any person, company or web domain the demo can show matches the CRM, when a data file is in the build, or when a team email address appears; it prints counts and the first 10 hex of each match's SHA-256, never a name, and deletes the real data.
+*Leak guard* (`demo/guard.mjs`, `jobs/demo-guard.yml`: push to main touching `demo/`, `artifact/` or index.html, daily at 13:05 UTC, by hand): builds the demo, pulls the real CRM onto the runner, runs `world.js` in a sandbox and fails when any person, company or web domain the demo can show matches the CRM, when a data file is in the build, or when a team email address appears; it prints counts and the first 10 hex of each match's SHA-256, never a name, and deletes the real data.
 It checks Zoho contacts and accounts, not the LinkedIn exports.
 
 *Publishing*: the `tls-dashboard-demo` repo's own workflow (copy kept as `demo/deploy.yml`) finds the newest Dashboard commit the guard passed (public API, no secret), builds it with `demo/build.mjs` and deploys GitHub Pages, daily and by hand; the demo needs no daily rebuild for its dates.

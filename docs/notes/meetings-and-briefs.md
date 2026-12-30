@@ -1,6 +1,6 @@
 # Meetings and meeting briefs
 
-Files: `artifact/upcoming.js`, `artifact/upcoming.css`, `artifact/meetbrief.js`, `artifact/meetbrief.css`, `scripts/meeting_briefs.mjs`, `scripts/meeting_brief_rules.mjs`, `scripts/b2b_ff.py`, `scripts/b2b_briefs.py`, `scripts/b2b_briefs_task.md`, `scripts/ff_summaries.py`, `scripts/ff_summaries_task.md`
+Files: `artifact/upcoming.js`, `artifact/upcoming.css`, `artifact/meetbrief.js`, `artifact/meetbrief.css`, `scripts/meeting_briefs.mjs`, `scripts/meeting_brief_rules.mjs`, `scripts/b2b_ff.py`, `scripts/b2b_briefs.py`, `scripts/b2b_briefs_task.md`, `scripts/ff_summaries.py`, `scripts/ff_summaries_task.md`, `jobs/meeting-briefs.yml`
 
 Tests: `tests/meetings.test.mjs`, `tests/meeting-briefs.test.mjs`, `tests/meeting-briefs-job.test.mjs`, `tests/meetbrief-view.test.mjs`, `tests/feed-derive.test.mjs`
 
@@ -43,7 +43,7 @@ Tests (outside the repo): 4 assertions added to `/tmp/zc/t-se2.cjs` (44).
 
 **Meeting briefs** (no part has a word limit since Dec 23, 2026, and Claude Opus 5.6 writes them: see Claude Opus 5.6, email drafts, briefs and lookups. Hemang, Dec 9, 2026, from Mack's "Akhani Meeting Prep" handoff and the Partner Discovery Document sample; his answers that day: the dashboard writes them, shown in both Meetings today and coming up and the contact brief, for everyone with a meeting booked whoever owns them, personal notes in, NeoSapien out, company looked up on the web, the dashboard's own meeting count, scores proposed by Claude, the dialog's existing look; built on branch `meeting-brief-preview`).
 
-*Job*: `scripts/meeting_briefs.mjs` with its pure rules in `scripts/meeting_brief_rules.mjs`, run by `.github/workflows/meeting-briefs.yml` three times a day (11:40, 17:40 and 00:40 UTC = 5:40 AM, 11:40 AM and 6:40 PM Central in standard time; also by hand).
+*Job*: `scripts/meeting_briefs.mjs` with its pure rules in `scripts/meeting_brief_rules.mjs`, run by `jobs/meeting-briefs.yml` three times a day (11:40, 17:40 and 00:40 UTC = 5:40 AM, 11:40 AM and 6:40 PM Central in standard time; also by hand).
 It reads `python scripts/fetch_zoho.py --set briefs` (new set: `brief_people` = every contact with no address or phone, `brief_events` = Meetings linked to a person from 400 days back, `brief_tasks` = tasks on people that are open or were closed in the last 180 days, `brief_accounts` = company websites, plus `review_deals`, `contact_notes`, `sign_docs` and `wa_threads`; a join link is turned into online or in person inside the fetch and never written out) and the sealed `cos` (feed, team calendars, `b2b_cal`), `ffsum`, `lidm` and `shruti` files.
 
 **Who gets one**: a Zoho contact with a meeting from `BACK_DAYS` = 2 days back through `AHEAD_DAYS` = 7 ahead (Central-time days), from a Zoho Meeting linked to them, `b2b_cal`, or the feed's calendar meetings (so a non-B2B person whose meeting is only on Outlook gets a brief, though the Meetings card does not list that row); the same meeting in two sources within 15 minutes is one; a cancelled copy never counts.

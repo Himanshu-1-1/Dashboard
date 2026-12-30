@@ -1,6 +1,6 @@
 # Logins, roles and the activity log
 
-Files: `backend/logins.js`, `backend/scope.js`, `backend/activity.js`, `backend/prefs.js`, `artifact/users.js`, `artifact/users.css`, `artifact/activity.js`, `artifact/activity.css`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs`
+Files: `backend/logins.js`, `backend/scope.js`, `backend/activity.js`, `backend/prefs.js`, `artifact/users.js`, `artifact/users.css`, `artifact/activity.js`, `artifact/activity.css`, `scripts/lock_kdf.mjs`, `scripts/data_parts.mjs`, `jobs/cf-check.yml`
 
 Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs`, `tests/prefs.test.mjs`, `tests/lock-site.test.mjs`
 
@@ -24,6 +24,7 @@ Tests: `tests/logins.test.mjs`, `tests/roles.test.mjs`, `tests/activity.test.mjs
 - [Dec 24, 2026: the shared passcode retired, and the repository private for 38 minutes](build-and-lock.md#dec-24-2026-the-shared-passcode-retired-and-the-repository-private-for-38-minutes)
 - [The menu: five sections, and under them only the open one's tabs](page-shell.md#the-menu-five-sections-and-under-them-only-the-open-ones-tabs)
 - [A free demo on the visitor's own process](free-demo.md#a-free-demo-on-the-visitors-own-process): its visitors are no logins of the dashboard, and the only people who get a password by email
+- [The code in a private repository, the jobs in a public one](build-and-lock.md#the-code-in-a-private-repository-the-jobs-in-a-public-one): a new address, where everyone signs in once more
 
 Oldest first below; where two entries disagree, the newer one stands.
 

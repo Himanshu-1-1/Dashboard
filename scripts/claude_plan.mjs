@@ -105,7 +105,7 @@ export function makePlan({ env = process.env, parallel = Number(env.CLAUDE_PLAN_
   return { ask: (req) => new Promise((resolve, reject) => { line.push(() => { one(req).then(resolve, reject).finally(() => { busy -= 1; next(); }); }); next(); }) };
 }
 
-/* `node scripts/claude_plan.mjs check` (.github/workflows/cf-check.yml): is the token there, and does it open the plan?
+/* `node scripts/claude_plan.mjs check` (jobs/cf-check.yml): is the token there, and does it open the plan?
    One short question to the plan; prints the verdict and never a value. */
 if (process.argv[2] === 'check' && process.argv[1] && full(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const plan = makePlan({ tries: 2, timeout: 120000 });

@@ -22,7 +22,7 @@
 // at most COACH_MAX_CALLS (4) are researched per run, never-researched first, then those under an older rule, so a
 // new list fills in over a few days and then costs a few calls a day. No voice fills a weak point: one point a person
 // or site in a run, SET.perVoice kept (the first run under the source rule took 23 of 29 points from two people).
-// Runs in .github/workflows/deal-signals.yml.
+// Runs in jobs/deal-signals.yml.
 //
 //   ANTHROPIC_API_KEY=... MAIL_KEY=... node scripts/coach_research.mjs --in sealed/ --out out/
 //

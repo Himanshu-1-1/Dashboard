@@ -1,6 +1,6 @@
 # The free demo: anyone signs up and tries it on their own sales process
 
-Files: `free-demo/build.mjs`, `free-demo/settings.json`, `free-demo/mark.png`, `free-demo/page/page.html`, `free-demo/page/fd.css`, `free-demo/page/model.js`, `free-demo/page/world.js`, `free-demo/page/ui.js`, `free-demo/page/panel.js`, `free-demo/page/after.js`, `free-demo/page/net.js`, `free-demo/page/logo.js`, `free-demo/page/door.js`, `free-demo/worker/worker.js`, `free-demo/worker/mail.js`, `free-demo/worker/check_mail.mjs`, `free-demo/worker/schema.sql`, `free-demo/worker/wrangler.toml`, `backend/freedemo.js`, `scripts/d1_id.mjs`, `artifact/free-demo.js`, `artifact/free-demo.css`, `.github/workflows/free-demo.yml`
+Files: `free-demo/build.mjs`, `free-demo/settings.json`, `free-demo/mark.png`, `free-demo/page/page.html`, `free-demo/page/fd.css`, `free-demo/page/model.js`, `free-demo/page/world.js`, `free-demo/page/ui.js`, `free-demo/page/panel.js`, `free-demo/page/after.js`, `free-demo/page/net.js`, `free-demo/page/logo.js`, `free-demo/page/door.js`, `free-demo/worker/worker.js`, `free-demo/worker/mail.js`, `free-demo/worker/check_mail.mjs`, `free-demo/worker/schema.sql`, `free-demo/worker/wrangler.toml`, `backend/freedemo.js`, `scripts/d1_id.mjs`, `artifact/free-demo.js`, `artifact/free-demo.css`, `jobs/free-demo.yml`
 
 Tests: `tests/free-demo.test.mjs`, `tests/free-demo-page.test.mjs`, `tests/free-demo-list.test.mjs`
 

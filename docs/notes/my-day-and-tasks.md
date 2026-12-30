@@ -1,6 +1,6 @@
 # My day, each person's tasks, and I sent it
 
-Files: `artifact/myday.js`, `artifact/myday.css`, `artifact/day-list.js`, `artifact/day-list.css`, `artifact/marks.js`, `artifact/marks.css`, `artifact/ops.js`, `artifact/ops.css`, `artifact/phone.js`, `artifact/phone.css`, `backend/marks.js`, `backend/work.js`, `scripts/ops_scan.mjs`, `scripts/ops_rules.mjs`, `scripts/ops_team.json`
+Files: `artifact/myday.js`, `artifact/myday.css`, `artifact/day-list.js`, `artifact/day-list.css`, `artifact/marks.js`, `artifact/marks.css`, `artifact/ops.js`, `artifact/ops.css`, `artifact/phone.js`, `artifact/phone.css`, `backend/marks.js`, `backend/work.js`, `scripts/ops_scan.mjs`, `scripts/ops_rules.mjs`, `scripts/ops_team.json`, `jobs/ops-scan.yml`
 
 Tests: `tests/myday.test.mjs`, `tests/day-list.test.mjs`, `tests/marks.test.mjs`, `tests/ops-rules.test.mjs`, `tests/ops-view.test.mjs`, `tests/round2-backend.test.mjs`, `tests/phone.test.mjs`
 
@@ -88,7 +88,7 @@ Settings that name phone numbers live only in the laptop's `cos_feed.config.json
 New: `feed.chat_names` (WhatsApp chat names by item key) and `inbox.sealed.json`, the automated finance and e-signature mail the feed otherwise leaves out: from billing, banking, tax and signing services by sender domain (`INBOX_FIN`, `INBOX_SIGN`) or by subject words (`INBOX_SUBJECT`), never payroll or pay (`INBOX_PAY` domains and `INBOX_PAY_WORDS` in the subject, the first 1,500 characters or an attachment), never sign-in codes, newsletters or recruiting mail that says contract in the job sense, never meal or ride receipts or Jira mail; one copy per message; text cut at 8,000 characters, attachment text at 20,000.
 It is pushed to the orphan `inbox-snapshot` branch only when it changes, and only the hourly ops job opens it: the site build never copies it.
 
-**The job** (`scripts/ops_scan.mjs`, pure rules in `scripts/ops_rules.mjs`, `.github/workflows/ops-scan.yml`, every hour at :45 from `main`, Node 22): reads `fetch_zoho.py --set ops` (deals, Zoho Sign documents, people's names, titles and companies, conversation notes; no WhatsApp notes), the sealed `cos` and `inbox` files and its own cache (`ops_state`), and works out five things.
+**The job** (`scripts/ops_scan.mjs`, pure rules in `scripts/ops_rules.mjs`, `jobs/ops-scan.yml`, every hour at :45 from `main`, Node 22): reads `fetch_zoho.py --set ops` (deals, Zoho Sign documents, people's names, titles and companies, conversation notes; no WhatsApp notes), the sealed `cos` and `inbox` files and its own cache (`ops_state`), and works out five things.
 
 **Tasks** for each person in `scripts/ops_team.json`: what their WhatsApp chats show was asked of them or what they said they would do, the commitments the Chief of Staff bot found on their calls, and their Jira issues in projects TT, QT and CAN when the `JIRA_EMAIL` and `JIRA_API_TOKEN` secrets are set (not known on Dec 11; without them My day says Jira is not connected).
 
