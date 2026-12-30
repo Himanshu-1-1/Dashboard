@@ -45,7 +45,7 @@
     const dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
     const groups = [];
     [...tb.rows].forEach((tr) => { if (tr.classList.contains('cc-days-row') && groups.length) groups[groups.length - 1].rows.push(tr); else groups.push({ rows: [tr] }); });
-    groups.forEach((g, i) => { const cell = g.rows[0].cells[col]; g.k = keyOf(cell ? cell.innerText : ''); g.i = i; });
+    groups.forEach((g, i) => { const cell = g.rows[0].cells[col]; g.k = keyOf(!cell ? '' : cell.dataset.sort != null ? cell.dataset.sort : cell.innerText); g.i = i; });
     groups.sort((a, b) => { const c = cmp(a.k, b.k); if (a.k == null || b.k == null) return c || a.i - b.i; return c * dir || a.i - b.i; });
     const frag = document.createDocumentFragment();
     groups.forEach((g) => g.rows.forEach((r) => frag.append(r)));

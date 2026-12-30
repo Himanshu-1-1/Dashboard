@@ -9,7 +9,7 @@
 
 .cc-ft-bar { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .cc-ft-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ft-accent); color: var(--ft-accent); }
-.cc-ft-body { display: grid; gap: 18px; }
+.cc-ft-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } /* a list wider than the window scrolls in its card and never widens the page */
 .cc-ft-head { display: grid; gap: 8px; }
 .cc-ft-head h2 { margin: 0; font-size: 22px; font-weight: var(--cds-font-weight-medium); letter-spacing: -0.01em; }
 .cc-ft-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -103,7 +103,7 @@
 .cc-ft-empty { color: var(--color-fg-muted); font-size: 13px; }
 
 /* the shared list */
-.cc-ft-drill { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--ft-line); border-radius: 8px; background: var(--ft-soft); }
+.cc-ft-drill { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 16px; border: 1px solid var(--ft-line); border-radius: 8px; background: var(--ft-soft); }
 .cc-ft-drillhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .cc-ft-drillhead h4 { margin: 0; font-size: 14px; color: var(--color-fg); }
 
@@ -244,7 +244,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-colok { background: var(--color-ok); }
 
 /* queue: one line per founder, details on demand */
-.cc-ft-list { gap: 2px; }
+.cc-ft-list { gap: 2px; container-type: inline-size; }
 .cc-ft-grouphead { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--color-fg); }
 .cc-ft-grouphead::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ft-tone); }
 .cc-ft-gh-commit::before { background: var(--color-fg); }
@@ -255,11 +255,37 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-g-commit { box-shadow: inset 3px 0 0 var(--color-fg); } .cc-ft-g-commit.is-late { box-shadow: inset 3px 0 0 var(--color-bad); }
 .cc-ft-g-advance, .cc-ft-g-warm { box-shadow: inset 3px 0 0 var(--ft-tone); }
 .cc-ft-g-fix { box-shadow: inset 3px 0 0 var(--color-warn); }
-.cc-ft-main { grid-template-columns: 300px minmax(0, 1fr); column-gap: 14px; row-gap: 4px; align-items: center; }
-.cc-ft-main > .cc-ft-top { flex-wrap: nowrap; align-items: center; }
-.cc-ft-main > .cc-ft-what, .cc-ft-main > .cc-ft-why { min-width: 0; }
-.cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A row stands in one column and spreads out by the room its list has, not by the window: the list of sections beside the page can
+   be open or shut. Until Dec 30, 2026 it kept its columns down to 760 px, and on a tablet or a phone what somebody wrote stood one
+   letter under another beside buttons that ran off the edge. Where we talk with them is a column of its own (ways.js). */
+.cc-ft-item { grid-template-columns: 20px minmax(0, 1fr); }
+.cc-ft-idx { display: none; }
+.cc-ft-main { grid-template-columns: minmax(0, 1fr); column-gap: 14px; row-gap: 4px; align-items: center; }
+.cc-ft-main > .cc-ft-top { align-items: center; }
+.cc-ft-main > .cc-ft-what, .cc-ft-main > .cc-ft-why, .cc-ft-main > .cc-ft-said { min-width: 0; }
 .cc-ft-main > .cc-ft-why, .cc-ft-more { grid-column: 1 / -1; }
+.cc-ft-item > .cc-ft-right { grid-column: 2; flex-wrap: wrap; }
+@container (min-width: 520px) {
+  .cc-ft-item { grid-template-columns: 20px 22px minmax(0, 1fr); }
+  .cc-ft-idx { display: block; }
+  .cc-ft-item > .cc-ft-right { grid-column: 3; }
+  .cc-ft-main > .cc-ft-top { flex-wrap: nowrap; }
+}
+@container (min-width: 760px) {
+  .cc-ft-main { grid-template-columns: 300px minmax(0, 1fr); }
+  .cc-ft-main.has-way { grid-template-columns: 296px minmax(0, 1fr) 156px; }
+  .cc-ft-main > .cc-ft-what, .cc-ft-main > .cc-ft-said { grid-column: 2; }
+  .cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc-ft-main > .cc-way-block { grid-column: 3; grid-row: 1; }
+  /* their words stand under what to do, beside the name */
+  .cc-ft-main:has(> .cc-ft-said) > .cc-ft-top, .cc-ft-main:has(> .cc-ft-said) > .cc-way-block { grid-row: 1 / span 2; }
+  .cc-ft-main:has(> .cc-ft-said) > .cc-ft-what { align-self: end; }
+  .cc-ft-main > .cc-ft-said { align-self: start; }
+}
+@container (min-width: 1040px) {
+  .cc-ft-item { grid-template-columns: 20px 22px minmax(0, 1fr) auto; }
+  .cc-ft-item > .cc-ft-right { grid-column: 4; flex-wrap: nowrap; }
+}
 .cc-ft-more { display: grid; gap: 6px; padding: 8px 0 2px; border-top: 1px dashed color-mix(in oklab, var(--ft-tone) 30%, var(--ft-line)); margin-top: 4px; }
 .cc-ft-more[hidden] { display: none; }
 .cc-ft-noans:empty { display: none; }
@@ -270,9 +296,6 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-exp:focus-visible { outline: 2px solid var(--ft-tone); outline-offset: 2px; }
 .cc-ft-moreall { margin-top: 8px; justify-self: start; }
 .cc-ft-done { background: color-mix(in oklab, var(--color-ok) 8%, var(--color-panel)); }
-@media (max-width: 760px) { .cc-ft-main { grid-template-columns: 1fr; } .cc-ft-item:not(.is-open) .cc-ft-main > .cc-ft-what { white-space: normal; } }
-/* their words stand under what to do, beside the name */
-@media (min-width: 761px) { .cc-ft-main:has(> .cc-ft-said) > .cc-ft-top { grid-row: span 2; } .cc-ft-main > .cc-ft-said { grid-column: 2; min-width: 0; align-self: start; } .cc-ft-main:has(> .cc-ft-said) > .cc-ft-what { align-self: end; } }
 @media (prefers-reduced-motion: reduce) { .cc-ft-item { transition: none; } }
 
 /* tables and the shared list pick up the section hue */
@@ -322,13 +345,13 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-mrow:first-child { border-top: 0; }
 .cc-ft-mrow small { display: block; font-size: 11.5px; color: var(--color-fg-muted); }
 .cc-ft-mrow .cc-ft-mnames small { display: inline; }
+.cc-ft-mname { display: inline-block; white-space: nowrap; }
 .cc-ft-mcount > .cc-ft-num { font-size: 20px; font-weight: 700; color: var(--color-fg); }
 .cc-ft-mcount small .cc-ft-num { color: var(--color-fg-muted); }
 .cc-ft-mrow.is-clear .cc-ft-mcount > .cc-ft-num { color: var(--color-ok); }
 .cc-ft-lognav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 6px; }
 .cc-ft-logday { font-size: 14px; min-width: 15ch; text-align: center; }
 .cc-ft-logbig { margin: 4px 0 8px; }
-.cc-ft-loglist li { padding: 3px 0; }
 .cc-ft-btnrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .cc-ft-combos { margin-top: 12px; }
 .cc-ft-combos h4 { margin: 0 0 6px; font-size: 13px; }
@@ -366,8 +389,11 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
 .cc-ft-tally { margin: 4px 0 0; }
 /* People in this view: every row in one scrolling table, so a column sort covers everyone (Hemang, Dec 8, 2026) */
 .cc-ft-listwrap { max-height: 640px; overflow: auto; }
-.cc-ft-listwrap thead th { position: sticky; top: 0; z-index: 1; white-space: nowrap; }
-.cc-ft-listwrap td:nth-child(3), .cc-ft-listwrap td:nth-child(8), .cc-ft-listwrap td:nth-child(9) { white-space: nowrap; }
+.cc-ft-listwrap thead th { position: sticky; top: 0; z-index: 1; vertical-align: bottom; }
+/* eleven columns: the platform and its count stand under each other, and the next step keeps room to be read */
+.cc-ft-listwrap td.cc-way { width: 132px; min-width: 124px; }
+.cc-ft-listwrap td:last-child { min-width: 170px; }
+.cc-ft-listwrap td:nth-child(3), .cc-ft-listwrap td:nth-child(8), .cc-ft-listwrap td:nth-child(9):not(.cc-way), .cc-ft-listwrap td.cc-way + td { white-space: nowrap; }
 
 /* ---------- Overview: ring, roles held, fixes; every part is the page filter (Hemang, Dec 8, 2026) ---------- */
 .cc-ft-root {
@@ -380,7 +406,7 @@ span.cc-ft-click:hover, b.cc-ft-click:hover { border-bottom-style: solid; }
   --ft-r-none: var(--color-warn); --ft-r-prio: color-mix(in oklab, var(--color-warn) 60%, var(--color-bad));
   --ft-r-notfn: color-mix(in oklab, var(--color-fg) 22%, var(--color-panel));
 }
-.cc-ft-ov { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid var(--ft-line); border-radius: 12px; background: var(--color-panel); }
+.cc-ft-ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 18px; border: 1px solid var(--ft-line); border-radius: 12px; background: var(--color-panel); }
 .cc-ft-ovhead { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; justify-content: space-between; }
 .cc-ft-ovhead h3 { margin: 0; font-size: 16px; font-weight: 650; }
 .cc-ft-ovhead .cc-ft-sub { margin: 2px 0 0; }

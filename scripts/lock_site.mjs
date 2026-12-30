@@ -49,6 +49,7 @@ import { openFeed } from '../integration/open.mjs';
 import { knownMerges, namedIn, repoint, survivors } from '../integration/people.mjs';
 import { correctMail, deriveAll, mailSides } from './feed_derive.mjs';
 import { wishDays } from './wish_days.mjs';
+import { talkWays, waysLine } from './talk_ways.mjs';
 import { bbMeetings } from './bb_meet.mjs';
 import { splitNonZoho } from './nonzoho.mjs';
 import { PART_NAMES, buildPart, partDs, rowsOf as rowsOfPart } from './data_parts.mjs';
@@ -248,6 +249,15 @@ const sealedFiles = readdirSync(dir).filter((f) => f.endsWith('.sealed.json'));
       sealed.all_meetings = made.rows; brought('meetings', made.brought);
       console.log(meetingsLine(made));
     } catch (err) { fail(`The one list of meetings could not be made (${err.message}). Nothing was published.`); }
+  }
+  /* Where we talk with each person and how much (Hemang, Dec 30, 2026; scripts/talk_ways.mjs): how many messages there are on
+     each platform and which was last. Works without the feed too, from the exports and the notes. Ids, days and counts only. */
+  if (!sealed.talk_ways) {
+    try {
+      const made = talkWays({ feed: history, match, contacts, notes: [...rowsOf(zoho.contact_notes), ...rowsOf(sealed.cos_pending)], threads: rowsOf(zoho.wa_threads), liDm: listOf('li_dm'), twoway: listOf('li_twoway'), network: listOf('shruti_network'), outlook: listOf('fn_outlook') });
+      sealed.talk_ways = made.rows;
+      console.log(waysLine(made));
+    } catch (err) { console.log(`::warning::where we talk with people could not be worked out (${err.message}); the page says it is not in this build.`); }
   }
   if (read.length && !sealed.source_apps) sealed.source_apps = read;
   for (const d of [sealed, ...plain]) for (const id of ['b2b_cal', 'b2b_ff', 'b2b_meetings']) delete d[id];
